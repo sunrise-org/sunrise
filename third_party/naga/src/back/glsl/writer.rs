@@ -2126,9 +2126,10 @@ impl<'a, W: Write> Writer<'a, W> {
                 array_index,
                 fun,
                 value,
+                result,
             } => {
                 write!(self.out, "{level}")?;
-                self.write_image_atomic(ctx, image, coordinate, array_index, fun, value)?
+                self.write_image_atomic(ctx, image, coordinate, array_index, fun, value, result)?
             }
             Statement::RayQuery { .. } => unreachable!(),
             Statement::SubgroupBallot { result, predicate } => {
@@ -3996,6 +3997,7 @@ impl<'a, W: Write> Writer<'a, W> {
     }
 
     /// Helper method to write the `ImageAtomic` statement
+    #[allow(clippy::too_many_arguments)]
     fn write_image_atomic(
         &mut self,
         ctx: &back::FunctionCtx,
@@ -4004,6 +4006,7 @@ impl<'a, W: Write> Writer<'a, W> {
         array_index: Option<Handle<crate::Expression>>,
         fun: crate::AtomicFunction,
         value: Handle<crate::Expression>,
+        result: Option<Handle<crate::Expression>>,
     ) -> Result<(), Error> {
         use crate::ImageDimension as IDim;
 
@@ -4015,6 +4018,13 @@ impl<'a, W: Write> Writer<'a, W> {
             TypeInner::Image { dim, .. } => dim,
             _ => unreachable!(),
         };
+
+        if let Some(result) = result {
+            let res_name = Baked(result).to_string();
+            self.write_type(ctx.info[result].ty.handle().unwrap())?;
+            write!(self.out, " {res_name} = ")?;
+            self.named_expressions.insert(result, res_name);
+        }
 
         // Begin our call to `imageAtomic`
         let fun_str = fun.to_glsl();
@@ -4029,7 +4039,7 @@ impl<'a, W: Write> Writer<'a, W> {
         self.write_texture_coord(
             ctx,
             // Get the size of the coordinate vector
-            self.get_coordinate_vector_size(dim, false),
+            self.get_coordinate_vector_size(dim, array_index.is_some()),
             coordinate,
             array_index,
             tex_1d_hack,

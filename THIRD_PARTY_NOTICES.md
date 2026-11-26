@@ -129,6 +129,10 @@ a source-located `ErrorKind::RecursionLimitExceeded` instead of overflowing the 
 `&&` and `||` evaluate a right operand that has side effects (a function call, an assignment, an
 atomic) only when the left operand does not decide the result (GLSL 4.60 §5.9); a side-effect-free
 right operand stays one expression.
+`Statement::ImageAtomic` carries an optional `result` (`Expression::AtomicResult`) and allows
+`AtomicFunction::Exchange { compare: None }` on 32-bit integer storage images; SPIR-V, HLSL, MSL
+(with arrayed `array_index` forwarded), and GLSL (with arrayed coordinate width) emit the result
+while WGSL returns `Unsupported`.
 
 ## DirectX Shader Compiler
 
