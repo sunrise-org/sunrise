@@ -133,6 +133,8 @@ right operand stays one expression.
 `AtomicFunction::Exchange { compare: None }` on 32-bit integer storage images; SPIR-V, HLSL, MSL
 (with arrayed `array_index` forwarded), and GLSL (with arrayed coordinate width) emit the result
 while WGSL returns `Unsupported`.
+The SPIR-V backend emits `OpFUnordNotEqual` for floating-point `!=` (scalar and vector) so NaN
+comparisons evaluate to `true` per IEEE-754, GLSL 4.60, and WGSL.
 
 ## DirectX Shader Compiler
 

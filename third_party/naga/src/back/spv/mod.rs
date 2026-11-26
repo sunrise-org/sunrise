@@ -110,6 +110,9 @@ mod selection;
 mod subgroup;
 mod writer;
 
+#[cfg(test)]
+mod tests;
+
 pub use nt::spv::*;
 
 pub use mesh_shader::{MeshReturnInfo, MeshReturnMember};
