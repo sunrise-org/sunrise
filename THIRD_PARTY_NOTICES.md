@@ -138,6 +138,11 @@ comparisons evaluate to `true` per IEEE-754, GLSL 4.60, and WGSL.
 The SPIR-V backend enumerates `Statement::Switch` cases before filtering empty fall-through cases,
 preventing self-loops and backward branches when an empty fall-through case precedes a non-empty
 fall-through case.
+The SPIR-V backend omits explicit layout decorations (`ArrayStride`, `Offset`, `ColMajor`,
+`MatrixStride`) on `Array` and `Struct` types used only in non-buffer storage classes (`Function`,
+`Private`, `Workgroup`), and emits distinct logical and explicit-layout SPIR-V types for dual-use
+types with `OpCopyLogical` (SPIR-V 1.4+) or a member-wise conversion helper (SPIR-V < 1.4) at
+buffer loads and stores, satisfying `VUID-StandaloneSpirv-None-10684`.
 
 ## DirectX Shader Compiler
 

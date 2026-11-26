@@ -8,9 +8,11 @@ use arrayvec::ArrayVec;
 use spirv::Word;
 
 use super::{
-    helpers::map_storage_class, index::BoundsCheckResult, selection::Selection, Block,
-    BlockContext, Dimension, Error, IdGenerator, Instruction, LocalType, LookupType, NumericType,
-    ResultMember, WrappedFunction, Writer, WriterFlags,
+    helpers::{address_space_needs_explicit_layout, map_storage_class},
+    index::BoundsCheckResult,
+    selection::Selection,
+    Block, BlockContext, Dimension, Error, IdGenerator, Instruction, LocalType, LookupType,
+    NumericType, ResultMember, WrappedFunction, Writer, WriterFlags,
 };
 use crate::{
     arena::Handle, back::spv::helpers::is_uniform_matcx2_struct_member_access,
@@ -2790,21 +2792,29 @@ impl BlockContext<'_> {
                 r#type: Handle<crate::Type>,
             }
             let mut wrapped_load = None;
+            let mut explicit_layout_load = None;
             if let crate::TypeInner::Pointer {
                 base: pointer_base_type,
-                space: crate::AddressSpace::Uniform,
+                space,
             } = *self.fun_info[pointer].ty.inner_with(&self.ir_module.types)
             {
-                if self
-                    .writer
-                    .std140_compat_uniform_types
-                    .contains_key(&pointer_base_type)
+                if space == crate::AddressSpace::Uniform
+                    && self
+                        .writer
+                        .std140_compat_uniform_types
+                        .contains_key(&pointer_base_type)
                 {
                     wrapped_load = Some(WrappedLoad {
                         access_type_adjustment: AccessTypeAdjustment::UseStd140CompatType,
                         r#type: pointer_base_type,
                     });
-                };
+                } else if address_space_needs_explicit_layout(space) {
+                    if let Some(&explicit_type_id) =
+                        self.writer.explicit_layout_types.get(&pointer_base_type)
+                    {
+                        explicit_layout_load = Some((pointer_base_type, explicit_type_id));
+                    }
+                }
             };
 
             let (load_type_id, access_type_adjustment) = match wrapped_load {
@@ -2812,7 +2822,10 @@ impl BlockContext<'_> {
                     self.writer.std140_compat_uniform_types[&wrapped_load.r#type].type_id,
                     wrapped_load.access_type_adjustment,
                 ),
-                None => (result_type_id, access_type_adjustment),
+                None => match explicit_layout_load {
+                    Some((_, explicit_type_id)) => (explicit_type_id, access_type_adjustment),
+                    None => (result_type_id, access_type_adjustment),
+                },
             };
 
             let load_id = match self.write_access_chain(pointer, block, access_type_adjustment)? {
@@ -2885,7 +2898,21 @@ impl BlockContext<'_> {
                     ));
                     Ok(result_id)
                 }
-                None => Ok(load_id),
+                None => match explicit_layout_load {
+                    Some((base_type, _)) => {
+                        let result_id = self.gen_id();
+                        self.writer.write_convert_layout(
+                            self.ir_module,
+                            base_type,
+                            false,
+                            load_id,
+                            result_id,
+                            &mut block.body,
+                        )?;
+                        Ok(result_id)
+                    }
+                    None => Ok(load_id),
+                },
             }
         }
     }
@@ -3778,7 +3805,25 @@ impl BlockContext<'_> {
                     self.writer.write_memory_barrier(flags, &mut block);
                 }
                 Statement::Store { pointer, value } => {
-                    let value_id = self.cached[value];
+                    let mut value_id = self.cached[value];
+                    if let crate::TypeInner::Pointer { base, space } =
+                        *self.fun_info[pointer].ty.inner_with(&self.ir_module.types)
+                    {
+                        if address_space_needs_explicit_layout(space)
+                            && self.writer.explicit_layout_types.contains_key(&base)
+                        {
+                            let converted_id = self.gen_id();
+                            self.writer.write_convert_layout(
+                                self.ir_module,
+                                base,
+                                true,
+                                value_id,
+                                converted_id,
+                                &mut block.body,
+                            )?;
+                            value_id = converted_id;
+                        }
+                    }
                     match self.write_access_chain(
                         pointer,
                         &mut block,

@@ -46,6 +46,24 @@ pub(super) fn string_to_byte_chunks(input: &str, limit: usize) -> Vec<&[u8]> {
     words
 }
 
+pub(super) const fn address_space_needs_explicit_layout(space: crate::AddressSpace) -> bool {
+    matches!(
+        space,
+        crate::AddressSpace::Uniform
+            | crate::AddressSpace::Storage { .. }
+            | crate::AddressSpace::Immediate
+    )
+}
+
+pub(super) const fn storage_class_needs_explicit_layout(class: spirv::StorageClass) -> bool {
+    matches!(
+        class,
+        spirv::StorageClass::Uniform
+            | spirv::StorageClass::StorageBuffer
+            | spirv::StorageClass::PushConstant
+    )
+}
+
 pub(super) const fn map_storage_class(space: crate::AddressSpace) -> spirv::StorageClass {
     match space {
         crate::AddressSpace::Handle => spirv::StorageClass::UniformConstant,
