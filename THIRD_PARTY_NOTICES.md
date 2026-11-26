@@ -143,6 +143,9 @@ The SPIR-V backend omits explicit layout decorations (`ArrayStride`, `Offset`, `
 `Private`, `Workgroup`), and emits distinct logical and explicit-layout SPIR-V types for dual-use
 types with `OpCopyLogical` (SPIR-V 1.4+) or a member-wise conversion helper (SPIR-V < 1.4) at
 buffer loads and stores, satisfying `VUID-StandaloneSpirv-None-10684`.
+The SPIR-V backend's `std140` uniform compatibility pass also recurses into nested `Struct`
+members containing two-row matrices (`matCx2`), preventing panics on dynamic column indexing and
+invalid access chains on static indexing.
 
 ## DirectX Shader Compiler
 

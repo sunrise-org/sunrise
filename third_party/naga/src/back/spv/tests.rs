@@ -745,3 +745,111 @@ fn buffer_only_struct_emits_no_duplicate_type() {
         0
     );
 }
+
+#[cfg(feature = "wgsl-in")]
+#[test]
+fn std140_compat_nested_struct_matcx2() {
+    let wgsl = r#"
+        struct Inner {
+            p: f32,
+            m2: mat2x2<f32>,
+            m32: mat3x2<f32>,
+            q: f32,
+        }
+        struct Outer {
+            head: f32,
+            @align(16) inner: Inner,
+            @align(16) m42: mat4x2<f32>,
+            tail: f32,
+        }
+        struct UboNested {
+            top_m2: mat2x2<f32>,
+            @align(16) outer: Outer,
+            @align(16) end_tag: f32,
+        }
+
+        @group(0) @binding(0) var<uniform> u: UboNested;
+        @group(0) @binding(1) var<storage, read_write> out: vec4<f32>;
+
+        @compute @workgroup_size(1)
+        fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+            let c = gid.x;
+            let r = gid.y;
+            let dyn_sum = u.outer.inner.m2[c][r]
+                + u.outer.inner.m32[c][r]
+                + u.outer.m42[c][r];
+            let static_sum = u.outer.inner.m2[1][0]
+                + u.outer.inner.m32[2][1]
+                + u.outer.m42[3][1];
+            let whole_inner: Inner = u.outer.inner;
+            let whole_outer: Outer = u.outer;
+            let whole_ubo: UboNested = u;
+            out = vec4<f32>(
+                dyn_sum,
+                static_sum,
+                whole_inner.m2[1].y + whole_outer.m42[3].x,
+                whole_ubo.outer.inner.m32[2].x + whole_ubo.end_tag,
+            );
+        }
+    "#;
+
+    let module = crate::front::wgsl::parse_str(wgsl).expect("WGSL should parse");
+    let words = compile_spv(&module, (1, 6));
+    assert_no_explicit_layout_on_non_buffer_vars(&words);
+
+    // Every struct reachable from the Uniform OpVariable must have decomposed
+    // all 2-row matrices (no OpTypeMatrix with 2-component column vector).
+    let insts = parse_spv(&words);
+    let mut ptr_to_pointee: FastHashMap<u32, u32> = FastHashMap::default();
+    let mut composite_children: FastHashMap<u32, Vec<u32>> = FastHashMap::default();
+    let mut vec_lengths: FastHashMap<u32, u32> = FastHashMap::default();
+    let mut mat_col_ty: FastHashMap<u32, u32> = FastHashMap::default();
+
+    for inst in &insts {
+        match inst.op {
+            op if op == spirv::Op::TypePointer as u16 => {
+                ptr_to_pointee.insert(inst.operands[0], inst.operands[2]);
+            }
+            op if op == spirv::Op::TypeStruct as u16 => {
+                composite_children.insert(inst.operands[0], inst.operands[1..].to_vec());
+            }
+            op if op == spirv::Op::TypeArray as u16 => {
+                composite_children.insert(inst.operands[0], vec![inst.operands[1]]);
+            }
+            op if op == spirv::Op::TypeVector as u16 => {
+                vec_lengths.insert(inst.operands[0], inst.operands[2]);
+            }
+            op if op == spirv::Op::TypeMatrix as u16 => {
+                mat_col_ty.insert(inst.operands[0], inst.operands[1]);
+            }
+            _ => {}
+        }
+    }
+
+    let mut uniform_vars = 0usize;
+    for inst in &insts {
+        if inst.op == spirv::Op::Variable as u16
+            && inst.operands[2] == spirv::StorageClass::Uniform as u32
+        {
+            uniform_vars += 1;
+            let mut stack = vec![ptr_to_pointee[&inst.operands[0]]];
+            let mut seen = FastHashSet::default();
+            while let Some(ty) = stack.pop() {
+                if !seen.insert(ty) {
+                    continue;
+                }
+                if let Some(&col_ty) = mat_col_ty.get(&ty) {
+                    assert_ne!(
+                        vec_lengths.get(&col_ty).copied(),
+                        Some(2),
+                        "Uniform buffer type tree still contains raw 2-row OpTypeMatrix %{ty}"
+                    );
+                }
+                if let Some(children) = composite_children.get(&ty) {
+                    stack.extend(children.iter().copied());
+                }
+            }
+        }
+    }
+    assert_eq!(uniform_vars, 1);
+}
