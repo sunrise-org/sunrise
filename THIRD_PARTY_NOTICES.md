@@ -135,6 +135,9 @@ right operand stays one expression.
 while WGSL returns `Unsupported`.
 The SPIR-V backend emits `OpFUnordNotEqual` for floating-point `!=` (scalar and vector) so NaN
 comparisons evaluate to `true` per IEEE-754, GLSL 4.60, and WGSL.
+The SPIR-V backend enumerates `Statement::Switch` cases before filtering empty fall-through cases,
+preventing self-loops and backward branches when an empty fall-through case precedes a non-empty
+fall-through case.
 
 ## DirectX Shader Compiler
 
