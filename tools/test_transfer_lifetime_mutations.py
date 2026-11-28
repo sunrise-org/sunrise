@@ -33,7 +33,8 @@ cases = [
     ('omit-removal-retire', join, 'entity.attachment_lifetime().retire();', ';', removal),
     ('wrong-arrival-epoch', levels, 'level.epoch(), id',
      'mod_api::WorldEpoch::new(level.epoch().get() + 1), id', arrival),
-    ('wrong-destination-index', levels, 'self.common.attachment_indexes.entry(self.common.dim)',
+    ('wrong-destination-index', levels,
+     'self.common\n                .attachment_indexes\n                .entry(self.common.dim)',
      'self.common.attachment_indexes.entry(Dim::Overworld)', arrival),
     ('keep-source-join', travel,
      'v.set_join_seq(sunrise_sim::join_seq::JoinSeq::UNJOINED);', ';', arrival),
@@ -77,7 +78,7 @@ try:
     for label, path, old, new, test in cases:
         content = originals[path]
         # The epoch expression also appears in other helpers: target this method only.
-        start = content.index('pub(in crate::game::server_side) fn rebind_transferred_entity') if label in ('wrong-arrival-epoch', 'wrong-destination-index') else 0
+        start = content.index('fn rebind_transferred_entity(') if label in ('wrong-arrival-epoch', 'wrong-destination-index') else 0
         offset = content.index(old, start)
         path.write_text(content[:offset] + new + content[offset + len(old):])
         run(label, test, ignored=test == arrival, kill=True)
