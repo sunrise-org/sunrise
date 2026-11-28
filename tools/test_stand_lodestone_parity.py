@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import test_command_exec_parity as runner
+from tools import oracle_harness, test_command_exec_parity as runner
 from tools.stand_lodestone_corpus import program
 
 
@@ -81,9 +81,12 @@ def run(args):
         lock,jars,libraries=runner.base.verify_artifacts()
         classes=out/'classes';classes.mkdir()
         dependency=os.pathsep.join(map(str,libraries))
-        oracle=runner.lab.ROOT/'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaCommandExecOracle.java'
+        oracle = runner.lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaCommandExecOracle.java'
+        command = oracle_harness.javac_test_command(
+            lock['minecraft']['java_major'], str(jars['server']) + os.pathsep + dependency, classes, oracle,
+        )
         with (out/'compile-java.log').open('w') as log:
-            subprocess.run(['javac','--release',str(lock['minecraft']['java_major']),'-proc:none','-cp',str(jars['server'])+os.pathsep+dependency,'-d',str(classes),str(oracle)],stdout=log,stderr=subprocess.STDOUT,check=True)
+            subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True)
         cwd=out/'java';cwd.mkdir()
         with (out/'java.log').open('w') as log:
             subprocess.run(['java','-Xmx3G','-Duser.timezone=UTC','-cp',os.pathsep.join([str(classes),str(jars['server']),dependency]),'dev.sunriselab.parity.VanillaCommandExecOracle',str(cwd/'universe'),str(source),str(out/'java.jsonl'),str(runner.SEED)],cwd=cwd,stdout=log,stderr=subprocess.STDOUT,check=True)

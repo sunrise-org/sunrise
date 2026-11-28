@@ -215,8 +215,10 @@ def main():
     install_pack(work / 'universe/harness', jars['server'])
     classes = work / 'classes'
     oracle = lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaCommandExecOracle.java'
-    oracle_harness.run_logged(['javac', '--release', lock['minecraft']['java_major'], '-proc:none',
-                               '-cp', dependencies, '-d', classes, oracle], work, 'javac')
+    oracle_harness.run_logged(
+        oracle_harness.javac_test_command(lock['minecraft']['java_major'], dependencies, classes, oracle),
+        work, 'javac',
+    )
     vanilla = work / 'vanilla.jsonl'
     oracle_harness.java_run(work, classes, dependencies, 'VanillaCommandExecOracle',
                             [work / 'universe', script, vanilla, '1'], 'java',

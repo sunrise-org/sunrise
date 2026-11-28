@@ -17,7 +17,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import lab, test_rust_parity as base
+from tools import lab, oracle_harness, test_rust_parity as base
 from tools.integration_env import game_environment
 
 
@@ -45,9 +45,8 @@ def main():
         with (build / (name + '.log')).open('w') as log:
             subprocess.run(list(map(str, command)), stdout=log,
                            stderr=subprocess.STDOUT, check=True, timeout=240, **kwargs)
-    run(['javac', '--release', major, '-proc:none', '-cp', cp, '-d', classes,
-         oracle / 'VanillaCommandExecOracle.java',
-         oracle / 'VanillaDragonContactsOracle.java'], 'compile-java')
+    run(oracle_harness.javac_test_command(major, cp, classes, oracle / 'VanillaCommandExecOracle.java',
+                                         oracle / 'VanillaDragonContactsOracle.java'), 'compile-java')
     script = build / 'script.jsonl'
     script.write_text('{"op":"dragon_contacts"}\n')
     expected_path = build / 'java.json'

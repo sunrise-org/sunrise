@@ -42,13 +42,19 @@ def cargo_failure(log, tail=30):
     return '\n'.join(['cargo failed:', *errors, *text[-tail:]])
 
 
+def javac_test_command(java_major, classpath, classes, *sources):
+    """Find dependencies of Java test sources without changing the caller's classpath or runner."""
+    return ['javac', '--release', str(java_major), '-proc:none',
+            '-sourcepath', lab.ROOT / 'mods/sunrise/src/test/java',
+            '-cp', classpath, '-d', classes, *sources]
+
+
 def compile_oracle(build, oracle_name, jars, libraries, java_major):
     oracle = lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity' / (oracle_name + '.java')
     classes = build / 'classes'
     classes.mkdir(parents=True, exist_ok=True)
     dependencies = os.pathsep.join(map(str, [jars['client'], *libraries]))
-    run_logged(['javac', '--release', java_major, '-proc:none', '-sourcepath',
-                lab.ROOT / 'mods/sunrise/src/test/java', '-cp', dependencies, '-d', classes, oracle],
+    run_logged(javac_test_command(java_major, dependencies, classes, oracle),
                build, 'compile-java-' + oracle_name)
     return classes, dependencies, oracle
 

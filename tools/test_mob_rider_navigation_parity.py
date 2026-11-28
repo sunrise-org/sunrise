@@ -20,7 +20,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import lab, test_rust_parity as base
+from tools import lab, oracle_harness, test_rust_parity as base
 from tools.integration_env import run_game
 
 
@@ -185,7 +185,7 @@ def main():
         classes.mkdir()
         cp = os.pathsep.join(map(str, [jars['server'], *libraries]))
         oracle = lab.ROOT/'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaCommandExecOracle.java'
-        run(['javac', '--release', lock['minecraft']['java_major'], '-proc:none', '-cp', cp, '-d', classes, oracle], 'javac')
+        run(oracle_harness.javac_test_command(lock['minecraft']['java_major'], cp, classes, oracle), 'javac')
         vanilla = out/'vanilla'
         vanilla.mkdir()
         run(['java', '-XX:ActiveProcessorCount=2', '-Xmx3G', '-Dsunrise.parity.flat=true', '-Duser.timezone=UTC', '-cp', str(classes)+os.pathsep+cp,

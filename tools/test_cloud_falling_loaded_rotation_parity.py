@@ -21,7 +21,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import command_exec_corpus as corpus, lab, test_rust_parity as base
+from tools import command_exec_corpus as corpus, lab, oracle_harness, test_rust_parity as base
 
 SEED = 1
 TEST = 'cut_layout::game::server_side::commands::data::rotation_tests::a_cloud_and_a_falling_block_save_the_rotation_they_were_loaded_with'
@@ -76,12 +76,8 @@ def main():
     if not script_path.is_file() or script_path.read_text(encoding='utf-8') != script_text:
         script_path.write_text(script_text, encoding='utf-8')
 
-    compile_cmd = [
-        'javac', '--release', java_major, '-proc:none',
-        '-cp', str(jars['server']) + os.pathsep + dependency_path,
-        '-d', str(classes), str(oracle),
-    ]
-    run(compile_cmd, 'compile-java')
+    run(oracle_harness.javac_test_command(java_major, str(jars['server']) + os.pathsep + dependency_path,
+                                         classes, oracle), 'compile-java')
 
     server_sha = lab.digest(jars['server'], 'sha256')
     oracle_sha = lab.digest(oracle, 'sha256')

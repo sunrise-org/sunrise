@@ -9,7 +9,7 @@ import argparse,hashlib,json,os,shutil,subprocess,sys,datetime
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import anvil_dump, test_command_exec_parity as runner
+from tools import anvil_dump, oracle_harness, test_command_exec_parity as runner
 from tools.container_component_name_corpus import stage_one, stage_two, overlay_restart_programs
 
 PROGRAMS=[('stage-one',stage_one()),('stage-two',stage_two())]
@@ -53,8 +53,13 @@ def main(argv=None):
     for name,ops in PROGRAMS:(out/(name+'-script.jsonl')).write_text(script(ops))
     receipt={'processes':[],'unknown_times':None,'restart_boundary':'same storage, separate JVM/process; official embedded server recreates PrimaryLevelData; no general metadata/player/clock claim'}
     if args.reference_only:
-        classes=out/'classes';classes.mkdir();oracle=runner.lab.ROOT/'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaCommandExecOracle.java'
-        with (out/'compile-java.log').open('w') as log:subprocess.run(['javac','--release',str(lock['minecraft']['java_major']),'-proc:none','-cp',str(jars['server'])+os.pathsep+dependency,'-d',str(classes),str(oracle)],stdout=log,stderr=subprocess.STDOUT,check=True)
+        classes=out/'classes';classes.mkdir()
+        oracle = runner.lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaCommandExecOracle.java'
+        command = oracle_harness.javac_test_command(
+            lock['minecraft']['java_major'], str(jars['server']) + os.pathsep + dependency, classes, oracle,
+        )
+        with (out/'compile-java.log').open('w') as log:
+            subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True)
         cp=os.pathsep.join([str(classes),str(jars['server']),dependency]);cwd=out/'java';cwd.mkdir();sealed={str(p.relative_to(classes)):digest(p) for p in classes.rglob('*.class')};assert sealed
     else:
         assert args.reference_dir and args.binary

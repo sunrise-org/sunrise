@@ -31,9 +31,12 @@ def main():
     lock, jars, libraries = base.verify_artifacts()
     cp = os.pathsep.join(map(str, [jars['server'], *libraries]))
     src = lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity'
-    oracle_harness.run_logged(['javac', '--release', lock['minecraft']['java_major'], '-proc:none', '-cp', cp,
-                               '-d', classes, src / 'VanillaCommandExecOracle.java',
-                               src / 'VanillaCreakingHitOrderOracle.java'], run, 'javac')
+    oracle_harness.run_logged(
+        oracle_harness.javac_test_command(lock['minecraft']['java_major'], cp, classes,
+                                         src / 'VanillaCommandExecOracle.java',
+                                         src / 'VanillaCreakingHitOrderOracle.java'),
+        run, 'javac',
+    )
     commands = [
         '/tick freeze', '/gamerule spawn_mobs false', '/forceload add 0 0',
         '/tp @s 14.5 64 14.5', '/time set night',

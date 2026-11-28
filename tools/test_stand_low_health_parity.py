@@ -21,7 +21,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import lab, test_rust_parity as base
+from tools import lab, oracle_harness, test_rust_parity as base
 from tools.stand_command_hurt_corpus import LOW_HEALTH_CASES, stand_low_health
 
 SEED = 1
@@ -149,8 +149,8 @@ def main():
 
     oracle = lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaCommandExecOracle.java'
     deps = os.pathsep.join(map(str, libraries))
-    run(['javac', '--release', java_major, '-proc:none', '-cp', str(jars['server']) + os.pathsep + deps,
-         '-d', classes, oracle], 'compile-java')
+    run(oracle_harness.javac_test_command(java_major, str(jars['server']) + os.pathsep + deps, classes, oracle),
+        'compile-java')
 
     vanilla_dir = build / 'vanilla'
     shutil.rmtree(vanilla_dir, ignore_errors=True)

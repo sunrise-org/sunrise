@@ -112,8 +112,7 @@ def vanilla_command(build, env):
     oracle = source / 'dev/sunriselab/parity' / f'{JAVA_CLASS}.java'
     dependencies = os.pathsep.join(map(str, [jars['server'], *libraries]))
     oracle_harness.run_logged(
-        ['javac', '--release', java_major, '-proc:none', '-sourcepath', source,
-         '-cp', dependencies, '-d', classes, oracle],
+        oracle_harness.javac_test_command(java_major, dependencies, classes, oracle),
         build, 'compile-java', env=env, timeout=TIMEOUT,
     )
     agent = seed_agent.java_option(build, java_major, env=env)
