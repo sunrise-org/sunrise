@@ -13,6 +13,7 @@ from tools import test_command_exec_parity as driver
 CASES = [0, 1, 2, 3, None]
 PREDICATES = {
     'h270:min2': {'type': 'minecraft:entity_scores', 'entity': 'this', 'scores': {'pts': {'min': 2}}},
+    'h270:empty_scores': {'type': 'minecraft:entity_scores', 'entity': 'this', 'scores': {}},
     'h270:always': {'type': 'minecraft:all_of', 'terms': []},
     'h270:pig': {'type': 'minecraft:entity_properties', 'entity': 'this', 'predicate': {'minecraft:entity_type': 'minecraft:pig'}},
 }
@@ -54,6 +55,8 @@ def program():
         cmd(f'/execute as {target} if predicate h270:pig run scoreboard players set pack_probe h270 1', f'actor{index}-named-pig', 1)
         if score is not None:
             cmd(f'/scoreboard players set {target} pts {score}', f'actor{index}-score-set', score)
+        else:
+            cmd(f'/execute as {target} if predicate h270:empty_scores run scoreboard players set pack_probe h270 1', f'actor{index}-named-empty-scores', 1)
     for phase in ['initial', 'mutated']:
         if phase=='mutated':
             for index,score in [(0,2),(3,1)]:

@@ -8,7 +8,7 @@ use sunrise_sim::advancements::{self as adv};
 impl crate::game::ServerGame<'_> {
     /// Leaf predicates that read the command's world or entity context.
     pub(in crate::game::server_side) fn compute_leaf(
-        &mut self,
+        &self,
         cond: &Value,
         c: &ComputeContext,
     ) -> bool {
@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
                 // Scores are read from the holder's board only where
                 // an `entity_scores` leaf may ask.
                 let scored = adv::asks_scores(cond);
-                let view = |game: &mut Self, t| {
+                let view = |game: &Self, t| {
                     if scored {
                         game.entity_view_scored(t, cond)
                     } else {

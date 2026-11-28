@@ -141,15 +141,58 @@ pub(crate) mod tests {
             Ok(0)
         );
         // `entity_scores` reads the selected holder's live scoreboard value.
-        let scored = |n: i32| {
+        let scored = |scores: serde_json::Value| {
             json!({
                 "type": "minecraft:conditional",
                 "condition": {"condition": "minecraft:entity_scores", "entity": "target_entity",
-                    "scores": {"points": n}},
+                    "scores": scores},
                 "on_true": 1, "on_false": 0
             })
         };
-        assert_eq!(game.provider_int(&scored(5), &entity), Ok(1));
-        assert_eq!(game.provider_int(&scored(4), &entity), Ok(0));
+        let five_points = scored(json!({"points": 5}));
+        let empty_scores = scored(json!({}));
+        assert_eq!(game.provider_int(&five_points, &entity), Ok(1));
+        assert_eq!(
+            game.provider_int(&scored(json!({"points": 4})), &entity),
+            Ok(0)
+        );
+        assert_eq!(
+            game.provider_int(&empty_scores, &ComputeContext::default()),
+            Ok(0)
+        );
+
+        let kind = game.res.mob_types()["minecraft:pig"].clone();
+        let (unidentified, identified) = (12500, 12501);
+        for id in [unidentified, identified] {
+            game.mobs.push(sunrise_sim::mobs::Mob::new(
+                id,
+                kind.clone(),
+                sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
+                0.0,
+            ));
+        }
+        let mob_context = |id| ComputeContext {
+            target: Some(Target::Mob(id)),
+            ..ComputeContext::default()
+        };
+        assert_eq!(game.persist.uuids.get(&unidentified), None);
+        assert_eq!(
+            game.provider_int(&five_points, &mob_context(unidentified)),
+            Ok(0)
+        );
+        assert_eq!(game.persist.uuids.get(&unidentified), None);
+        assert_eq!(
+            game.provider_int(&empty_scores, &mob_context(unidentified)),
+            Ok(1)
+        );
+        assert_eq!(game.persist.uuids.get(&unidentified), None);
+
+        let uuid = game.uuid_for(identified);
+        let holder = sunrise_sim::save::uuid_text(uuid);
+        game.score.board.set(&holder, "points", 5);
+        assert_eq!(
+            game.provider_int(&five_points, &mob_context(identified)),
+            Ok(1)
+        );
     }
 }

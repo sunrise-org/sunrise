@@ -47,7 +47,7 @@ pub(in crate::game) fn context_entities<'a>(
 pub(in crate::game) type Arith = String;
 
 pub(in crate::game) struct ComputeCondition<'g, 'res> {
-    pub(in crate::game) game: &'g mut crate::game::ServerGame<'res>,
+    pub(in crate::game) game: &'g crate::game::ServerGame<'res>,
     pub(in crate::game) context: &'g ComputeContext,
 }
 
