@@ -49,8 +49,6 @@ pub enum OwnerRequest {
         wanted: Snapshot,
         done: Reply<(bool, Option<u16>)>,
     },
-    /// The pregen commands are on or off.
-    SetPregen(bool),
     /// A live content mod switch: the data packs reload from the new root.
     ReloadMods(Box<ModsReload>),
     /// The server thread's side of a capture starts, for `target`; the reply, when one waits, gets its path.

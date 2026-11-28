@@ -625,7 +625,7 @@ pub struct ChunkState {
     /// wake the pass.
     decoration_basis: Option<DecorationBasis>,
     /// What the queued jobs' priorities were computed from (`requeue`): the
-    /// centre, the band, the extra areas, and the forced chunks.
+    /// centre, the extra areas, and the forced chunks.
     queue_basis: forced_ring::Basis,
     finishing: FxHashSet<(i32, i32)>,
     decorates: bool,
@@ -697,14 +697,9 @@ pub struct ChunkState {
     /// The combined `forced` set as each column's distance to the nearest one, made again when
     /// they change; read like `cover`, while `cover_current`.
     forced_cover: Option<ForcedCover>,
-    /// The pregeneration band (`set_band`).
-    band: Option<Band>,
-    /// The columns and the next row the band's decoration ranks were given
-    /// for (`set_band`).
-    band_ranked: Option<(i32, i32, i32)>,
     /// Active non-blocking mod chunk requests at `FULL` (level 33): generated, decorated, lit,
     /// and kept resident until their request completes or is cancelled, sorted strictly after
-    /// player views, extra areas, forced chunks, and pregeneration bands.
+    /// player views, extra areas, and forced chunks.
     async_requests: HashSet<(i32, i32)>,
     /// Spatial cover over `async_requests`, rebuilt in `begin_plan_update` when non-empty.
     async_request_cover: Option<ForcedCover>,
@@ -743,7 +738,6 @@ struct DecorationBasis {
     radius: i32,
     extra: Vec<((i32, i32), i32)>,
     forced: HashSet<(i32, i32)>,
-    band: Option<Band>,
     async_requests: HashSet<(i32, i32)>,
 }
 /// Snapshot only after a scan found no missing candidates. Public range fields
@@ -764,7 +758,6 @@ struct GenerationScan {
     radius: i32,
     extra: Vec<((i32, i32), i32)>,
     forced: HashSet<(i32, i32)>,
-    band: Option<Band>,
     async_requests: HashSet<(i32, i32)>,
     chunk_revision: u64,
     plan: Vec<(i64, i32, i32)>,
@@ -784,7 +777,6 @@ impl GenerationScan {
             && self.radius == ranges.radius
             && self.extra == ranges.extra
             && self.forced == *ranges.forced
-            && self.band.as_ref() == ranges.band
             && same_async
     }
     fn unchanged(&self, ranges: &Ranges<'_>, world: &World) -> bool {
@@ -823,7 +815,6 @@ impl GenerationScan {
         self.extra.clear();
         self.extra.extend_from_slice(ranges.extra);
         self.forced.clone_from(ranges.forced);
-        self.band = ranges.band.copied();
         match ranges.async_requests {
             Some(req) => self.async_requests.clone_from(req.chunks),
             None => self.async_requests.clear(),
@@ -894,10 +885,6 @@ impl GenerationScan {
                 let r = radius + margin.max(reach + 1);
                 runs.extend((center.1 - r..=center.1 + r).map(|z| (z, center.0 - r, center.0 + r)));
             }
-            if let Some(band) = input.ranges.band {
-                let r = margin.max(reach + 1);
-                runs.extend((band.z0 - r..=band.z1 + r).map(|z| (z, band.x0 - r, band.x1 + r)));
-            }
             runs.sort_unstable();
             let mut runs = runs.into_iter().peekable();
             while let Some((z, x0, mut x1)) = runs.next() {
@@ -944,7 +931,7 @@ impl GenerationScan {
                 }
             }
             // Non-blocking mod chunk requests and their FULL generation halo,
-            // sorted strictly after player views, forced chunks, and pregen bands.
+            // sorted strictly after player views and forced chunks.
             if let Some(req) = input.ranges.async_requests {
                 let req_reach = margin.max(reach + 1);
                 for &(rx, rz) in req.chunks {
@@ -972,7 +959,6 @@ impl GenerationScan {
                 forced: input.ranges.forced,
                 cover: input.ranges.cover,
                 forced_cover: None,
-                band: input.ranges.band,
                 async_requests: input.ranges.async_requests,
             };
             self.remember(ranges, input.world);
@@ -1797,7 +1783,6 @@ impl ChunkState {
                             || i64::from(x - center.0).pow(2) + i64::from(z - center.1).pow(2)
                                 > r4 * r4)
                         && !ranges.in_extra(x, z, 4)
-                        && !ranges.in_band(x, z, 4)
                         && !ranges.in_async_requests(x, z, 4)
                         && !ranges.forced_within(x, z, FORCED_TERRAIN_RING)
                 })
@@ -1849,10 +1834,9 @@ impl ChunkState {
     /// returned at capacity without remembering where its candidates came
     /// from.
     fn decoration_ranges_changed(&mut self) -> bool {
-        let (center, radius, band, extra, forced, async_requests) = (
+        let (center, radius, extra, forced, async_requests) = (
             self.center,
             self.radius,
-            self.band,
             self.extra.as_slice(),
             &self.forced,
             &self.async_requests,
@@ -1861,7 +1845,6 @@ impl ChunkState {
             Some(basis) => {
                 basis.center != center
                     || basis.radius != radius
-                    || basis.band != band
                     || basis.extra != extra
                     || basis.forced != *forced
                     || basis.async_requests != *async_requests
@@ -1874,7 +1857,6 @@ impl ChunkState {
                 .get_or_insert_with(DecorationBasis::default);
             basis.center = center;
             basis.radius = radius;
-            basis.band = band;
             basis.extra.clear();
             basis.extra.extend_from_slice(extra);
             basis.forced.clone_from(forced);
@@ -2058,7 +2040,6 @@ impl ChunkState {
             forced: &self.forced,
             cover: ExtraCover::current(&self.cover, &self.extra, self.cover_current),
             forced_cover: self.forced_cover.as_ref().filter(|_| self.cover_current),
-            band: self.band.as_ref(),
             async_requests: self.async_requests_range(),
         }
     }
@@ -2077,9 +2058,6 @@ impl ChunkState {
                 self.decoration_order.rank_or_append(x + dx, z + dz);
             }
         }
-    }
-    pub fn band(&self) -> Option<Band> {
-        self.band
     }
     /// Update one saved forced ticket without waiting for generation. An add
     /// ranks decoration; gameplay uses `set_forced_loaded` for the load barrier.
@@ -2153,7 +2131,7 @@ impl ChunkState {
         !self.unknown.is_empty()
     }
     /// Keep `chunk` loading/generating to `FULL` (level 33) at priority strictly below player
-    /// views, forced chunks, and pregeneration bands until removed.
+    /// views and forced chunks until removed.
     pub fn add_async_request(&mut self, chunk: (i32, i32)) {
         if self.async_requests.insert(chunk) {
             self.decoration_order_dirty = true;
@@ -2299,35 +2277,6 @@ impl ChunkState {
         for (x, z) in sunrise_world::worldgen::decoration_order::forced_order(x0, z0, x1, z1) {
             self.decoration_order.rank_or_append(x, z);
         }
-    }
-    /// Generate, light and keep the chunks of `band` (none: stop), and let
-    /// go of what earlier bands held as it falls out of range. The chunks a
-    /// band reaches are ranked for decoration row by row, as they first come
-    /// within reach, so that a task decorates in the same order however its
-    /// work is timed and shared among the workers.
-    pub fn set_band(&mut self, band: Option<Band>) {
-        if self.band == band {
-            return;
-        }
-        self.band = band;
-        self.generation_scan.exhausted = false;
-        let Some(band) = band else {
-            return;
-        };
-        // Decoration reaches two chunks past the band and generation three.
-        const REACH: i32 = 4;
-        let (x0, x1) = (band.x0 - REACH, band.x1 + REACH);
-        let first = match self.band_ranked {
-            Some((rx0, rx1, next)) if (rx0, rx1) == (x0, x1) => next,
-            _ => band.z0 - REACH,
-        };
-        let end = band.z1 + REACH;
-        for z in first..=end {
-            for x in x0..=x1 {
-                self.decoration_order.rank_or_append(x, z);
-            }
-        }
-        self.band_ranked = Some((x0, x1, end.max(first - 1) + 1));
     }
     #[cfg(any(test, feature = "test-support"))]
     pub fn mark_unlit_for_test(&mut self, key: (i32, i32)) {
@@ -2537,8 +2486,6 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
             cover: None,
             cover_current: false,
             forced_cover: None,
-            band: None,
-            band_ranked: None,
             async_requests: HashSet::new(),
             async_request_cover: None,
             dirty_visibility_on_load: false,
@@ -2606,7 +2553,7 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
         self.submit(at, bias, Job::Auxiliary(payload));
     }
     /// Rank the queued jobs again when what their priorities were computed
-    /// from changed: the centre, the extra areas, the band, or the loading
+    /// from changed: the centre, the extra areas, or the loading
     /// screen (ring order, `Ranges::rings`, whose values are far above the
     /// distances used after it). Vanilla's chunk task queue follows the
     /// current ticket levels in the same way. Without it, generation queued
@@ -2958,7 +2905,6 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
                         .forced_cover
                         .as_ref()
                         .filter(|_| self.state.cover_current),
-                    band: self.state.band.as_ref(),
                     async_requests: (!self.state.async_requests.is_empty()).then(|| {
                         AsyncRequests {
                             chunks: &self.state.async_requests,
@@ -3198,7 +3144,6 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
                     .forced_cover
                     .as_ref()
                     .filter(|_| self.state.cover_current),
-                band: self.state.band.as_ref(),
                 async_requests: (!self.state.async_requests.is_empty()).then(|| AsyncRequests {
                     chunks: &self.state.async_requests,
                     cover: self
@@ -3599,55 +3544,8 @@ struct Ranges<'a> {
     cover: Option<&'a ExtraCover>,
     /// The combined `forced` set by distance (`ChunkState::forced_cover`), while it matches.
     forced_cover: Option<&'a ForcedCover>,
-    band: Option<&'a Band>,
     /// Active non-blocking mod chunk requests at `FULL` (level 33).
     async_requests: Option<AsyncRequests<'a>>,
-}
-/// The chunks a pregeneration task (`/pregen`) wants lit now: rows `z0..=z1`
-/// of the columns `x0..=x1`, those within `circle` (a centre and a radius in
-/// chunks) when there is one. Like an extra area, it finishes its chunks and
-/// the ring around them, so that its own chunks can be lit, and generation
-/// reaches past that. A task moves it down a strip of columns a row at a
-/// time, so each chunk is generated once and only the rows in flight stay
-/// loaded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Band {
-    pub x0: i32,
-    pub x1: i32,
-    pub z0: i32,
-    pub z1: i32,
-    pub circle: Option<((i32, i32), i32)>,
-}
-impl Band {
-    /// Whether (x, z) lies within `margin` (Chebyshev) of one of the band's
-    /// chunks: the square of side `2 * margin + 1` around it meets the
-    /// rectangle at a point inside the circle.
-    pub fn within(&self, x: i32, z: i32, margin: i32) -> bool {
-        let (x0, x1) = (
-            x.saturating_sub(margin).max(self.x0),
-            x.saturating_add(margin).min(self.x1),
-        );
-        let (z0, z1) = (
-            z.saturating_sub(margin).max(self.z0),
-            z.saturating_add(margin).min(self.z1),
-        );
-        if x0 > x1 || z0 > z1 {
-            return false;
-        }
-        self.circle.is_none_or(|((cx, cz), r)| {
-            let dx = i64::from(cx.clamp(x0, x1)) - i64::from(cx);
-            let dz = i64::from(cz.clamp(z0, z1)) - i64::from(cz);
-            dx * dx + dz * dz <= i64::from(r) * i64::from(r)
-        })
-    }
-    /// The band's chunks go after the players' (lower runs first), row by
-    /// row, as the task wants them lit.
-    fn priority(&self, x: i32, z: i32) -> i64 {
-        const AFTER_PLAYERS: i64 = 1 << 40;
-        AFTER_PLAYERS
-            + (i64::from(z - self.z0 + 8).max(0) << 20)
-            + i64::from(x - self.x0 + 8).max(0)
-    }
 }
 
 /// For every column near the extra areas, how far it lies outside the
@@ -3879,24 +3777,19 @@ impl CoverGrid {
     }
 }
 impl Ranges<'_> {
-    /// `distance`, or the band's nearer priority close to it; columns needed only by
-    /// non-blocking mod chunk requests always sort strictly after player, forced, and band work.
+    /// `distance`; columns needed only by non-blocking mod chunk requests always sort
+    /// strictly after player and forced work.
     fn priority(&self, x: i32, z: i32) -> i64 {
         let own = self.distance(x, z);
-        let p = match self.band {
-            Some(band) if band.within(x, z, 4) => own.min(band.priority(x, z)),
-            _ => own,
-        };
         if self.async_requests.is_some()
             && !self.in_main_range(x, z, 4)
             && !self.in_extra(x, z, 4)
-            && !self.in_band(x, z, 4)
             && self.in_async_requests(x, z, 4)
         {
-            const AFTER_BAND: i64 = 1 << 42;
-            return AFTER_BAND.saturating_add(own.clamp(0, (1 << 40) - 1));
+            const AFTER_PLAYERS: i64 = 1 << 42;
+            return AFTER_PLAYERS.saturating_add(own.clamp(0, (1 << 40) - 1));
         }
-        p
+        own
     }
     fn player_distance(&self, x: i32, z: i32) -> i64 {
         let d = |c: (i32, i32)| {
@@ -3946,18 +3839,12 @@ impl Ranges<'_> {
         // The extra areas are squares: their finished square grown by `reach`.
         (self.radius >= 0 && dx * dx + dz * dz <= r * r)
             || self.in_extra(x, z, 1 + reach)
-            || self.in_band(x, z, 1 + reach)
             || self.in_async_requests(x, z, 1 + reach)
     }
     fn in_range(&self, x: i32, z: i32, margin: i32) -> bool {
         self.in_main_range(x, z, margin)
             || self.in_extra(x, z, margin)
-            || self.in_band(x, z, margin)
             || self.in_async_requests(x, z, margin)
-    }
-    /// Within `margin` of the pregeneration band.
-    fn in_band(&self, x: i32, z: i32, margin: i32) -> bool {
-        self.band.is_some_and(|b| b.within(x, z, margin))
     }
     /// Within `margin` (Chebyshev) of an active non-blocking mod chunk request.
     fn in_async_requests(&self, x: i32, z: i32, margin: i32) -> bool {
@@ -5063,7 +4950,6 @@ mod tests {
             forced: &forced,
             cover: None,
             forced_cover: None,
-            band: None,
             async_requests: None,
         };
         let generate = |x, z, priority, order| -> Queued {
@@ -5315,7 +5201,6 @@ mod tests {
                     forced: &self.forced,
                     cover: None,
                     forced_cover: None,
-                    band: None,
                     async_requests: None,
                 },
                 world: &self.world,
@@ -5701,7 +5586,6 @@ mod tests {
                     forced: &forced,
                     cover: None,
                     forced_cover: None,
-                    band: None,
                     async_requests: None,
                 };
                 let square = |x: i32, z: i32, n: i32| {
@@ -5759,7 +5643,6 @@ mod tests {
                     forced: &forced,
                     cover: None,
                     forced_cover: None,
-                    band: None,
                     async_requests: None,
                 };
                 let span = radius * 3 + 20;
@@ -5797,7 +5680,6 @@ mod tests {
             forced: &forced,
             cover: None,
             forced_cover: None,
-            band: None,
             async_requests: None,
         };
         for x in -5i32..=15 {
@@ -5831,7 +5713,6 @@ mod tests {
             forced: &forced,
             cover: None,
             forced_cover: None,
-            band: None,
             async_requests: None,
         };
         let mut planned = plan_unloads(&world, |x, z| idle.unloaded(x, z, true));
@@ -5860,7 +5741,6 @@ mod tests {
                 forced: &forced,
                 cover: None,
                 forced_cover: None,
-                band: None,
                 async_requests: None,
             };
             let level = |x: i32, z: i32| 31 + ((x - 40).abs().max((z + 9).abs()) - view).max(0);
@@ -5916,7 +5796,6 @@ mod tests {
             forced: &forced,
             cover: None,
             forced_cover: None,
-            band: None,
             async_requests: None,
         };
         let level = |x: i32, z: i32| 31 + (x - 40).abs().max((z + 40).abs());
@@ -6091,16 +5970,9 @@ mod tests {
     }
 
     #[test]
-    fn async_request_columns_sort_strictly_after_player_forced_and_band_work() {
+    fn async_request_columns_sort_strictly_after_player_and_forced_work() {
         let forced: HashSet<(i32, i32)> = [(200, 200)].into();
         let async_reqs: HashSet<(i32, i32)> = [(15, 0), (30, 0)].into();
-        let band = Band {
-            x0: 40,
-            x1: 42,
-            z0: 0,
-            z1: 2,
-            circle: None,
-        };
         let ranges = Ranges {
             center: (0, 0),
             radius: 4,
@@ -6108,7 +5980,6 @@ mod tests {
             forced: &forced,
             cover: None,
             forced_cover: None,
-            band: Some(&band),
             async_requests: Some(AsyncRequests {
                 chunks: &async_reqs,
                 cover: None,
@@ -6116,13 +5987,11 @@ mod tests {
         };
         let player_edge = ranges.priority(4, 0);
         let forced_chunk = ranges.priority(200, 200);
-        let band_chunk = ranges.priority(40, 0);
         let near_async = ranges.priority(15, 0);
         let far_async = ranges.priority(30, 0);
 
         assert!(player_edge < near_async);
         assert!(forced_chunk < near_async);
-        assert!(band_chunk < near_async);
         assert!(near_async < far_async);
         assert!(ranges.in_range(15, 0, 0));
         assert!(ranges.in_range(16, 1, 1));
@@ -6167,7 +6036,6 @@ mod cover_tests {
                 forced: &forced,
                 cover,
                 forced_cover: None,
-                band: None,
                 async_requests: None,
             };
             let (scan, grid) = (ranges(None), ranges(Some(&cover)));
@@ -6209,7 +6077,6 @@ mod cover_tests {
                 forced: &forced,
                 cover,
                 forced_cover: None,
-                band: None,
                 async_requests: None,
             };
             let (scan, index) = (ranges(None), ranges(Some(&cover)));
@@ -6249,7 +6116,6 @@ mod cover_tests {
                 forced: &forced,
                 cover,
                 forced_cover: None,
-                band: None,
                 async_requests: None,
             };
             let (scan, buckets) = (ranges(None), ranges(Some(&cover)));
@@ -6326,7 +6192,6 @@ mod cover_tests {
                 forced: &forced,
                 cover,
                 forced_cover: None,
-                band: None,
                 async_requests: None,
             };
             // The columns streaming asks about: everything kept, and the

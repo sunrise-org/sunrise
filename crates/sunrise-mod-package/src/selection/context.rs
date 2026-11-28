@@ -186,8 +186,7 @@ impl LaunchArguments {
                 | "--control"
                 | "--server-thread"
                 | "--in-frame"
-                | "--no-server-thread"
-                | "--pregen" => {
+                | "--no-server-thread" => {
                     rest.push(Argument::Switch(arg));
                 }
                 _ => {

@@ -1149,9 +1149,10 @@ pub mod tests {
             load: LoadPhase::default(),
         });
         move || {
-            // Pregen is off in tests, so a probe the server does read changes nothing.
             flags.published.load(Ordering::Relaxed) == 0
-                && tasks.send(OwnerRequest::SetPregen(false)).is_err()
+                && tasks
+                    .send(OwnerRequest::MarkServerCapture(String::new()))
+                    .is_err()
         }
     }
 

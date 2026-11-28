@@ -1,0 +1,9 @@
+id = "pregen"
+name = "Chunk Pregeneration"
+version = "0.1.0"
+description = "Generates, lights, and saves chunks ahead of exploration via /pregen."
+authors = ["The Sunrise contributors"]
+license = "PolyForm Shield 1.0.0"
+side = "server"
+builtin = true
+default_enabled = false

@@ -40,14 +40,6 @@ in Controls, and adding one would put a non-vanilla mapping into `options.txt`.
 
 ## The extras
 
-### Chunk pregeneration (`pregen`, default off)
-- Makes `/pregen` available in single-player and hosted LAN worlds, with the existing cheat and
-  permission checks. It does not start generation: run `/pregen start` explicitly.
-- Saved with the other Extras settings and applied immediately; no launch argument or restart is
-  needed. `--pregen` still enables it for the whole run. Dedicated servers use their own property.
-- Turning it off hides the command without cancelling an existing task; turn it on again to manage
-  that task, or cancel it first. See [pregeneration](pregeneration.md).
-
 ### Dynamic lights (`dynamicLights`, default off)
 - A light source held by a player or mob (main or off hand), dropped as an item, or an entity on
   fire lights the blocks, entities and hand around it, as dynamic-light mods do. Not
@@ -74,7 +66,8 @@ in Controls, and adding one would put a non-vanilla mapping into `options.txt`.
 
 The **FPS counter**, **Keystrokes** and **Zoom** are official native mods now (in
 horizon-rust/horizon-mods under `native/<name>/`, [mods.md](modding/src/players/installing-mods.md#sunrises-own-mods)), with the same look and
-options. Players install them from the launcher's Mods page, and the launcher builds them into the game
+options. **Chunk pregeneration** (`/pregen`) is a built-in server-side mod (`extras/mods/pregen/`,
+mod ID `pregen`, off by default; see [pregeneration](pregeneration.md)). Players install them from the launcher's Mods page, and the launcher builds them into the game
 ([modding/src/how-to/native-mods.md](modding/src/how-to/native-mods.md)). The game keeps
 the hook points they use (`crates/sunrise-gameplay-common/src/game/native_hooks/`, `crates/sunrise-gameplay/src/game/native_hooks/`, and `crates/sunrise-client-gameplay/src/game/native_hooks/`). Sunrise Settings' Gameplay page keeps a **Zoom** group while the
 mod is built in: its switch and Settings button.

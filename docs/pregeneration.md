@@ -1,54 +1,31 @@
 # Pregeneration: `/pregen`
 
-`/pregen` generates every chunk of a square or a circle ahead of the players, lights it and saves it, as
-Chunky does on a Java server. It is Sunrise's own command (vanilla has none), available in single player
-with cheats on and to operators (level 2) on a server, from the chat or the server console
-(`sunrise-server cmd pregen start 2500`).
+`/pregen` is a built-in server-side mod (`extras/mods/pregen/`, mod ID `pregen`), off by default.
+Turn it on from the launcher's Sunrise Extras menu (or `mod.pregen:true` in `sunrise-mods.txt`).
 
-It is off until you turn it on, so `/help` and the command tree stay vanilla's:
-
-- a server: `sunrise-pregen = true` under `[properties]` in `server.toml` (or `sunrise-pregen=true` in a
-  vanilla folder's `server.properties`), then restart it;
-- single player and LAN: turn on **Options → Sunrise Settings... → Gameplay → Chunk pregeneration**.
-  The choice is saved in `sunrise-extras.txt` and applies immediately, including in an open world.
-  Cheats must still be enabled. `--pregen` also works and keeps the command enabled for that run,
-  even when the saved switch is off.
-
-Turning the switch off hides the command again; it does not cancel a running task. Use `/pregen cancel`
-first, or turn the switch back on to manage it. A server you join controls its own commands: this
-setting only applies to worlds you host.
+It generates, lights, and saves every chunk of a square or circle ahead of players using the
+general mod API (`LevelRef::request_chunk`, `LevelRef::drain_chunk_requests`, and
+`SavedChunkReader`), modelled on NeoForge's `/neoforge generate` (`LEVEL_OWNERS`, permission
+level 4).
 
 ```text
-/pregen start <radius> [square|circle] [<x> <z>]   radius in blocks; the centre defaults to where you
-                                                   stand (the world spawn from the console)
-/pregen status                                     chunks done, chunks per second, time left
-/pregen pause | continue                           stop scheduling new chunks, and go on
-/pregen cancel                                     stop; what is done stays saved
+/pregen start <radius> [square|circle] [<x> <z>]   radius in blocks (0..=30000000); centre defaults
+                                                   to the command's execution position
+/pregen status                                     chunks done, skipped, rate, ETA
+/pregen pause | continue                           stop scheduling new chunks, and resume
+/pregen cancel                                     stop; chunks already generated stay saved
+/pregen help                                       usage and dedicated-server note
 ```
 
-The area is the chunks within `radius / 16` chunks of the centre chunk: a square of side
-`2 * (radius / 16) + 1` (radius 2500 is 313 x 313 = 97,969 chunks), or the chunks whose distance from the
-centre chunk is at most `radius / 16`. It runs in the dimension the command was run in; that level keeps
-ticking while the task runs, whoever is in it. The progress goes to the server log every five seconds
-and to the player who started it, and once more when it is done. A task is not kept across a restart:
-start it again and the chunks already saved load instead of generating.
+## Dedicated servers
 
-## How it works
+`/pregen` does not override vanilla's empty-server pause timer. On a dedicated server it runs
+while the server is not paused; for unattended runs, set vanilla's `pause-when-empty-seconds=0`
+in `server.properties` (or under `[properties]` in `server.toml`).
 
-- `sunrise_sim::pregen::Pregen` cuts the area into strips at most 256 chunks wide and sweeps each
-  north to south with a band of rows (`streaming::Band`) holding about a thousand chunks.
-- Streaming treats the band like a player's area: it generates its chunks and the rings around them that
-  decoration and light need, and lights its own chunks. Once every chunk of the band's first row is lit
-  and post-processed (`LevelChunk.postProcessGeneration`, which vanilla runs before a chunk is FULL), the
-  band moves down a row; the rows that fall out of its reach unload and are saved like any chunk the
-  players leave, so memory holds only the rows in flight.
-- The chunks a band reaches are ranked for decoration row by row as they come within its reach
-  (`Streaming::set_band`). Decoration is order dependent where neighbours' writes overlap
-  (`DecorationOrder`), and this makes a task decorate in the same order however its jobs are timed and
-  shared among the workers: the same seed gives the same chunks.
-- Between server ticks the server waits for the workers' results and hands out the next jobs at once
-  (`Streaming::wait`, `pump_chunks`), instead of once a tick: a chunk passes through five jobs
-  (generate, decorate, finish, light, save), each needing its neighbours' earlier ones.
+## Compatibility with Distant Sunrises
 
-The chunks of the band's outer ring are finished (FULL) but not lit, as at the edge of what a player has
-loaded; they light when their neighbours load later.
+Pregenerated chunks enter the world through the standard `chunk_load` (`ChunkEvent.Load`) path
+and are saved to region files, so Distant Sunrises builds far-terrain LOD data for pregenerated
+areas automatically without any direct dependency between the two mods. `/pregen` also works
+standalone without Distant Sunrises enabled.

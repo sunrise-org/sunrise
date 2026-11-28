@@ -6943,11 +6943,6 @@ mod tests {
         );
         assert!(s.extras.sort);
         assert_eq!(
-            press(&mut ui, &mut s, crate::extras::Item::Pregen),
-            vec![Event::ButtonClick, Event::Changed]
-        );
-        assert!(s.extras.pregen);
-        assert_eq!(
             press(&mut ui, &mut s, crate::extras::Item::SortKey),
             vec![Event::ButtonClick]
         );

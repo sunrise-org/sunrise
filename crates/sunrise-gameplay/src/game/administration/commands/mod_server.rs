@@ -55,9 +55,6 @@ pub(in crate::game) mod players;
 #[path = "position_args_server.rs"]
 pub(in crate::game) mod position_args;
 
-#[path = "pregen_server.rs"]
-pub(in crate::game) mod pregen;
-
 #[path = "profiles_server.rs"]
 pub(in crate::game) mod profiles;
 
@@ -1273,7 +1270,6 @@ impl crate::game::ServerGame<'_> {
             "ride.mount" | "ride.dismount" => self.cmd_ride(id, ctx),
             "spreadplayers" => self.cmd_spreadplayers(ctx),
             id if id.starts_with("forceload.") => self.cmd_forceload(id, ctx),
-            id if id.starts_with("pregen.") => self.cmd_pregen(id, ctx),
             "fillbiome" => self.cmd_fillbiome(ctx),
             id if id.starts_with("worldborder.") => self.cmd_worldborder(id, ctx),
             id if id.starts_with("loot.") => self.cmd_loot(id, ctx),

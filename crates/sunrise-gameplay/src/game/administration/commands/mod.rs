@@ -19,7 +19,6 @@ pub(in crate::game) mod modprofile;
 pub mod place;
 pub(in crate::game) mod players;
 pub(in crate::game) mod position_args;
-pub(in crate::game) mod pregen;
 pub(in crate::game) mod profiles;
 pub(in crate::game) mod raid;
 pub(in crate::game) mod selector_bounds;

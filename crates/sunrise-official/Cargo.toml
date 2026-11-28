@@ -23,6 +23,7 @@ net-trace = ["sunrise-game/net-trace"]
 mod-api = { package = "sunrise-mod-api", path = "../sunrise-mod-api" }
 distantsunrises = { path = "../../extras/mods/distant-sunrises" }
 sunrise-controllers = { path = "../../extras/mods/controllers" }
+sunrise-pregen = { path = "../../extras/mods/pregen" }
 sunrise-game = { path = "../sunrise-game", default-features = false, features = ["audio"] }
 sunrise-platform = { path = "../sunrise-platform" }
 sunrise-heartbeat = { path = "../sunrise-heartbeat" }

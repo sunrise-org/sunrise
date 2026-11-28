@@ -316,8 +316,10 @@ on the running server, through its control API; `ban`, `pardon`, `ban-ip` and `p
 is running and edit the vanilla files directly while it is stopped. `players` reads the
 lists from the files when the server is stopped. Any console command works through
 `cmd`: `sunrise-server cmd ban Griefer`, `sunrise-server cmd say Restarting in 5 minutes`.
-To generate the world around spawn ahead of the players, Sunrise has its own `pregen` command, off until
-`server.toml` has `sunrise-pregen = true` under `[properties]`: `sunrise-server cmd pregen start 2500`
+To generate the world around spawn ahead of the players, enable Sunrise's built-in `pregen` mod
+(`mod.pregen:true` in `sunrise-mods.txt`, off by default) and run `sunrise-server cmd pregen start 2500`.
+`/pregen` runs only while the server is not paused; for unattended runs, set vanilla's
+`pause-when-empty-seconds = 0` under `[properties]` in `server.toml`
 ([pregeneration](pregeneration.md)).
 To let only the Sunrise client join, set `sunrise-clients-only = true` under `[properties]` (off by default).
 Other clients are turned away while they connect, and the console says which client it was. The full official

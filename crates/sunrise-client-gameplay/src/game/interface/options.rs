@@ -480,7 +480,6 @@ impl crate::game::ClientGame<'_> {
                     self.apply_settings();
                     self.switch_mods();
                     self.sync_native_switches();
-                    self.sync_pregen_option();
                     self.sync_agent_control();
                     self.client.chat_ui.options.agent_status = self.agent_status_lines();
                 }

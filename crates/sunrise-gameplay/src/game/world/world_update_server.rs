@@ -11,7 +11,6 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_update_world_with_eviction(&mut self, wait: bool) -> Result<()> {
         let dim = self.common.dim;
         self.ask_edited_light_emission(dim);
-        sunrise_level::spans::time("tick_pregen", || self.tick_pregen());
         if self.defer_chunk_disk_save() {
             return if wait {
                 self.admit_level_save()

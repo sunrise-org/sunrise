@@ -45,11 +45,6 @@ impl Integrated {
         }
     }
 
-    /// Queue every change, even if the currently published tree still has the requested state:
-    /// an earlier update may be waiting for a busy server thread.
-    pub(in crate::game) fn queue_pregen_option(&self, enabled: bool) {
-        self.tell(OwnerRequest::SetPregen(enabled));
-    }
     /// The generator of the server's level in `dimension`, once it has run.
     pub fn terrain(&self, dimension: &str) -> Option<Arc<sunrise_sim::vanillagen::VanillaTerrain>> {
         self.flags.terrain.lock().ok()?.get(dimension).cloned()
@@ -197,15 +192,6 @@ pub struct Starting {
 }
 
 impl crate::game::ClientGame<'_> {
-    /// Only the owner window changes its integrated server's command tree.
-    pub(in crate::game::client_side) fn sync_pregen_option(&self) {
-        let Some(server) = &self.client.integrated else {
-            return;
-        };
-        let enabled = self.common.options.pregen || self.client.settings.extras.pregen;
-        // Check on the server after earlier updates so a later toggle wins without blocking.
-        server.queue_pregen_option(enabled);
-    }
     pub(in crate::game) fn client_has_singleplayer_server(&self) -> bool {
         self.client.remote.is_none() || self.client.integrated.is_some()
     }
@@ -235,9 +221,6 @@ impl crate::game::ClientGame<'_> {
     ) -> Result<()> {
         self.reset_server_debug_lines();
         self.client_logging_out();
-        sunrise_command::vanilla::set_sunrise_commands(
-            self.common.options.pregen || self.client.settings.extras.pregen,
-        );
         let auth = sunrise_client::auth::current();
         let player = auth
             .as_ref()
@@ -477,36 +460,6 @@ impl crate::game::ClientGame<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pregen_toggle_back_is_queued_while_server_is_busy() {
-        let (tasks, waiting_server) = channel();
-        let server = Integrated {
-            emergency_save: None,
-            flags: Arc::new(Flags::default()),
-            thread: None,
-            tasks,
-            world_name: String::new(),
-            save_folder: String::new(),
-            rule_registry: Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla()),
-        };
-        // The receiver deliberately does not run either task between the updates. In particular,
-        // the dispatcher can still show the old value when the owner toggles back.
-        server.queue_pregen_option(true);
-        server.queue_pregen_option(false);
-        assert!(
-            matches!(waiting_server.try_recv(), Ok(OwnerRequest::SetPregen(true))),
-            "enable must reach the server"
-        );
-        assert!(
-            matches!(
-                waiting_server.try_recv(),
-                Ok(OwnerRequest::SetPregen(false))
-            ),
-            "disable must follow it"
-        );
-        assert!(waiting_server.try_recv().is_err());
-    }
 
     #[test]
     fn shutdown_request_does_not_join_a_server_still_saving() {

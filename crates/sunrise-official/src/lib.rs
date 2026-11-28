@@ -167,6 +167,10 @@ pub const BUILTINS: &[sunrise_game::BuiltInMod] = &[
         manifest_toml: distantsunrises::MANIFEST_TOML,
         hooks: distantsunrises::mod_hooks,
     },
+    sunrise_game::BuiltInMod {
+        manifest_toml: sunrise_pregen::MANIFEST_TOML,
+        hooks: sunrise_pregen::mod_hooks,
+    },
 ];
 
 /// Registers Sunrise's in-game parts with the game. The executable calls it before it runs the

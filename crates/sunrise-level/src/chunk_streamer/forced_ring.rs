@@ -1,14 +1,14 @@
 //! How a forced chunk's ring is ranked (#13175).
-use super::{Band, ChunkState, FORCED_TERRAIN_RING, Ranges};
+use super::{ChunkState, FORCED_TERRAIN_RING, Ranges};
 use std::collections::HashSet;
 
 type Chunks = HashSet<(i32, i32)>;
 
-/// What queued jobs were ranked from (`ChunkStreamer::requeue`): the centre, the
-/// band, the extra areas, and the forced chunks.
+/// What queued jobs were ranked from (`ChunkStreamer::requeue`): the centre,
+/// the extra areas, and the forced chunks.
 #[derive(Default)]
 pub(super) struct Basis {
-    player: ((i32, i32), Option<Band>),
+    player: (i32, i32),
     extra: Vec<((i32, i32), i32)>,
     forced: Chunks,
 }
@@ -16,9 +16,9 @@ pub(super) struct Basis {
 /// Whether the queued jobs' ranking is out of date; it is brought up to date.
 pub(super) fn basis_changed(s: &mut ChunkState) -> bool {
     let b = &mut s.queue_basis;
-    let same = b.player == (s.center, s.band) && b.extra == s.extra && b.forced == s.forced;
+    let same = b.player == s.center && b.extra == s.extra && b.forced == s.forced;
     if !same {
-        b.player = (s.center, s.band);
+        b.player = s.center;
         b.extra.clone_from(&s.extra);
         b.forced.clone_from(&s.forced);
     }
@@ -89,7 +89,6 @@ mod tests {
             forced,
             cover: None,
             forced_cover: None,
-            band: None,
             async_requests: None,
         };
         let forced: HashSet<(i32, i32)> = [(256, 256)].into();
@@ -175,7 +174,6 @@ mod tests {
                 forced,
                 cover: None,
                 forced_cover: None,
-                band: None,
                 async_requests: None,
             };
             // (255, 254) lies nearer the origin than (258, 256), the

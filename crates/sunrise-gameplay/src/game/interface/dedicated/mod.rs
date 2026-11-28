@@ -341,14 +341,6 @@ pub fn preflight(options: &mut Options) -> Result<bool> {
     // A dedicated server's tree: /op, /ban, /whitelist... (single player's
     // server thread is an integrated one and never gets here).
     sunrise_command::vanilla::set_dedicated_commands(true);
-    // Sunrise's own commands are the owner's choice, off as on vanilla.
-    if props
-        .raw
-        .get(sunrise_command::vanilla::PREGEN_PROPERTY)
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
-    {
-        sunrise_command::vanilla::set_sunrise_commands(true);
-    }
     props.store(&settings)?;
     // `RegionFileVersion.configure`: the compression every region file this
     // server writes uses, from `region-file-compression`. An unknown name is
@@ -817,17 +809,15 @@ fn auto_save(state: &ServerState) -> bool {
 /// `MinecraftServer.tickServer`'s pause-when-empty count. `pause_after` is its
 /// `pauseWhenEmptySeconds() * 20`; while that is above 0, a tick with no player and no
 /// `/tick sprint` running (`ServerTickRateManager.isSprinting`) adds one to `empty_ticks`, and any
-/// other tick sets it back to 0. A `/pregen` task keeps the server busy as a player would: paused,
-/// nothing would post-process its chunks. Returns whether the server is paused this tick.
+/// other tick sets it back to 0. Returns whether the server is paused this tick.
 fn count_empty_tick(
     empty_ticks: &mut i32,
     pause_after: i32,
     players: usize,
-    pregen: bool,
     sprinting: bool,
 ) -> bool {
     if pause_after > 0 {
-        if players == 0 && !pregen && !sprinting {
+        if players == 0 && !sprinting {
             *empty_ticks += 1;
         } else {
             *empty_ticks = 0;
@@ -1366,7 +1356,6 @@ impl crate::game::ServerGame<'_> {
                 &mut state.empty_ticks,
                 pause_after,
                 players,
-                self.pregen_level().is_some(),
                 self.common.clock.sprinting(),
             );
             state.paused = paused;
@@ -2613,41 +2602,32 @@ mod tests {
     fn a_sprint_on_an_empty_server_does_not_count_toward_the_pause() {
         let pause_after = 60 * 20;
         let mut empty_ticks = 0;
-        // One server tick: (players, a `/pregen` task, a `/tick sprint`) -> paused.
-        let tick = |empty_ticks: &mut i32, players, pregen, sprinting| {
-            super::count_empty_tick(empty_ticks, pause_after, players, pregen, sprinting)
+        // One server tick: (players, a `/tick sprint`) -> paused.
+        let tick = |empty_ticks: &mut i32, players, sprinting| {
+            super::count_empty_tick(empty_ticks, pause_after, players, sprinting)
         };
         for _ in 0..2000 {
-            assert!(!tick(&mut empty_ticks, 0, false, true));
+            assert!(!tick(&mut empty_ticks, 0, true));
         }
         assert_eq!(empty_ticks, 0);
         // The sprint ended: 1200 empty ticks later the server pauses, not before.
         for n in 1..=pause_after {
             assert_eq!(
-                tick(&mut empty_ticks, 0, false, false),
+                tick(&mut empty_ticks, 0, false),
                 n == pause_after,
                 "tick {n}"
             );
         }
         // A sprint that starts while paused resumes the server at once.
-        assert!(!tick(&mut empty_ticks, 0, false, true));
+        assert!(!tick(&mut empty_ticks, 0, true));
         assert_eq!(empty_ticks, 0);
-        // A player, or a `/pregen` task, resets the count too.
+        // A player resets the count too.
         empty_ticks = 5;
-        assert!(!tick(&mut empty_ticks, 1, false, false));
-        assert_eq!(empty_ticks, 0);
-        empty_ticks = 5;
-        assert!(!tick(&mut empty_ticks, 0, true, false));
+        assert!(!tick(&mut empty_ticks, 1, false));
         assert_eq!(empty_ticks, 0);
         // pause-when-empty-seconds=0 never pauses and leaves the count alone.
         empty_ticks = 5;
-        assert!(!super::count_empty_tick(
-            &mut empty_ticks,
-            0,
-            0,
-            false,
-            false
-        ));
+        assert!(!super::count_empty_tick(&mut empty_ticks, 0, 0, false));
         assert_eq!(empty_ticks, 5);
     }
 

@@ -17,7 +17,7 @@ use sunrise_level::chunk_streamer::{
 };
 
 pub use sunrise_level::chunk_streamer::{
-    Band, ChunkGenerator, ChunkState, ChunkStreamer, ChunkWorkerContext, FinalWrites, FullColumn,
+    ChunkGenerator, ChunkState, ChunkStreamer, ChunkWorkerContext, FinalWrites, FullColumn,
     IDLE_RELEASE, Proto, ProtoCensus, ProtoSave, QueueCensus, SaveStep, ViewArrival,
     chunk_pos_is_valid, full_column_ready, in_view_distance, job_stats, take_resent_column,
 };

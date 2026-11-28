@@ -591,12 +591,10 @@ fn apply_vanilla_order(d: &mut Dispatcher) {
 }
 /// The tree the game runs: a release integrated server's, or with
 /// `SUNRISE_DEV_COMMANDS` set the development one
-/// (SharedConstants.DEBUG_DEV_COMMANDS), plus Sunrise's own commands when
-/// the server turned them on (`set_sunrise_commands`).
+/// (SharedConstants.DEBUG_DEV_COMMANDS).
 pub fn game_dispatcher() -> &'static Dispatcher {
     game_tree(
         std::env::var_os("SUNRISE_DEV_COMMANDS").is_some(),
-        SUNRISE_COMMANDS.load(std::sync::atomic::Ordering::Relaxed),
         DEDICATED_COMMANDS.load(std::sync::atomic::Ordering::Relaxed),
     )
 }
@@ -608,15 +606,14 @@ pub const MODPROFILE_ACTIONS: [(&str, &str); 3] = [
     ("stop", "modprofile.stop"),
     ("report", "modprofile.report"),
 ];
-/// Whether `name` is a root Sunrise adds beside vanilla's (`/modprofile`, and `/pregen` when it
-/// is on): a tool of the game's own, which a mod's command never merges into.
+/// Whether `name` is a root Sunrise adds beside vanilla's (`/modprofile`):
+/// a tool of the game's own, which a mod's command never merges into.
 pub fn is_session_tool(name: &str) -> bool {
-    matches!(name, "modprofile" | "pregen")
+    name == "modprofile"
 }
 /// Build the command tree for one server session's registry.
 pub fn session_dispatcher(registry: &RuleRegistry, features: &[String]) -> Dispatcher {
     let dev = std::env::var_os("SUNRISE_DEV_COMMANDS").is_some();
-    let sunrise = SUNRISE_COMMANDS.load(std::sync::atomic::Ordering::Relaxed);
     let dedicated = DEDICATED_COMMANDS.load(std::sync::atomic::Ordering::Relaxed);
     let mut tree = build_for_features(
         dev,
@@ -624,9 +621,6 @@ pub fn session_dispatcher(registry: &RuleRegistry, features: &[String]) -> Dispa
         features.iter().any(|f| f == MINECART_IMPROVEMENTS),
         registry,
     );
-    if sunrise {
-        sunrise_commands(&mut tree, 0);
-    }
     // Game-session tooling, not part of vanilla's reference/parity dispatcher.
     let profile = tree.literal(0, "modprofile");
     tree.requires(profile, MODPROFILE_PERMISSION.0);
@@ -646,63 +640,13 @@ static DEDICATED_COMMANDS: std::sync::atomic::AtomicBool =
 pub fn set_dedicated_commands(on: bool) {
     DEDICATED_COMMANDS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
-/// Whether this process's server has Sunrise's own commands (`/pregen`). Off
-/// by default, so `/help` and the command tree are vanilla's; a dedicated
-/// server turns them on with `sunrise-pregen=true` in server.properties, the
-/// game with `--pregen` (docs/pregeneration.md).
-static SUNRISE_COMMANDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Turns Sunrise's own commands on or off for the trees `game_dispatcher`
-/// returns from now on.
-pub fn set_sunrise_commands(on: bool) {
-    SUNRISE_COMMANDS.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-/// The server.properties key that turns `/pregen` on (Sunrise's own; vanilla
-/// ignores keys it doesn't know).
-pub const PREGEN_PROPERTY: &str = "sunrise-pregen";
-pub(crate) fn game_tree(dev: bool, sunrise: bool, dedicated: bool) -> &'static Dispatcher {
-    static TREES: [std::sync::OnceLock<Dispatcher>; 8] = [const { std::sync::OnceLock::new() }; 8];
-    match (dev, sunrise, dedicated) {
-        (true, false, false) => dispatcher(),
-        (false, false, false) => release_dispatcher(),
-        _ => TREES[usize::from(dev) | usize::from(sunrise) << 1 | usize::from(dedicated) << 2]
-            .get_or_init(|| {
-                let mut d = build_for(dev, dedicated);
-                if sunrise {
-                    sunrise_commands(&mut d, 0);
-                }
-                d
-            }),
-    }
-}
-/// Commands vanilla doesn't have, after its own: `/pregen`
-/// (docs/pregeneration.md).
-fn sunrise_commands(d: &mut Dispatcher, root: usize) {
-    let pregen = d.literal(root, "pregen");
-    d.requires(pregen, GAMEMASTERS);
-    let start = d.literal(pregen, "start");
-    let radius = d.argument(
-        start,
-        "radius",
-        ArgType::Integer {
-            min: 0,
-            max: 30_000_000,
-        },
-    );
-    d.executes(radius, "pregen.start");
-    for shape in ["square", "circle"] {
-        let shape = d.literal(radius, shape);
-        d.executes(shape, "pregen.start");
-        let center = d.argument(shape, "center", ArgType::ColumnPos);
-        d.executes(center, "pregen.start");
-    }
-    for (word, id) in [
-        ("pause", "pregen.pause"),
-        ("continue", "pregen.continue"),
-        ("cancel", "pregen.cancel"),
-        ("status", "pregen.status"),
-    ] {
-        let w = d.literal(pregen, word);
-        d.executes(w, id);
+pub(crate) fn game_tree(dev: bool, dedicated: bool) -> &'static Dispatcher {
+    static TREES: [std::sync::OnceLock<Dispatcher>; 4] = [const { std::sync::OnceLock::new() }; 4];
+    match (dev, dedicated) {
+        (true, false) => dispatcher(),
+        (false, false) => release_dispatcher(),
+        _ => TREES[usize::from(dev) | usize::from(dedicated) << 1]
+            .get_or_init(|| build_for(dev, dedicated)),
     }
 }
 pub fn dispatcher() -> &'static Dispatcher {

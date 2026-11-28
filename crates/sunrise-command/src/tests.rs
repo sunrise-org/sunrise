@@ -1250,27 +1250,10 @@ fn mod_commands_join_the_tree_for_every_player() {
     assert!(vanilla::game_dispatcher().find("where").is_none());
 }
 
-#[test]
-fn sunrise_commands_are_off_unless_the_server_turns_them_on() {
-    // By default the game runs vanilla's tree: /help lists no /pregen.
-    assert!(vanilla::game_dispatcher().find("pregen").is_none());
-    for dev in [false, true] {
-        let vanilla_tree = vanilla::game_tree(dev, false, false);
-        assert!(vanilla_tree.find("pregen").is_none());
-        let d = vanilla::game_tree(dev, true, false);
-        let parse = d.parse("pregen start 100 circle", &reg());
-        assert_eq!(parse.executable().unwrap().1, "pregen.start");
-        // Vanilla's commands are the same with or without it.
-        assert_eq!(
-            d.nodes[0].children.len(),
-            vanilla_tree.nodes[0].children.len() + 1
-        );
-    }
-}
 /// `run` on a dedicated server's tree.
 fn run_dedicated(input: &str) -> CmdResult<(String, Vec<String>)> {
     let reg = reg();
-    let parse = vanilla::game_tree(true, false, true).parse(input, &reg);
+    let parse = vanilla::game_tree(true, true).parse(input, &reg);
     let (ctx, id) = parse.executable()?;
     Ok((
         id.to_owned(),
@@ -1308,7 +1291,7 @@ fn profile_commands_parse_like_vanilla() {
         permission: 2,
         ..reg()
     };
-    let d = vanilla::game_tree(false, false, true);
+    let d = vanilla::game_tree(false, true);
     for line in ["op Steve", "ban Steve", "whitelist on"] {
         let e = d.parse(line, &reg).executable().unwrap_err();
         assert_eq!(e.message.plain(), "command.unknown.command", "{line}");
@@ -1328,7 +1311,7 @@ fn the_dedicated_commands_complete_from_the_servers_lists() {
         whitelisted: vec!["Alex".into(), "Old".into()],
         ..reg()
     };
-    let d = vanilla::game_tree(false, false, true);
+    let d = vanilla::game_tree(false, true);
     let suggest = |input: &str| -> Vec<String> {
         let parse = d.parse(input, &reg);
         d.suggestions(&parse, input.len(), &reg)
@@ -1372,24 +1355,22 @@ fn only_a_dedicated_server_has_the_dedicated_commands() {
         "whitelist",
     ];
     for dev in [false, true] {
-        for sunrise in [false, true] {
-            let integrated = vanilla::game_tree(dev, sunrise, false);
-            let server = vanilla::game_tree(dev, sunrise, true);
-            for name in dedicated {
-                assert!(integrated.find(name).is_none(), "{name}");
-                assert!(server.find(name).is_some(), "{name}");
-            }
-            // includeIntegrated: /publish and /unpublish are the integrated
-            // server's alone.
-            for name in ["publish", "unpublish"] {
-                assert!(integrated.find(name).is_some(), "{name}");
-                assert!(server.find(name).is_none(), "{name}");
-            }
-            assert_eq!(
-                server.nodes[0].children.len(),
-                integrated.nodes[0].children.len() + dedicated.len() - 2
-            );
+        let integrated = vanilla::game_tree(dev, false);
+        let server = vanilla::game_tree(dev, true);
+        for name in dedicated {
+            assert!(integrated.find(name).is_none(), "{name}");
+            assert!(server.find(name).is_some(), "{name}");
         }
+        // includeIntegrated: /publish and /unpublish are the integrated
+        // server's alone.
+        for name in ["publish", "unpublish"] {
+            assert!(integrated.find(name).is_some(), "{name}");
+            assert!(server.find(name).is_none(), "{name}");
+        }
+        assert_eq!(
+            server.nodes[0].children.len(),
+            integrated.nodes[0].children.len() + dedicated.len() - 2
+        );
     }
     assert!(vanilla::game_dispatcher().find("ban").is_none());
     assert!(vanilla::release_dispatcher().find("ban").is_none());
@@ -1398,12 +1379,8 @@ fn only_a_dedicated_server_has_the_dedicated_commands() {
 fn a_dedicated_servers_admins_send_players_to_another_server() {
     // TransferCommand.register: LEVEL_ADMINS, `<hostname> [<port> [<players>]]`
     // with IntegerArgumentType.integer(1, 65535) for the port.
-    let server = vanilla::game_tree(false, false, true);
-    assert!(
-        vanilla::game_tree(false, false, false)
-            .find("transfer")
-            .is_none()
-    );
+    let server = vanilla::game_tree(false, true);
+    assert!(vanilla::game_tree(false, false).find("transfer").is_none());
     let at = |level: u8| Registries {
         permission: level,
         ..reg()
@@ -1466,37 +1443,35 @@ fn a_dedicated_server_keeps_seed_and_version_for_game_masters() {
     // LEVEL_GAMEMASTERS instead of LEVEL_ALL. A dedicated server's player
     // without op gets neither (a seed cracker's input on an SMP).
     for dev in [false, true] {
-        for sunrise in [false, true] {
-            let integrated = vanilla::game_tree(dev, sunrise, false);
-            let server = vanilla::game_tree(dev, sunrise, true);
-            let open = root_commands(integrated, 0);
-            assert!(open.contains(&"seed".to_owned()), "{open:?}");
-            assert!(open.contains(&"version".to_owned()), "{open:?}");
-            assert_eq!(
-                root_commands(server, 0),
-                [
-                    "help", "list", "me", "msg", "random", "teammsg", "tell", "tm", "trigger", "w"
-                ]
-            );
-            let gm = root_commands(server, 2);
-            assert!(gm.contains(&"seed".to_owned()), "{gm:?}");
-            assert!(gm.contains(&"version".to_owned()), "{gm:?}");
-            for line in ["seed", "version"] {
-                let player = Registries {
-                    permission: 0,
-                    ..reg()
-                };
-                // Brigadier: a node the source can't use is no node at all.
-                let e = server.parse(line, &player).executable().unwrap_err();
-                assert_eq!(e.message.plain(), "command.unknown.command", "{line}");
-                assert_eq!(e.input.as_deref(), Some(line), "{line}");
-                assert!(integrated.parse(line, &player).executable().is_ok());
-                let op = Registries {
-                    permission: 2,
-                    ..reg()
-                };
-                assert_eq!(server.parse(line, &op).executable().unwrap().1, line);
-            }
+        let integrated = vanilla::game_tree(dev, false);
+        let server = vanilla::game_tree(dev, true);
+        let open = root_commands(integrated, 0);
+        assert!(open.contains(&"seed".to_owned()), "{open:?}");
+        assert!(open.contains(&"version".to_owned()), "{open:?}");
+        assert_eq!(
+            root_commands(server, 0),
+            [
+                "help", "list", "me", "msg", "random", "teammsg", "tell", "tm", "trigger", "w"
+            ]
+        );
+        let gm = root_commands(server, 2);
+        assert!(gm.contains(&"seed".to_owned()), "{gm:?}");
+        assert!(gm.contains(&"version".to_owned()), "{gm:?}");
+        for line in ["seed", "version"] {
+            let player = Registries {
+                permission: 0,
+                ..reg()
+            };
+            // Brigadier: a node the source can't use is no node at all.
+            let e = server.parse(line, &player).executable().unwrap_err();
+            assert_eq!(e.message.plain(), "command.unknown.command", "{line}");
+            assert_eq!(e.input.as_deref(), Some(line), "{line}");
+            assert!(integrated.parse(line, &player).executable().is_ok());
+            let op = Registries {
+                permission: 2,
+                ..reg()
+            };
+            assert_eq!(server.parse(line, &op).executable().unwrap().1, line);
         }
     }
 }
@@ -1505,8 +1480,8 @@ fn a_dedicated_servers_admins_set_the_idle_timeout() {
     // SetPlayerIdleTimeoutCommand.register: LEVEL_ADMINS, and
     // IntegerArgumentType.integer(0) — zero turns the timeout off, and a
     // negative count of minutes is out of range.
-    let server = vanilla::game_tree(false, false, true);
-    let integrated = vanilla::game_tree(false, false, false);
+    let server = vanilla::game_tree(false, true);
+    let integrated = vanilla::game_tree(false, false);
     assert!(integrated.find("setidletimeout").is_none());
     let at = |level: u8| Registries {
         permission: level,
@@ -1571,7 +1546,7 @@ fn time_argument_rounds_like_math_round_float() {
 fn a_dedicated_servers_owners_can_stop_and_save_it() {
     // StopCommand, SaveAllCommand, SaveOffCommand and SaveOnCommand:
     // Commands.hasPermission(LEVEL_OWNERS), an admin (3) gets none of them.
-    let server = vanilla::game_tree(false, false, true);
+    let server = vanilla::game_tree(false, true);
     let at = |permission| Registries {
         permission,
         ..reg()

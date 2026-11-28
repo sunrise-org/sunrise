@@ -181,7 +181,7 @@ pub enum BaseTree<'a> {
     /// NeoForge's `RegisterCommandsEvent` registers into vanilla's `CommandDispatcher`, whose
     /// `register` adds the literal with Brigadier's `CommandNode.addChild`: vanilla's usages
     /// stay, the mod's children are added beside them, and vanilla's nodes keep their
-    /// permissions. Sunrise's own tools (`/modprofile`, `/pregen`) are not merged into.
+    /// permissions. Sunrise's own tools (`/modprofile`) are not merged into.
     Merged(&'a Dispatcher),
 }
 

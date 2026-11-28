@@ -57,7 +57,6 @@ impl crate::game::ServerGame<'_> {
                 let outcome = self.apply_world_options_server(&before, &wanted);
                 let _ = done.send(outcome);
             }
-            OwnerRequest::SetPregen(enabled) => self.set_pregen_commands(enabled),
             OwnerRequest::ReloadMods(reload) => self.apply_mods_reload(*reload),
             OwnerRequest::StartServerCapture(target, live, reply) => {
                 let started = self.start_server_capture(target, live);
@@ -204,21 +203,6 @@ impl crate::game::ServerGame<'_> {
                 }
                 let _ = reply.send(out);
             }
-        }
-    }
-
-    /// The command tree shows the pregen commands only while they are on.
-    fn set_pregen_commands(&mut self, enabled: bool) {
-        use sunrise_command::vanilla;
-        if self.common.ui.dispatcher.0.find("pregen").is_some() != enabled {
-            vanilla::set_sunrise_commands(enabled);
-            self.common.ui.dispatcher =
-                super::chat_common::SessionDispatcher(Arc::new(vanilla::session_dispatcher(
-                    &self.common.level.rule_registry,
-                    &self.common.level.enabled_features,
-                )));
-            self.restore_native_commands();
-            self.send_native_command_report(true);
         }
     }
 

@@ -157,14 +157,6 @@ impl CommandTree {
             mut paths,
         } = CommandGraph::default();
         let suggestions: HashMap<&str, &'static str> = SUGGESTIONS.iter().copied().collect();
-        let sunrise = if crate::command::vanilla::game_dispatcher()
-            .find("pregen")
-            .is_some()
-        {
-            crate::pregen::command_tree()
-        } else {
-            Value::Null
-        };
         let mut root = self.root.clone();
         if let Some(gamerule) = root.get_mut("children").and_then(|c| c.get_mut("gamerule")) {
             let mut rules = serde_json::Map::new();
@@ -197,18 +189,16 @@ impl CommandTree {
             children.retain(|name, _| selected(name, dedicated));
         }
         add_mod_commands(&mut root, extra);
-        for root in [&root, &sunrise] {
-            fill(
-                root,
-                0,
-                &mut Vec::new(),
-                level,
-                dedicated,
-                &suggestions,
-                &mut nodes,
-                &mut paths,
-            );
-        }
+        fill(
+            &root,
+            0,
+            &mut Vec::new(),
+            level,
+            dedicated,
+            &suggestions,
+            &mut nodes,
+            &mut paths,
+        );
         CommandGraph { nodes, paths }
     }
 }
@@ -584,38 +574,6 @@ mod tests {
                     node("kept_child", vec![], None),
                 ],
             },
-        );
-    }
-
-    #[test]
-    fn pregen_completion_keeps_permissions_and_radius_bounds() {
-        let tree = CommandTree {
-            root: crate::pregen::command_tree(),
-        };
-        let builtin = Builtin::default();
-        assert_eq!(tree.packet(0, false, &builtin).nodes.len(), 1);
-        let packet = tree.packet(2, false, &builtin);
-        let root = packet.nodes.iter().find(|n| n.name == "pregen").unwrap();
-        assert!(root.restricted && !root.executable);
-        let radius = packet.nodes.iter().find(|n| n.name == "radius").unwrap();
-        assert!(radius.executable);
-        assert_eq!(
-            radius.parser.as_ref().unwrap().1,
-            vec![3, 0, 0, 0, 0, 1, 201, 195, 128]
-        );
-        let shapes: Vec<_> = radius
-            .children
-            .iter()
-            .map(|&i| packet.nodes[i as usize].name.as_str())
-            .collect();
-        assert_eq!(shapes, ["circle", "square"]);
-        assert_eq!(
-            packet
-                .nodes
-                .iter()
-                .filter(|n| n.name == "center" && n.executable)
-                .count(),
-            2
         );
     }
 

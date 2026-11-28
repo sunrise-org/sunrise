@@ -183,7 +183,6 @@ pub mod pick_item;
 pub mod portal_sections;
 pub mod pose;
 pub mod powder_snow;
-pub mod pregen;
 #[cfg(test)]
 #[path = "../../sunrise-core/src/prepared_test_root.rs"]
 pub(crate) mod prepared_test_root;

@@ -157,7 +157,6 @@ pub use sunrise_sim::pick_item;
 pub mod player_sync;
 pub use sunrise_sim::portal_sections;
 pub use sunrise_sim::pose;
-pub use sunrise_sim::pregen;
 pub use sunrise_sim::projectiles;
 pub use sunrise_sim::raid;
 pub use sunrise_sim::random_tick_sections;

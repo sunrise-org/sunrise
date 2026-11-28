@@ -134,8 +134,6 @@ pub struct CommandExtras {
     /// `run_command`'s check after it earns for the next tick, as vanilla
     /// does for a command that calls no `broadcastChanges` (`/loot give`).
     pub broadcast_announced: usize,
-    /// The running `/pregen` task.
-    pub(in crate::game) pregen: Option<super::pregen::PregenTask>,
 }
 
 pub(in crate::game) fn num(n: impl std::fmt::Display) -> Text {

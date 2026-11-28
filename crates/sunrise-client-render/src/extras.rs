@@ -46,8 +46,6 @@ impl Corner {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Extras {
-    /// Make /pregen available in single-player and hosted LAN worlds.
-    pub pregen: bool,
     /// Held, dropped and burning light sources light their surroundings (`dynamic_light`).
     pub dynamic_lights: bool,
     /// Positional sounds leave a few static sound channels free for UI sounds
@@ -108,7 +106,6 @@ pub struct Extras {
 impl Default for Extras {
     fn default() -> Self {
         Self {
-            pregen: false,
             dynamic_lights: false,
             ui_sound_reserve: false,
             own_name_tag: false,
@@ -158,7 +155,6 @@ impl Extras {
                 _ => d,
             };
             match key.trim() {
-                "pregen" => e.pregen = flag(e.pregen),
                 "dynamicLights" => e.dynamic_lights = flag(e.dynamic_lights),
                 "uiSoundReserve" => e.ui_sound_reserve = flag(e.ui_sound_reserve),
                 "ownNameTag" => e.own_name_tag = flag(e.own_name_tag),
@@ -219,7 +215,6 @@ impl Extras {
         let mut push = |key: &str, value: &dyn std::fmt::Display| {
             text.push_str(&format!("{key}:{value}\n"));
         };
-        push("pregen", &bool_text(self.pregen));
         push("dynamicLights", &bool_text(self.dynamic_lights));
         push("uiSoundReserve", &bool_text(self.ui_sound_reserve));
         push("ownNameTag", &bool_text(self.own_name_tag));
@@ -359,7 +354,6 @@ pub enum Item {
     /// On the AI Agent page, next to Agent Control: the F3 recording shortcuts.
     ReproKeys,
     WheelCyclesSettings,
-    Pregen,
     /// Chat options.
     Chat(crate::chat_options::Opt),
 }
@@ -388,8 +382,6 @@ pub fn rows() -> Vec<Result<Item, &'static str>> {
             .map(|opt| Ok(Chat(opt))),
     );
     rows.extend([
-        Err("sunrise.extras.header.world"),
-        Ok(Pregen),
         Err("sunrise.extras.header.multiplayer"),
         Err("sunrise.extras.header.sound"),
         Ok(UiSoundReserve),
@@ -419,7 +411,6 @@ impl Item {
             Item::ChatAnimation => "sunrise.extras.chat_animation",
             Item::ChatIndicator => "sunrise.extras.chat_indicator",
             Item::WheelCyclesSettings => "sunrise.extras.wheel_cycles_settings",
-            Item::Pregen => "sunrise.extras.pregen",
             Item::Chat(o) => o.caption_key(),
         }
     }
@@ -442,7 +433,6 @@ impl Item {
             Item::ChatAnimation => "sunrise.extras.chat_animation.tooltip",
             Item::ChatIndicator => "sunrise.extras.chat_indicator.tooltip",
             Item::WheelCyclesSettings => "sunrise.extras.wheel_cycles_list_settings.tooltip",
-            Item::Pregen => "sunrise.extras.pregen.tooltip",
             Item::Chat(o) => o.description_key(),
         }
     }
@@ -474,7 +464,6 @@ impl Item {
             Item::AgentControl => "Agent Control",
             Item::ReproKeys => "Recording shortcuts",
             Item::WheelCyclesSettings => "Scroll wheel changes settings",
-            Item::Pregen => "Chunk pregeneration",
             Item::Chat(o) => o.caption(),
         }
     }
@@ -488,7 +477,7 @@ impl Item {
             Chat(_) => return None,
             DynamicLights | OwnNameTag | HideBlockParticles | MouseTweaks | Sort
             | ChatAnimation | ChatIndicator | NoAi | AgentControl | ReproKeys
-            | WheelCyclesSettings | MusicPage | Pregen | ShaderPackKey => {
+            | WheelCyclesSettings | MusicPage | ShaderPackKey => {
                 return None;
             }
         })
@@ -496,9 +485,6 @@ impl Item {
     /// The English description: the fallback of [`Item::description_text`].
     pub fn description(self) -> &'static str {
         match self {
-            Item::Pregen => {
-                "Enables /pregen in your single-player and LAN worlds. With cheats enabled, use /pregen start to generate an area before exploring it. Does not enable the command on servers you join."
-            }
             Item::DynamicLights => {
                 "Torches and other light sources held, dropped or on fire light the blocks around them."
             }
@@ -581,7 +567,6 @@ impl Item {
             Item::AgentControl => e.agent_control,
             Item::ReproKeys => e.repro_keys,
             Item::WheelCyclesSettings => e.wheel_cycles_settings,
-            Item::Pregen => e.pregen,
             Item::Chat(o) => o.switch(&e.chat),
             _ => return None,
         })
@@ -614,7 +599,6 @@ impl Item {
             Item::AgentControl => e.agent_control = !e.agent_control,
             Item::ReproKeys => e.repro_keys = !e.repro_keys,
             Item::WheelCyclesSettings => e.wheel_cycles_settings = !e.wheel_cycles_settings,
-            Item::Pregen => e.pregen = !e.pregen,
             Item::Chat(o) => o.cycle(&mut e.chat),
             Item::SortKey | Item::ShaderPackKey => {}
         }
@@ -636,7 +620,6 @@ mod tests {
 
     fn all_set() -> Extras {
         Extras {
-            pregen: true,
             music_off: vec!["a".into(), "b".into()],
             own_name_tag: true,
             ..Extras::default()
@@ -770,7 +753,7 @@ mod tests {
         let d = Extras::default();
         assert!(!d.dynamic_lights);
         assert!(!d.mouse_tweaks && !d.sort && !d.own_name_tag && !d.ui_sound_reserve);
-        assert!(!d.hide_block_particles && !d.pregen);
+        assert!(!d.hide_block_particles);
         assert!(!d.music_page && d.music_off.is_empty());
         assert!(!d.wheel_cycles_settings);
         assert_eq!(Extras::parse(""), d);
@@ -779,8 +762,6 @@ mod tests {
         Item::DynamicLights.cycle(&mut e);
         assert_eq!(Item::DynamicLights.switch(&e), Some(true));
         assert_eq!(Extras::parse(&e.serialize()), e);
-        Item::Pregen.cycle(&mut e);
-        assert_eq!(Item::Pregen.switch(&e), Some(true));
         Item::OwnNameTag.cycle(&mut e);
         assert_eq!(Item::OwnNameTag.switch(&e), Some(true));
         assert_eq!(Item::HideBlockParticles.switch(&e), Some(false));

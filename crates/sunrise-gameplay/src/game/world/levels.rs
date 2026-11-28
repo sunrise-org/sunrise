@@ -1962,8 +1962,7 @@ impl crate::game::ServerGame<'_> {
         }
         *next += self.common.clock.tick_duration();
         if *next > now {
-            // The chunks loading (the players', force-loaded ones, a
-            // `/pregen` task) keep the workers fed until the next tick.
+            // `MinecraftServer.waitUntilNextTick`: keep chunk workers fed while waiting for the next tick.
             idle = self.pump_chunks(*next, paused);
             // Integrated servers also service window `OwnerRequest`s while idle
             // between ticks (`MinecraftServer.waitUntilNextTick`), so synchronous
@@ -2020,9 +2019,39 @@ impl crate::game::ServerGame<'_> {
         (None, idle)
     }
 
+    /// `MinecraftServer.waitUntilNextTick`: run pending chunk tasks while waiting for the next
+    /// tick, returning time spent waiting for workers rather than running tasks.
+    pub(in crate::game::server_side) fn pump_chunks(
+        &mut self,
+        until: Instant,
+        paused: bool,
+    ) -> Duration {
+        let players = !paused && self.server.spawn_wait.is_empty();
+        let viewed = self.viewed_level(self.common.dim).is_some();
+        let mut idle = Duration::ZERO;
+        while (players
+            || viewed
+            || !self.server.streaming.forced.is_empty()
+            || self.has_async_chunk_requests(self.common.dim))
+            && self.server.streaming.busy()
+        {
+            let now = Instant::now();
+            if now >= until {
+                break;
+            }
+            idle += self
+                .server
+                .streaming
+                .wait((until - now).min(Duration::from_millis(5)));
+            self.server_update_world();
+            self.run_tasks();
+        }
+        idle
+    }
+
     /// The levels this server tick runs, in `MinecraftServer.levels` order
     /// (the Overworld, the Nether, the End): every level with a player in
-    /// it, forced chunks or a `/pregen` task, or the Overworld while idle.
+    /// it or forced chunks, or the Overworld while idle.
     fn select_tick_levels(&self, dims: &mut Vec<Dim>) {
         dims.clear();
         let order = self.level_creation_order();
@@ -2061,7 +2090,6 @@ impl crate::game::ServerGame<'_> {
             || self.server.mod_container_viewers.keys().any(|(k, _)| *k == dim.id())
             || self.player_bed_levels().any(|b| b == dim)
             || self.server.game_tests.0.has_tests_in(dim)
-            || self.pregen_level() == Some(dim)
             // An arrival or its portal ticket keeps the destination level active.
             || self.has_portal_arrivals(dim)
             || self.server.server_trips.iter().any(|trip| trip.spawn_destination_areas(dim).next().is_some())
