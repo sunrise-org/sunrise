@@ -1,8 +1,8 @@
-#![cfg(test)]
+#![cfg(any(test, feature = "parity-fixtures"))]
 use sunrise_core::geometry::Vec3;
 use sunrise_items::items::ItemStack;
 use sunrise_world::teleport_consume::TeleportConsume;
-#[cfg(test)]
+#[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) mod teleport_hook_tests {
     use sunrise_core::random::RandomSource;
     use sunrise_gameplay::game::server_side::consume::teleport_hook_tests::ConsumptionProbe;
@@ -12,7 +12,7 @@ pub(crate) mod teleport_hook_tests {
 
     use super::*;
 
-    use crate::game::native_entity_refs::tests::with_game;
+    use crate::game::server_side::native_entity_refs::tests::with_game;
 
     use mod_api::ModEntry;
 
@@ -37,7 +37,7 @@ pub(crate) mod teleport_hook_tests {
             Box::new(ConsumptionProbe(Arc::clone(&heard), Arc::clone(&moved))),
         )]
         .into();
-        mod_platform::testing::with_mods(mods, || {
+        mod_api::testing::engine_platform::with_mods(mods, || {
             with_game(|game| {
                 let at = Vec3::new(0.0, 65.0, 0.0);
                 game.player = Some(PlayerMotion::new(game.motion, at));
@@ -121,7 +121,7 @@ pub(crate) mod teleport_hook_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) mod fox_consumption_hook_tests {
     use super::*;
     use mod_api::{Flow, Hand, Hooks, ItemConsumptionTeleportEvent, ModEntry, ServerHost};
@@ -263,7 +263,7 @@ pub(crate) mod fox_consumption_hook_tests {
             }),
         )]
         .into();
-        mod_platform::testing::with_mods(mods, || {
+        mod_api::testing::engine_platform::with_mods(mods, || {
             with_game(|game| {
                 game.world
                     .chunks
@@ -386,7 +386,7 @@ pub(crate) mod fox_consumption_hook_tests {
             }),
         )]
         .into();
-        mod_platform::testing::with_mods(mods, || {
+        mod_api::testing::engine_platform::with_mods(mods, || {
             with_game(|game| {
                 // Legacy summon checks the actual server owner as well as
                 // the opened native lifecycle, like the production server does.

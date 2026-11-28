@@ -13,7 +13,6 @@ use sunrise_core::{
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::lan_common::LanSettings;
 use sunrise_level::chunk::Chunk;
-#[cfg(test)]
 use sunrise_protocol::packets::play;
 use sunrise_protocol::packets::play::Clientbound as C;
 use sunrise_protocol::{
@@ -499,7 +498,7 @@ fn spectate(
             Box::new(DimRecorder(heard.clone())),
         )]
         .into();
-        mod_platform::testing::with_mods(mods, || {
+        mod_api::testing::engine_platform::with_mods(mods, || {
             packet_tick(game, VIEWER, [shoot(10), shoot(target)]);
         });
         if name == "mixed_return" {

@@ -20,7 +20,7 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
         Box::new(PlayerPearlProbe(Arc::clone(&mode))),
     )]
     .into();
-    mod_platform::testing::with_mods(mods, || {
+    mod_api::testing::engine_platform::with_mods(mods, || {
         with_game(|game| {
             let from = Vec3::new(0.0, 65.0, 0.0);
             game.player = Some(PlayerMotion::new(game.motion, from));

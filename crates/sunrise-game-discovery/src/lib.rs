@@ -4,6 +4,7 @@
 use std::{fs, path::Path};
 
 pub mod exports;
+pub mod parity_fixtures;
 pub mod references;
 
 /// Whether any build (test or production) can satisfy all `conditions`; `test`, feature, and

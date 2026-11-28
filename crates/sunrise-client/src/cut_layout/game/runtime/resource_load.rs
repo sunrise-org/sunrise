@@ -1,4 +1,4 @@
-#![cfg(test)]
+#![cfg(any(test, feature = "parity-fixtures"))]
 use crate::settings::Settings;
 use std::sync::Arc;
 use std::time::Instant;
@@ -8,13 +8,13 @@ use sunrise_client_gameplay::game::packs;
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::mods;
 use sunrise_gameplay_common::game::resource_load::Progress;
-#[cfg(test)]
+#[cfg(any(test, feature = "parity-fixtures"))]
 #[path = "resource_load/test_cache.rs"]
 pub(crate) mod test_cache;
 
 /// Fixture helper for tests without a launch mod state.
 #[allow(clippy::too_many_arguments)]
-#[cfg(test)]
+#[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) fn load_resources(
     roots: impl Into<packs::PackRoots>,
     additional_data: Vec<Arc<sunrise_level::datapack::DataPack>>,
@@ -27,7 +27,6 @@ pub(crate) fn load_resources(
     progress: &Progress,
     publish: &mut dyn FnMut(UiPublishArg, &std::path::Path),
 ) -> Result<Loaded> {
-    mod_platform::__private::test_platform::install();
     test_cache::load(
         test_cache::LoadArgs {
             roots: roots.into(),
@@ -79,7 +78,7 @@ pub(crate) fn load_resources_skip_lang(
 
 /// Private, uncached [`load_resources`] for tests that mutate `Resources` or test distinct loads.
 #[allow(clippy::too_many_arguments)]
-#[cfg(test)]
+#[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) fn load_resources_uncached(
     roots: impl Into<packs::PackRoots>,
     additional_data: Vec<Arc<sunrise_level::datapack::DataPack>>,
@@ -92,7 +91,6 @@ pub(crate) fn load_resources_uncached(
     progress: &Progress,
     publish: &mut dyn FnMut(UiPublishArg, &std::path::Path),
 ) -> Result<Loaded> {
-    mod_platform::__private::test_platform::install();
     test_cache::load_uncached(
         test_cache::LoadArgs {
             roots: roots.into(),

@@ -29,7 +29,6 @@ pub(crate) fn load_resources(
 ) -> Result<Loaded> {
     let role = role.into();
     assert!(launch_world.is_none() && !menu && !role.execution.is_client());
-    mod_platform::__private::test_platform::install();
     let (resources, pack) = load_server_resources_cached(
         root,
         additional_data,
@@ -58,7 +57,6 @@ pub(crate) fn load_resources_uncached(
 ) -> Result<Loaded> {
     let role = role.into();
     assert!(launch_world.is_none() && !menu && !role.execution.is_client());
-    mod_platform::__private::test_platform::install();
     let (resources, pack) = load_server_resources_uncached(
         root,
         additional_data,
@@ -73,6 +71,7 @@ pub(crate) fn load_resources_uncached(
     Ok(Loaded { resources, pack })
 }
 
+#[cfg(test)]
 pub(crate) fn load_resources_skip_lang(
     root: ResourceRoot,
     additional_data: Vec<Arc<DataPack>>,

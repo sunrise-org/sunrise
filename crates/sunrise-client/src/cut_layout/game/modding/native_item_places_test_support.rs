@@ -1,7 +1,5 @@
 //! Game fixtures exposed only to external tests through the `test-support` feature.
 
-#[cfg(test)]
-use mod_platform;
 use tempfile;
 
 use sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood;
@@ -58,11 +56,11 @@ pub fn with_scoped_fixture_globals<T>(test: impl FnOnce() -> T) -> T {
     test()
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "parity-fixtures"))]
 fn prepare_game_boot_with_test_platform(root: &std::path::Path) {
     sunrise_gameplay_common::game::test_fixtures::prepare_game_boot(
         root,
-        mod_platform::__private::part_tests::register_game_keys,
+        mod_api::testing::engine_platform::register_game_keys,
     );
 }
 
@@ -93,7 +91,7 @@ pub fn with_resident_game_with_registration(
     });
 }
 
-#[cfg(all(test, feature = "client"))]
+#[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     with_game_with_registration(prepare_game_boot_with_test_platform, test);
 }
@@ -115,7 +113,7 @@ pub(crate) fn with_game_at(
     );
 }
 
-#[cfg(all(test, feature = "client"))]
+#[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) fn with_client_game(
     test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>),
 ) {
@@ -148,7 +146,7 @@ pub(crate) fn with_game_role(
     with_game_role_and_facts(root, role, None, test);
 }
 
-#[cfg(all(test, feature = "client"))]
+#[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) fn with_game_role_client(
     root: std::path::PathBuf,
     role: sunrise_gameplay_common::game::execution_role::ExecutionRole,
@@ -177,7 +175,7 @@ pub(crate) fn with_game_role_and_facts(
     );
 }
 
-#[cfg(all(test, feature = "client"))]
+#[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) fn with_game_role_and_facts_client(
     root: std::path::PathBuf,
     role: sunrise_gameplay_common::game::execution_role::ExecutionRole,
@@ -251,7 +249,7 @@ fn with_game_role_and_facts_with(
     test(&mut game);
 }
 
-#[cfg(all(test, feature = "client"))]
+#[cfg(any(test, feature = "parity-fixtures"))]
 fn with_game_role_and_facts_with_client(
     root: std::path::PathBuf,
     role: sunrise_gameplay_common::game::execution_role::ExecutionRole,
@@ -270,10 +268,7 @@ fn with_game_role_and_facts_with_client(
 
     let _globals = ScopedFixtureGlobals::new();
     assert_eq!(role, ExecutionRole::Client);
-    sunrise_gameplay_common::game::test_fixtures::prepare_game_boot(
-        &root,
-        mod_platform::__private::part_tests::register_game_keys,
-    );
+    prepare_game_boot_with_test_platform(&root);
     let saves = tempfile::tempdir().unwrap();
     let settings = Settings::default();
     let mut loaded = if cached {

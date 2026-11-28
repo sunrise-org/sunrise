@@ -210,7 +210,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
         }),
     )]
     .into();
-    mod_platform::testing::with_mods(mods, || {
+    mod_api::testing::engine_platform::with_mods(mods, || {
         if matches!(effect_edit, Some(EffectEdit::ReplaceRegistered)) {
             assert!(brewing::register_mod_effects([brewing::ModEffect::new(
                 FINAL_HURT,

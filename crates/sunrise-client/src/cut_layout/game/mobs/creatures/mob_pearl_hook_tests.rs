@@ -87,7 +87,6 @@ fn player_pearl_keeps_acting_context_cancellation_and_mutable_damage() {
     run_player_pearl_keeps_acting_context_cancellation_and_mutable_damage();
 }
 
-#[allow(unused_imports)]
 pub(crate) use crate::game::server_side::creatures_server::mob_pearl_hook_tests::run_player_pearl_keeps_acting_context_cancellation_and_mutable_damage;
 
 #[test]
@@ -110,7 +109,7 @@ pub(crate) fn run_mob_pearls_use_the_hook_and_recheck_listener_writes_without_pl
         }),
     )]
     .into();
-    mod_platform::testing::with_mods(mods, || {
+    mod_api::testing::engine_platform::with_mods(mods, || {
         with_resident_game(|game| {
             game.options.dedicated = Some(Vec::new());
             for action in 0..4 {

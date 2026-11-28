@@ -307,7 +307,7 @@ pub(crate) fn run_portal_arrival_effects_join_removals_cannot_consume_live_stack
                     calls: calls.clone(),
                 }),
             )];
-            mod_platform::testing::with_mods(mods.into(), || {
+            mod_api::testing::engine_platform::with_mods(mods.into(), || {
                 with_game(|game| {
                     prepare(game);
                     game.spawn_item_own(ItemStack::new("minecraft:stick", 3), [8.5, 70.0, 8.5], 0);
@@ -421,7 +421,7 @@ pub(crate) fn run_portal_arrival_effects_nested_spawns_do_not_hide_the_real_arri
                 constructing: portal,
             }),
         )];
-        mod_platform::testing::with_mods(mods.into(), || {
+        mod_api::testing::engine_platform::with_mods(mods.into(), || {
             with_game(|game| {
                 prepare(game);
                 game.spawn_item_own(ItemStack::new("minecraft:stick", 3), [8.5, 70.0, 8.5], 0);
