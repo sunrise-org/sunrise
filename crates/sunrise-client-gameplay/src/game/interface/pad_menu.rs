@@ -2590,7 +2590,6 @@ impl crate::game::ClientGame<'_> {
             || self.recipe_search_focused()
             || self.mod_browser_typing()
             || self.station_typing()
-            || self.client.screen == Screen::CommandBlock
             || self.client.screen == Screen::Win
             || (self.client.screen == Screen::Options
                 && (self.options_waiting_for_key()
@@ -2626,6 +2625,19 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         let nav = key_focus::nav_of(key, self.has_shift_down())?;
+        if self.client.screen == Screen::CommandBlock
+            && self.client.title.0.is_none()
+            && command_block_blocks_key_focus(
+                self.client
+                    .command_block_screen
+                    .0
+                    .as_ref()
+                    .is_some_and(|s| s.command.suggestions_visible()),
+                key,
+            )
+        {
+            return None;
+        }
         if !self.key_focus_screen()
             || (self.key_focus_blocked() && !self.client.screen_state.0.widgets.has_focus())
         {
@@ -3380,6 +3392,15 @@ fn pad_stick_has_control(focus_mode: bool, has_focus: bool, has_pos: bool) -> bo
     if focus_mode { has_focus } else { has_pos }
 }
 
+/// `AbstractCommandBlockEditScreen.keyPressed` runs `commandSuggestions.keyPressed(event)`
+/// before `super.keyPressed(event)`: `Tab` always opens or cycles suggestions, and `ArrowUp` /
+/// `ArrowDown` cycle them while the suggestion list is open. Other focus-navigation keys fall
+/// through to `super.keyPressed(event)` instead of being blocked outright.
+fn command_block_blocks_key_focus(suggestions_visible: bool, key: KeyCode) -> bool {
+    matches!(key, KeyCode::Tab)
+        || (suggestions_visible && matches!(key, KeyCode::ArrowUp | KeyCode::ArrowDown))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3494,6 +3515,17 @@ mod tests {
         assert_eq!(armed_click(focus, moved), None);
         assert_eq!(armed_click(focus, None), None);
         assert_eq!(armed_click(None, focus), None);
+    }
+
+    #[test]
+    fn command_block_keeps_tab_and_open_suggestions_arrows_while_allowing_focus_navigation() {
+        assert!(command_block_blocks_key_focus(false, KeyCode::Tab));
+        assert!(command_block_blocks_key_focus(true, KeyCode::Tab));
+        assert!(command_block_blocks_key_focus(true, KeyCode::ArrowUp));
+        assert!(command_block_blocks_key_focus(true, KeyCode::ArrowDown));
+        assert!(!command_block_blocks_key_focus(false, KeyCode::ArrowUp));
+        assert!(!command_block_blocks_key_focus(false, KeyCode::ArrowDown));
+        assert!(!command_block_blocks_key_focus(false, KeyCode::Enter));
     }
 
     #[test]
