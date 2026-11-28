@@ -10,7 +10,9 @@ use crate::{
     game::{ClientGame, host::draw::GameDrawContext},
     input_trace::InputOrigin,
 };
-use mod_api::{__private::game::CallbackOwner, DrawContext, client::widgets::ContextMenuEntry};
+use mod_api::{
+    __private::game::CallbackOwner, DrawContext, PointerGrabMode, client::widgets::ContextMenuEntry,
+};
 use std::collections::HashSet;
 use sunrise_client::{gamepad::Button as PadButton, held::Source, hud::HudBatch};
 use sunrise_gameplay_common::game::api_values::TryIntoEngine;
@@ -828,12 +830,12 @@ impl ClientGame<'_> {
             return false;
         };
         let owner = CallbackOwner::for_mod(id);
-        if self.client.pointer_grab_request.get() == Some(false) {
+        let request = self.client.pointer_grab_request.get();
+        if request == Some(PointerGrabMode::Off) {
             self.apply_pointer_grab_request();
         }
-        let pointer_grabbed = self.client.pointer_grab_request.get() == Some(true)
-            || self.mod_screen_grabs_pointer()
-            || self.client.captured;
+        let pointer_grabbed =
+            request.is_some_and(|mode| mode != PointerGrabMode::Off) || self.client.captured;
         if entries.is_empty()
             || !owner.is_enabled()
             || self.observed_screen_view().is_none()

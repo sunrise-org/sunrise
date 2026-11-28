@@ -150,12 +150,24 @@ impl crate::game::ClientGame<'_> {
         );
         self.client.command_block_screen.0 = Some(screen);
         self.set_screen(Screen::CommandBlock);
-        self.capture(false);
     }
     pub(in crate::game::client_side) fn close_command_block(&mut self) {
-        self.client.command_block_screen.0 = None;
-        self.set_screen(Screen::Playing);
-        self.capture(true);
+        self.set_screen_with(Screen::Playing, |game| {
+            game.client.command_block_screen.0 = None
+        });
+    }
+    /// `AbstractCommandBlockEditScreen.tick`: close when the block or cart is gone.
+    pub(in crate::game::client_side) fn tick_command_block_screen(&mut self) {
+        if self.client.screen == Screen::CommandBlock
+            && self
+                .client
+                .command_block_screen
+                .0
+                .as_ref()
+                .is_some_and(|s| self.edit_base(s).is_none())
+        {
+            self.close_command_block();
+        }
     }
     pub(in crate::game::client_side) fn draw_command_block(&mut self, batch: &mut HudBatch) {
         let Some(s) = self.client.command_block_screen.0.as_ref() else {
@@ -163,13 +175,6 @@ impl crate::game::ClientGame<'_> {
             self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Foreground);
             return;
         };
-        // AbstractCommandBlockEditScreen.tick: the block (or the cart) is gone.
-        if self.edit_base(s).is_none() {
-            self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Background);
-            self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Foreground);
-            self.close_command_block();
-            return;
-        }
         // AbstractCommandBlockEditScreen: `GameNarrator.NO_TITLE`; its usage
         // is the suggestions' while they show (`getUsageNarration`).
         let usage = s.command.suggestions_usage();
@@ -554,6 +559,37 @@ impl crate::game::ClientGame<'_> {
 #[cfg(test)]
 pub(in crate::game) mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_missing_command_block_or_cart_closes_the_editor_on_tick_not_draw() {
+        use sunrise_gameplay_common::game::execution_role::ExecutionRole;
+        let root = crate::prepared_test_root::prepared_root(&[&["facts.json", "registries.json"]]);
+        super::super::native_entity_refs::tests::with_game_role_client(
+            root,
+            ExecutionRole::Client,
+            |game| {
+                game.client.title.0 = None;
+                game.common.pause = true;
+                for cart in [None, Some(7)] {
+                    game.open_edit_screen(
+                        (0, 0, 0),
+                        cart,
+                        CommandBlock::default(),
+                        Mode::Redstone,
+                        false,
+                    );
+                    let mut batch =
+                        HudBatch::new([1280, 720], game.client.settings.gui_scale_inputs());
+                    game.draw_command_block(&mut batch);
+                    assert_eq!(game.client.screen, Screen::CommandBlock);
+                    game.client_tick_steps(1, None).unwrap();
+                    assert_eq!(game.client.screen, Screen::Playing);
+                    assert!(game.client.command_block_screen.0.is_none());
+                }
+            },
+        );
+    }
 
     /// The edit screen's boxes are re-made at the build's size and its
     /// buttons laid out once per build: a GUI scale change moves them with no

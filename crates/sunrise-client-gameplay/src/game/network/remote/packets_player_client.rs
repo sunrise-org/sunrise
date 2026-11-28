@@ -427,7 +427,6 @@ impl crate::game::ClientGame<'_> {
                 self.set_screen(Screen::Dead);
                 self.client.chat_ui.death_time = 0;
                 self.client.chat_ui.death_confirm = None;
-                self.capture(false);
             } else {
                 self.respawn_player()?;
             }
@@ -695,7 +694,11 @@ impl crate::game::ClientGame<'_> {
             r.detached_camera = None;
         }
         self.clear_spectated_entity_post_effect();
-        self.capture(true);
+        // Even when Playing was already underneath, the remote loading screen
+        // now owns input until the level (and the new player body) is ready.
+        if (self.client.captured || self.client.agent_pointer) && self.remote_screen_up() {
+            self.capture(false);
+        }
         if let Some((old_id, uuid)) = old_player {
             self.native_client_player_clone(
                 old_id,
@@ -769,7 +772,6 @@ impl crate::game::ClientGame<'_> {
             self.set_screen(Screen::Dead);
             self.client.chat_ui.death_time = 0;
             self.client.chat_ui.death_confirm = None;
-            self.capture(false);
         }
     }
     /// `C::SetHeldSlot`: its arms of `apply_packet`, guard and order kept.

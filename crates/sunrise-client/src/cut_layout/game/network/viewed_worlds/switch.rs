@@ -22,6 +22,18 @@ mod tests {
         })
     }
 
+    fn position_player(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
+        game.handle_packet(C::PlayerPosition(play::PlayerPosition {
+            teleport: 1,
+            position: [8.5, 70.0, 8.5],
+            delta: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            relatives: 0,
+        }))
+        .unwrap();
+    }
+
     fn block(x: i32, y: i32, z: i32, state: sunrise_world::registry::BlockStateId) -> C {
         C::BlockUpdate(play::BlockUpdate {
             pos: [x, y, z],
@@ -204,6 +216,9 @@ mod tests {
     fn a_travel_into_a_viewed_level_swaps_the_worlds_with_no_loading_screen() {
         let mut resources = None;
         let mut game = client(&mut resources);
+        game.options.offscreen = true;
+        game.client.focused = true;
+        game.client.title.0 = None;
         game.handle_packet(column(0, 0)).unwrap();
         game.handle_packet(column(1, 0)).unwrap();
         game.handle_packet(open(1, NETHER)).unwrap();
@@ -215,7 +230,17 @@ mod tests {
         game.handle_packet(swap(1)).unwrap();
         let r = game.client.remote.as_ref().unwrap();
         assert_eq!(r.level, NETHER);
-        assert!(!loading(&game), "no loading screen");
+        assert!(
+            !loading(&game),
+            "no loading screen needs to finish on a later tick"
+        );
+        assert!(
+            !game.client.captured,
+            "still waiting for the new player body"
+        );
+        position_player(&mut game);
+        assert!(game.client.captured, "the viewed world is ready to play");
+        let r = game.client.remote.as_ref().unwrap();
         assert_eq!(own(&game), vec![(5, 5), (6, 5)]);
         assert!(game.client.streaming.is_lit(5, 5) && game.client.streaming.is_lit(6, 5));
         assert_eq!(game.world.block(83, 70, 85), AIR);
@@ -450,6 +475,9 @@ mod tests {
         let mut resources = None;
         for keep in [0, 1] {
             let mut game = client(&mut resources);
+            game.options.offscreen = true;
+            game.client.focused = true;
+            game.client.title.0 = None;
             game.handle_packet(column(0, 0)).unwrap();
             game.handle_packet(open(1, NETHER)).unwrap();
             game.handle_packet(run(1, &[column(5, 5)])).unwrap();
@@ -459,6 +487,18 @@ mod tests {
             assert_eq!(r.viewed.len(), 0, "keep {keep}");
             assert!(own(&game).is_empty(), "keep {keep}");
             assert!(loading(&game), "keep {keep}");
+            assert!(!game.client.captured, "respawn must not grab over loading");
+            position_player(&mut game);
+            assert!(
+                !game.client.captured,
+                "position alone does not finish loading"
+            );
+            let tracker = &mut game.client.remote.as_mut().unwrap().level_load;
+            tracker.loading_packets_received();
+            tracker.player_section_ready();
+            game.tick_remote_player(false, true).unwrap();
+            assert!(!loading(&game));
+            assert!(game.client.captured, "closing loading grabs for gameplay");
         }
     }
 }

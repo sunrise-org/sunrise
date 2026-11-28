@@ -1,0 +1,7 @@
+ids = [
+    "method:prelude::ScreensClientHost::set_pointer_grab",
+    "hook:screen_pointer_motion",
+    "type:PointerGrabMode",
+]
+why = "A mod screen can keep keyboard focus while letting the player look around, as in CC: Tweaked's NoTermComputerScreen.init, using the normal accumulated mouse turn of vanilla's MouseHandler.handleAccumulatedMovement. screen_pointer_motion v2 still reports the same raw deltas but can no longer promise the camera is unaffected."
+migrate = "Replace set_pointer_grab(false) with set_pointer_grab(PointerGrabMode::Off) and set_pointer_grab(true) with set_pointer_grab(PointerGrabMode::Raw). To let the player look around, explicitly request PointerGrabMode::CameraLook and remove custom turn math; no motion listener is needed for look. Rebuild listeners of screen_pointer_motion for v2."

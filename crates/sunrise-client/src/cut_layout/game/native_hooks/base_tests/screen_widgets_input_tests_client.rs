@@ -1,17 +1,42 @@
 use super::*;
 use crate::game::native_hooks::base::screen_widgets_tests::input_routing::Cancel;
 use crate::game::native_hooks::base::screen_widgets_tests::input_routing::Seen;
+use crate::game::native_hooks::base::screen_widgets_tests::input_routing::State;
 use crate::game::native_hooks::base::screen_widgets_tests::input_routing::key;
 use crate::game::native_hooks::base::screen_widgets_tests::input_routing::send;
 use crate::game::native_hooks::base::screen_widgets_tests::input_routing::take;
 use crate::game::native_hooks::base::screen_widgets_tests::input_routing::with_input_game;
 use crate::game::native_hooks::base::screen_widgets_tests::input_routing::with_input_game_as;
-use mod_api::prelude::ScreensClientHost;
+use crate::game::native_hooks::base::screen_widgets_tests::input_routing::with_input_game_at;
+use mod_api::{PointerGrabMode, prelude::ScreensClientHost};
 use sunrise_client::{keybinds::VanillaMappingSlot, preedit, widgets};
 use sunrise_client_gameplay::game::{ClientGame, WindowKeyInput};
 use sunrise_gameplay_common::game::Screen;
 use sunrise_items::items::ItemStack;
-use winit::{dpi::PhysicalPosition, event::Ime, keyboard::PhysicalKey};
+use winit::{dpi::PhysicalPosition, event::Ime, keyboard::PhysicalKey, window::WindowId};
+
+/// Resolve the prepared root in the parent, before the exact-test child changes to its scratch directory.
+fn with_fresh_input_game_as(
+    test_name: &str,
+    caller: &'static str,
+    test: impl FnOnce(&mut ClientGame<'_>, WindowId, &Mutex<State>),
+) {
+    use sunrise_core::prepared_test_support::{SERVER_INPUTS, STREAMING_INPUTS};
+    use sunrise_gameplay_common::game::test_fixtures::run_fresh_case_with_root;
+
+    const CHILD: &str = "SUNRISE_PREPARED_SCREEN_INPUT_CHILD";
+    if let Some(root) = std::env::var_os(CHILD) {
+        with_input_game_at(root.into(), |game, id, state| {
+            let _scope = mod_api::__private::enter(caller, "test");
+            test(game, id, state);
+        });
+    } else {
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let name = format!("{module}::{test_name}");
+        let root = crate::prepared_test_root::prepared_root(&[STREAMING_INPUTS, SERVER_INPUTS]);
+        run_fresh_case_with_root(&name, CHILD, &root);
+    }
+}
 
 fn window_key(game: &mut ClientGame<'_>, input: WindowKeyInput<'_>) {
     game.dispatch_window_key(&NoLoop, input, |_| false);
@@ -424,20 +449,8 @@ fn release_drag_and_wheel_cancellation_preserve_input_bookkeeping() {
 #[test]
 #[ignore = "daily"]
 fn hover_moves_fire_before_drag_and_a_screen_grab_ends_with_the_screen() {
-    if run_fresh_cases(
-        concat!(
-            module_path!(),
-            "::hover_moves_fire_before_drag_and_a_screen_grab_ends_with_the_screen"
-        )
-        .split_once("::")
-        .unwrap()
-        .1,
-        "SUNRISE_SCREEN_POINTER_GRAB_CHILD",
-        &["grab"],
-    ) {
-        return;
-    }
-    with_input_game_as("input_route", |game, id, state| {
+    let name = "hover_moves_fire_before_drag_and_a_screen_grab_ends_with_the_screen";
+    with_fresh_input_game_as(name, "input_route", |game, id, state| {
         state.lock().unwrap().record_pointer = true;
         // No screen: nothing fires.
         move_mouse(game, id, 20.0, 20.0);
@@ -481,7 +494,7 @@ fn hover_moves_fire_before_drag_and_a_screen_grab_ends_with_the_screen() {
         assert!(take(state).is_empty());
 
         // The grab: raw motion goes to the screen, not the camera or the moved hook.
-        assert!(game.test_set_pointer_grab(true));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Raw));
         assert!(game.test_pointer_grabbed(), "reported at once");
         game.test_apply_pointer_grab_request();
         assert!(
@@ -520,30 +533,204 @@ fn hover_moves_fire_before_drag_and_a_screen_grab_ends_with_the_screen() {
         send(game, id, WindowEvent::Focused(true));
         assert!(!game.client.captured && !game.test_pointer_grabbed());
         // The mod's own call, both ways.
-        assert!(game.test_set_pointer_grab(true));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Raw));
         game.test_apply_pointer_grab_request();
         assert!(game.test_pointer_grabbed());
-        assert!(game.test_set_pointer_grab(false));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Off));
         assert!(!game.test_pointer_grabbed(), "reported at once");
         game.test_apply_pointer_grab_request();
         assert!(!game.client.captured && !game.test_screen_grab());
         game.test_screen_pointer_motion([1.0, 1.0]);
         assert!(take(state).is_empty(), "motion is the grab's");
         // Switching the mod off releases it at the next event.
-        assert!(game.test_set_pointer_grab(true));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Raw));
         game.test_apply_pointer_grab_request();
         assert!(game.test_screen_grab());
         assert!(mod_api::__private::set_mod_enabled("input_route", false));
         game.test_apply_pointer_grab_request();
         assert!(!game.client.captured && !game.test_screen_grab());
         assert!(mod_api::__private::set_mod_enabled("input_route", true));
+        // Another mod's replacement must not inherit either the active grab
+        // or a queued grab request from the outgoing screen.
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Raw));
+        game.test_apply_pointer_grab_request();
+        assert!(game.test_mod_screen_grabs_pointer());
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Raw));
+        assert!(game.mod_screen_open("someone_else"));
+        assert_eq!(game.mod_screen(), Some("someone_else"));
+        assert!(!game.client.captured && !game.test_screen_grab());
+        game.test_apply_pointer_grab_request();
+        assert!(!game.client.captured && !game.test_screen_grab());
+
         // Closing the screen releases it.
-        assert!(game.test_set_pointer_grab(true));
+        assert!(game.mod_screen_open("input_route"));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Raw));
         game.test_apply_pointer_grab_request();
         game.mod_screen_close("input_route");
         assert_eq!(game.client.screen, Screen::Playing);
         assert!(!game.test_screen_grab() && !game.test_pointer_grabbed());
-        assert!(!game.test_set_pointer_grab(true), "no screen is open");
+        assert!(
+            !game.test_set_pointer_grab(PointerGrabMode::Raw),
+            "no screen is open"
+        );
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn camera_look_replays_the_gameplay_mouse_turn_with_screen_input() {
+    use sunrise_level::camera_math::CameraType;
+
+    let name = "camera_look_replays_the_gameplay_mouse_turn_with_screen_input";
+    with_fresh_input_game_as(name, "input_route", |game, _, state| {
+        {
+            let mut state = state.lock().unwrap();
+            state.record_pointer = true;
+            state.record_turn = true;
+        }
+        let angles = |game: &ClientGame<'_>| [game.yaw, game.pitch];
+        let frames: [&[[f64; 2]]; 3] = [&[[12.0, -4.0], [-2.0, 6.0]], &[], &[[3.5, -1.0]]];
+        let mut start = 0.0;
+        let mut replay = |game: &mut ClientGame<'_>,
+                          mode: Option<PointerGrabMode>,
+                          sensitivity: f64,
+                          invert: bool,
+                          smooth: bool,
+                          scoped: bool| {
+            start += 1.0;
+            game.set_screen(Screen::Playing);
+            game.capture(false);
+            if let Some(mode) = mode {
+                assert!(game.mod_screen_open("input_route"));
+                assert!(!game.test_pointer_grabbed(), "screens start ungrabbed");
+                assert!(game.test_set_pointer_grab(mode));
+                game.test_apply_pointer_grab_request();
+                assert!(game.test_mod_screen_grabs_pointer());
+            } else {
+                game.capture(true);
+                assert!(game.client.captured);
+            }
+            game.client.camera_type = CameraType::FirstPerson;
+            game.client.settings.sensitivity = sensitivity;
+            game.client.settings.invert_x = invert;
+            game.client.settings.invert_y = invert;
+            game.using = scoped.then_some((game.selected, 0));
+            game.use_start.item = scoped.then(|| ItemStack::new("minecraft:spyglass", 1));
+            game.yaw = 0.0;
+            game.pitch = 0.0;
+            // Establish the same time origin and consume the initial cursor warp in both paths.
+            game.client.smooth_camera = false;
+            game.test_apply_mouse_look(start);
+            game.test_grabbed_pointer_motion([0.0; 2]);
+            take(state);
+            game.client.smooth_camera = smooth;
+
+            if mode == Some(PointerGrabMode::CameraLook) {
+                key(game, KeyCode::KeyW, ElementState::Pressed);
+                assert_eq!(take(state), [Seen::KeyPressed("key.keyboard.w".into())]);
+                assert!(!game.sample_movement_keys(None).forward);
+                key(game, KeyCode::KeyW, ElementState::Released);
+                take(state);
+            }
+
+            let result: Vec<_> = frames
+                .into_iter()
+                .zip([0.0625, 0.125, 0.25])
+                .map(|(events, offset)| {
+                    let before = angles(game);
+                    for &delta in events {
+                        game.test_grabbed_pointer_motion(delta);
+                    }
+                    let expected_raw: Vec<_> = events
+                        .iter()
+                        .filter(|_| mode.is_some())
+                        .map(|&delta| Seen::Motion("input_route".into(), delta))
+                        .collect();
+                    assert_eq!(take(state), expected_raw);
+                    assert_eq!(angles(game), before, "device events never turn the player");
+
+                    game.test_apply_mouse_look(start + offset);
+                    let turns = take(state);
+                    if mode == Some(PointerGrabMode::Raw) {
+                        assert_eq!(angles(game), before);
+                        assert!(turns.is_empty());
+                    } else {
+                        assert!(matches!(turns.as_slice(),
+                            [Seen::CalculateTurn(s, cinema), Seen::Turn(_)]
+                                if *s == sensitivity && *cinema == smooth));
+                    }
+                    (angles(game), turns)
+                })
+                .collect();
+            if mode.is_some() {
+                game.mod_screen_close("input_route");
+                assert_eq!(game.client.screen, Screen::Playing);
+            }
+            result
+        };
+
+        let mut first_frame = Vec::new();
+        for (sensitivity, invert, smooth, scoped) in [
+            (0.5, false, false, false),
+            (0.8, true, false, false),
+            (0.5, false, true, false),
+            (0.5, false, false, true),
+        ] {
+            let gameplay = replay(game, None, sensitivity, invert, smooth, scoped);
+            let camera = replay(
+                game,
+                Some(PointerGrabMode::CameraLook),
+                sensitivity,
+                invert,
+                smooth,
+                scoped,
+            );
+            assert_eq!(
+                camera, gameplay,
+                "same angles and turn hooks on every frame"
+            );
+            assert_ne!(camera[0].0, [0.0; 2]);
+            assert_eq!(
+                camera[1].0 != camera[0].0,
+                smooth,
+                "empty frame follows cinematic motion only"
+            );
+            first_frame.push(camera[0].0);
+        }
+        assert!(first_frame[0].iter().all(|&angle| angle > 0.0));
+        assert!(
+            first_frame[1]
+                .iter()
+                .zip(first_frame[0])
+                .all(|(&inverted, plain)| inverted < -plain)
+        );
+        assert_eq!(first_frame[3], first_frame[0].map(|angle| angle / 8.0));
+        replay(game, Some(PointerGrabMode::Raw), 0.5, false, false, false);
+
+        // Release with both unfinished cinematic motion and unapplied device movement.
+        assert!(game.mod_screen_open("input_route"));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::CameraLook));
+        game.test_apply_pointer_grab_request();
+        game.client.smooth_camera = true;
+        game.test_grabbed_pointer_motion([0.0; 2]);
+        game.test_grabbed_pointer_motion([12.0, -4.0]);
+        let before_first_turn = angles(game);
+        game.test_apply_mouse_look(start + 0.5);
+        assert_ne!(angles(game), before_first_turn);
+        game.test_grabbed_pointer_motion([6.0, 4.0]);
+        assert_eq!(game.test_pointer_accumulated(), (6.0, 4.0));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Off));
+        game.test_apply_pointer_grab_request();
+        assert_eq!(game.test_pointer_accumulated(), (0.0, 0.0));
+        let before = angles(game);
+        game.mod_screen_close("input_route");
+        game.capture(true);
+        game.test_apply_mouse_look(start + 0.75);
+        assert_eq!(
+            angles(game),
+            before,
+            "a later gameplay grab inherits no motion"
+        );
     });
 }
 
@@ -669,22 +856,10 @@ fn a_drop_reaches_its_screen_before_a_click_that_closes_it() {
 #[test]
 #[ignore = "daily"]
 fn a_pointer_grab_is_refused_on_another_mods_screen() {
-    if run_fresh_cases(
-        concat!(
-            module_path!(),
-            "::a_pointer_grab_is_refused_on_another_mods_screen"
-        )
-        .split_once("::")
-        .unwrap()
-        .1,
-        "SUNRISE_SCREEN_GRAB_OTHER_MOD_CHILD",
-        &["grab"],
-    ) {
-        return;
-    }
-    with_input_game_as("someone_else", |game, _, _| {
+    let name = "a_pointer_grab_is_refused_on_another_mods_screen";
+    with_fresh_input_game_as(name, "someone_else", |game, _, _| {
         assert!(game.mod_screen_open("input_route"));
-        assert!(!game.test_set_pointer_grab(true));
+        assert!(!game.test_set_pointer_grab(PointerGrabMode::Raw));
         assert!(!game.test_pointer_grabbed());
         game.test_apply_pointer_grab_request();
         assert!(
@@ -698,22 +873,10 @@ fn a_pointer_grab_is_refused_on_another_mods_screen() {
 #[test]
 #[ignore = "daily"]
 fn a_pointer_grab_is_refused_with_no_screen_open() {
-    if run_fresh_cases(
-        concat!(
-            module_path!(),
-            "::a_pointer_grab_is_refused_with_no_screen_open"
-        )
-        .split_once("::")
-        .unwrap()
-        .1,
-        "SUNRISE_SCREEN_GRAB_NO_SCREEN_CHILD",
-        &["grab"],
-    ) {
-        return;
-    }
-    with_input_game_as("input_route", |game, _, _| {
+    let name = "a_pointer_grab_is_refused_with_no_screen_open";
+    with_fresh_input_game_as(name, "input_route", |game, _, _| {
         assert_eq!(game.mod_screen(), None);
-        assert!(!game.test_set_pointer_grab(true));
+        assert!(!game.test_set_pointer_grab(PointerGrabMode::Raw));
         assert!(!game.test_pointer_grabbed());
         game.test_apply_pointer_grab_request();
         assert!(!game.test_screen_grab());
@@ -723,23 +886,11 @@ fn a_pointer_grab_is_refused_with_no_screen_open() {
 #[test]
 #[ignore = "daily"]
 fn a_pointer_grab_is_refused_while_the_window_is_unfocused() {
-    if run_fresh_cases(
-        concat!(
-            module_path!(),
-            "::a_pointer_grab_is_refused_while_the_window_is_unfocused"
-        )
-        .split_once("::")
-        .unwrap()
-        .1,
-        "SUNRISE_SCREEN_GRAB_UNFOCUSED_CHILD",
-        &["grab"],
-    ) {
-        return;
-    }
-    with_input_game_as("input_route", |game, id, _| {
+    let name = "a_pointer_grab_is_refused_while_the_window_is_unfocused";
+    with_fresh_input_game_as(name, "input_route", |game, id, _| {
         assert!(game.mod_screen_open("input_route"));
         send(game, id, WindowEvent::Focused(false));
-        assert!(!game.test_set_pointer_grab(true));
+        assert!(!game.test_set_pointer_grab(PointerGrabMode::Raw));
         assert!(!game.test_pointer_grabbed());
         game.test_apply_pointer_grab_request();
         assert!(!game.test_screen_grab() && !game.client.captured);
@@ -1445,18 +1596,12 @@ fn context_menu_tracks_mouse_key_and_controller_press_ownership() {
 fn context_menu_and_pointer_grab_refuse_each_other_in_both_orders() {
     use mod_api::client::widgets::ContextMenuEntry;
 
-    if run_fresh_cases(
-        "cut_layout::game::client_side::native_hooks_client::base::screen_widgets_tests::input_routing::context_menu_and_pointer_grab_refuse_each_other_in_both_orders",
-        "SUNRISE_CONTEXT_MENU_GRAB_CHILD",
-        &["grab"],
-    ) {
-        return;
-    }
-    with_input_game_as("input_route", |game, _, _| {
+    let name = "context_menu_and_pointer_grab_refuse_each_other_in_both_orders";
+    with_fresh_input_game_as(name, "input_route", |game, _, _| {
         assert!(game.mod_screen_open("input_route"));
 
         // Order 1: pending or active pointer grab refuses context menu and disposes its entries.
-        assert!(game.test_set_pointer_grab(true));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Raw));
         let drops = Arc::new(AtomicUsize::new(0));
         let guard = DropCounter(drops.clone());
         assert!(!ScreensClientHost::open_context_menu(
@@ -1483,7 +1628,7 @@ fn context_menu_and_pointer_grab_refuse_each_other_in_both_orders() {
         ));
 
         // Releasing the grab allows opening the menu again.
-        assert!(game.test_set_pointer_grab(false));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Off));
         game.test_apply_pointer_grab_request();
         assert!(ScreensClientHost::open_context_menu(
             game,
@@ -1492,13 +1637,13 @@ fn context_menu_and_pointer_grab_refuse_each_other_in_both_orders() {
         ));
 
         // Order 2: an open context menu refuses new pointer grab requests until it closes.
-        assert!(!game.test_set_pointer_grab(true));
+        assert!(!game.test_set_pointer_grab(PointerGrabMode::Raw));
         assert!(!game.test_pointer_grabbed());
         game.test_apply_pointer_grab_request();
         assert!(!game.test_screen_grab() && !game.client.captured);
 
         assert!(ScreensClientHost::close_context_menu(game));
-        assert!(game.test_set_pointer_grab(true));
+        assert!(game.test_set_pointer_grab(PointerGrabMode::Raw));
         game.test_apply_pointer_grab_request();
         assert!(game.test_mod_screen_grabs_pointer());
     });

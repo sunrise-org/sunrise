@@ -1,6 +1,6 @@
 //! Real receiver, mod dispatcher and window input regressions for debt 59.
 use super::*;
-use mod_api::MouseScrollingEvent;
+use mod_api::{MouseScrollingEvent, ScreenKeyPressedPreEvent};
 use sunrise_client_gameplay::game::WindowKeyInput;
 use sunrise_client_gameplay::game::client_side::integrated_client::Integrated;
 use sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client;
@@ -27,6 +27,7 @@ pub(crate) enum Seen {
     ReleasePost(String, bool),
     PreeditPost(String, String),
     KeyPre(String),
+    KeyPressed(String),
     KeyPost(String),
     DragPre(i32, [f32; 2], [f32; 2]),
     DragPost,
@@ -36,6 +37,8 @@ pub(crate) enum Seen {
     GameWheel([f64; 2], [i32; 2], [bool; 3], [f32; 2], u32),
     Moved([f32; 2], [f32; 2]),
     Motion(String, [f64; 2]),
+    CalculateTurn(f64, bool),
+    Turn([f64; 2]),
     Dropped(String, Vec<std::path::PathBuf>),
 }
 
@@ -44,6 +47,7 @@ pub(crate) struct State {
     pub(in crate::game) cancel: Cancel,
     /// Whether the moved and motion hooks record: the other tests do not look for them.
     pub(in crate::game) record_pointer: bool,
+    pub(in crate::game) record_turn: bool,
     pub(in crate::game) seen: Vec<Seen>,
 }
 
@@ -162,6 +166,18 @@ impl Hooks for Observe {
         ));
     }
 
+    fn screen_key_pressed_pre(
+        &self,
+        _: &mut dyn ClientHost,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
+        let mut state = self.0.lock().unwrap();
+        if state.record_turn {
+            state.seen.push(Seen::KeyPressed(event.key.to_owned()));
+        }
+        Flow::Continue
+    }
+
     fn screen_key_released_pre(
         &self,
         _: &mut dyn ClientHost,
@@ -229,6 +245,27 @@ impl Hooks for Observe {
         }
     }
 
+    fn calculate_player_turn(
+        &self,
+        _: &dyn ClientHost,
+        event: &mut mod_api::CalculatePlayerTurnEvent,
+    ) {
+        let mut state = self.0.lock().unwrap();
+        if state.record_turn {
+            state.seen.push(Seen::CalculateTurn(
+                event.mouse_sensitivity,
+                event.cinematic_camera_enabled,
+            ));
+        }
+    }
+
+    fn player_turn(&self, _: &dyn ClientHost, event: &mut mod_api::PlayerTurnEvent) {
+        let mut state = self.0.lock().unwrap();
+        if state.record_turn {
+            state.seen.push(Seen::Turn([event.x, event.y]));
+        }
+    }
+
     fn screen_files_dropped(
         &self,
         _: &dyn ClientHost,
@@ -282,6 +319,17 @@ pub(crate) fn flow(cancel: bool) -> Flow {
 pub(crate) fn with_input_game(
     test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>, WindowId, &Mutex<State>),
 ) {
+    let root = crate::game::server_side::native_entity_refs::tests::fixture_root();
+    with_input_game_at(root, test);
+}
+
+pub(crate) fn with_input_game_at(
+    root: std::path::PathBuf,
+    test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>, WindowId, &Mutex<State>),
+) {
+    use crate::game::server_side::native_entity_refs::tests::with_game_role_client;
+    use sunrise_gameplay_common::game::execution_role::ExecutionRole;
+
     let state = Arc::new(Mutex::new(State::default()));
     let mods = vec![ModEntry::new(
         "input_route",
@@ -289,7 +337,7 @@ pub(crate) fn with_input_game(
     )]
     .into();
     with_mods(mods, || {
-        with_client_game(|game| {
+        with_game_role_client(root, ExecutionRole::Client, |game| {
             let _peer = logged_client(game);
             // Keep the single-player pause layout while the redraw uses the local session.
             game.client.integrated = Some(Integrated::stopped_for_test());

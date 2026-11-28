@@ -121,27 +121,26 @@ pub trait ScreensClientHost {
     /// closes a screen (back to the game, or to the title screen with no world).
     fn mod_screen_close(&mut self, mod_id: &str);
     /// Side: client.
-    /// Takes (`grab` true) or gives back (`grab` false) the pointer for the calling mod's own
-    /// open screen: the cursor is hidden and held, and the screen hears the device's relative
-    /// motion only as `screen_pointer_motion`, unscaled (not as `screen_mouse_moved_pre`, and
-    /// never as camera turns), while it stays a screen that draws, takes keys (Escape
-    /// included) and has widgets. Vanilla's own screens never hold a grabbed pointer
-    /// (`MouseHandler.grabMouse` closes the screen), so this is a Sunrise capability with no
-    /// vanilla limit. A mod that wants click-to-capture grabs from its click hook and releases
-    /// with `false`.
+    /// Sets the pointer capture mode of the calling mod's own open screen. Each opening
+    /// starts at [`PointerGrabMode::Off`], which releases the pointer. Both
+    /// [`PointerGrabMode::Raw`] and [`PointerGrabMode::CameraLook`] hold and hide the cursor,
+    /// keep keyboard input (including Escape) on the screen, and report real device motion
+    /// unscaled through `screen_pointer_motion` instead of `screen_mouse_moved_pre`.
+    /// Only `CameraLook` also lets that motion turn a local player through ordinary accumulated
+    /// mouse look, without handing the keyboard back to gameplay.
     ///
-    /// Returns `true` when the pointer is (or, for `false`, is no longer) held by this mod's
-    /// screen. Returns `false` and changes nothing when the open screen belongs to another
-    /// mod, when no screen is open, or, for a grab, when the window does not have focus
-    /// (`MouseHandler.grabMouse` never grabs an inactive window) or while a context menu is
-    /// open ([`open_context_menu`](Self::open_context_menu)). A grab the system then
-    /// refuses shows as `pointer_grabbed` false. Releasing a screen that holds no grab returns `true`.
+    /// Returns `true` when the mode is requested. Returns `false` and changes nothing when
+    /// the open screen belongs to another mod, when no screen is open, or, for a grab, when
+    /// the window does not have focus (`MouseHandler.grabMouse` never grabs an inactive
+    /// window) or a context menu is open ([`open_context_menu`](Self::open_context_menu)).
+    /// A grab the system then refuses shows as `pointer_grabbed` false. Releasing an
+    /// ungrabbed screen returns `true`.
     ///
-    /// The grab ends by itself when the screen closes by any route, when the window loses
-    /// focus, and when the mod unloads. Refocusing does not take it back: call again. The
-    /// grab takes effect at the start of the next input event or frame, and
-    /// [`pointer_grabbed`](Self::pointer_grabbed) already reports it.
-    fn set_pointer_grab(&self, grab: bool) -> bool;
+    /// The mode takes effect at the next input event or frame, and
+    /// [`pointer_grabbed`](Self::pointer_grabbed) already reports the request. A grab ends
+    /// when the screen closes, the window loses focus or the mod unloads. Refocusing does
+    /// not restore it. Releasing the grab discards any pending mouse look from the screen.
+    fn set_pointer_grab(&self, mode: PointerGrabMode) -> bool;
     /// Side: client.
     /// Whether the calling mod's own open screen holds the pointer grab
     /// ([`set_pointer_grab`](Self::set_pointer_grab)). `false` once the grab has ended by
@@ -156,7 +155,7 @@ pub trait ScreensClientHost {
     /// menu, Left closes one. Picking an action closes the menu, then runs it. Replaces a menu
     /// already open. Returns false, with nothing opened, when no screen is open, for an empty
     /// list, while a pointer grab is active or pending ([`set_pointer_grab`](Self::set_pointer_grab)),
-    /// or outside a mod's call; while a menu is open, `set_pointer_grab(true)` returns false
+    /// or outside a mod's call; while a menu is open, both grabbed modes are refused
     /// until the menu closes. Closes with the screen. Vanilla and NeoForge have no such widget;
     /// this is Sunrise's.
     fn open_context_menu(&mut self, at: [f32; 2], entries: Vec<ContextMenuEntry>) -> bool;

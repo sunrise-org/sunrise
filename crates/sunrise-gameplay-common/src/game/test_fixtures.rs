@@ -119,12 +119,36 @@ pub fn run_fresh_cases_with_env(
     if std::env::var_os(flag).is_some() {
         return false;
     }
-    let name = child_test_name(name);
     let resources = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").expect(
         "SUNRISE_TEST_RESOURCES must name the prepared resources (.local/sunrise-client/<version>)",
     ))
     .canonicalize()
     .expect("SUNRISE_TEST_RESOURCES names a folder that does not exist");
+    run_fresh_cases_at(name, flag, cases, at_once, |command| {
+        command
+            .envs(env.iter().copied())
+            .env("SUNRISE_TEST_RESOURCES", &resources);
+    });
+    true
+}
+
+/// Isolate a test using a root already resolved by the caller's prepared-data boundary.
+/// The child receives the absolute path as the value of `flag`.
+pub fn run_fresh_case_with_root(name: &str, flag: &str, root: &std::path::Path) {
+    let root = root.canonicalize().expect("prepared resource directory");
+    run_fresh_cases_at(name, flag, &["prepared"], 1, |command| {
+        command.env(flag, &root);
+    });
+}
+
+fn run_fresh_cases_at(
+    name: &str,
+    flag: &str,
+    cases: &[&str],
+    at_once: usize,
+    configure: impl Fn(&mut std::process::Command) + Sync,
+) {
+    let name = child_test_name(name);
     let scratch_owner = tempfile::tempdir().unwrap();
     let target = scratch_owner.path();
     let run = |case: &str| {
@@ -132,10 +156,9 @@ pub fn run_fresh_cases_with_env(
         let scratch = target.join(format!("fresh-case-{case}"));
         std::fs::create_dir(&scratch).unwrap();
         let mut command = mod_api::testing::fresh_case_command(name.as_ref(), flag, case);
+        configure(&mut command);
         command
             .current_dir(&scratch)
-            .envs(env.iter().copied())
-            .env("SUNRISE_TEST_RESOURCES", &resources)
             .env("SUNRISE_NO_AUDIO", "1")
             .env("SUNRISE_LAUNCHER_NO_SELF_UPDATE", "1");
         for key in [
@@ -180,7 +203,6 @@ pub fn run_fresh_cases_with_env(
             );
         }
     }
-    true
 }
 
 /// `command`'s output, killing the child if it outlives [`FRESH_CASE_LIMIT`].

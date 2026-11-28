@@ -132,46 +132,79 @@ impl crate::game::ClientGame<'_> {
     /// were opened: the recipe book's settings, World Options, the title or
     /// the pause menu.
     pub fn leave_options(&mut self) {
-        let to_game = self.client.options_from_title;
-        let back = if let Some(screen) = self.client.panel.recipes_settings_return.take() {
+        let back = if let Some(screen) = self.client.panel.recipes_settings_return {
             screen
-        } else if std::mem::take(&mut self.client.options_to_world_options) {
+        } else if self.client.options_to_world_options {
             Screen::WorldOptions
         } else if self.client.options_from_title {
             Screen::Playing
         } else {
             Screen::Paused
         };
-        self.set_screen(back);
-        // Vanilla grabs only on `setScreen(null)`: back on the title, which
-        // is still shown, the pointer stays free (#1999). The startup handoff
-        // can enter a world while its options are open, and closing them then
-        // returns to that world, as `capture_loaded_world` grabs.
-        if to_game && self.client.title.0.is_none() {
-            self.capture(true);
-        }
+        self.set_screen_with(back, |game| {
+            if game.client.panel.recipes_settings_return.take().is_none() {
+                game.client.options_to_world_options = false;
+            }
+        });
         // Closed from calibration (sunrise-ctl, a lost window): out of it.
-        self.show_calibration((0.0, 0.0));
+        if self.client.screen != Screen::Options {
+            self.show_calibration((0.0, 0.0));
+        }
     }
     /// Open the options screens (OptionsScreen) from the title or pause menu.
     pub fn open_options(&mut self, from_title: bool) {
         self.open_options_at(from_title, Page::Main);
     }
     pub fn open_options_at(&mut self, from_title: bool, page: Page) {
-        // Gameplay keys must not stay held behind the options screen, where
-        // bindings can also change before the physical key is released.
-        self.clear_device_keys();
-        self.set_screen(Screen::Options);
-        self.client.options_from_title = from_title;
-        let minecart_improvements = self.minecart_improvements();
-        let ui = &mut self.client.chat_ui.options;
-        ui.open_at(!from_title && self.client.title.0.is_none(), page);
-        ui.capture_video_atlas(&self.client.settings);
-        ui.minecart_improvements = minecart_improvements;
-        ui.languages = lang::available(&[&self.common.pack.source]);
-        self.refresh_pack_lists();
-        if let Page::NativeMod(index) = page {
-            self.native_settings_refresh(index);
+        self.open_options_at_with(from_title, page, |_| {});
+    }
+
+    pub(in crate::game::client_side) fn open_options_from_control(&mut self, page: Page) {
+        // The command starts on Main and enters a subpage, so Back still returns to Main.
+        self.open_options_at_with(self.client.title.0.is_some(), Page::Main, |game| {
+            game.client.chat_ui.options.show(page);
+            if sunrise_client::options_ui::OptionsUi::lists_shader_packs(page) {
+                game.client.settings.shader_packs =
+                    sunrise_client::shader_pack_list::scan(&Self::shader_packs_dir());
+                // A pack may have been replaced under the same name.
+                game.client.native_shaders.pick_hdr.get_mut().forget();
+                game.open_shader_options();
+            }
+        });
+    }
+
+    fn open_options_at_with(
+        &mut self,
+        from_title: bool,
+        page: Page,
+        prepare_destination: impl FnOnce(&mut Self),
+    ) {
+        let prepare = |game: &mut Self| {
+            // Gameplay keys must not stay held behind the options screen, where
+            // bindings can also change before the physical key is released.
+            game.clear_device_keys();
+            game.client.options_from_title = from_title;
+            let minecart_improvements = game.minecart_improvements();
+            let ui = &mut game.client.chat_ui.options;
+            ui.open_at(!from_title && game.client.title.0.is_none(), page);
+            ui.capture_video_atlas(&game.client.settings);
+            ui.minecart_improvements = minecart_improvements;
+            ui.languages = lang::available(&[&game.common.pack.source]);
+            game.refresh_pack_lists();
+            if let Page::NativeMod(index) = page {
+                game.native_settings_refresh(index);
+            }
+            prepare_destination(game);
+        };
+        if self.client.screen == Screen::Options {
+            // Switching pages of the open Options screen is not a new opening.
+            prepare(self);
+        } else {
+            self.transition_screen(Screen::Options, false, |game, accepted| {
+                if accepted == Some(Screen::Options) {
+                    prepare(game);
+                }
+            });
         }
         self.sync_options_controller_context();
     }

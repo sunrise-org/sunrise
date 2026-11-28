@@ -229,9 +229,21 @@ impl MouseLook {
         let mousea = time - self.last_handle_movement_time;
         self.last_handle_movement_time = time;
         let turn = (window_active && grabbed_with_player).then(|| self.turn_player(mousea, look));
+        self.clear_accumulated_movement();
+        turn
+    }
+
+    /// A screen grab changed: neither this frame's deltas nor any unfinished cinematic
+    /// turn belong to the next owner of mouse look.
+    pub fn discard_look_motion(&mut self) {
+        self.clear_accumulated_movement();
+        self.smooth_turn_x.reset();
+        self.smooth_turn_y.reset();
+    }
+
+    fn clear_accumulated_movement(&mut self) {
         self.accumulated_dx = 0.0;
         self.accumulated_dy = 0.0;
-        turn
     }
 
     fn turn_player(&mut self, mousea: f64, look: LookOptions) -> (f64, f64) {

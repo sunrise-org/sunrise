@@ -336,7 +336,10 @@ impl crate::game::ClientGame<'_> {
     /// and the mod `owner`'s own screen when one answered `ModScreen`.
     pub(in crate::game) fn apply_screen(&mut self, screen: Screen, owner: Option<&str>) {
         self.client.pointer_grab_request.set(None);
-        if self.client.screen_grab {
+        // End the outgoing screen's grab before replacing its owner, even
+        // when the incoming screen is also Screen::Mod.
+        let released_screen_grab = self.client.screen_grab != mod_api::PointerGrabMode::Off;
+        if released_screen_grab {
             self.capture(false);
         }
         // `before` may already have closed it. Overlays that keep Inventory
@@ -375,7 +378,12 @@ impl crate::game::ClientGame<'_> {
             self.set_mapping_held("key.attack", false);
             self.set_mapping_held("key.use", false);
             self.set_client_mining(None);
-            self.capture(false);
+        }
+        // Gui.setScreen releases the mouse for a screen and grabs it only
+        // for the world, not for a title or overlay backed by Playing.
+        let grab_for_play = self.gameplay_pointer_eligible();
+        if grab_for_play || !released_screen_grab {
+            self.capture(grab_for_play);
         }
         self.commit_screen_transition();
     }
@@ -524,11 +532,6 @@ impl crate::game::ClientGame<'_> {
             }
             self.apply_screen_with_mod_book(screen, owner);
         }
-        self.capture(
-            self.client.screen == Screen::Playing
-                && self.client.title.0.is_none()
-                && !self.screen_over_playing(),
-        );
         Ok(())
     }
     /// Commit a screen transition synchronously (`Gui.setScreen` / `Screen.init`):
@@ -1219,11 +1222,10 @@ impl crate::game::ClientGame<'_> {
             }
         }
         self.build_screen();
-        // Every target takes the pointer, even one opened in place of a
-        // request that grabbed none (a mod's screen asked for while playing).
-        self.capture(false);
         self.client.screen_state.0.replacing = false;
         if self.client.screen_state.0.screen_instance == before_instance {
+            // A title target can change mode without applying a new Screen.
+            self.capture(false);
             self.commit_screen_transition();
         }
     }

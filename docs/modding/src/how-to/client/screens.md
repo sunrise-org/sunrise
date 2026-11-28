@@ -682,14 +682,19 @@ pose changes do not move it.
 
 ## Hover and pointer grab
 
-A mod screen hears every pointer move through `screen_mouse_moved_pre` (vanilla's
-`Screen.mouseMoved`; it fires before `screen_mouse_dragged_pre` when a button is held). For a
-screen that wants relative motion with the cursor held (a virtual machine's display, a 3D
-preview), call `host.set_pointer_grab(true)` from your click hook and read
-`screen_pointer_motion`; `host.pointer_grabbed()` tells whether you hold it, and
-`host.set_pointer_grab(false)` releases it. The grab also ends when the screen closes, the window
-loses focus or your mod unloads, and refocusing does not bring it back: grab again. Escape reaches
-your screen like any key, so handle it yourself. The rustdoc of the hooks and `set_pointer_grab` has the contract.
+An ungrabbed mod screen hears cursor movement through `screen_mouse_moved_pre` before the drag
+hook. For relative input, import `mod_api::PointerGrabMode` and call
+`host.set_pointer_grab(PointerGrabMode::Raw)`. The screen still receives keys, and raw mouse
+movement goes to `screen_pointer_motion` without turning the player.
+
+Use `PointerGrabMode::CameraLook` for a screen that keeps keyboard focus but lets the player
+look around, such as a pocket computer. The game handles sensitivity, inversion, smoothing and
+spyglass look as it does in gameplay. Don't apply your own rotation from `screen_pointer_motion`;
+you don't need to listen to it at all if the screen only needs camera look.
+
+`host.pointer_grabbed()` reports the grab; `host.set_pointer_grab(PointerGrabMode::Off)` releases
+it. Closing the screen, losing window focus or unloading the mod also releases it. Refocusing
+never restores it. Escape goes to the screen like any other key.
 
 ## Dropped files
 

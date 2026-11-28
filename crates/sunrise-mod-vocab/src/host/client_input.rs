@@ -68,8 +68,8 @@ pub trait ClientInputClientHost {
     /// without a native window (a server or a headless host).
     fn open_path(&self, path: &std::path::Path) -> Result<(), OpenPathError>;
     /// Side: client.
-    /// Whether the window holds the pointer (`MouseHandler.isMouseGrabbed`): true while the
-    /// player looks around in a world, false with a screen open or the window released.
+    /// Whether the window holds the pointer (`MouseHandler.isMouseGrabbed`), either for
+    /// gameplay or for a mod screen that requested a grab.
     fn is_mouse_grabbed(&self) -> bool;
     /// Side: client.
     /// Grabs or releases the pointer as `MouseHandler.grabMouse` and `releaseMouse` do.

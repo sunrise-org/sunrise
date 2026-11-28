@@ -614,6 +614,12 @@ impl crate::game::ClientGame<'_> {
                 self.apply_remote_abilities();
             }
         }
+        // A viewed level can finish loading in the Respawn packet. The first
+        // position supplies the body and removes the last connection overlay;
+        // ordinary loads instead grab when tick_client_load closes their screen.
+        if !had_player {
+            self.capture_loaded_world();
+        }
         entity_section_steps::player_teleport(self, had_player, current, position);
         self.common.previous_position = position;
         self.common.yaw = yaw;

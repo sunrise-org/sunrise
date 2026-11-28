@@ -1445,7 +1445,7 @@ impl crate::game::ClientGame<'_> {
                             // up as vanilla's do; their pending clicks stay.
                             self.client.mod_keys.set_all_up();
                             self.capture(false);
-                        } else if self.client.screen_grab {
+                        } else if self.client.screen_grab != mod_api::PointerGrabMode::Off {
                             self.capture(false);
                         }
                         self.client.regrab_on_refocus = held;
@@ -2003,7 +2003,7 @@ impl crate::game::ClientGame<'_> {
                     self.client_tick_steps(steps, Some(event_loop))?;
                     self.extras_frame(elapsed);
                     self.follow_retry()?;
-                    self.apply_mouse_look();
+                    self.apply_mouse_look(self.client.started.elapsed().as_secs_f64());
                     self.input_look(elapsed.as_secs_f32());
                     self.advance_flight();
                     self.tick_world_icon();
@@ -2963,7 +2963,7 @@ impl crate::game::ClientGame<'_> {
     fn screen_mouse_moved(&mut self, delta: [f32; 2]) -> bool {
         if self.pad_synthetic_input()
             || delta == [0.0; 2]
-            || self.client.screen_grab
+            || self.client.screen_grab != mod_api::PointerGrabMode::Off
             || !mod_api::__private::listened(mod_api::HookId::ScreenMouseMovedPre)
         {
             return false;

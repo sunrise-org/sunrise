@@ -1317,10 +1317,10 @@ pub struct ClientState {
     /// wanting it takes it again (`MouseHandler.grabMouse`, whose grab
     /// outlives the window's focus).
     pub(in crate::game::client_side) regrab_on_refocus: bool,
-    /// The open mod screen holds the pointer (`ClientHost::set_pointer_grab`): `captured` is its grab, and the device's motion goes to `screen_pointer_motion`, not the camera. Cleared by any release and when the screen changes.
-    pub(in crate::game) screen_grab: bool,
-    /// A grab or release the calling mod asked for through `&self` (`set_pointer_grab`), applied by `apply_pointer_grab_request` at the next input event or frame.
-    pub(in crate::game) pointer_grab_request: std::cell::Cell<Option<bool>>,
+    /// The open mod screen's pointer mode; `captured` is the actual window grab.
+    pub(in crate::game) screen_grab: mod_api::PointerGrabMode,
+    /// The mode requested through `&self`, applied at the next input event or frame.
+    pub(in crate::game) pointer_grab_request: std::cell::Cell<Option<mod_api::PointerGrabMode>>,
     /// Files dropped on the window in this event-loop pass, in the order winit gave them (one event each), kept only while a mod listens to `screen_files_dropped`; the pass's `idle` fires them as one list, as vanilla's `MouseHandler.onDrop` hands `Screen.onFilesDrop`.
     pub(in crate::game) dropped_files: Vec<std::path::PathBuf>,
     /// Controller connection notices.
@@ -2040,7 +2040,7 @@ impl ClientState {
             captured: false,
             capture_mode: None,
             regrab_on_refocus: false,
-            screen_grab: false,
+            screen_grab: mod_api::PointerGrabMode::Off,
             pointer_grab_request: std::cell::Cell::new(None),
             dropped_files: Vec::new(),
             controller_notice: Default::default(),
@@ -2530,8 +2530,8 @@ impl crate::game::ClientGame<'_> {
 
 #[cfg(all(feature = "client", any(test, feature = "test-support")))]
 impl ClientGame<'_> {
-    pub fn test_set_pointer_grab(&self, grab: bool) -> bool {
-        self.set_pointer_grab(grab)
+    pub fn test_set_pointer_grab(&self, mode: mod_api::PointerGrabMode) -> bool {
+        self.set_pointer_grab(mode)
     }
 
     pub fn test_pointer_grabbed(&self) -> bool {
@@ -2555,7 +2555,11 @@ impl ClientGame<'_> {
     }
 
     pub fn test_screen_grab(&self) -> bool {
-        self.client.screen_grab
+        self.client.screen_grab != mod_api::PointerGrabMode::Off
+    }
+
+    pub fn test_apply_mouse_look(&mut self, time: f64) {
+        self.apply_mouse_look(time);
     }
 
     pub fn test_pointer_accumulated(&self) -> (f64, f64) {

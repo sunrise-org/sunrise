@@ -14,6 +14,14 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+MOUSE_PATH = ROOT / "crates/sunrise-client-input/src/mouse.rs"
+MOUSE_FIXTURE = r'''
+extern crate self as sunrise_game_data;
+pub mod move_input { pub fn spectator_flying_speed(_: f32) -> f32 { 0.0 } }
+#[path = "MOUSE_PATH"] mod mouse;
+#[derive(Clone, Copy, PartialEq)]
+enum PointerGrabMode { Off, Raw, CameraLook }
+'''.replace("MOUSE_PATH", MOUSE_PATH.as_posix())
 
 
 def method(source, name):
@@ -91,7 +99,7 @@ class WorldInputCaptureTests(unittest.TestCase):
     def test_capture_lifecycle(self):
         source = "".join((ROOT / "crates/sunrise-client-gameplay/src" / path).read_text(encoding="utf-8")
                          for path in ("game/game_client.rs", "game/interface/pointer_capture.rs"))
-        fixture = r'''
+        fixture = MOUSE_FIXTURE + r'''
 use std::cell::Cell;
 #[derive(Clone, Copy, PartialEq)]
 enum Screen { Playing, Paused, Inventory, Chat }
@@ -157,8 +165,14 @@ trait EventLoopCtl {}
 struct Loop;
 impl EventLoopCtl for Loop {}
 #[derive(Default)]
-struct Mouse { ignore_first: bool }
-impl Mouse { fn set_ignore_first_move(&mut self) { self.ignore_first = true; } }
+struct Mouse { ignore_first: bool, look: mouse::MouseLook }
+impl Mouse {
+    fn set_ignore_first_move(&mut self) {
+        self.ignore_first = true;
+        self.look.set_ignore_first_move();
+    }
+    fn discard_look_motion(&mut self) { self.look.discard_look_motion(); }
+}
 struct Remote;
 #[derive(Default)]
 struct Options { offscreen: bool }
@@ -176,7 +190,7 @@ struct ClientState {
     cursor: (f32, f32),
     window_cursor: Option<window::PointerSample>,
     window_pointer_space: std::cell::OnceCell<window::PointerSpace>,
-    unclaimed_window: bool, focus_after_run: Option<bool>, screen_grab: bool,
+    unclaimed_window: bool, focus_after_run: Option<bool>, screen_grab: PointerGrabMode,
     unclaimed_modifiers: Option<u8>,
 }
 impl Default for ClientState {
@@ -191,7 +205,7 @@ impl Default for ClientState {
             cursor: (0.0, 0.0), window_cursor: None,
             window_pointer_space: std::cell::OnceCell::new(),
             unclaimed_window: false,
-            focus_after_run: None, screen_grab: false, unclaimed_modifiers: None }
+            focus_after_run: None, screen_grab: PointerGrabMode::Off, unclaimed_modifiers: None }
     }
 }
 struct CommonGame { options: Options }
@@ -216,6 +230,11 @@ impl ClientGame {
     fn reset_inventory_clicks(&mut self) {}
     fn restore_held_keys(&mut self) {} // This fixture exercises pointer state, not key mappings.
     fn dialog_open(&self) -> bool { false }
+    fn screen_over_playing(&self) -> bool {
+        self.client.server_packs.0.prompt.is_some() || self.client.command_prompt.0.is_some()
+    }
+    // Remote cases model an open connection after its level has loaded.
+    fn remote_screen_up(&self) -> bool { false }
     fn scripted_run(&self) -> bool { self.scripted }
     fn handle_window_event(&mut self, _: &dyn EventLoopCtl, _: WindowId, event: WindowEvent,
                            _: input_trace::InputOrigin) {
@@ -529,6 +548,7 @@ fn main() {
                                   method(source, "pointer_space") + "\n" +
                                   method(source, "pointer_projection") + "\n" +
                                   method(source, "set_window_cursor") + "\n" +
+                                  method(source, "gameplay_pointer_eligible") + "\n" +
                                   method(source, "capture_loaded_world") + "\n" +
                                   method(source, "regrab_on_refocus") + "\n" +
                                   method(source, "internal_grab") + "\n" +
@@ -549,11 +569,8 @@ fn main() {
         source = "".join((ROOT / "crates/sunrise-client-gameplay/src" / path).read_text(encoding="utf-8")
                           for path in ("game/runtime/window_handler.rs",
                                        "game/interface/pointer_capture.rs"))
-        fixture = r'''
+        fixture = MOUSE_FIXTURE + r'''
 use std::time::Instant;
-extern crate self as sunrise_game_data;
-pub mod move_input { pub fn spectator_flying_speed(_: f32) -> f32 { 0.0 } }
-#[path = "MOUSE_PATH"] mod mouse;
 use mouse::{MouseLook, LookOptions, Rotation};
 struct ActiveEventLoop;
 struct DeviceId;
@@ -571,7 +588,7 @@ struct CommonGame { options: Options }
 struct ClientState {
     pending_save: (Option<()>,),
     captured: bool, focused: bool, screen: Screen, mouse: MouseLook, last_input: Instant,
-    unclaimed_window: bool,
+    unclaimed_window: bool, screen_grab: PointerGrabMode,
 }
 struct ClientGame {
     common: CommonGame, pad: Pad, scripted: bool, client: ClientState,
@@ -612,7 +629,7 @@ fn main() {
                 captured: true, focused: active,
                 screen: if playing { Screen::Playing } else { Screen::Paused },
                 mouse: MouseLook::default(), last_input: Instant::now(),
-                unclaimed_window: unclaimed,
+                unclaimed_window: unclaimed, screen_grab: PointerGrabMode::Off,
             },
         };
         game.device_event(&ActiveEventLoop, DeviceId, DeviceEvent::MouseMotion { delta: (0.0, 0.0) });
@@ -627,7 +644,6 @@ fn main() {
     }
 }
 '''
-        fixture = fixture.replace("MOUSE_PATH", (ROOT / "crates/sunrise-client-input/src/mouse.rs").as_posix())
         fixture = fixture.replace(
             "METHOD", method(source, "device_event") + "\n" + method(source, "grabbed_pointer_motion"))
         self.run_fixture(fixture, "native-mouse")
