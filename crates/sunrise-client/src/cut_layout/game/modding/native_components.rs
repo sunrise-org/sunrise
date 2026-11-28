@@ -683,7 +683,8 @@ pub(crate) mod combat_query_tests {
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        game.mobs
+        game.entities
+            .mobs
             .push(sunrise_sim::mobs::Mob::new(id, kind, Vec3::ZERO, 0.0));
         game.entity(id).unwrap()
     }
@@ -692,7 +693,7 @@ pub(crate) mod combat_query_tests {
         game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
         id: u32,
     ) -> &'a mut sunrise_sim::mobs::Mob {
-        game.mobs.iter_mut().find(|m| m.id == id).unwrap()
+        game.entities.mobs.iter_mut().find(|m| m.id == id).unwrap()
     }
 
     /// Pack enchantments whose `minecraft:knockback` effects have requirements on the damage
@@ -1065,7 +1066,8 @@ pub(crate) mod combat_query_tests {
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.mobs
+            game.entities
+                .mobs
                 .push(sunrise_sim::mobs::Mob::new(21, kind, Vec3::ZERO, 0.0));
             let zombie = mod_api::LivingRef::new(game.entity(21).unwrap());
             assert_eq!(

@@ -151,8 +151,8 @@ pub(crate) mod tests {
             None,
         )
         .unwrap();
-        let id = game.mobs.last().unwrap().id;
-        let pig = game.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        let id = game.entities.mobs.last().unwrap().id;
+        let pig = game.entities.mobs.iter_mut().find(|m| m.id == id).unwrap();
         pig.extra.mount = Some(vehicle);
         pig.extra.vehicle_order = 0;
         id
@@ -325,7 +325,7 @@ pub(crate) mod tests {
             );
             assert!(game.server.others.0.iter().all(|o| o.id != DISPLAY));
             assert!(
-                game.mobs.iter().any(|m| m.id == pig),
+                game.entities.mobs.iter().any(|m| m.id == pig),
                 "the rider stays in the level"
             );
         });
@@ -373,7 +373,7 @@ pub(crate) mod tests {
             let uuid = game.uuid_for(id);
             // A thrown lingering potion's cloud is live state the command
             // snapshot never wrote back: effects, owner and recent victims.
-            game.breath_clouds.update(0, |c| {
+            game.entities.breath_clouds.update(0, |c| {
                 let potion = c.potion.as_mut().unwrap();
                 potion.owner = Some(Who::Player);
                 potion.guest = Some(7);
@@ -385,7 +385,12 @@ pub(crate) mod tests {
                 game.run_command(&format!("{cloud}{{Age:42,Radius:5.0f}}")),
                 "an Age/Radius merge"
             );
-            let c = game.breath_clouds.iter().find(|c| c.id == id).unwrap();
+            let c = game
+                .entities
+                .breath_clouds
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap();
             assert_eq!((c.age, c.radius), (42, 5.0));
             let potion = c.potion.as_ref().unwrap();
             assert!(
@@ -409,9 +414,20 @@ pub(crate) mod tests {
             assert!(saved.get("Bogus").is_none(), "an unknown key is not saved");
 
             // `Entity.load` keeps the current position when Pos is absent.
-            let before = game.breath_clouds.iter().find(|c| c.id == id).unwrap().at;
+            let before = game
+                .entities
+                .breath_clouds
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap()
+                .at;
             assert!(game.run_command(&format!("data remove entity {} Pos", uuid_text(uuid))));
-            let c = game.breath_clouds.iter().find(|c| c.id == id).unwrap();
+            let c = game
+                .entities
+                .breath_clouds
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap();
             assert_eq!(c.at, before, "removing Pos keeps the live position");
             assert!(
                 game.command_target_nbt(Target::Cloud(id))
@@ -422,7 +438,12 @@ pub(crate) mod tests {
 
             // An out-of-bounds saved position is clamped, not copied.
             assert!(game.run_command(&format!("{cloud}{{Pos:[40000000d,64d,-40000000d]}}")));
-            let c = game.breath_clouds.iter().find(|c| c.id == id).unwrap();
+            let c = game
+                .entities
+                .breath_clouds
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap();
             assert_eq!(c.at, [30_000_512.0, 64.0, -30_000_512.0]);
         });
     }
@@ -450,7 +471,7 @@ pub(crate) mod tests {
                        uuid: [i32; 4]| {
                 let id = game.take_entity_id();
                 game.persist.uuids.insert(id, uuid);
-                game.breath_clouds.push(Breath {
+                game.entities.breath_clouds.push(Breath {
                     attachment_lifetime: Default::default(),
                     join: Default::default(),
                     id,
@@ -478,7 +499,12 @@ pub(crate) mod tests {
                 )));
             }
             for (id, from_dragon) in [(flame, true), (fireball, false)] {
-                let c = game.breath_clouds.iter().find(|c| c.id == id).unwrap();
+                let c = game
+                    .entities
+                    .breath_clouds
+                    .iter()
+                    .find(|c| c.id == id)
+                    .unwrap();
                 assert_eq!((c.age, c.radius), (30, 6.0));
                 assert!(c.potion.is_none(), "still a dragon-tick cloud");
                 assert_eq!(c.from_dragon, from_dragon);
@@ -488,13 +514,20 @@ pub(crate) mod tests {
             // fireball's cloud grows after its wait, the flame's radius does not.
             game.tick_potion_clouds();
             assert!(
-                game.breath_clouds
+                game.entities
+                    .breath_clouds
                     .iter()
                     .all(|c| c.age == 30 && c.potion.is_none())
             );
             game.tick_breath();
-            let flame = game.breath_clouds.iter().find(|c| c.id == flame).unwrap();
+            let flame = game
+                .entities
+                .breath_clouds
+                .iter()
+                .find(|c| c.id == flame)
+                .unwrap();
             let fireball = game
+                .entities
                 .breath_clouds
                 .iter()
                 .find(|c| c.id == fireball)
@@ -655,11 +688,12 @@ pub(crate) mod falling_live_adoption_tests {
                 "execute as {uuid} if entity @s[type=falling_block]"
             )));
             let index = game
+                .entities
                 .falling
                 .iter()
                 .position(|f| game.persist.uuid_of(f.id) == Some([980, 0, 0, 1]))
                 .unwrap();
-            game.falling.update(index, |falling| {
+            game.entities.falling.update(index, |falling| {
                 falling.start_pos = BlockPos::new(9, 201, 11);
                 falling.stuck = Vec3::new(0.2, 0.3, 0.4);
                 falling.portal.cooldown = 17;
@@ -669,7 +703,7 @@ pub(crate) mod falling_live_adoption_tests {
                     inside: true,
                 });
             });
-            let before = game.falling[index].clone();
+            let before = game.entities.falling[index].clone();
             assert!(before.join.is_joined());
             assert_eq!((before.age, before.drop_item), (5, true));
             let next_id = game.server.next_entity;
@@ -679,10 +713,10 @@ pub(crate) mod falling_live_adoption_tests {
                 game.run_command(&format!("data merge entity {uuid} {{Time:12}}")),
                 "valid Time update must reach model"
             );
-            assert_eq!(game.falling[index].age, 12);
+            assert_eq!(game.entities.falling[index].age, 12);
             assert!(game.run_command(&format!("data merge entity {uuid} {{DropItem:0b}}")));
-            assert!(!game.falling[index].drop_item);
-            let f = &game.falling[index];
+            assert!(!game.entities.falling[index].drop_item);
+            let f = &game.entities.falling[index];
             assert_eq!(
                 (f.id, f.join, f.start_pos, f.stuck),
                 (before.id, before.join, before.start_pos, before.stuck)
@@ -726,7 +760,7 @@ pub(crate) mod falling_live_adoption_tests {
                 Some(&Tag::List(vec![Tag::String("keep".into())]))
             );
             assert_eq!(saved.get("Silent"), Some(&Tag::Byte(1)));
-            assert_eq!(game.falling.len(), 1);
+            assert_eq!(game.entities.falling.len(), 1);
             assert_eq!(game.server.next_entity, next_id);
             assert_eq!(game.world.game_time, clock);
         });

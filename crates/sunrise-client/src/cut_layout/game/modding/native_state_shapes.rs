@@ -132,7 +132,8 @@ pub(crate) mod tests {
                 assert_eq!(level.is_unobstructed(game, pos, state), Ok(true));
             }
             // Feet at y 64.6: above the slab's top (64.5), inside the full block.
-            game.armor_stands
+            game.entities
+                .armor_stands
                 .push(sunrise_sim::entities::ArmorStand::new(
                     9101,
                     Vec3::new(0.5, 64.6, 0.5),
@@ -143,8 +144,9 @@ pub(crate) mod tests {
             assert_eq!(level.is_unobstructed(game, pos, air), Ok(true));
             assert_eq!(level.is_unobstructed(game, [4, 64, 0], stone), Ok(true));
             // Feet at y 64.4: inside the slab's shape too.
-            game.armor_stands.clear();
-            game.armor_stands
+            game.entities.armor_stands.clear();
+            game.entities
+                .armor_stands
                 .push(sunrise_sim::entities::ArmorStand::new(
                     9102,
                     Vec3::new(0.5, 64.4, 0.5),
@@ -152,13 +154,13 @@ pub(crate) mod tests {
                 ));
             assert_eq!(level.is_unobstructed(game, pos, slab), Ok(false));
             // `Entity.blocksBuilding` is false for a marker armor stand.
-            game.armor_stands.clear();
+            game.entities.armor_stands.clear();
             let mut marker =
                 sunrise_sim::entities::ArmorStand::new(9103, Vec3::new(0.5, 64.4, 0.5), 0.0);
             marker.marker = true;
-            game.armor_stands.push(marker);
+            game.entities.armor_stands.push(marker);
             assert_eq!(level.is_unobstructed(game, pos, stone), Ok(true));
-            game.armor_stands.clear();
+            game.entities.armor_stands.clear();
 
             let stale = mod_api::LevelRef::new(
                 mod_api::WorldEpoch::new(level.epoch().get() + 1),
@@ -169,7 +171,8 @@ pub(crate) mod tests {
                 Err(LevelReadError::Stale)
             );
             // The Overworld stays readable while parked, its blockers with it.
-            game.armor_stands
+            game.entities
+                .armor_stands
                 .push(sunrise_sim::entities::ArmorStand::new(
                     9104,
                     Vec3::new(0.5, 64.6, 0.5),

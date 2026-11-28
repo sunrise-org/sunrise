@@ -117,19 +117,19 @@ pub(in crate::game) fn record_vehicle_tree_departures(
     }
     let dim = game.common.dim;
     for &id in ids {
-        if let Some(m) = game.common.mobs.iter().find(|m| m.id == id) {
+        if let Some(m) = game.common.entities.mobs.iter().find(|m| m.id == id) {
             record_departure(dim, id, mob_kind(m), reason);
-        } else if let Some(b) = game.common.boats.iter().find(|b| b.id == id) {
+        } else if let Some(b) = game.common.entities.boats.iter().find(|b| b.id == id) {
             record_departure(dim, id, b.native_type().as_ref(), reason);
-        } else if let Some(c) = game.common.carts.iter().find(|c| c.id == id) {
+        } else if let Some(c) = game.common.entities.carts.iter().find(|c| c.id == id) {
             record_departure(dim, id, c.kind.id(), reason);
-        } else if game.common.armor_stands.iter().any(|a| a.id == id) {
+        } else if game.common.entities.armor_stands.iter().any(|a| a.id == id) {
             record_departure(dim, id, "minecraft:armor_stand", reason);
         } else if let Some(o) = game.server.others.0.iter().find(|o| o.id == id) {
             record_departure(dim, id, o.kind.as_str(), reason);
         } else if let Some(r) = game
             .common
-            .resident_entities
+            .entities
             .general
             .rows
             .iter()
@@ -550,7 +550,7 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
             seats.push((place, me));
         }
     }
-    for m in game.common.mobs.iter().chain(
+    for m in game.common.entities.mobs.iter().chain(
         game.common
             .persist
             .off_level
@@ -561,12 +561,12 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
             seats.push((m.extra.vehicle_order, m.id));
         }
     }
-    for r in game.common.resident_entities.general.rows.iter() {
+    for r in game.common.entities.general.rows.iter() {
         if r.mount == Some(vehicle) {
             seats.push((r.vehicle_order, r.id));
         }
     }
-    for b in game.common.bolts.iter() {
+    for b in game.common.entities.bolts.iter() {
         if b.mount == Some(vehicle) {
             seats.push((b.vehicle_order, b.id));
         }
@@ -754,7 +754,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         }
     }
 
-    for e in game.common.mobs.iter() {
+    for e in game.common.entities.mobs.iter() {
         if e.removed || removals.contains(&Target::Mob(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -780,7 +780,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.dropped.iter() {
+    for e in game.common.entities.dropped.iter() {
         if removals.contains(&Target::Item(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -806,7 +806,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.boats.iter() {
+    for e in game.common.entities.boats.iter() {
         if removals.contains(&Target::Boat(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -832,7 +832,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.carts.iter() {
+    for e in game.common.entities.carts.iter() {
         if removals.contains(&Target::Cart(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -858,7 +858,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.armor_stands.iter() {
+    for e in game.common.entities.armor_stands.iter() {
         if removals.contains(&Target::Stand(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -884,7 +884,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.tnts.iter() {
+    for e in game.common.entities.tnts.iter() {
         if removals.contains(&Target::Tnt(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -910,7 +910,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.falling.iter() {
+    for e in game.common.entities.falling.iter() {
         if removals.contains(&Target::Falling(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -936,7 +936,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.orbs.iter() {
+    for e in game.common.entities.orbs.iter() {
         if removals.contains(&Target::Orb(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -962,7 +962,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.creatures.projectiles.iter() {
+    for e in game.common.entities.projectiles.iter() {
         if removals.contains(&Target::Projectile(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -989,7 +989,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.rockets.iter() {
+    for e in game.common.entities.rockets.iter() {
         if removals.contains(&Target::Rocket(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1015,7 +1015,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.tridents.iter() {
+    for e in game.common.entities.tridents.iter() {
         if removals.contains(&Target::Trident(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1041,7 +1041,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.resident_entities.general.rows.iter() {
+    for e in game.common.entities.general.rows.iter() {
         if removals.contains(&Target::General(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1069,7 +1069,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.paintings.iter() {
+    for e in game.common.entities.paintings.iter() {
         if removals.contains(&Target::Painting(e.id)) {
             continue;
         }
@@ -1104,7 +1104,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.item_frames.iter() {
+    for e in game.common.entities.item_frames.iter() {
         if removals.contains(&Target::Frame(e.id)) {
             continue;
         }
@@ -1135,7 +1135,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.cushions.iter() {
+    for e in game.common.entities.cushions.iter() {
         if removals.contains(&Target::Cushion(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1161,7 +1161,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.resident_entities.knots.iter() {
+    for e in game.common.entities.knots.iter() {
         if removals.contains(&Target::Knot(e.id)) {
             continue;
         }
@@ -1219,7 +1219,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.fangs.list.iter() {
+    for e in game.common.entities.fangs.list.iter() {
         if removals.contains(&Target::Fangs(e.id)) {
             continue;
         }
@@ -1249,7 +1249,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.bolts.iter() {
+    for e in game.common.entities.bolts.iter() {
         if removals.contains(&Target::Bolt(e.id)) {
             continue;
         }
@@ -1279,7 +1279,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.ominous_spawners.iter() {
+    for e in game.common.entities.ominous_spawners.iter() {
         if removals.contains(&Target::Spawner(e.id)) {
             continue;
         }
@@ -1309,7 +1309,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.crystals.iter() {
+    for e in game.common.entities.crystals.iter() {
         if removals.contains(&Target::Crystal(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1336,7 +1336,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
     }
 
     // Dragon parts are children updated by the dragon body, not tick-list members.
-    for e in game.common.dragon.iter() {
+    for e in game.common.entities.dragon.iter() {
         if removals.contains(&Target::Dragon(e.id)) || !in_ticking(e.position) {
             continue;
         }
@@ -1362,7 +1362,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
         });
     }
 
-    for e in game.common.breath_clouds.iter() {
+    for e in game.common.entities.breath_clouds.iter() {
         if removals.contains(&Target::Cloud(e.id)) {
             continue;
         }
