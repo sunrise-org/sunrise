@@ -13,7 +13,7 @@ impl crate::game::ClientGame<'_> {
         ]
     }
     pub(in crate::game::client_side) fn reset_toggle_keys(&mut self) {
-        self.client.vanilla_mappings.reset_toggle_keys();
+        reset_toggle_keys_state(&mut self.client.vanilla_mappings, &mut self.client.keys);
     }
 
     pub(in crate::game::client_side) fn smooth_camera_action(&mut self) {
@@ -666,3 +666,39 @@ impl crate::game::ClientGame<'_> {
 }
 
 use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1 as _;
+
+/// `KeyMapping.resetToggleKeys` (`ToggleKeyMapping.reset` -> `super.setDown(false)`):
+/// clear the toggle mappings and drop any held/overridden sneak or sprint entries in `HeldKeys`.
+fn reset_toggle_keys_state(
+    vanilla_mappings: &mut sunrise_client::keymapping::VanillaMappings,
+    keys: &mut sunrise_client::held::HeldKeys,
+) {
+    vanilla_mappings.reset_toggle_keys();
+    keys.remove(&KeyCode::ShiftLeft);
+    keys.remove(&KeyCode::ControlLeft);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_toggle_keys_clears_sneak_and_sprint_from_held_keys_and_overrides() {
+        let mut mappings = sunrise_client::keymapping::VanillaMappings::default();
+        let mut keys = sunrise_client::held::HeldKeys::default();
+        mappings.toggle_state_mut(0).is_down = true;
+        mappings.toggle_state_mut(1).is_down = true;
+        keys.override_down(KeyCode::ShiftLeft, true);
+        keys.press(KeyCode::ControlLeft, Source::Keyboard);
+        keys.press(KeyCode::KeyW, Source::Keyboard);
+
+        reset_toggle_keys_state(&mut mappings, &mut keys);
+
+        assert!(!mappings.toggle_state(0).is_down);
+        assert!(!mappings.toggle_state(1).is_down);
+        assert_eq!(keys.override_for(&KeyCode::ShiftLeft), None);
+        assert!(!keys.raw(&KeyCode::ShiftLeft));
+        assert!(!keys.raw(&KeyCode::ControlLeft));
+        assert!(keys.raw(&KeyCode::KeyW));
+    }
+}

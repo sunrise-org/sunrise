@@ -960,7 +960,6 @@ impl crate::game::ClientGame<'_> {
         self.client.chat_ui.death_text = None;
         // LocalPlayer.respawn: KeyMapping.resetToggleKeys.
         self.reset_toggle_keys();
-        self.client.vanilla_mappings.reset_toggle_keys();
         self.remote_respawn();
         Ok(())
     }
