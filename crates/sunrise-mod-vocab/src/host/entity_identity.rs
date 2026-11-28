@@ -50,7 +50,8 @@ pub trait EntityIdentityBackend {
     /// A general row returns its declared type. On a client, answers for the
     /// local player and tracked entities (including displays). On a server, this
     /// read, `entity_uuid` and `entity_level` also answer for a mob a kill credit
-    /// names in another loaded level. API 373.
+    /// names in another loaded level. On a client, the matching remote copy's type is also
+    /// available during its constructor `entity_size` callback. API 373.
     fn entity_kind(&self, entity: EntityRef) -> Option<EntityTypeKey>;
     /// Side: both.
     /// The level the entity is in (`Entity.level`): on a client, the

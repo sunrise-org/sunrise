@@ -283,7 +283,8 @@ and every other entity (items, minecarts, boats, projectiles, armor stands, disp
 interactions and the rest) at the same points, the first time once it exists. Its
 collisions, block contacts and picking then use the answer. Answer from the event
 (the entity's type, the pose and the sizes) the same way on both sides, or the
-client's box and the server's disagree.
+client's box and the server's disagree. During the client constructor's size callback,
+`EntityRef::kind` returns the new copy's type before the copy joins the level.
 
 ## Player size and pose fit
 
