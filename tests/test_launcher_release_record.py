@@ -10,7 +10,7 @@ SPEC.loader.exec_module(record)
 
 COMMIT = "a" * 40
 MAIN = "refs/heads/main"
-PATCH_LINE = "refs/heads/release/launcher-1.3"
+RELEASE = "refs/heads/release"
 FILES = {"sunrise-launcher-linux-x86_64.tar.gz": "1" * 64, "sunrise-launcher-setup.exe": "2" * 64}
 
 
@@ -49,10 +49,10 @@ class LauncherReleaseRecord(unittest.TestCase):
         foreign["verificationResult"]["signature"]["certificate"]["buildSignerURI"] = f"{record.SIGNER.replace('release.yml', 'other.yml')}@{MAIN}"
         self.assertFalse(self.passes([foreign]))
 
-    def test_a_patch_line_release_passes_only_for_the_branch_it_was_built_on(self):
-        self.assertTrue(self.passes([attested(ref=PATCH_LINE)], ref=PATCH_LINE))
-        self.assertFalse(self.passes([attested(ref=PATCH_LINE)], ref=MAIN))
-        self.assertFalse(self.passes([attested()], ref=PATCH_LINE))
+    def test_a_release_branch_passes_only_for_the_branch_it_was_built_on(self):
+        self.assertTrue(self.passes([attested(ref=RELEASE)], ref=RELEASE))
+        self.assertFalse(self.passes([attested(ref=RELEASE)], ref=MAIN))
+        self.assertFalse(self.passes([attested()], ref=RELEASE))
 
     def test_sha256sums_must_list_the_same_files(self):
         self.assertFalse(self.passes([attested()], sums={**FILES, "sunrise-launcher-extra.zip": "3" * 64}))

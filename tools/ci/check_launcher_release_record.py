@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 PREDICATE = "https://playsunrise.net/attestation/launcher-release/v1"
-# The release workflow, signing from the branch the bridge was told it built on (main or a release/launcher-* patch line).
+# The release workflow, signing from the branch the bridge was told it built on (refs/heads/release).
 SIGNER = "https://github.com/sunrise-org/sunrise-launcher/.github/workflows/release.yml"
 
 
