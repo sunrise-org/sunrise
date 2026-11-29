@@ -1330,13 +1330,22 @@ impl ServerGame<'_> {
             .then(|| self.native_acting_id());
         loop {
             // EnchantmentHelper.getRandomItemWith(REPAIR_WITH_XP, damaged), in
-            // EquipmentSlot order, drawn from the player's own random.
+            // EquipmentSlot order, drawn from the player's own random (`Util.getRandomSafe(items,
+            // source.getRandom())`): the body in place, the guest's in a guest's turn. The copy
+            // drawn from is written back. With no body here a fresh entity random draws.
+            let mut own = self.common.player.as_ref().map(|p| p.random.clone());
             let slots = PLAYER_SLOTS.map(|slot| (slot, self.player_slot(slot)));
-            let Some(slot) = pick_mending_slot(
-                slots,
-                &server_world_stations!(self).enchantments,
-                &mut random_source::entity(),
-            ) else {
+            let enchantments = &server_world_stations!(self).enchantments;
+            let picked = match own.as_mut() {
+                Some(random) => pick_mending_slot(slots, enchantments, random),
+                None => pick_mending_slot(slots, enchantments, &mut random_source::entity()),
+            };
+            if let Some(random) = own
+                && let Some(player) = self.common.player.as_mut()
+            {
+                player.random = random;
+            }
+            let Some(slot) = picked else {
                 return amount;
             };
             let Some(mut stack) = self.player_slot(slot).clone() else {

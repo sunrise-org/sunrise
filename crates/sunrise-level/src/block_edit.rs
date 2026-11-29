@@ -129,7 +129,7 @@ impl World {
             };
             let (min_y, sections) = (chunk.min_y(), chunk.sections.len());
             let max_y = chunk.max_y();
-            let has_groups = !chunk.connection_groups.is_empty();
+            let has_groups = !chunk.connection_cells.is_empty();
             let list = &by_chunk[&key];
             changed.clear();
             changed.resize(sections, false);
@@ -166,7 +166,7 @@ impl World {
                         }
                         let pos = (r.x, yy, r.z);
                         let group = has_groups
-                            .then(|| chunk.connection_groups.get(&((s as u32) << 12 | at as u32)))
+                            .then(|| chunk.connection_cells.get(&((s as u32) << 12 | at as u32)))
                             .flatten()
                             .copied();
                         let clears_group = (STAGED || group.is_some())

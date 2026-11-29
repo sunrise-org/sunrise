@@ -21,7 +21,7 @@ beside the executable as listed in the `built` event; mods do not supply these l
 The format-6 identity uses `package_format`, not `format_version`. A compiled package must carry its build and
 compiler identity, `slices`, `facade_crates`, `game_features`, `registry_lock`, `registry_patches` and `native_links`.
 `native_log` was added within format 6; when absent, the SDK does not export the native log sink.
-The `api` slice's `internals.json` must describe the same build as the `runtime` slice's identity.
+The `api` slice's `internals.json` must describe the same build as the `runtime` slice's identity, and carries that side's feature-scoped internals (for example, the server slice omits client-only crates such as `sunrise_client_render`).
 
 The caller does what needs a player or their game: it checks that native code is allowed, fetches and verifies the
 SDK's slices, installs the pinned Rust, chooses the mods and which of them a build leaves out, and installs what the

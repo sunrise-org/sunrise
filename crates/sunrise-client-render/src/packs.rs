@@ -464,6 +464,62 @@ pub fn resources(
     let filters: Vec<_> = packs.iter().flat_map(|pack| &pack.filter).collect();
     let merged = merged_resources(&base, packs, &stacks);
     let mut filtered_leaves = base.cached_get::<FilteredLeaves>().is_some_and(|f| f.0);
+    if filters.is_empty() {
+        let mut overrides = BTreeMap::new();
+        for (name, (_, (_, source, inner))) in files {
+            overrides.insert(name, Resource::file(source, inner));
+        }
+        for (name, bytes) in merged {
+            overrides.insert(name, Resource::bytes(bytes));
+        }
+        let mut hidden_set: BTreeSet<String> = hidden.into_iter().collect();
+        if !overrides.contains_key(sunrise_core::prepared_files::FILE_NAME) {
+            hidden_set.insert(sunrise_core::prepared_files::FILE_NAME.to_owned());
+        }
+        let deprecated = VANILLA_LANG_DEPRECATIONS;
+        if base.contains(deprecated) {
+            overrides.insert(
+                deprecated.to_owned(),
+                Resource::file(base.clone(), deprecated.to_owned()),
+            );
+            hidden_set.remove(deprecated);
+        } else {
+            overrides.remove(deprecated);
+            hidden_set.insert(deprecated.to_owned());
+        }
+        let mut raw_overrides = BTreeMap::new();
+        let mut raw_hidden = BTreeSet::new();
+        let mut stacked = base.layers().cloned().unwrap_or_default();
+        for (name, provided) in layers {
+            if let Some((_, (_, source, inner))) = provided.last() {
+                raw_overrides.insert(name.clone(), Resource::file(source.clone(), inner.clone()));
+            }
+            let below = base.stack(&name);
+            let copies = provided
+                .into_iter()
+                .map(|(_, (_, source, inner))| Resource::file(source, inner));
+            stacked.insert(name, below.into_iter().chain(copies).collect());
+        }
+        if !raw_overrides.contains_key(sunrise_core::prepared_files::FILE_NAME) {
+            raw_hidden.insert(sunrise_core::prepared_files::FILE_NAME.to_owned());
+        }
+        stacked.retain(|name, _| {
+            overrides.contains_key(name) || (!hidden_set.contains(name) && base.contains(name))
+        });
+        let raw = ResourceSource::overlay_with_layers(
+            base.raw_pack_files().clone(),
+            raw_overrides,
+            raw_hidden,
+            BTreeMap::new(),
+            None,
+        );
+        let out =
+            ResourceSource::overlay_with_layers(base, overrides, hidden_set, stacked, Some(raw));
+        if filtered_leaves {
+            out.cached(|| FilteredLeaves(true));
+        }
+        return Ok(out);
+    }
     let mut index_base = |source: &ResourceSource, track_filtered: bool| -> BTreeMap<_, _> {
         source
             .list("")
@@ -1056,6 +1112,185 @@ pub fn resource_root(vanilla: &Path, packs: &[Pack], cache: &Path) -> io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sparse overlay (no pack has a filter) and the indexed source (a filter that blocks
+    /// nothing present) of the same packs answer alike: `list`, `read`, `stack`, the raw view,
+    /// and the hidden `.mcmeta` and `_n`/`_s` names.
+    #[test]
+    fn the_overlay_and_indexed_resolutions_of_one_pack_selection_agree() {
+        use crate::resource_source::{Resource, ResourceSource};
+
+        let source = |files: &[(&str, &str)]| {
+            ResourceSource::indexed(
+                files
+                    .iter()
+                    .map(|(name, text)| {
+                        (
+                            (*name).to_owned(),
+                            Resource::bytes(text.as_bytes().to_vec()),
+                        )
+                    })
+                    .collect(),
+            )
+        };
+        let base = source(&[
+            ("assets/demo/keep.txt", "base-keep"),
+            ("assets/demo/over.txt", "base-over"),
+            ("assets/demo/over.txt.mcmeta", "base-meta"),
+            ("assets/demo/tex/stone.png", "base-colour"),
+            ("assets/demo/tex/stone_n.png", "base-n"),
+            ("assets/demo/tex/stone_s.png", "base-s"),
+            (
+                "assets/demo/lang/en_us.json",
+                r#"{"vanilla":"v","key":"v"}"#,
+            ),
+            ("tables.json", "tables"),
+        ]);
+        let pack = |id: &str, files: &[(&str, &str)], filtered: bool| {
+            let mut pack = Pack::mod_layer(id.into(), Source::Opened(source(files)));
+            if filtered {
+                pack.filter = filter_of(
+                    &serde_json::json!({"filter":{"block":[{"namespace":"absent","path":"absent"}]}}),
+                );
+            }
+            pack
+        };
+        let packs = |filtered: bool| {
+            [
+                pack(
+                    "low",
+                    &[
+                        ("assets/demo/over.txt", "low-over"),
+                        ("assets/demo/new.txt", "low-new"),
+                        ("assets/demo/tex/stone.png", "low-colour"),
+                        ("assets/demo/lang/en_us.json", r#"{"key":"low"}"#),
+                    ],
+                    false,
+                ),
+                pack(
+                    "high",
+                    &[
+                        ("assets/demo/over.txt", "high-over"),
+                        ("assets/demo/m.txt", "high-m"),
+                        ("assets/demo/m.txt.mcmeta", "high-meta"),
+                    ],
+                    filtered,
+                ),
+            ]
+        };
+        let sparse = resources(base.clone(), &packs(false)).unwrap();
+        let indexed = resources(base, &packs(true)).unwrap();
+
+        let stack = |source: &ResourceSource, name: &str| -> Vec<Vec<u8>> {
+            source
+                .stack(name)
+                .into_iter()
+                .map(|file| file.read().unwrap())
+                .collect()
+        };
+        for (label, out) in [("overlay", &sparse), ("indexed", &indexed)] {
+            assert_eq!(
+                out.list(""),
+                [
+                    "assets/demo/keep.txt",
+                    "assets/demo/lang/en_us.json",
+                    "assets/demo/m.txt",
+                    "assets/demo/m.txt.mcmeta",
+                    "assets/demo/new.txt",
+                    "assets/demo/over.txt",
+                    "assets/demo/tex/stone.png",
+                    "tables.json",
+                ],
+                "{label} list"
+            );
+            for (name, text) in [
+                ("assets/demo/keep.txt", "base-keep"),
+                ("assets/demo/over.txt", "high-over"),
+                ("assets/demo/new.txt", "low-new"),
+                ("assets/demo/m.txt.mcmeta", "high-meta"),
+                ("assets/demo/tex/stone.png", "low-colour"),
+                ("tables.json", "tables"),
+            ] {
+                assert_eq!(out.read(name).unwrap(), text.as_bytes(), "{label} {name}");
+            }
+            let lang: serde_json::Value =
+                serde_json::from_slice(&out.read("assets/demo/lang/en_us.json").unwrap()).unwrap();
+            assert_eq!(
+                lang,
+                serde_json::json!({"vanilla":"v","key":"low"}),
+                "{label} lang"
+            );
+            // The base's metadata of a file a pack replaced, and the normal and specular maps of a
+            // colour a pack replaced without maps, are hidden.
+            for hidden in [
+                "assets/demo/over.txt.mcmeta",
+                "assets/demo/tex/stone_n.png",
+                "assets/demo/tex/stone_s.png",
+            ] {
+                assert_eq!(
+                    out.read(hidden).unwrap_err().kind(),
+                    io::ErrorKind::NotFound,
+                    "{label} {hidden}"
+                );
+                assert!(out.stack(hidden).is_empty(), "{label} stack {hidden}");
+            }
+            assert_eq!(
+                stack(out, "assets/demo/over.txt"),
+                [
+                    b"base-over".to_vec(),
+                    b"low-over".to_vec(),
+                    b"high-over".to_vec()
+                ],
+                "{label} stack"
+            );
+            assert_eq!(
+                stack(out, "assets/demo/lang/en_us.json"),
+                [
+                    br#"{"vanilla":"v","key":"v"}"#.to_vec(),
+                    br#"{"key":"low"}"#.to_vec()
+                ],
+                "{label} lang stack"
+            );
+            assert_eq!(
+                stack(out, "assets/demo/keep.txt"),
+                [b"base-keep".to_vec()],
+                "{label} untouched stack"
+            );
+            // The raw view keeps what rendering hides and each pack's own winner unmerged.
+            let raw = out.raw_pack_files();
+            assert_eq!(
+                raw.list(""),
+                [
+                    "assets/demo/keep.txt",
+                    "assets/demo/lang/en_us.json",
+                    "assets/demo/m.txt",
+                    "assets/demo/m.txt.mcmeta",
+                    "assets/demo/new.txt",
+                    "assets/demo/over.txt",
+                    "assets/demo/over.txt.mcmeta",
+                    "assets/demo/tex/stone.png",
+                    "assets/demo/tex/stone_n.png",
+                    "assets/demo/tex/stone_s.png",
+                    "tables.json",
+                ],
+                "{label} raw list"
+            );
+            for (name, text) in [
+                ("assets/demo/over.txt", "high-over"),
+                ("assets/demo/over.txt.mcmeta", "base-meta"),
+                ("assets/demo/tex/stone_n.png", "base-n"),
+                ("assets/demo/tex/stone.png", "low-colour"),
+                ("assets/demo/m.txt.mcmeta", "high-meta"),
+                ("assets/demo/lang/en_us.json", r#"{"key":"low"}"#),
+            ] {
+                assert_eq!(
+                    raw.read(name).unwrap(),
+                    text.as_bytes(),
+                    "{label} raw {name}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn only_packs_with_vanilla_leaf_files_replace_leaves() {

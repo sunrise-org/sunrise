@@ -18,8 +18,7 @@ pub trait Hooks {
         out = "cancel",
         context = "loop",
         neoforge = "LivingDrownEvent",
-        version = 3,
-        target = "sunrise_sim::breathing::native_living_drown"
+        version = 3
     )]
     fn living_drown(
         entity: u32,

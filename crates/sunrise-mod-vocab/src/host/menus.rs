@@ -219,8 +219,10 @@ pub trait MenusClientBackendMut {
     ///
     /// Inside a client transaction, `true` accepts a close request for the current menu
     /// instance. The packet and local close wait for the outermost commit; aborting or
-    /// replacing the menu discards the request. Canceling the packet does not cancel the
-    /// local close.
+    /// replacing the menu discards the request. Returns `false` without closing the screen
+    /// or queuing the close if the packet cannot be reserved while joined and not
+    /// reconfiguring (for example, send-credit backpressure or an unavailable play hold
+    /// incarnation). Canceling the packet does not cancel the local close.
     fn menu_close(&mut self, menu: MenuRef) -> bool;
     /// Side: client.
     /// Press button `button` of the local player's open menu as a click on

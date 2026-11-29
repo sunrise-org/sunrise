@@ -150,7 +150,10 @@ fn all_scoped_variants_write_and_remove_the_exact_storage_target() {
                 .entry("mapping", "value")
                 .unwrap()
                 .unwrap()
-                .read_checked(key.descriptor()),
+                .read_checked_with_context(
+                    key.descriptor(),
+                    sunrise_mod_runtime::attachments::CodecContext::empty(),
+                ),
             Ok(&23)
         );
         assert_eq!(row.with_value(Default::default(), |value| *value), Ok(10));
@@ -173,7 +176,10 @@ fn all_scoped_variants_write_and_remove_the_exact_storage_target() {
                 .entry("mapping", "value")
                 .unwrap()
                 .unwrap()
-                .read_checked(key.descriptor()),
+                .read_checked_with_context(
+                    key.descriptor(),
+                    sunrise_mod_runtime::attachments::CodecContext::empty(),
+                ),
             Ok(&99)
         );
     }

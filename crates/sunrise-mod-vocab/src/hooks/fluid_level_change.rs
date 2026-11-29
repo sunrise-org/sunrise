@@ -11,8 +11,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "none (NeoForge has no such event)",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::base::GameLevel<'_>::native_fluid_level_change"
+        cancellable = true
     )]
     fn fluid_level_change(
         dimension: LevelDimension,

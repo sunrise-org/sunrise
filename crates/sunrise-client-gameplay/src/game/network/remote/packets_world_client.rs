@@ -162,7 +162,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn apply_section_blocks_update_packet(
         &mut self,
         p: &play::SectionBlocksUpdate,
-        mut groups: crate::game::native_connection_groups::GroupUpdates,
+        mut groups: crate::game::native_connection_groups::CellUpdates,
     ) {
         for (pos, state) in super::super::remote_chunks::section_blocks(p) {
             self.server_block(pos, state, groups.remove(&pos));

@@ -4,7 +4,6 @@ pub trait Hooks {
     /// A server player's shield was disabled by a blocked melee hit. The shield cooldown is set
     /// immediately after this call. Server-side.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_shield_disable",
         dispatch = "flat",
         side = "server",
         contract = "listen",

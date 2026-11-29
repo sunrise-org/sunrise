@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// A server player removed an entity's leash, after it was cleared.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_unleash_entity",
         dispatch = "flat",
         side = "server",
         contract = "listen",

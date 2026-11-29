@@ -93,8 +93,7 @@ DEFAULT_MEMORY = 3 << 30  # assumed peak for a harness that never ran here
 FIXTURE_RECORD_VERSION = 1
 FIXTURE_ROOTS = "tools/ci/parity-fixture-roots.json"
 FIXTURE_BINARY = "sunrise-parity-fixtures"
-FIXTURE_VARIANTS = {f"{FIXTURE_BINARY}-client": "client",
-                    f"{FIXTURE_BINARY}-no-default-features": "lean"}
+FIXTURE_VARIANTS = {f"{FIXTURE_BINARY}-client": "client"}
 
 FAILURE_TAILS, FAILURE_TAIL_LINES = 10, 30  # the summary prints the end of the first failures' logs
 

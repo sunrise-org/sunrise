@@ -369,16 +369,17 @@ impl Hub {
         );
     }
 
-    pub fn take_item(&self, item: i32, collector: i32, count: i32, at: [f64; 3]) {
-        self.broadcast_near(
-            at,
-            64.0,
+    /// `LivingEntity.take` through `ServerChunkCache.sendToTrackingPlayers`: the take of the
+    /// entity `item` by `collector` to every placed guest tracking `item` (`send_to_tracking`),
+    /// wherever the collector stands.
+    pub fn take_item_tracked(&self, item: i32, collector: i32, count: i32) {
+        self.send_to_tracking(
+            item,
             &C::TakeItemEntity(play::TakeItemEntity {
                 item,
                 player: collector,
                 amount: count,
             }),
-            None,
         );
     }
 
@@ -457,11 +458,11 @@ impl Hub {
         let revision = self.guests[i].sender.menu_extra_rev;
         if extra
             .as_ref()
-            .is_some_and(|data| data.len() > menu_extra::max_data(revision))
+            .is_some_and(|data| data.len() > menu_extra::MAX_DATA)
         {
             log::error!(
                 "Sunrise: {menu_kind}'s extra data exceeds {} bytes",
-                menu_extra::max_data(revision)
+                menu_extra::MAX_DATA
             );
             return None;
         }
@@ -497,7 +498,6 @@ impl Hub {
             });
             g.menu = Some(Menu {
                 window,
-                active_chest: None,
                 kind,
                 registry_id: menu_kind.into(),
                 pos,

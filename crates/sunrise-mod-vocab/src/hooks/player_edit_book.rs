@@ -4,7 +4,6 @@ pub trait Hooks {
     /// A server player's book edit or signing packet is about to be applied. `pages` is its page
     /// count; `signing` means the packet has a title. Set `cancel` to drop the edit.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_edit_book",
         dispatch = "flat",
         side = "server",
         contract = "cancel",

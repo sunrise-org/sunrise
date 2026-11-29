@@ -1005,6 +1005,11 @@ impl crate::game::ServerGame<'_> {
         let idle_at = |p: sunrise_core::geometry::Vec3| {
             !levels.in_entity_ticking_range((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4)
         };
+        // Tick-time effect: when both sets are empty, the `any_sync` guard below
+        // skips the two `HashSet` lookups of each idle mob and dropped item that
+        // reaches them; the guard costs one pair of `is_empty` checks per tick.
+        let any_sync = !self.common.persist.needs_sync_entities.is_empty()
+            || !self.common.persist.sync_velocity_entities.is_empty();
         for m in self
             .common
             .entities
@@ -1047,12 +1052,13 @@ impl crate::game::ServerGame<'_> {
                 && (kept.as_deref_mut())
                     .is_some_and(|k| k.bare(hub, m.core.id as i32, kind, &place))
                 && !m.needs_sync
-                && !self.common.persist.needs_sync_entities.contains(&m.core.id)
-                && !self
-                    .common
-                    .persist
-                    .sync_velocity_entities
-                    .contains(&m.core.id);
+                && !(any_sync
+                    && (self.common.persist.needs_sync_entities.contains(&m.core.id)
+                        || self
+                            .common
+                            .persist
+                            .sync_velocity_entities
+                            .contains(&m.core.id)));
             let e = out.add(m.core.id as i32, entity_uuid(m.core.id), kind);
             e.position = place.position;
             (e.yaw, e.pitch, e.head_yaw) = place.rotation;
@@ -1094,12 +1100,13 @@ impl crate::game::ServerGame<'_> {
                 && (kept.as_deref_mut())
                     .is_some_and(|k| k.bare(&host.hub, d.core.id as i32, "minecraft:item", &place))
                 && !d.needs_sync
-                && !self.common.persist.needs_sync_entities.contains(&d.core.id)
-                && !self
-                    .common
-                    .persist
-                    .sync_velocity_entities
-                    .contains(&d.core.id);
+                && !(any_sync
+                    && (self.common.persist.needs_sync_entities.contains(&d.core.id)
+                        || self
+                            .common
+                            .persist
+                            .sync_velocity_entities
+                            .contains(&d.core.id)));
             let e = out.add(d.core.id as i32, entity_uuid(d.core.id), "minecraft:item");
             e.position = place.position;
             e.on_ground = place.on_ground;

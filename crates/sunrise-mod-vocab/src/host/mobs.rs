@@ -382,9 +382,9 @@ pub trait MobsBackendMut {
         speed: f64,
     ) -> Result<bool, WantedPositionError>;
     /// Side: server.
-    /// `Slime.SlimeMoveControl.setDirection(yRot, isAggressive)` followed by
-    /// `setWantedMovement(speed)`, the pair `SlimeAttackGoal`,
-    /// `SlimeRandomDirectionGoal` and `SlimeKeepOnJumpingGoal` steer with:
+    /// `CubeMobMoveControl.setDirection(yRot, isAggressive)` followed by
+    /// `setWantedMovement(speed)`, the pair `CubeMobAttackGoal`,
+    /// `CubeMobRandomDirectionGoal` and `CubeMobKeepOnJumpingGoal` steer with:
     /// the yaw (degrees) the slime turns to and hops toward, whether it hops
     /// often (the aggressive jump delay, a third as long), and the speed
     /// modifier it hops at. A slime ignores `mob_set_wanted_position` because

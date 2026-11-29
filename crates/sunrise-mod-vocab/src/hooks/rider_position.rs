@@ -29,6 +29,7 @@ pub trait Hooks {
         dispatch = "api_carrier",
         side = "both",
         host = "read",
+        version = 1,
         contract = "replace",
         out = "position",
         scope = "entity",

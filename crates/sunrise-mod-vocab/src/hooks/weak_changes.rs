@@ -8,8 +8,7 @@ pub trait Hooks {
         out = "receive",
         scope = "block",
         key = "state",
-        neoforge = "IBlockExtension.getWeakChanges",
-        target = "sunrise_gameplay_common::game::native_hooks::block_entity_neighbors::GameLevel<'_>::native_weak_changes"
+        neoforge = "IBlockExtension.getWeakChanges"
     )]
     fn weak_changes(
         dimension: LevelDimension,

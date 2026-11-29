@@ -950,100 +950,42 @@ impl crate::game::ServerGame<'_> {
             |game, orbs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
-                // ExperienceOrb.playerTouch takes nothing while takeXpDelay runs, and sets it to 2 when
-                // it takes one: at most one orb a tick.
+                // Player.aiStep touches one of the orbs in reach, `Util.getRandom(orbs,
+                // this.random)`, whether or not takeXpDelay runs; ExperienceOrb.playerTouch then
+                // takes nothing while it does.
                 bounds
-                    .filter(|_| game.server.xp_delay == 0)
-                    .and_then(|(min, max)| {
-                        orbs.iter()
-                            .find(|o| {
-                                o.core.position.x + 0.25 > min[0]
-                                    && o.core.position.x - 0.25 < max[0]
-                                    && o.core.position.y + 0.5 > min[1]
-                                    && o.core.position.y < max[1]
-                                    && o.core.position.z + 0.25 > min[2]
-                                    && o.core.position.z - 0.25 < max[2]
-                            })
-                            .map(|o| o.core.join)
+                    .zip(game.common.player.as_mut())
+                    .and_then(|(reach, player)| {
+                        pick_touching_orb(orbs, reach, |count| {
+                            sunrise_core::random::RandomSource::next_int_bound(
+                                &mut player.random,
+                                count,
+                            )
+                            .unwrap_or(0)
+                        })
                     })
+                    .map(|i| orbs[i].core.join)
             },
         );
-        if let Some(index) = touched.and_then(|join| self.common.entities.orbs.locate(join)) {
-            self.host_take_orb(index);
+        if self.server.xp_delay > 0 {
+            return;
         }
-    }
-
-    /// `ExperienceOrb.playerTouch` for the host's own player, whose `takeXpDelay` is 0, and the
-    /// resident orb at `index`: `pickup_xp` (NeoForge's `PlayerXpEvent.PickupXp`), then
-    /// `takeXpDelay = 2`, the take animation and sound, Mending with the orb's signed value and
-    /// the rest as points, then one off the orb's count, discarding it at 0. False when a mod
-    /// vetoed the pickup or removed the orb.
-    pub(in crate::game) fn host_take_orb(&mut self, index: usize) -> bool {
-        let join = self.common.entities.orbs[index].core.join;
-        let orb_id = self.common.entities.orbs[index].core.id;
-        // On a server only (the guests' pass asks the same), and only when a mod hears it.
-        let server = self.common.is_logical_server()
-            || self.server.serving.is_some()
-            || self.common.options.dedicated.is_some();
-        if server
-            && mod_api::__private::listened(mod_api::HookId::PickupXp)
-            && let Some(epoch) = self.common.native_lifecycle.epoch()
-        {
-            let orb = mod_api::ExperienceOrbRef::new(mod_api::EntityRef::new(epoch, orb_id));
-            let mut canceled = false;
-            let player = self.native_acting_id();
-            let dimension = self.common.dim.id();
-            self.native_pickup_xp(player, dimension, orb, &mut canceled);
-            if canceled {
-                return false;
-            }
-        }
-        // A callback may have committed a discard: the row stays until removals flush.
-        let live = |game: &Self| {
-            !game.server.held_out.contains(&orb_id)
-                && game.resident_source_target_visible(
-                    game.common.dim.key(),
-                    crate::game::commands::Target::Orb(orb_id),
-                )
+        let Some(index) = touched.and_then(|join| self.common.entities.orbs.locate(join)) else {
+            return;
         };
-        if !live(self) {
-            return false;
-        }
-        let Some(index) = self.common.entities.orbs.locate(join) else {
-            return false;
-        };
-        self.server.xp_delay = 2;
-        let o = self.common.entities.orbs[index].clone();
-        // ClientPacketListener.handleTakeItemEntity: every orb taken sounds at the orb, whether
-        // Mending took its points or not.
-        let mut r = random_source::create();
-        let pitch = (r.next_float() - r.next_float()) * 0.35 + 0.9;
-        let at = [o.core.position.x, o.core.position.y, o.core.position.z];
-        self.server_play_sound("minecraft:entity.experience_orb.pickup", at, 0.1, pitch);
-        let value = o.value;
-        // ExperienceOrb.playerTouch repairs with the signed value, whatever it is.
-        let rest = self.mending(value);
-        if rest > 0 {
-            self.give_experience_points(rest);
-        }
-        if !live(self) {
-            return false;
-        }
-        // A merged orb gives its value once per count and goes at zero.
-        if let Some(index) = self.common.entities.orbs.locate(join) {
-            if self.common.entities.orbs[index].count <= 1 {
-                self.remove_orb(index);
-            } else {
-                self.common.entities.orbs[index].count -= 1;
-            }
-        }
-        true
+        // The pass's sequence is `take_orb`'s, with or without a `pickup_xp` listener: the orb is
+        // in `touching_orbs` until its count is updated, and it is checked again after Mending.
+        self.take_orb(
+            crate::game::server_side::lan_actions_server::pickups::OrbTaker::Host,
+            index,
+            false,
+        );
     }
 
     /// `ExperienceOrb.playerTouch` now, for the player in place (the host's own, or the guest
-    /// whose turn it is) and the resident orb `id`: what the pass does for the orb it takes,
-    /// whether or not the orb is in reach. False while `takeXpDelay` runs, for a player with no
-    /// body here, and when a mod vetoes the pickup through `pickup_xp`.
+    /// whose turn it is) and the resident orb `id`: `take_orb`, the pass's own sequence, whether
+    /// or not the orb is in reach. False while `takeXpDelay` runs, for a player with no body
+    /// here, and when the pickup did not commit (`take_orb`).
     pub(in crate::game) fn native_touch_orb_now(&mut self, id: u32) -> bool {
         let Some(index) = self
             .common
@@ -1058,30 +1000,27 @@ impl crate::game::ServerGame<'_> {
         if self.server.xp_delay > 0 {
             return false;
         }
-        if let Some(conn) = self.server.lan_acting {
-            let Some(host) = self.server.lan.as_ref() else {
-                return false;
-            };
-            let Some(guest) = host
-                .hub
-                .guests
-                .connection_index(conn)
-                .map(|gi| &host.hub.guests[gi])
+        let taker = if let Some(conn) = self.server.lan_acting {
+            let Some(guest) = self
+                .server
+                .lan
+                .as_ref()
+                .and_then(|host| host.hub.guest(conn))
             else {
                 return false;
             };
-            let (collector, position, uuid, name) = (
-                guest.entity_id,
-                guest.position,
-                guest.uuid,
-                guest.name.clone(),
-            );
-            return self.guest_take_orb(conn, collector, position, uuid, &name, index);
-        }
-        if self.common.player.is_none() {
+            crate::game::server_side::lan_actions_server::pickups::OrbTaker::Guest {
+                conn,
+                id: guest.entity_id,
+                player: guest.uuid,
+                name: guest.name.clone(),
+            }
+        } else if self.common.player.is_some() {
+            crate::game::server_side::lan_actions_server::pickups::OrbTaker::Host
+        } else {
             return false;
-        }
-        self.host_take_orb(index)
+        };
+        self.take_orb(taker, index, true)
     }
 
     /// `ServerLevel.addFreshEntity` of the item `id` that `push_item_entity`
@@ -1432,6 +1371,37 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
+/// `Player.aiStep`'s `Util.getRandom(orbs, this.random)` over the orbs of `orbs` whose box meets
+/// the pickup area `(min, max)`: the index of the one at `draw(count)` in the list's order, where
+/// `draw` is `random.nextInt(count)` on the touching player's own random (`Entity.random`),
+/// called only when an orb is in reach. The host's pass and the guests' pass both pick with it.
+/// The orbs are counted, then the chosen one is found again, so no list is made: two scans of
+/// the orb list and one draw a tick while an orb is in reach, one scan and no draw while none is.
+pub(in crate::game) fn pick_touching_orb(
+    orbs: &JoinList<sunrise_sim::entities::ExperienceOrb>,
+    (min, max): ([f64; 3], [f64; 3]),
+    draw: impl FnOnce(i32) -> i32,
+) -> Option<usize> {
+    let touching = |o: &sunrise_sim::entities::ExperienceOrb| {
+        o.core.position.x + 0.25 > min[0]
+            && o.core.position.x - 0.25 < max[0]
+            && o.core.position.y + 0.5 > min[1]
+            && o.core.position.y < max[1]
+            && o.core.position.z + 0.25 > min[2]
+            && o.core.position.z - 0.25 < max[2]
+    };
+    let count = orbs.iter().filter(|o| touching(o)).count();
+    if count == 0 {
+        return None;
+    }
+    let pick = draw(count as i32) as usize;
+    orbs.iter()
+        .enumerate()
+        .filter(|(_, o)| touching(o))
+        .nth(pick)
+        .map(|(i, _)| i)
+}
+
 use sunrise_gameplay_common::game::collision_source::CollisionSourceGameExt1 as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt1 as _;
@@ -1443,5 +1413,3 @@ use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;

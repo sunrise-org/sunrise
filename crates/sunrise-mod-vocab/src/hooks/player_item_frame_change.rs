@@ -5,7 +5,6 @@ pub trait Hooks {
     /// `put`, `rotate`, `remove_item` or `break`; `item` is empty when no item remains, and `rotation`
     /// is the resulting step. Server-side.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_item_frame_change",
         dispatch = "flat",
         side = "server",
         contract = "listen",

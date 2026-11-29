@@ -180,7 +180,14 @@ fn api(host: &dyn Host, value: &AttachmentKey<u32>) -> u64 {
 }
 fn raw(rows: &[runtime::index::AttachmentRow<AttachmentHolder>]) -> u64 {
     rows.iter()
-        .map(|row| contribution(row.holder, row.entry.read(&VALUE_RAW).unwrap()))
+        .map(|row| {
+            contribution(
+                row.holder,
+                row.entry
+                    .read_with_context(&VALUE_RAW, runtime::CodecContext::empty())
+                    .unwrap(),
+            )
+        })
         .sum()
 }
 fn median(mut samples: Vec<f64>) -> f64 {

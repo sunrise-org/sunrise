@@ -201,11 +201,11 @@ return `WantedPositionError::NonFinitePosition`; non-finite speed returns
 `Ok(false)` (reads return `None`) for stale handles, clients, the dragon and mobs
 held out of the level. These methods are server side.
 
-A slime, magma cube or sulfur cube ignores the wanted position: its `SlimeMoveControl` hops
+A slime, magma cube or sulfur cube ignores the wanted position: its `CubeMobMoveControl` hops
 by a direction instead. `mob.set_slime_direction(host, yaw, aggressive, speed)` is
 `setDirection(yRot, aggressive)` then `setWantedMovement(speed)`, the pair the slime's own goals
 steer with: it turns to `yaw` (degrees, `getYRot`'s convention: `atan2(-dx, dz)` toward a point)
-and hops at `speed`, a third as often when `aggressive`. Its goals may replace the direction on
+and hops at `speed`, three times as often when `aggressive`. Its goals may replace the direction on
 their next tick. It returns false, with nothing changed, for any other mob, a non-finite yaw or
 speed, a stale handle, a client and the dragon. It is server side.
 

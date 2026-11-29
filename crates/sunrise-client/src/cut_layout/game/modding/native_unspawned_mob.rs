@@ -142,11 +142,13 @@ pub(crate) mod tests {
                     assert!(m.silent, "Silent");
                     assert!(m.is_baby(), "a baby");
                     assert_eq!(m.health, 4.0);
-                    assert!(
-                        (1..=100).contains(&m.fire_ticks),
-                        "burning: {}",
-                        m.fire_ticks
-                    );
+                    // The editor's `set_fire_ticks(100)` is a plain write of `Mob.fire_ticks`
+                    // (`Entity.setRemainingFireTicks`), and nothing counts it down before
+                    // this read: the pig is only finalized and admitted, never ticked. In
+                    // vanilla the countdown is `Entity.baseTick` (one per tick, after the
+                    // burn damage on multiples of 20), which Sunrise runs as `continue_base_tick`
+                    // in the mob's AI step. So the pig joins with exactly the 100 set.
+                    assert_eq!(m.fire_ticks, 100);
                 });
             },
         );

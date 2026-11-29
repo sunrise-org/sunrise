@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// The dedicated server's whitelist changed to `enabled`.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_whitelist_state_update",
         dispatch = "flat",
         side = "server",
         contract = "listen",

@@ -14,8 +14,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "none (NeoForge has no such event)",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::fluid_tick::GameLevel<'_>::native_fluid_tick"
+        cancellable = true
     )]
     fn fluid_tick(dimension: LevelDimension, pos: BlockPos, fluid: &str, cancel: &mut bool);
 }

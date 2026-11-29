@@ -1,5 +1,5 @@
 //! Optimistic block writes and reconciliation on the multiplayer client.
-use crate::game::client_side::native_connection_groups::ReceivedGroup;
+use crate::game::client_side::native_connection_groups::ReceivedCell;
 use sunrise_level::containers::BlockEntity;
 use sunrise_mod_runtime::attachments::ResidentAttachments;
 use sunrise_world::registry::BlockStateId;
@@ -11,7 +11,7 @@ pub(in crate::game) struct Prediction {
     pub(in crate::game) state: BlockStateId,
     pub(in crate::game) player_pos: [f64; 3],
     pub(in crate::game) removed_entity: Option<Box<RemovedEntity>>,
-    pub(in crate::game) group: Option<ReceivedGroup>,
+    pub(in crate::game) group: Option<ReceivedCell>,
 }
 
 /// A predicted write displaced this entity. The server need not resend its payload

@@ -13,8 +13,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "BlockEvent.PortalSpawnEvent",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::portal_spawn::GameLevel<'_>::native_portal_spawn"
+        cancellable = true
     )]
     fn portal_spawn(
         dimension: LevelDimension,

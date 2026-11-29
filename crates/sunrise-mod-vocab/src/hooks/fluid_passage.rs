@@ -25,8 +25,7 @@ pub trait Hooks {
         dispatch = "flat",
         side = "server",
         contract = "listen",
-        neoforge = "none (NeoForge has no such event)",
-        target = "sunrise_gameplay_common::game::native_hooks::fluid_passage::GameLevel<'_>::native_fluid_passage"
+        neoforge = "none (NeoForge has no such event)"
     )]
     fn fluid_passage(
         dimension: LevelDimension,

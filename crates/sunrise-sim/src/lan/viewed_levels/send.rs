@@ -377,7 +377,7 @@ impl Hub {
         let sync_groups = g.negotiated_connection_groups();
         let mut grouped = false;
         let (payloads, sent) = batch_runs(view.level, &ok_taken, &bodies, |chunk| {
-            if sync_groups && !chunk.connection_groups.is_empty() {
+            if sync_groups && !chunk.connection_cells.is_empty() {
                 grouped = true;
                 super::super::hub::block_changes::encode_chunk_connection_groups(chunk)
             } else {

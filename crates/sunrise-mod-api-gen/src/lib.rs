@@ -490,7 +490,7 @@ fn fill_fixture_hooks(root: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 fn game_hook_sources(root: &Path) -> Result<dispatch::HookSources, String> {
-    let catalog = Catalog::load(root)?;
+    let catalog = gameplay::Routing::load_catalog(root)?;
     dispatch::emit(
         catalog
             .hooks
@@ -516,7 +516,7 @@ struct Sources {
 
 /// Generate the vocabulary from declarations without consulting their engine implementations.
 fn sources(root: &Path) -> Result<Sources, String> {
-    let catalog = Catalog::load(root)?;
+    let catalog = gameplay::Routing::load_catalog(root)?;
     sources_from_catalog(root, &catalog)
 }
 
@@ -1014,6 +1014,10 @@ mod tests {
             .join(format!("mod-api-fill-{}", std::process::id()));
         let vocabulary = "crates/sunrise-mod-vocab/src";
         copy(&real.join(vocabulary), &root.join(vocabulary));
+        copy(
+            &real.join(super::gameplay::ROUTING),
+            &root.join(super::gameplay::ROUTING),
+        );
         // Find hook declarations in the vocabulary-only checkout.
         let catalog = super::Catalog::load(&real).unwrap();
         let declaring = |name: &str| {

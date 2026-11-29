@@ -37,7 +37,7 @@ def main():
                lab.ROOT / 'tools/oracle_harness.py', lab.ROOT / 'tools/test_rust_parity.py']
     sources += sorted((lab.ROOT / 'crates').rglob('*.rs'))
     hashes = base.source_hashes(sources)
-    executable = lab.parity_fixtures(client=False)
+    executable = lab.parity_fixtures()
     listed = subprocess.check_output([executable, '--list', '--ignored'], text=True)
     passed = []
     for case in CASES:

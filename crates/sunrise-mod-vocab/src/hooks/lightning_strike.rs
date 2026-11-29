@@ -6,7 +6,6 @@ pub trait Hooks {
     /// A bolt a monster spawner makes from its spawn data does not fire it.
     /// Set `cancel` to prevent the bolt and its effects.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_lightning_strike",
         dispatch = "flat",
         side = "server",
         contract = "cancel",

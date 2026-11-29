@@ -150,6 +150,26 @@ class ApiBoundaryCheckTests(unittest.TestCase):
             (fixture / "mod_api_generated.rs").write_text('pub struct Fine;')
             self.assertEqual({f.rule for f in boundary.generated_findings(target)}, {"engine-type"})
 
+    def test_workspace_glob_members_are_engine_crates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/plain", "crates/sunrise-mod-api", "extras/mods/*", "extras/none/*"]\n'
+            )
+            for folder, name in (
+                ("crates/plain", "sunrise-plain"),
+                ("crates/sunrise-mod-api", "sunrise-mod-api"),
+                ("extras/mods/jei", "sunrise-jei"),
+                ("extras/mods/zoom", "sunrise-zoom"),
+            ):
+                (root / folder).mkdir(parents=True)
+                (root / folder / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n')
+            (root / "extras/mods/notes").mkdir()
+            self.assertEqual(
+                boundary._workspace_engine_crates(root),
+                {"sunrise_core", "sunrise_mods", "sunrise_plain", "sunrise_jei", "sunrise_zoom"},
+            )
+
     def test_dependency_aliases_and_target_tables(self):
         with tempfile.TemporaryDirectory() as directory:
             crate = Path(directory)

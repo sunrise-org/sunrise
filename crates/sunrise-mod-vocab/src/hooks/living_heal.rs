@@ -17,8 +17,7 @@ pub trait Hooks {
         out = "cancel",
         context = "loop",
         neoforge = "LivingHealEvent",
-        version = 3,
-        target = "sunrise_sim::hunger::native_living_heal"
+        version = 3
     )]
     fn living_heal(entity: u32, healed: &LivingView<'_>, amount: &mut f32, cancel: &mut bool);
 }

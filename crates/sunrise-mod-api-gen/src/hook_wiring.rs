@@ -1,4 +1,5 @@
 //! The source-only CI check for catalog targets. Build generation never calls the check.
+mod agreement;
 mod calls;
 mod semantic;
 mod sources;
@@ -37,7 +38,8 @@ fn check_split(root: &Path, build: Build) -> Result<(), String> {
     let catalog = routing.catalog(&root)?;
     let mut sources = Sources::new(&root);
     check_hooks(&mut sources, &catalog.hooks, &build)?;
-    semantic::check(&root, &routing, &sources, &build)
+    semantic::check(&root, &routing, &sources, &build)?;
+    agreement::check(&root, &routing, &catalog)
 }
 
 #[cfg(test)]
@@ -627,16 +629,32 @@ fn check_slot(
     }
     for (scope, body) in &installers {
         let installed = routes.check_bindings(*scope, body, install, |routes, scope, call, imports| {
-            let Some(Expr::Struct(table)) = call.args.first().map(calls::ungroup) else {
-                return Err(format!(
+            let cannot_inspect = || {
+                format!(
                     "{module}::{installer}: cannot inspect the {slots} binding passed to {install}"
-                ));
+                )
             };
+            let first_arg = call.args.first().map(calls::ungroup);
+            let (table_scope, helper_imports, owned_table);
+            let (check_scope, check_imports, table): (usize, Vec<&syn::UseTree>, &syn::ExprStruct) =
+                match first_arg {
+                    Some(Expr::Struct(table)) => (scope, imports.to_vec(), table),
+                    Some(Expr::Call(helper_call)) => {
+                        let (h_scope, h_imports, h_table) = routes
+                            .resolve_table_helper(scope, imports, helper_call)
+                            .ok_or_else(cannot_inspect)?;
+                        table_scope = h_scope;
+                        helper_imports = h_imports;
+                        owned_table = h_table;
+                        (table_scope, helper_imports.iter().collect(), &owned_table)
+                    }
+                    _ => return Err(cannot_inspect()),
+                };
             let field = table.fields.iter().find(|field| {
                 matches!(&field.member, syn::Member::Named(member) if member == name)
                     && build.enabled(&field.attrs)
             }).ok_or_else(missing)?;
-            if !routes.callback_reaches(scope, imports, &field.expr, target) {
+            if !routes.callback_reaches(check_scope, &check_imports, &field.expr, target) {
                 return Err(format!(
                     "{module}::{installer}: installed {slots}::{name} does not call {target}"
                 ));
@@ -1638,6 +1656,142 @@ mod tests {
         assert!(
             build.split().is_none(),
             "unreached #[cfg(feature = ...)] items must not trigger a build split"
+        );
+    }
+
+    #[test]
+    fn slot_table_helper_is_followed_strictly() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        fixture(root, "sunrise-world/Cargo.toml", "");
+        fixture(
+            root,
+            "sunrise-world/src/lib.rs",
+            "pub mod loot; pub mod native_load_hooks;",
+        );
+        fixture(
+            root,
+            "sunrise-world/src/loot.rs",
+            "pub fn native_loot_table_load() { crate::native_load_hooks::loot_table_load(); }",
+        );
+        fixture(
+            root,
+            "sunrise-world/src/native_load_hooks.rs",
+            "pub struct NativeLoadHooks { pub loot_table_load: fn(), pub other: fn() }\n\
+             pub fn install(_: NativeLoadHooks) {}\n\
+             pub fn loot_table_load(hooks: &NativeLoadHooks) { (hooks.loot_table_load)(); }",
+        );
+        fixture(root, "sunrise-gameplay-common/Cargo.toml", "");
+        fixture(root, "sunrise-gameplay-common/src/lib.rs", "pub mod hooks;");
+        fixture(root, "sunrise-client/Cargo.toml", "");
+        fixture(root, "sunrise-client/src/lib.rs", "mod entry;");
+        fixture(
+            root,
+            "sunrise-client/src/entry.rs",
+            "pub fn start() {\n\
+                sunrise_world::native_load_hooks::install(\n\
+                    sunrise_gameplay_common::hooks::build_load_hooks(),\n\
+                );\n\
+             }",
+        );
+        let mut hook = Hook::sample("sunrise_world::loot::native_loot_table_load", Side::Server);
+        hook.name = "loot_table_load".into();
+
+        // 1. Direct workspace helper returning the struct literal as its tail expression is
+        //    accepted, and callback reachability runs in the helper's own scope and imports.
+        fixture(
+            root,
+            "sunrise-gameplay-common/src/hooks.rs",
+            "pub fn on_loot_load() { mod_api::dispatch_loot_table_load(); }\n\
+             pub fn build_load_hooks() -> sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                 use crate::hooks::on_loot_load as handler;\n\
+                 sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                     loot_table_load: handler,\n\
+                     other: || {},\n\
+                 }\n\
+             }",
+        );
+        check(root, std::slice::from_ref(&hook)).unwrap();
+
+        // 2. Helper missing the checked field is refused.
+        fixture(
+            root,
+            "sunrise-gameplay-common/src/hooks.rs",
+            "pub fn build_load_hooks() -> sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                 sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                     other: || {},\n\
+                 }\n\
+             }",
+        );
+        let err = check(root, std::slice::from_ref(&hook)).unwrap_err();
+        assert!(
+            err.contains("entry::start does not install sunrise_world::native_load_hooks::NativeLoadHooks::loot_table_load"),
+            "{err}"
+        );
+
+        // 3. Helper returning through a `let` binding is refused with "cannot inspect".
+        fixture(
+            root,
+            "sunrise-gameplay-common/src/hooks.rs",
+            "fn on_loot_load() { mod_api::dispatch_loot_table_load(); }\n\
+             pub fn build_load_hooks() -> sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                 let table = sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                     loot_table_load: on_loot_load,\n\
+                     other: || {},\n\
+                 };\n\
+                 table\n\
+             }",
+        );
+        let err = check(root, std::slice::from_ref(&hook)).unwrap_err();
+        assert!(
+            err.contains("entry::start: cannot inspect the sunrise_world::native_load_hooks::NativeLoadHooks binding"),
+            "{err}"
+        );
+
+        // 4. Two-level helper is refused with "cannot inspect".
+        fixture(
+            root,
+            "sunrise-gameplay-common/src/hooks.rs",
+            "fn on_loot_load() { mod_api::dispatch_loot_table_load(); }\n\
+             fn inner() -> sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                 sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                     loot_table_load: on_loot_load,\n\
+                     other: || {},\n\
+                 }\n\
+             }\n\
+             pub fn build_load_hooks() -> sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                 inner()\n\
+             }",
+        );
+        let err = check(root, std::slice::from_ref(&hook)).unwrap_err();
+        assert!(
+            err.contains("entry::start: cannot inspect the sunrise_world::native_load_hooks::NativeLoadHooks binding"),
+            "{err}"
+        );
+
+        // 5. Conditional helper is refused with "cannot inspect".
+        fixture(
+            root,
+            "sunrise-gameplay-common/src/hooks.rs",
+            "fn on_loot_load() { mod_api::dispatch_loot_table_load(); }\n\
+             pub fn build_load_hooks() -> sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                 if true {\n\
+                     sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                         loot_table_load: on_loot_load,\n\
+                         other: || {},\n\
+                     }\n\
+                 } else {\n\
+                     sunrise_world::native_load_hooks::NativeLoadHooks {\n\
+                         loot_table_load: || {},\n\
+                         other: || {},\n\
+                     }\n\
+                 }\n\
+             }",
+        );
+        let err = check(root, &[hook]).unwrap_err();
+        assert!(
+            err.contains("entry::start: cannot inspect the sunrise_world::native_load_hooks::NativeLoadHooks binding"),
+            "{err}"
         );
     }
 }

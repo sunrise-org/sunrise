@@ -1229,13 +1229,13 @@ impl crate::game::ServerGame<'_> {
                 self.spawn_item(rest, [by.feet.x, by.feet.y, by.feet.z], [0.0; 3], 0);
             }
         }
-        // Player.take, for a creative thrower's trident too: the clients near
-        // play the pickup sound and fly the trident to its collector.
+        // Player.take, for a creative thrower's trident too: `LivingEntity.take` through
+        // `ServerChunkCache.sendToTrackingPlayers`, so every guest tracking the trident plays the
+        // pickup sound and flies it to its collector, wherever the collector stands.
         if by.guest.is_some()
             && let Some(host) = self.server.lan.as_ref()
         {
-            let at = [t.core.position.x, t.core.position.y, t.core.position.z];
-            host.hub.take_item(t.core.id as i32, by.id, 1, at);
+            host.hub.take_item_tracked(t.core.id as i32, by.id, 1);
         }
         if by.guest.is_none() {
             let pitch = ((self.common.world.random.next_float()

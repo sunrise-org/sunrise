@@ -21,7 +21,6 @@ pub trait Hooks {
     /// it too, their `screen.id` from the title state machine and the whole
     /// window their `rect`, when no dialog or prompt covers them.
     #[hook(
-        target = "sunrise_client_gameplay::game::native_hooks::base::ClientGame<'_>::native_screen_render_post",
         receiver = "read",
         dispatch = "flat",
         side = "client",

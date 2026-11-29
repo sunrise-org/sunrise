@@ -13,8 +13,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "NoteBlockEvent.Change",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::native_note_block_change::GameLevel<'_>::native_note_block_change"
+        cancellable = true
     )]
     fn note_block_change(context: &NoteBlockChange, new_note: &mut i32, cancel: &mut bool);
 }

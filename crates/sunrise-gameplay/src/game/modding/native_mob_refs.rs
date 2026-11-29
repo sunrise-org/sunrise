@@ -764,11 +764,10 @@ impl crate::game::ServerGame<'_> {
             .is_some()
     }
 
-    /// `SlimeMoveControl.setDirection` and `setWantedMovement`: the yaw,
+    /// `CubeMobMoveControl.setDirection` and `setWantedMovement`: the yaw,
     /// aggressive flag and speed a slime, magma cube or sulfur cube hops by.
     /// False for any other mob, a non-finite yaw or speed, a stale or
     /// unavailable mob, a client, and the dragon.
-    #[inline(always)]
     pub fn mob_set_slime_direction(
         &mut self,
         mob: MobRef,

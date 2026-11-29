@@ -80,6 +80,10 @@ pub struct AlterGroundTree<'a> {
     pub registry: Option<&'a BlockRegistry>,
 }
 
+/// What an `on_tree_grow` callback answers: the block the parts place under a growing trunk,
+/// `Some(None)` for none, or None to leave it to the tree's own `below_trunk_provider`.
+pub type BelowTrunk = Option<Option<BlockStateId>>;
+
 /// Feature-generation hooks, installed before any world opens.
 pub struct NativeWorldgenHooks {
     /// `alter_ground`: leaves `provider` None to keep the decorator's own.

@@ -144,10 +144,7 @@ impl ClientGame<'_> {
                     if let Some(packet) = prepared {
                         self.publish_mod_packet(packet, None);
                     }
-                    self.clear_container_screen_state();
-                    self.remote_close_local();
-                    self.set_screen(Screen::Playing);
-                    self.capture(true);
+                    self.close_menu_screen_local();
                 }
             }
             After::Block(_)

@@ -13,7 +13,6 @@ pub trait Hooks {
         contract = "listen",
         neoforge = "PlaySoundEvent",
         cancellable = false,
-        target = "sunrise_client_gameplay::game::native_hooks::play_sound::ClientGame<'_>::native_play_sound",
         version = 3
     )]
     /// `instance` is an engine-local sound instance id, unchanged across its live updates.
@@ -29,8 +28,7 @@ pub trait Hooks {
         contract = "listen",
         context = "loop",
         neoforge = "PlaySoundSourceEvent",
-        cancellable = false,
-        target = "sunrise_client_render::sound_engine::hooks::native_play_sound_source"
+        cancellable = false
     )]
     fn play_sound_source(sound: &SoundPlay, channel: &ChannelRef);
     /// A streamed sound (music, a record) has started on `channel` (`PlayStreamingSourceEvent`): `sound` is what is playing, after `play_sound`'s edits. A notice: the channel is an id only and gives no control. Other sounds fire `play_sound_source` instead. Client-side only.
@@ -39,8 +37,7 @@ pub trait Hooks {
         contract = "listen",
         context = "loop",
         neoforge = "PlayStreamingSourceEvent",
-        cancellable = false,
-        target = "sunrise_client_render::sound_engine::hooks::native_play_streaming_source"
+        cancellable = false
     )]
     fn play_streaming_source(sound: &SoundPlay, channel: &ChannelRef);
     /// The sound engine opened its output (`SoundEngineLoadEvent`): once at window start, after each resource reload (with the `context` of the new resource generation) and when the output device changes. Nothing fires with no sound output (no device, or audio turned off). Client-side only.
@@ -49,8 +46,7 @@ pub trait Hooks {
         contract = "listen",
         context = "loop",
         neoforge = "SoundEngineLoadEvent",
-        cancellable = false,
-        target = "sunrise_client_render::sound_engine::hooks::native_sound_engine_load"
+        cancellable = false
     )]
     fn sound_engine_load();
 }

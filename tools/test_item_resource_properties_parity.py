@@ -63,7 +63,7 @@ def main():
         if expected is not None:
             assert values == expected, 'Vanilla client/server outcomes differ'
         expected = values
-    executable = lab.parity_fixtures(client=False)
+    executable = lab.parity_fixtures()
     with tempfile.TemporaryDirectory(prefix='sunrise-item-properties-') as scratch:
         env = integration_env.game_environment(os.environ, scratch)
         for key in ('XDG_CACHE_HOME', 'SUNRISE_LAUNCHER_TRASH', 'SUNRISE_LAUNCHER_CLIPBOARD',

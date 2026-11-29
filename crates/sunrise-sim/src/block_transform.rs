@@ -8,7 +8,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use sunrise_core::{
     identifier::Identifier,
-    nbt::{Compound, Tag},
+    nbt::Tag,
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_world::{
@@ -425,56 +425,34 @@ fn project_provider_to_tag<'providers>(
     value: &Value,
     named_providers: &dyn Fn(&str) -> Option<&'providers Value>,
 ) -> std::result::Result<Tag, String> {
-    let inlined = inline_named_providers(value, named_providers);
-    json_value_to_tag(&inlined, 0)
-        .map_err(|e| format!("block_state_provider: {e}"))?
-        .ok_or_else(|| "block_state_provider: cannot be null".to_owned())
+    let mut inlined = inline_named_providers(value, named_providers);
+    if inlined.is_null() {
+        return Err("block_state_provider: cannot be null".to_owned());
+    }
+    strip_json_nulls(&mut inlined);
+    sunrise_core::json_nbt::json_to_tag(&inlined).map_err(|e| format!("block_state_provider: {e}"))
 }
 
-fn json_value_to_tag(value: &Value, depth: usize) -> std::result::Result<Option<Tag>, String> {
-    const MAX_NBT_DEPTH: usize = 512;
-    match value {
-        Value::Null => Ok(None),
-        Value::Bool(b) => Ok(Some(Tag::Byte(i8::from(*b)))),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                if let Ok(v) = i32::try_from(i) {
-                    Ok(Some(Tag::Int(v)))
-                } else {
-                    Ok(Some(Tag::Long(i)))
-                }
-            } else if let Some(u) = n.as_u64() {
-                Ok(Some(Tag::Long(u as i64)))
-            } else if let Some(f) = n.as_f64().filter(|f| f.is_finite()) {
-                Ok(Some(Tag::Double(f.to_bits())))
-            } else {
-                Err("non-finite number".into())
+/// Remove every `null` member of an object and every `null` item of a list, at any depth.
+///
+/// This keeps the behaviour block transformers had before they used `json_nbt`: a provider
+/// with `null` fields still loads, with those fields left out. `JsonOps` itself does not
+/// do this: it refuses a nested `null` as an error, and so does
+/// `sunrise_core::json_nbt::json_to_tag`, which is why the nulls are removed before the
+/// conversion rather than by it.
+fn strip_json_nulls(root: &mut Value) {
+    let mut stack = vec![root];
+    while let Some(value) = stack.pop() {
+        match value {
+            Value::Array(arr) => {
+                arr.retain(|item| !item.is_null());
+                stack.extend(arr.iter_mut());
             }
-        }
-        Value::String(s) => Ok(Some(Tag::String(s.as_str().into()))),
-        Value::Array(arr) => {
-            if depth + 1 > MAX_NBT_DEPTH {
-                return Err("NBT nesting exceeds 512 containers".into());
+            Value::Object(map) => {
+                map.retain(|_, v| !v.is_null());
+                stack.extend(map.values_mut());
             }
-            let mut out = Vec::with_capacity(arr.len());
-            for item in arr {
-                if let Some(tag) = json_value_to_tag(item, depth + 1)? {
-                    out.push(tag);
-                }
-            }
-            Ok(Some(Tag::List(out)))
-        }
-        Value::Object(map) => {
-            if depth + 1 > MAX_NBT_DEPTH {
-                return Err("NBT nesting exceeds 512 containers".into());
-            }
-            let mut out = Compound::new();
-            for (k, v) in map {
-                if let Some(tag) = json_value_to_tag(v, depth + 1)? {
-                    out.insert(k.as_str().into(), tag);
-                }
-            }
-            Ok(Some(Tag::Compound(out)))
+            _ => {}
         }
     }
 }
@@ -1542,5 +1520,21 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn provider_projection_strips_nulls_and_uses_json_nbt_number_typing() {
+        let provider: Value = serde_json::from_str(
+            r#"{"small": 1, "big": 9223372036854775808, "drop": null, "list": [null, 2]}"#,
+        )
+        .unwrap();
+        let tag = project_provider_to_tag(&provider, &|_| None).unwrap();
+        assert_eq!(tag.get("small"), Some(&Tag::Byte(1)));
+        assert_eq!(
+            tag.get("big"),
+            Some(&Tag::Float((9223372036854775808.0f32).to_bits()))
+        );
+        assert_eq!(tag.get("drop"), None);
+        assert_eq!(tag.get("list"), Some(&Tag::List(vec![Tag::Byte(2)])));
     }
 }

@@ -10,8 +10,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "none (NeoForge has no such event; Bukkit's BellRingEvent)",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::base::GameLevel<'_>::native_bell_ring"
+        cancellable = true
     )]
     fn bell_ring(dimension: LevelDimension, player: Option<u128>, pos: BlockPos, cancel: &mut bool);
 }

@@ -34,7 +34,6 @@ pub trait Hooks {
         key = "state",
         host = "level_random_side",
         dispatch = "direct",
-        target = "sunrise_gameplay_common::game::native_hooks::bounce_restitution::StepOnView<'_>::native_step_on",
         neoforge = "none (vanilla Block.stepOn)"
     )]
     fn step_on(

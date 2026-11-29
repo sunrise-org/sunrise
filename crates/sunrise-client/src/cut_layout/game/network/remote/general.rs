@@ -433,9 +433,11 @@ pub(crate) mod tests {
                         .unwrap();
                     game.handle_packet(spawn(5, "mymod:missile", [9.5, 70.0, 0.5]))
                         .unwrap();
-                    let empty_capture = mod_api::__private::game::capture_entity_render_attachments(
-                        &Attachments::default(),
-                    );
+                    let empty_capture =
+                        mod_api::__private::game::capture_entity_render_attachments_with_context(
+                            &Attachments::default(),
+                            sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+                        );
                     let held = rows(game);
                     assert_eq!(held.keys().collect::<Vec<_>>(), [&5]);
                     assert_eq!(held[&5].position, [0.5, 70.0, 0.5]);

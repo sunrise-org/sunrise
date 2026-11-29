@@ -14,27 +14,42 @@ pub(super) struct Fixture {
     pub(super) behaviours: Behaviours,
 }
 pub(super) fn isolated_fixture() -> Fixture {
-    let root = crate::prepared_test_root::prepared_root(&[&["block-behaviours.json"]]);
-    let registry = data::load_registry(&root).expect("registry");
-    let behaviours = Behaviours::load(&registry, &root).expect("behaviours");
-    Fixture {
-        registry,
-        behaviours,
-    }
+    load_fixture(&crate::prepared_test_root::prepared_root(&[&[
+        "block-behaviours.json",
+    ]]))
 }
 /// The prepared block tables, loaded once per process. A test that reads them is a daily test.
 pub(super) fn fixture() -> &'static Fixture {
     static FIXTURE: OnceLock<Fixture> = OnceLock::new();
     FIXTURE.get_or_init(|| {
-        let root =
-            crate::prepared_test_root::prepared_root(&[&["facts.json", "block-behaviours.json"]]);
-        let registry = data::load_registry(&root).expect("registry");
-        let behaviours = Behaviours::load(&registry, &root).expect("behaviours");
-        Fixture {
-            registry,
-            behaviours,
-        }
+        load_fixture(&crate::prepared_test_root::prepared_root(&[&[
+            "facts.json",
+            "block-behaviours.json",
+        ]]))
     })
+}
+/// The same block data from the prepared-data boundary, for daily tests: it fails, never
+/// skips, without the prepared resources.
+pub(super) fn prepared_fixture() -> &'static Fixture {
+    static FIXTURE: OnceLock<Fixture> = OnceLock::new();
+    FIXTURE.get_or_init(|| {
+        load_fixture(&crate::prepared_test_root::prepared_root(&[&[
+            "facts.json",
+            "block-behaviours.json",
+            "gameplay-facts.json",
+            "block-tags.json",
+            "cached-collision.nbt",
+            "data/minecraft/tags/fluid",
+        ]]))
+    })
+}
+fn load_fixture(root: &std::path::Path) -> Fixture {
+    let registry = data::load_registry(root).expect("registry");
+    let behaviours = Behaviours::load(&registry, root).expect("behaviours");
+    Fixture {
+        registry,
+        behaviours,
+    }
 }
 pub(crate) struct TestLevel {
     blocks: HashMap<BlockPos, BlockStateId>,

@@ -79,6 +79,17 @@ enum Storage {
         Arc<[(String, ResourceSource)]>,
         Option<ResourceSource>,
     ),
+    /// Sparse overlay over `base`: holds only overriding/merged files, hidden
+    /// names, and stacked layers without walking or cloning `base` (matching
+    /// vanilla `MultiPackResourceManager` / `FallbackResourceManager`).
+    Overlay {
+        base: ResourceSource,
+        overrides: BTreeMap<String, Resource>,
+        hidden: BTreeSet<String>,
+        layers: BTreeMap<String, Vec<Resource>>,
+        raw: Option<ResourceSource>,
+        list_cache: std::sync::Mutex<HashMap<String, Vec<String>>>,
+    },
 }
 
 fn check_server_resource(name: &str) -> io::Result<()> {
@@ -158,6 +169,7 @@ impl std::fmt::Debug for ResourceSource {
             Storage::Archive(_) => "Archive",
             Storage::Prefix { .. } => "Prefix",
             Storage::Index(..) => "Index",
+            Storage::Overlay { .. } => "Overlay",
             Storage::Fixed { .. } => "Fixed",
         };
         f.debug_tuple("ResourceSource").field(&kind).finish()
@@ -303,6 +315,30 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>, active: &mut BTreeSet<Pa
     active.remove(&canonical);
 }
 
+/// Whether `dir` holds a file at any depth: [`walk`]'s traversal, stopping at the first file.
+fn holds_file(dir: &Path, active: &mut BTreeSet<PathBuf>) -> bool {
+    let Ok(canonical) = fs::canonicalize(dir) else {
+        return false;
+    };
+    if !active.insert(canonical.clone()) {
+        return false;
+    }
+    let found = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            let path = entry.path();
+            let directory = match entry.file_type() {
+                Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+                _ => path.is_dir(),
+            };
+            !directory || holds_file(&path, active)
+        });
+    active.remove(&canonical);
+    found
+}
+
 impl ResourceSource {
     /// Observe whether any reader still owns this resource generation, without retaining it.
     pub fn liveness(&self) -> impl Fn() -> bool + Send + Sync + use<> {
@@ -349,6 +385,26 @@ impl ResourceSource {
                 collect(archive.names().filter(|name| stays_inside(name)), top)
             }
             Storage::Index(files, ..) => collect(files.keys().map(String::as_str), top),
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } if hidden.is_empty() => {
+                // A namespace is a folder holding a file, as in the index this replaces: a
+                // directory base also reports its empty folders, so those are dropped here.
+                let mut names: BTreeSet<String> = base
+                    .namespaces(top)
+                    .into_iter()
+                    .filter(|namespace| {
+                        base.as_directory().is_none_or(|root| {
+                            holds_file(&root.join(top).join(namespace), &mut BTreeSet::new())
+                        })
+                    })
+                    .collect();
+                names.extend(collect(overrides.keys().map(String::as_str), top));
+                names.into_iter().collect()
+            }
             _ => collect(
                 self.list(&format!("{top}/")).iter().map(String::as_str),
                 top,
@@ -385,10 +441,28 @@ impl ResourceSource {
     ) -> Self {
         Self::from(Storage::Index(files, layers, Arc::from([]), raw))
     }
+    /// A sparse overlay over `base` holding only overriding files, hidden names,
+    /// and stacked layers without walking or cloning `base`.
+    pub fn overlay_with_layers(
+        base: Self,
+        overrides: BTreeMap<String, Resource>,
+        hidden: BTreeSet<String>,
+        layers: BTreeMap<String, Vec<Resource>>,
+        raw: Option<Self>,
+    ) -> Self {
+        Self::from(Storage::Overlay {
+            base,
+            overrides,
+            hidden,
+            layers,
+            raw,
+            list_cache: std::sync::Mutex::new(HashMap::new()),
+        })
+    }
     /// The original pack winners, before rendering merges and runtime textures.
     pub fn raw_pack_files(&self) -> &Self {
         match self.0.as_ref() {
-            Storage::Index(.., Some(raw)) => raw,
+            Storage::Index(.., Some(raw)) | Storage::Overlay { raw: Some(raw), .. } => raw,
             _ => self,
         }
     }
@@ -403,6 +477,7 @@ impl ResourceSource {
     pub fn named_sources(&self) -> &[(String, ResourceSource)] {
         match self.0.as_ref() {
             Storage::Index(_, _, sources, _) => sources,
+            Storage::Overlay { base, .. } => base.named_sources(),
             _ => &[],
         }
     }
@@ -416,6 +491,20 @@ impl ResourceSource {
                 Some(layers) => layers.clone(),
                 None => files.get(name).cloned().into_iter().collect(),
             },
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                layers,
+                ..
+            } => match layers.get(name) {
+                Some(layers) => layers.clone(),
+                None => match overrides.get(name) {
+                    Some(file) => vec![file.clone()],
+                    None if hidden.contains(name) => Vec::new(),
+                    None => base.stack(name),
+                },
+            },
             _ if self.contains(name) => vec![Resource::file(self.clone(), name.to_owned())],
             _ => Vec::new(),
         }
@@ -423,7 +512,7 @@ impl ResourceSource {
     /// The layers of the names an index keeps them for ([`ResourceSource::indexed_with_layers`]).
     pub fn layers(&self) -> Option<&BTreeMap<String, Vec<Resource>>> {
         match self.0.as_ref() {
-            Storage::Index(_, layers, ..) => Some(layers),
+            Storage::Index(_, layers, ..) | Storage::Overlay { layers, .. } => Some(layers),
             _ => None,
         }
     }
@@ -437,25 +526,17 @@ impl ResourceSource {
                 self.1.clone(),
             );
         }
-        let mut index: BTreeMap<_, _> = self
-            .list("")
-            .into_iter()
-            .map(|name| (name.clone(), Resource::file(self.clone(), name)))
-            .collect();
-        index.extend(files);
         let layers = self.layers().cloned().unwrap_or_default();
-        let sources = match self.0.as_ref() {
-            Storage::Index(_, _, sources, _) => sources.clone(),
-            _ => Arc::from([]),
-        };
         let memo = self.1.lock().unwrap_or_else(|e| e.into_inner()).clone();
         Self(
-            Arc::new(Storage::Index(
-                index,
+            Arc::new(Storage::Overlay {
+                base: self.clone(),
+                overrides: files,
+                hidden: BTreeSet::new(),
                 layers,
-                sources,
-                Some(self.raw_pack_files().clone()),
-            )),
+                raw: Some(self.raw_pack_files().clone()),
+                list_cache: std::sync::Mutex::new(HashMap::new()),
+            }),
             Arc::new(std::sync::Mutex::new(memo)),
         )
     }
@@ -543,6 +624,20 @@ impl ResourceSource {
                 .get(name)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, name.to_owned()))?
                 .read(),
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } => {
+                if let Some(file) = overrides.get(name) {
+                    file.read()
+                } else if hidden.contains(name) {
+                    Err(io::Error::new(io::ErrorKind::NotFound, name.to_owned()))
+                } else {
+                    base.read(name)
+                }
+            }
         }
     }
     /// Open a relative resource path. Directory and archive backends stream it;
@@ -590,6 +685,25 @@ impl ResourceSource {
                 }
                 None => Ok(None),
             },
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } => match overrides.get(name).map(|file| &file.0) {
+                Some(ResourceStorage::Bytes(bytes)) => Ok(Some(Box::new(bytes.as_ref()))),
+                Some(ResourceStorage::File { source, name }) => {
+                    let path = ResourcePath::new(name).ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::InvalidInput, "unsafe indexed resource name")
+                    })?;
+                    let reader = source
+                        .open_resource(path)?
+                        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, name.to_owned()))?;
+                    Ok(Some(reader))
+                }
+                None if hidden.contains(name) => Ok(None),
+                None => base.open_resource(ResourcePath(name)),
+            },
         }
     }
     /// The folder that supplies `name`, following an index to the layer its
@@ -608,6 +722,17 @@ impl ResourceSource {
             Storage::Index(files, ..) => match &files.get(name)?.0 {
                 ResourceStorage::File { source, name } => source.folder_of(name),
                 ResourceStorage::Bytes(_) => None,
+            },
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } => match overrides.get(name) {
+                Some(Resource(ResourceStorage::File { source, name })) => source.folder_of(name),
+                Some(Resource(ResourceStorage::Bytes(_))) => None,
+                None if hidden.contains(name) => None,
+                None => base.folder_of(name),
             },
         }
     }
@@ -640,6 +765,23 @@ impl ResourceSource {
             {
                 ResourceStorage::File { source, name } => source.copy_to(name, out, budget),
                 ResourceStorage::Bytes(bytes) => copy_resource_bytes(bytes, out, budget),
+            },
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } => match overrides.get(name) {
+                Some(Resource(ResourceStorage::File { source, name })) => {
+                    source.copy_to(name, out, budget)
+                }
+                Some(Resource(ResourceStorage::Bytes(bytes))) => {
+                    copy_resource_bytes(bytes, out, budget)
+                }
+                None if hidden.contains(name) => {
+                    Err(io::Error::new(io::ErrorKind::NotFound, name.to_owned()))
+                }
+                None => base.copy_to(name, out, budget),
             },
             Storage::Fixed { names, read, .. } => {
                 copy_resource_bytes(&read_fixed(names, read.as_ref(), name, None)?, out, budget)
@@ -684,6 +826,23 @@ impl ResourceSource {
                     [..bytes.len().min(usize::try_from(max).unwrap_or(usize::MAX))]
                     .to_vec()),
             },
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } => match overrides.get(name) {
+                Some(Resource(ResourceStorage::File { source, name })) => {
+                    source.read_head(name, max)
+                }
+                Some(Resource(ResourceStorage::Bytes(bytes))) => Ok(bytes
+                    [..bytes.len().min(usize::try_from(max).unwrap_or(usize::MAX))]
+                    .to_vec()),
+                None if hidden.contains(name) => {
+                    Err(io::Error::new(io::ErrorKind::NotFound, name.to_owned()))
+                }
+                None => base.read_head(name, max),
+            },
         }
     }
     /// Whether a resource exists, without inflating an archive entry.
@@ -704,6 +863,12 @@ impl ResourceSource {
             Storage::Archive(archive) => archive.contains(name),
             Storage::Prefix { source, prefix } => source.contains(&format!("{prefix}{name}")),
             Storage::Index(files, ..) => files.contains_key(name),
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } => overrides.contains_key(name) || (!hidden.contains(name) && base.contains(name)),
             Storage::Fixed { names, .. } => {
                 names.binary_search_by(|n| n.as_str().cmp(name)).is_ok()
             }
@@ -738,6 +903,20 @@ impl ResourceSource {
                     .get(name)
                     .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, name.to_owned()))?
                     .read_limited(max);
+            }
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } => {
+                if let Some(file) = overrides.get(name) {
+                    return file.read_limited(max);
+                }
+                if hidden.contains(name) {
+                    return Err(io::Error::new(io::ErrorKind::NotFound, name.to_owned()));
+                }
+                return base.read_limited(name, max);
             }
         };
         if bytes.len() as u64 > max {
@@ -794,6 +973,38 @@ impl ResourceSource {
                 .range(prefix.to_owned()..)
                 .map_while(|(name, _)| name.starts_with(prefix).then(|| name.clone()))
                 .collect(),
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                list_cache,
+                ..
+            } => {
+                if let Some(hit) = list_cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(prefix)
+                {
+                    return hit.clone();
+                }
+                let mut out: BTreeSet<String> = base
+                    .list(prefix)
+                    .into_iter()
+                    .filter(|name| !hidden.contains(name))
+                    .collect();
+                for (name, _) in overrides.range(prefix.to_owned()..) {
+                    if !name.starts_with(prefix) {
+                        break;
+                    }
+                    out.insert(name.clone());
+                }
+                let result: Vec<String> = out.into_iter().collect();
+                list_cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(prefix.to_owned(), result.clone());
+                result
+            }
         }
     }
     /// Namespace/kind listing. Folder layers visit only the requested kinds;
@@ -803,6 +1014,17 @@ impl ResourceSource {
         if !stays_inside(top) || kinds.iter().any(|kind| !stays_inside(kind)) {
             return Vec::new();
         }
+        let matches_kind = |name: &str| {
+            name.strip_prefix(top)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .and_then(|rest| rest.split_once('/'))
+                .is_some_and(|(_, rest)| {
+                    kinds.iter().any(|kind| {
+                        rest.strip_prefix(kind)
+                            .is_some_and(|tail| tail.starts_with('/'))
+                    })
+                })
+        };
         match self.0.as_ref() {
             Storage::Directory(root) => {
                 let Ok(entries) = fs::read_dir(root.join(top)) else {
@@ -819,20 +1041,32 @@ impl ResourceSource {
                 out.sort();
                 out
             }
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } => {
+                let mut out: BTreeSet<String> = base
+                    .list_under(top, kinds)
+                    .into_iter()
+                    .filter(|name| !hidden.contains(name))
+                    .collect();
+                let prefix = format!("{top}/");
+                for (name, _) in overrides.range(prefix.clone()..) {
+                    if !name.starts_with(&prefix) {
+                        break;
+                    }
+                    if matches_kind(name) {
+                        out.insert(name.clone());
+                    }
+                }
+                out.into_iter().collect()
+            }
             _ => self
                 .list(&format!("{top}/"))
                 .into_iter()
-                .filter(|name| {
-                    name.strip_prefix(top)
-                        .and_then(|rest| rest.strip_prefix('/'))
-                        .and_then(|rest| rest.split_once('/'))
-                        .is_some_and(|(_, rest)| {
-                            kinds.iter().any(|kind| {
-                                rest.strip_prefix(kind)
-                                    .is_some_and(|tail| tail.starts_with('/'))
-                            })
-                        })
-                })
+                .filter(|name| matches_kind(name))
                 .collect(),
         }
     }
@@ -888,6 +1122,23 @@ impl ResourceSource {
                     bytes.hash(&mut hash);
                     Some(hash.finish())
                 }
+            },
+            Storage::Overlay {
+                base,
+                overrides,
+                hidden,
+                ..
+            } => match overrides.get(name) {
+                Some(Resource(ResourceStorage::File { source, name })) => {
+                    source.file_fingerprint(name, archives)
+                }
+                Some(Resource(ResourceStorage::Bytes(bytes))) => {
+                    let mut hash = DefaultHasher::new();
+                    bytes.hash(&mut hash);
+                    Some(hash.finish())
+                }
+                None if hidden.contains(name) => None,
+                None => base.file_fingerprint(name, archives),
             },
         }
     }
@@ -1303,5 +1554,270 @@ mod tests {
         assert!(before.list("data/").is_empty());
         assert_eq!(after.list("data/"), ["data/demo/new.json"]);
         assert!(!fixture.0.join("assets").exists());
+    }
+
+    #[test]
+    fn overlay_with_layers_matches_indexed_with_layers_across_reads_and_listings() {
+        let fixture = Fixture::new();
+        let base_dir = fixture.0.join("base");
+        let layer1_dir = fixture.0.join("layer1");
+        let layer2_dir = fixture.0.join("layer2");
+        let write = |root: &Path, rel: &str, bytes: &[u8]| {
+            let path = root.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        };
+        // Base files: one untouched, one overridden by layer 1, one hidden.
+        write(&base_dir, "assets/minecraft/lang/en_us.json", b"base-lang");
+        write(
+            &base_dir,
+            "assets/minecraft/textures/gui/base.png",
+            b"base-tex",
+        );
+        write(&base_dir, "assets/minecraft/hidden.txt", b"secret");
+        write(&base_dir, "data/minecraft/tags/block/base.json", b"tag");
+
+        // Layer 1 overrides a base file and adds its own file.
+        write(
+            &layer1_dir,
+            "assets/minecraft/lang/en_us.json",
+            b"layer1-lang",
+        );
+        write(&layer1_dir, "assets/mod_a/lang/en_us.json", b"mod-a-lang");
+
+        // Layer 2 overrides layer 1's file and adds a second namespace.
+        write(
+            &layer2_dir,
+            "assets/minecraft/lang/en_us.json",
+            b"layer2-lang",
+        );
+        write(&layer2_dir, "assets/mod_b/textures/icon.png", b"mod-b-icon");
+
+        let base = ResourceSource::directory(base_dir);
+        let l1 = ResourceSource::directory(layer1_dir);
+        let l2 = ResourceSource::directory(layer2_dir);
+
+        let overrides = BTreeMap::from([
+            (
+                "assets/minecraft/lang/en_us.json".to_owned(),
+                Resource::file(l2.clone(), "assets/minecraft/lang/en_us.json".to_owned()),
+            ),
+            (
+                "assets/mod_a/lang/en_us.json".to_owned(),
+                Resource::file(l1.clone(), "assets/mod_a/lang/en_us.json".to_owned()),
+            ),
+            (
+                "assets/mod_b/textures/icon.png".to_owned(),
+                Resource::file(l2.clone(), "assets/mod_b/textures/icon.png".to_owned()),
+            ),
+        ]);
+        let hidden = BTreeSet::from(["assets/minecraft/hidden.txt".to_owned()]);
+        let stacks = BTreeMap::from([(
+            "assets/minecraft/lang/en_us.json".to_owned(),
+            vec![
+                Resource::file(base.clone(), "assets/minecraft/lang/en_us.json".to_owned()),
+                Resource::file(l1.clone(), "assets/minecraft/lang/en_us.json".to_owned()),
+                Resource::file(l2.clone(), "assets/minecraft/lang/en_us.json".to_owned()),
+            ],
+        )]);
+
+        // Equivalent eager indexed source (the old path).
+        let mut flat: BTreeMap<String, Resource> = base
+            .list("")
+            .into_iter()
+            .filter(|name| !hidden.contains(name))
+            .map(|name| (name.clone(), Resource::file(base.clone(), name)))
+            .collect();
+        flat.extend(overrides.clone());
+        let indexed = ResourceSource::indexed_with_layers(flat, stacks.clone(), None);
+        let overlay = ResourceSource::overlay_with_layers(base, overrides, hidden, stacks, None);
+
+        for prefix in [
+            "",
+            "assets/",
+            "assets/minecraft/",
+            "assets/mod_a/",
+            "assets/mod_b/",
+            "data/",
+            "missing/",
+        ] {
+            assert_eq!(
+                overlay.list(prefix),
+                indexed.list(prefix),
+                "list({prefix:?})"
+            );
+        }
+        assert_eq!(
+            overlay.list_under("assets", &["lang", "textures"]),
+            indexed.list_under("assets", &["lang", "textures"])
+        );
+        assert_eq!(
+            overlay.list_under("data", &["tags"]),
+            indexed.list_under("data", &["tags"])
+        );
+        assert_eq!(overlay.namespaces("assets"), indexed.namespaces("assets"));
+        // The empty-`hidden` fast path of `namespaces`. Intended result: a namespace is a
+        // folder holding a file, as in the index this overlay replaces, so the empty folder
+        // `empty_ns` is not listed (a plain directory source still lists it).
+        let empty_dir = fixture.0.join("base/assets/empty_ns");
+        fs::create_dir_all(&empty_dir).unwrap();
+        let overlay_no_hidden = ResourceSource::overlay_with_layers(
+            ResourceSource::directory(fixture.0.join("base")),
+            BTreeMap::from([(
+                "assets/mod_a/lang/en_us.json".to_owned(),
+                Resource::file(l1.clone(), "assets/mod_a/lang/en_us.json".to_owned()),
+            )]),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            None,
+        );
+        assert_eq!(
+            overlay_no_hidden.namespaces("assets"),
+            ["minecraft", "mod_a"]
+        );
+        assert_eq!(
+            ResourceSource::directory(fixture.0.join("base")).namespaces("assets"),
+            ["empty_ns", "minecraft"]
+        );
+        assert!(
+            overlay_no_hidden
+                .list("assets/")
+                .iter()
+                .all(|name| !name.contains("empty_ns")),
+            "list() must not emit empty directories"
+        );
+        for name in [
+            "assets/minecraft/lang/en_us.json",
+            "assets/minecraft/textures/gui/base.png",
+            "assets/mod_a/lang/en_us.json",
+            "assets/mod_b/textures/icon.png",
+            "data/minecraft/tags/block/base.json",
+        ] {
+            assert!(overlay.contains(name));
+            assert_eq!(overlay.read(name).unwrap(), indexed.read(name).unwrap());
+            assert_eq!(
+                overlay.read_head(name, 4).unwrap(),
+                indexed.read_head(name, 4).unwrap(),
+                "read_head({name})"
+            );
+            assert_eq!(
+                overlay.folder_of(name),
+                indexed.folder_of(name),
+                "folder_of({name})"
+            );
+            let mut o_bytes = Vec::new();
+            let mut i_bytes = Vec::new();
+            overlay
+                .open_resource(ResourcePath::new(name).unwrap())
+                .unwrap()
+                .unwrap()
+                .read_to_end(&mut o_bytes)
+                .unwrap();
+            indexed
+                .open_resource(ResourcePath::new(name).unwrap())
+                .unwrap()
+                .unwrap()
+                .read_to_end(&mut i_bytes)
+                .unwrap();
+            assert_eq!(o_bytes, i_bytes, "open_resource({name})");
+            let (mut o_arch, mut i_arch) = (HashMap::new(), HashMap::new());
+            assert_eq!(
+                overlay.file_fingerprint(name, &mut o_arch),
+                indexed.file_fingerprint(name, &mut i_arch),
+                "file_fingerprint({name})"
+            );
+        }
+        assert!(!overlay.contains("assets/minecraft/hidden.txt"));
+        assert!(!indexed.contains("assets/minecraft/hidden.txt"));
+        assert_eq!(
+            overlay
+                .read("assets/minecraft/hidden.txt")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            overlay
+                .read_head("assets/minecraft/hidden.txt", 4)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+        assert!(
+            overlay
+                .open_resource(ResourcePath::new("assets/minecraft/hidden.txt").unwrap())
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(overlay.folder_of("assets/minecraft/hidden.txt"), None);
+        assert_eq!(
+            overlay.file_fingerprint("assets/minecraft/hidden.txt", &mut HashMap::new()),
+            None
+        );
+        let overlay_stack: Vec<_> = overlay
+            .stack("assets/minecraft/lang/en_us.json")
+            .into_iter()
+            .map(|r| r.read().unwrap())
+            .collect();
+        let indexed_stack: Vec<_> = indexed
+            .stack("assets/minecraft/lang/en_us.json")
+            .into_iter()
+            .map(|r| r.read().unwrap())
+            .collect();
+        assert_eq!(overlay_stack, indexed_stack);
+        assert_eq!(
+            overlay_stack,
+            vec![
+                b"base-lang".to_vec(),
+                b"layer1-lang".to_vec(),
+                b"layer2-lang".to_vec(),
+            ]
+        );
+    }
+
+    #[test]
+    fn extended_overlay_does_not_inherit_stale_list_cache() {
+        let base = ResourceSource::indexed(BTreeMap::from([(
+            "assets/minecraft/textures/a.png".to_owned(),
+            Resource::bytes(b"a".to_vec()),
+        )]));
+        let overlay = ResourceSource::overlay_with_layers(
+            base,
+            BTreeMap::from([(
+                "assets/minecraft/textures/b.png".to_owned(),
+                Resource::bytes(b"b".to_vec()),
+            )]),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            None,
+        );
+        // Warm the overlay's per-prefix list cache before extending it.
+        assert_eq!(
+            overlay.list("assets/minecraft/textures/"),
+            [
+                "assets/minecraft/textures/a.png",
+                "assets/minecraft/textures/b.png",
+            ]
+        );
+        let extended = overlay.extended(BTreeMap::from([(
+            "assets/minecraft/textures/runtime.png".to_owned(),
+            Resource::bytes(b"rt".to_vec()),
+        )]));
+        assert_eq!(
+            extended.list("assets/minecraft/textures/"),
+            [
+                "assets/minecraft/textures/a.png",
+                "assets/minecraft/textures/b.png",
+                "assets/minecraft/textures/runtime.png",
+            ]
+        );
+        // The extended listing must not leak back into the base overlay.
+        assert_eq!(
+            overlay.list("assets/minecraft/textures/"),
+            [
+                "assets/minecraft/textures/a.png",
+                "assets/minecraft/textures/b.png",
+            ]
+        );
     }
 }

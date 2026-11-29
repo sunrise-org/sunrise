@@ -16,8 +16,7 @@ pub trait Hooks {
         scope = "fluid",
         key = "fluid",
         version = 2,
-        neoforge = "none (BaseFlowingFluid.getTickDelay, getDropOff, getSlopeFindDistance and FluidType.canConvertToSource are overrides; NeoForge adds no event)",
-        target = "sunrise_gameplay_common::game::native_hooks::fluid_rules::GameLevel<'_>::native_fluid_rules"
+        neoforge = "none (BaseFlowingFluid.getTickDelay, getDropOff, getSlopeFindDistance and FluidType.canConvertToSource are overrides; NeoForge adds no event)"
     )]
     fn fluid_rules(
         dimension: LevelDimension,

@@ -383,6 +383,72 @@ def run_side(label, command, directory, client):
             + ['file ' + l for l in server_files(directory)])
 
 
+CONVENTION_TAGS_PATH = ROOT / 'crates/sunrise-world/data/convention_tags.json'
+
+
+def convention_tag_sets(path=CONVENTION_TAGS_PATH):
+    """Built-in convention tag IDs per registry (e.g. 'minecraft:item' -> {'c:...', 'neoforge:...'}).
+
+    NeoForge 26.3's VanillaConnectionNetworkFilter.filterCustomTagTypes filters
+    ClientboundUpdateTagsPacket only by registry key, forwarding built-in c:/neoforge:
+    convention tags inside vanilla registries to vanilla clients unchanged.
+    """
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    result = {}
+    for entry in data['registries']:
+        registry = entry['registry']
+        if ':' not in registry:
+            registry = f'minecraft:{registry}'
+        result[registry] = {tag['id'] for tag in entry['tags']}
+    return result
+
+
+def check_convention_tags(sunrise, expected_tags=None):
+    """Verify Sunrise's non-minecraft: configuration tags match the built-in convention set exactly.
+
+    Returns (filtered_sunrise, errors) with verified `config-extra-tags` lines removed so the
+    remaining transcript (including every `minecraft:` tag hash in `config-tags`) compares
+    identically against vanilla.
+    """
+    if expected_tags is None:
+        expected_tags = convention_tag_sets()
+    synced_registries = set()
+    actual_extra = {}
+    errors = []
+    filtered = []
+    for line in sunrise:
+        if line.startswith('config-tags '):
+            parts = line.split(' ', 2)
+            if len(parts) >= 2:
+                synced_registries.add(parts[1])
+            filtered.append(line)
+        elif line.startswith('config-extra-tags '):
+            parts = line.split(' ')
+            registry = parts[1]
+            tags = set(parts[2:])
+            if registry in actual_extra:
+                errors.append(f'error: duplicate config-extra-tags line for {registry}')
+            else:
+                actual_extra[registry] = tags
+        else:
+            filtered.append(line)
+
+    expected_synced = {
+        reg: tags for reg, tags in expected_tags.items()
+        if reg in synced_registries and tags
+    }
+    for reg in sorted(set(actual_extra) | set(expected_synced)):
+        want = expected_synced.get(reg, set())
+        got = actual_extra.get(reg, set())
+        missing = sorted(want - got)
+        unexpected = sorted(got - want)
+        if missing:
+            errors.append(f'error: {reg} missing built-in convention tags: {", ".join(missing)}')
+        if unexpected:
+            errors.append(f'error: {reg} sent unexpected non-minecraft tags: {", ".join(unexpected)}')
+    return filtered, errors
+
+
 PROPERTIES_PORTS = {}
 
 
@@ -506,12 +572,19 @@ def main():
             raise AssertionError(f'{label} protocol client failed:\n' + '\n'.join(errors))
     client_checks = sunrise_client_joins(vanilla_server, binary, world, build, results['vanilla'])
     vanilla, sunrise = results['vanilla'], results['sunrise']
-    # The one intended difference: MinecraftServer.getServerModName is "vanilla" there, and Sunrise's server names
-    # itself "sunrise" as a modded server does (#3756). Check that, then compare the rest as vanilla's.
+    # Intended differences from a vanilla dedicated server:
+    # 1. MinecraftServer.getServerModName is "vanilla" there, and Sunrise's server names itself
+    #    "sunrise" as a modded server does (#3756).
+    # 2. Built-in c:/neoforge: convention tags in vanilla registries are forwarded to vanilla
+    #    clients, matching NeoForge 26.3's VanillaConnectionNetworkFilter.filterCustomTagTypes
+    #    (#7515). Every minecraft: tag is still compared verbatim via `config-tags`.
     brand = 'config minecraft:custom_payload BrandPayload[brand={}]'
     errors_brand = [] if brand.format('sunrise') in sunrise else ['error: Sunrise\'s server did not send the brand "sunrise"']
     sunrise = [brand.format('vanilla') if l == brand.format('sunrise') else l for l in sunrise]
-    errors = [l for l in vanilla + sunrise if l.startswith('error')] + [l for l in client_checks if not l.endswith(': ok')] + errors_brand
+    sunrise, errors_tags = check_convention_tags(sunrise)
+    errors = ([l for l in vanilla + sunrise if l.startswith('error')]
+              + [l for l in client_checks if not l.endswith(': ok')]
+              + errors_brand + errors_tags)
     for line in client_checks:
         print(line)
     differences = []

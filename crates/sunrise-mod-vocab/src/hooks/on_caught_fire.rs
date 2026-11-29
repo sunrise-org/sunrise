@@ -15,7 +15,6 @@ pub trait Hooks {
         contract = "listen",
         scope = "block",
         key = "state",
-        target = "sunrise_gameplay_common::game::native_hooks::on_caught_fire::GameLevel<'_>::native_on_caught_fire",
         neoforge = "IBlockExtension.onCaughtFire"
     )]
     fn on_caught_fire(

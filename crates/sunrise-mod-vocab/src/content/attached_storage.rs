@@ -113,11 +113,21 @@ impl<R: StackedResource> AttachedStacks<R> {
             .flatten()
     }
     /// Update just this index, preserving entries outside this view's logical size.
-    /// Returns `false` if the attachment could not be read or written.
+    /// Returns `false` if the attachment could not be read or written, or if a
+    /// persistent stock handler is asked to write a slot index or amount outside
+    /// NBT `Int` bounds (`i32::MAX`).
     fn write(&self, host: &mut dyn ServerHost, index: usize, now: Option<(R, u32)>) -> bool {
         let Ok(checked) = self.attachment.live() else {
             return false;
         };
+        if checked.is_persistent()
+            && (i32::try_from(index).is_err()
+                || now
+                    .as_ref()
+                    .is_some_and(|(_, amount)| i32::try_from(*amount).is_err()))
+        {
+            return false;
+        }
         let Ok(list) = checked.get_existing(host.attachments(), self.holder, |list| list.cloned())
         else {
             return false;

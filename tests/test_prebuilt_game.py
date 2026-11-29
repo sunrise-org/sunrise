@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -242,6 +243,24 @@ class StageToolTests(unittest.TestCase):
             self.assertEqual(metadata_calls, calls[1:3])
             self.assertTrue(all(not scratch.exists() for scratch in calls))
             self.assertTrue((source / "tracked.rs").read_bytes().endswith(b"fn edited() {}\r\n"))
+
+    def test_stage_forwards_cargo_flags_to_sunrise_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            tool = target / "sunrise-stage"
+            seen = []
+
+            def capture(command, **kwargs):
+                seen.append(command)
+                return "ok\n"
+
+            with patch.object(prebuilt_game, "head", return_value=COMMIT), \
+                 patch.object(prebuilt_game, "tracked_files", return_value=[("a.rs", b"fn a() {}\n", 0o644)]), \
+                 patch.object(prebuilt_game, "run", side_effect=capture):
+                prebuilt_game.stage(target, stage_tool=tool, cargo_flags=["--no-default-features"])
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(seen[0][0], str(tool.resolve()))
+            self.assertEqual(seen[0][3:], [COMMIT, "--no-default-features"])
 
 
 class RegistryPatchTests(unittest.TestCase):
@@ -826,30 +845,53 @@ class SdkAssetTests(unittest.TestCase):
                 names = {path.name for path in (root / "dist").iterdir()}
                 self.assertEqual("tool-x86_64-unknown-linux-gnu.tar.xz" in names, with_tool)
 
-    def test_gather_takes_every_legs_archives_once_and_one_build_data_that_all_copies_match(self):
+    def test_gather_takes_every_legs_archives_once_and_checks_shared_and_per_side_build_data(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             legs = root / "legs"
-            for side in ("server", "client"):
-                out = self.out(root / side, 1000)
+            client_internals = json.dumps({"schema": prebuilt_game.BUILD_DATA_SCHEMA,
+                                           "build": {"commit": COMMIT}, "internals": [{"path": "client_only"}]})
+            server_internals = json.dumps({"schema": prebuilt_game.BUILD_DATA_SCHEMA,
+                                           "build": {"commit": COMMIT}, "internals": []})
+            for name, target, side, internals in (
+                ("sdk-linux-server", "x86_64-unknown-linux-gnu", "server", server_internals),
+                ("sdk-macos-server", "aarch64-apple-darwin", "server", server_internals),
+                ("sdk-linux-client", "x86_64-unknown-linux-gnu", "client", client_internals),
+                ("sdk-macos-client", "aarch64-apple-darwin", "client", client_internals),
+            ):
+                out = self.out(root / name, 1000)
                 identity = json.loads((out / prebuilt_game.IDENTITY).read_text())
+                identity["target"] = target
                 identity["side"] = side
                 (out / prebuilt_game.IDENTITY).write_text(json.dumps(identity))
-                self.pack(out, legs / f"sdk-linux-{side}")
-            prebuilt_game.gather(legs, root / "dist")
-            # The client leg alone packs the target's tool: it serves both sides.
-            self.assertEqual(sorted(path.name for path in (root / "dist").iterdir()), sorted(
-                [f"{kind}-x86_64-unknown-linux-gnu{suffix}.tar.xz" for kind in ("api", "engine", "runtime")
-                 for suffix in ("", "-server")] + ["build-data.tar.xz", "surface.json",
-                                                   "tool-x86_64-unknown-linux-gnu.tar.xz"]))
-            with tarfile.open(root / "dist" / "tool-x86_64-unknown-linux-gnu.tar.xz") as tar:
+                (out / prebuilt_game.INTERNALS).write_text(internals)
+                self.pack(out, legs / name)
+            dist = root / "dist"
+            prebuilt_game.gather(legs, dist)
+            # Each client leg packs its target's tool; dist/build-data.tar.xz carries the client superset.
+            self.assertEqual(sorted(path.name for path in dist.iterdir()), sorted(
+                [f"{kind}-{target}{suffix}.tar.xz"
+                 for kind in ("api", "engine", "runtime")
+                 for target in ("x86_64-unknown-linux-gnu", "aarch64-apple-darwin")
+                 for suffix in ("", "-server")]
+                + ["build-data.tar.xz", "surface.json",
+                   "tool-x86_64-unknown-linux-gnu.tar.xz", "tool-aarch64-apple-darwin.tar.xz"]))
+            with tarfile.open(dist / "tool-x86_64-unknown-linux-gnu.tar.xz") as tar:
                 self.assertEqual(tar.getnames(), [".", "./" + prebuilt_game.TOOL_PROGRAM])
+            self.assertEqual(
+                prebuilt_game.members(dist / prebuilt_game.BUILD_DATA_ARCHIVE, (prebuilt_game.INTERNALS,))[prebuilt_game.INTERNALS],
+                hashlib.sha256(client_internals.encode()).hexdigest(),
+            )
+            self.assertEqual(
+                prebuilt_game.members(dist / "api-x86_64-unknown-linux-gnu-server.tar.xz", (prebuilt_game.INTERNALS,))[prebuilt_game.INTERNALS],
+                hashlib.sha256(server_internals.encode()).hexdigest(),
+            )
 
-            def refused(why, change):
+            def refused(why, change, leg_name="sdk-macos-server"):
                 broken = root / "broken"
                 shutil.rmtree(broken, ignore_errors=True)
                 shutil.copytree(legs, broken)
-                change(broken / "sdk-linux-server")
+                change(broken / leg_name)
                 with self.assertRaisesRegex(SystemExit, why):
                     prebuilt_game.gather(broken, root / "broken-dist")
                 shutil.rmtree(root / "broken-dist", ignore_errors=True)
@@ -871,13 +913,27 @@ class SdkAssetTests(unittest.TestCase):
                 prebuilt_game.tar_xz(folder, prebuilt_game.tree(folder), leg / archive)
 
             refused("surface.json differs", lambda leg: (leg / "surface.json").write_text('{"hash": "cd"}'))
-            refused("internals.json differ",
-                    lambda leg: repack(leg, "build-data.tar.xz", prebuilt_game.INTERNALS, "{}"))
-            # The package's own copy, in the api slice, is checked too.
+            # Shared build data (functions.json, loops.json) must match across all legs, including across sides.
+            refused("functions.json differ",
+                    lambda leg: repack(leg, "build-data.tar.xz", prebuilt_game.FUNCTIONS, "{}"),
+                    leg_name="sdk-linux-server")
+            refused("loops.json differ",
+                    lambda leg: repack(leg, "build-data.tar.xz", prebuilt_game.LOOPS, "{}"),
+                    leg_name="sdk-linux-server")
+            # internals.json must match among legs of the same side.
+            refused("internals.json differ from .* server build data",
+                    lambda leg: repack(leg, "build-data.tar.xz", prebuilt_game.INTERNALS, "{}"),
+                    leg_name="sdk-macos-server")
+            # Each leg's api-slice copy must match that side's internals.json and the shared loops.json.
+            refused("api-x86_64-unknown-linux-gnu-server.tar.xz: internals.json differ",
+                    lambda leg: repack(leg, "api-x86_64-unknown-linux-gnu-server.tar.xz", prebuilt_game.INTERNALS, "{}"),
+                    leg_name="sdk-linux-server")
             refused("api-x86_64-unknown-linux-gnu-server.tar.xz: loops.json differ",
-                    lambda leg: repack(leg, "api-x86_64-unknown-linux-gnu-server.tar.xz", prebuilt_game.LOOPS, "{}"))
+                    lambda leg: repack(leg, "api-x86_64-unknown-linux-gnu-server.tar.xz", prebuilt_game.LOOPS, "{}"),
+                    leg_name="sdk-linux-server")
             refused("comes from two legs", lambda leg: shutil.copy2(
-                legs / "sdk-linux-client/engine-x86_64-unknown-linux-gnu.tar.xz", leg))
+                legs / "sdk-linux-client/engine-x86_64-unknown-linux-gnu.tar.xz", leg),
+                leg_name="sdk-linux-server")
             refused("no build-data.tar.xz", lambda leg: (leg / "build-data.tar.xz").unlink())
 
     def test_the_programs_slice_waits_for_a_launcher_floor_that_skips_unknown_kinds(self):

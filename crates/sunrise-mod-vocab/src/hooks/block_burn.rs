@@ -10,8 +10,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "none (NeoForge has no such event; Bukkit's BlockBurnEvent)",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::base::GameLevel<'_>::native_block_burn"
+        cancellable = true
     )]
     fn block_burn(dimension: LevelDimension, pos: BlockPos, cancel: &mut bool);
 }

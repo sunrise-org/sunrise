@@ -1074,6 +1074,7 @@ impl crate::game::ClientGame<'_> {
                 age: 0,
                 no_gravity: false,
                 portal: Default::default(),
+                // FallingBlockEntity.dropItem defaults to true on client replicas.
                 drop_item: true,
                 fall_distance: 0.0,
                 ground: Default::default(),

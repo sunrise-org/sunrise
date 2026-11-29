@@ -2685,6 +2685,62 @@ pub mod tests {
         );
     }
 
+    /// `items.json` is read only for a mod that declares an item or an item block: the base
+    /// here holds a corrupt one, which an assets-only mod never meets and an item mod refuses on.
+    #[test]
+    #[ignore = "daily"]
+    fn items_json_is_read_only_for_a_mod_that_declares_an_item() {
+        const MODE: &str = "SUNRISE_LAZY_KNOWN_COMPONENTS_TEST";
+        if std::env::var_os(MODE).is_none() {
+            run_in_child(
+                "game::mods::tests::items_json_is_read_only_for_a_mod_that_declares_an_item",
+                MODE,
+            );
+            return;
+        }
+        let f = Fixture::new("lazy-known-components");
+        let package = f.0.join("lazy");
+        let write = |file: &str, text: &str| {
+            let path = package.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "sunrise-mod.toml",
+            "id='lazy'\nname='lazy'\nversion='1'\napi='0.2'\nside='both'\ncapabilities=['registries']\n",
+        );
+        write("assets/lazy/lang/en_us.json", "{}");
+        let base = f.0.join("resources");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("sunrise-resources.json"), "{}").unwrap();
+        std::fs::write(base.join("items.json"), "{ not json").unwrap();
+        let mut sources = ModsState {
+            dev: vec![package.clone()],
+            ..Default::default()
+        };
+        let enabled = Default::default();
+        sources.select(&f.0, &enabled);
+        let overlay = content_overlay(&base, &sources, &f.0.join("jars")).unwrap();
+        assert_eq!(
+            overlay
+                .mods
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            ["lazy"]
+        );
+        write(
+            "data/lazy/sunrise/item/coin.json",
+            r#"{"template":"minecraft:stick"}"#,
+        );
+        sources.select(&f.0, &enabled);
+        let error = content_overlay(&base, &sources, &f.0.join("jars"))
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("items.json"), "{error}");
+    }
+
     /// A `side = "server"` content package goes through the real loader: a registry
     /// declaration fails the load by name even when it would not parse, and assets load.
     #[test]

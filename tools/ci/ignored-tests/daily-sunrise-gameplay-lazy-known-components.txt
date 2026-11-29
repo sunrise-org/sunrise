@@ -1,0 +1,1 @@
+sunrise-gameplay game::mods::tests::items_json_is_read_only_for_a_mod_that_declares_an_item lib daily child-process

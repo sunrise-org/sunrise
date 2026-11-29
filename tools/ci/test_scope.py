@@ -113,6 +113,8 @@ READERS = {
         "crates/sunrise-mod-surface/tests/fixtures/occultism-0.9.0-alpha.1/uses.json",
         "crates/sunrise-mod-vocab/changes",
         "crates/sunrise-mod-vocab/extension-tags",
+        # The staged build root of the feature-resolved SDK reach: its manifest names the crates a side contains.
+        "crates/sunrise-mod-host",
         # The generator's build test lays out the vocabulary-state file in a scratch tree.
         "tools/layering",
     ],
@@ -164,6 +166,11 @@ NOT_READS = {
     "sunrise-gameplay-common": {"crates"}, "sunrise-sim": {"crates"},
     "sunrise-level": {"crates/sunrise-client-render"},
     "sunrise-mod-package": {"crates"},
+    # TOML fixture strings in internals.rs tests, not reads of those crates.
+    "sunrise-mod-api-gen": {
+        "crates/sunrise-client-lib", "crates/sunrise-friends", "crates/sunrise-render-shaderpack",
+        "crates/sunrise-render-shaderpack/src/lib.rs",
+    },
     # The retained-SDK test writes a synthetic render.rs into its temporary archive, not this checkout.
     "cargo-sunrise-mod": {"crates/sunrise-mod-render/src/render.rs"},
     "sunrise-mod-vocab": {"."}, "sunrise-port-pack": {"mods"}, "sunrise-prepare": {"crates"},

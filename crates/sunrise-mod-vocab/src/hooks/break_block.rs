@@ -25,7 +25,6 @@ pub trait Hooks {
     /// helpers read the acting one). Diverges from upstream: renamed from
     /// `destroy_block`, to NeoForge's `BreakBlockEvent`.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_break_block",
         dispatch = "flat",
         side = "server",
         contract = "cancel",

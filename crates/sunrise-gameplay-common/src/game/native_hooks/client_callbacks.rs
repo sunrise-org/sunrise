@@ -1,5 +1,67 @@
 use crate::game::native_living_body::with_lent_view;
 
+/// Owner-side data-load hook bindings for `sunrise-world`, combined with the non-hook
+/// ability callbacks supplied by startup.
+#[inline(always)]
+pub fn native_load_hooks(
+    item_ability_default: fn(&str, &str, &dyn sunrise_world::loot::LootTags) -> bool,
+    loot_ability: fn(
+        &dyn sunrise_world::loot::LootAbilityTool,
+        &str,
+        &dyn sunrise_world::loot::LootTags,
+        &mut bool,
+    ),
+) -> sunrise_world::native_load_hooks::NativeLoadHooks {
+    sunrise_world::native_load_hooks::NativeLoadHooks {
+        item_ability_default,
+        loot_ability,
+        loot_table_load: |context, id, table| {
+            if !mod_api::__private::listened(mod_api::HookId::LootTableLoad) {
+                return;
+            }
+            let reader = sunrise_level::api_context::LoadReader(context);
+            let context = mod_api::OwningLoad::new(
+                sunrise_level::api_context::load_origin(context.origin()),
+                &reader,
+            );
+            mod_api::dispatch_loot_table_load(&context, id, table);
+        },
+        modify_default_components: |context, item, components| {
+            if !mod_api::__private::listened(mod_api::HookId::ModifyDefaultComponents) {
+                return;
+            }
+            let reader = sunrise_level::api_context::LoadReader(context);
+            let context = reader.context();
+            mod_api::dispatch_modify_default_components(&context, item, components);
+        },
+    }
+}
+
+/// Owner-side worldgen hook bindings for `sunrise-world`, combined with shell-owned
+/// `on_tree_grow` and non-hook `feature` runner supplied by startup.
+#[inline(always)]
+pub fn native_worldgen_hooks(
+    on_tree_grow: fn(
+        &mut dyn sunrise_world::native_worldgen_hooks::TreeGrowAccess,
+        [i32; 3],
+    ) -> sunrise_world::native_worldgen_hooks::BelowTrunk,
+    feature: fn(&mut dyn FnMut()),
+) -> sunrise_world::native_worldgen_hooks::NativeWorldgenHooks {
+    sunrise_world::native_worldgen_hooks::NativeWorldgenHooks {
+        alter_ground: crate::game::native_ground::alter_ground,
+        on_tree_grow,
+        mirror: crate::game::native_rotate::mirror,
+        rotate: crate::game::native_rotate::rotate,
+        feature,
+    }
+}
+
+/// Owner-side `get_enchantment_level` hook binding for `sunrise-items`.
+#[inline(always)]
+pub fn enchantment_level_hook() -> sunrise_items::native_enchantment_hooks::GetEnchantmentLevel {
+    sunrise_sim::enchantment_levels::get_enchantment_level
+}
+
 pub fn install_client_hooks() {
     crate::game::api_values::install_stack_hooks();
     if !sunrise_sim::native_client_hooks::install(

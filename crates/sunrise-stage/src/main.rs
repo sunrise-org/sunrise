@@ -450,10 +450,34 @@ fn main() {
         usage()
     };
     // Discovery never builds or publishes a game.
-    let mode = match options {
-        [] => Mode::Build,
-        [flag] if flag == "--sync-internals" => Mode::Discovery,
-        _ => usage(),
+    let mut mode = Mode::Build;
+    let mut no_default_features = false;
+    let mut explicit_features = std::collections::BTreeSet::new();
+    let mut index = 0;
+    while index < options.len() {
+        match options[index].to_str() {
+            Some("--sync-internals") => mode = Mode::Discovery,
+            Some("--no-default-features") => no_default_features = true,
+            Some("--features") => {
+                let Some(csv) = options.get(index + 1).and_then(|v| v.to_str()) else {
+                    usage();
+                };
+                for feat in csv.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                    explicit_features.insert(feat.to_owned());
+                }
+                index += 1;
+            }
+            _ => usage(),
+        }
+        index += 1;
+    }
+    let enabled_features = if no_default_features {
+        Some(explicit_features)
+    } else if !explicit_features.is_empty() {
+        explicit_features.insert("default".to_owned());
+        Some(explicit_features)
+    } else {
+        None
     };
     let Some(commit) = commit.to_str() else {
         usage()
@@ -461,9 +485,16 @@ fn main() {
     let build = staging::Build {
         commit: commit.to_owned(),
     };
-    match SourceLayout::read(root)
-        .and_then(|layout| staging::stage_with_layout(root, layout, internals, mode, &build))
-    {
+    match SourceLayout::read(root).and_then(|layout| {
+        staging::stage_with_features(
+            root,
+            layout,
+            internals,
+            mode,
+            &build,
+            enabled_features.as_ref(),
+        )
+    }) {
         Ok(staging::Staged {
             replace,
             internals: widened,

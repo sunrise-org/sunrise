@@ -9,8 +9,7 @@ pub trait Hooks {
         out = "cancel",
         context = "loop",
         neoforge = "LivingFallEvent",
-        version = 2,
-        target = "sunrise_sim::landing::native_living_fall"
+        version = 2
     )]
     fn living_fall(
         entity: u32,

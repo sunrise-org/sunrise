@@ -17,7 +17,6 @@ pub trait Hooks {
     /// Not asked without a resident eater or an open lifecycle epoch; vanilla's
     /// answer stands during those world/login lifecycle gaps.
     #[hook(
-        target = "sunrise_gameplay_common::game::native_hooks::base::GameHooks::native_can_eat",
         receiver = "read",
         dispatch = "flat",
         side = "both",

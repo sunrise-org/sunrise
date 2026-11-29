@@ -10,7 +10,6 @@ pub trait Hooks {
     /// including IDs already used by built-in components, are refused before the component
     /// registry freezes.
     #[hook(
-        target = "sunrise_gameplay_common::game::native_hooks::base::native_component_types",
         receiver = "associated",
         dispatch = "flat",
         side = "both",

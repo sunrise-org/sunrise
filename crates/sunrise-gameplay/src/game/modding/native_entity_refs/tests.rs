@@ -321,6 +321,77 @@ fn fixture_boot_keeps_language_publication_local() {
     assert_eq!(lang::generation(), generation);
 }
 
+#[cfg(test)]
+#[test]
+#[ignore = "daily"]
+fn server_game_snapshot_journal_reverts_nested_and_commits_root() {
+    use mod_api::{HostTransaction, ServerHost, SnapshotJournal, TransactionError};
+    use std::sync::{Arc, Mutex};
+
+    struct CounterStore {
+        value: Mutex<i32>,
+        committed: Mutex<Vec<(i32, i32)>>,
+    }
+
+    impl SnapshotJournal for CounterStore {
+        type Snapshot = i32;
+
+        fn create_snapshot(&self) -> i32 {
+            *self.value.lock().unwrap()
+        }
+
+        fn revert_to_snapshot(&self, snapshot: i32) {
+            *self.value.lock().unwrap() = snapshot;
+        }
+
+        fn on_root_commit(&self, original: i32, _host: &mut dyn ServerHost) {
+            let now = *self.value.lock().unwrap();
+            self.committed.lock().unwrap().push((original, now));
+        }
+    }
+
+    run_with_game_stack(|| {
+        with_game(|game| {
+            let host: &mut dyn ServerHost = game;
+            let store = Arc::new(CounterStore {
+                value: Mutex::new(10),
+                committed: Mutex::new(Vec::new()),
+            });
+
+            // 1. Child commits inside a parent that aborts -> pre-parent value restored, no root commit.
+            let aborted = host.transaction(|host, _outer_tx| {
+                host.transaction(|host, inner_tx| {
+                    store.update_snapshots(host, inner_tx).unwrap();
+                    *store.value.lock().unwrap() = 25;
+                    Ok::<_, ()>(())
+                })
+                .unwrap();
+                assert_eq!(*store.value.lock().unwrap(), 25);
+                Err::<(), _>("abort-parent")
+            });
+            assert_eq!(aborted, Err(TransactionError::Aborted("abort-parent")));
+            assert_eq!(*store.value.lock().unwrap(), 10);
+            assert!(store.committed.lock().unwrap().is_empty());
+
+            // 2. Root commit with multiple updates -> exactly one on_root_commit with first original value.
+            host.transaction(|host, outer_tx| {
+                store.update_snapshots(host, outer_tx).unwrap();
+                *store.value.lock().unwrap() = 20;
+                host.transaction(|host, inner_tx| {
+                    store.update_snapshots(host, inner_tx).unwrap();
+                    *store.value.lock().unwrap() = 35;
+                    Ok::<_, ()>(())
+                })
+                .unwrap();
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            assert_eq!(*store.value.lock().unwrap(), 35);
+            assert_eq!(*store.committed.lock().unwrap(), vec![(10, 35)]);
+        });
+    });
+}
+
 pub fn load_fixture_server_resources(
     root: &Path,
     role: ExecutionRole,

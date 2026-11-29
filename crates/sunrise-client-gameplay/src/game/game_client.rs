@@ -473,6 +473,13 @@ impl crate::game::ClientGame<'_> {
         self.remote_close_container();
     }
 
+    pub(in crate::game) fn close_menu_screen_local(&mut self) {
+        self.clear_container_screen_state();
+        self.remote_close_local();
+        self.set_screen(super::Screen::Playing);
+        self.capture(true);
+    }
+
     pub(in crate::game) fn clear_container_screen_state(&mut self) {
         assert!(
             !self.is_logical_server(),

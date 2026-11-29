@@ -7,8 +7,7 @@ pub trait Hooks {
         contract = "listen",
         scope = "block",
         key = "state",
-        neoforge = "IBlockExtension.onNeighborChange",
-        target = "sunrise_gameplay_common::game::native_hooks::block_entity_neighbors::GameLevel<'_>::native_on_neighbor_change"
+        neoforge = "IBlockExtension.onNeighborChange"
     )]
     fn on_neighbor_change(
         dimension: LevelDimension,

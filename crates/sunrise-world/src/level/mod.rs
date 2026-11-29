@@ -474,6 +474,19 @@ pub use block_entity_neighbors::BlockEntityNeighbors;
 /// placement or survival hook asked from inside it reads over that level.
 pub type PreviewBlocks = HashMap<BlockPos, BlockStateId>;
 
+/// `IBlockExtension.canSustainPlant`'s question: whether the soil `ground` at `ground_pos`
+/// holds the plant `plant` on its `facing` side. `facing` is the soil's face the plant is
+/// on: `Up` for a plant standing on it, the side of the log for a cocoa pod, `Down` for a
+/// hanging mangrove propagule.
+// exhaustive: the four inputs NeoForge passes; a new one is a new question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoilQuery {
+    pub plant: BlockStateId,
+    pub ground: BlockStateId,
+    pub ground_pos: BlockPos,
+    pub facing: Direction,
+}
+
 /// The world as seen by block behaviour. Implemented by the game and tests.
 pub trait LevelAccess: BlockEntityNeighbors {
     /// `Player.canEat(false)` at the cake bite, after item-specific interactions
@@ -943,20 +956,23 @@ pub trait LevelAccess: BlockEntityNeighbors {
     fn fence_gate_in_wall(&self, _state: BlockStateId) -> Option<bool> {
         None
     }
-    /// `IBlockExtension.canSustainPlant` for the soil `ground` at `ground_pos`
-    /// and the plant `state` above it, before the plant answers `mayPlaceOn`.
-    /// An answer put in `sustains` is the result. `ticks` and `preview` are as for
-    /// `before_state_for_placement`. Returns the same inert signal as
-    /// `before_can_survive` (false by default).
+    /// `IBlockExtension.canSustainPlant` for `query`, before the plant's own rule
+    /// reads its ground. An answer put in `sustains` is the result. `ticks` and
+    /// `preview` are as for `before_state_for_placement`. Returns the same inert
+    /// signal as `before_can_survive` (false by default).
     fn before_can_sustain_plant(
         &self,
         _ticks: &Ticks,
         _preview: Option<&PreviewBlocks>,
-        _state: BlockStateId,
-        _ground: BlockStateId,
-        _ground_pos: BlockPos,
+        _query: SoilQuery,
         _sustains: &mut Option<bool>,
     ) -> bool {
+        false
+    }
+    /// Whether a part may answer `IBlockExtension.canSustainPlant`: asked once per
+    /// `CropBlock.getGrowthSpeed`, so with none the speed reads only the tag.
+    /// The default is false.
+    fn asks_can_sustain_plant(&self) -> bool {
         false
     }
     /// Whether a part may answer `IBlockExtension.isFertile`: asked once per

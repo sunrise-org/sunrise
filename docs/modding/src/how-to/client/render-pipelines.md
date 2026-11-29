@@ -296,6 +296,24 @@ conflicting draws of one pass are skipped with one warning per target. Sample le
 of a different pass than the one that writes level `k + 1`, or sample only levels the pass does not
 write.
 
+A draw in an offscreen pass binds nothing of the level the pass renders into (`OffscreenPass::mip_level`,
+default 0), and the draw recorder checks it against that level, not level 0. For a pass into level
+`m` of a mod render target, a draw is refused with `PipelineDrawError::TargetReadWriteHazard`, and
+records nothing, when it binds:
+
+- `TextureSource::RenderTargetColor` or `RenderTargetDepth` of that target, whatever `m` is, because
+  these name the target with no mip range;
+- a `RenderTargetColorMip` view of that target, of any colour attachment, whose levels
+  `base_mip..base_mip + mip_levels` include `m`;
+- a storage image of that target at level `m`.
+
+An explicit `RenderTargetColorMip` view of the same target is therefore sampled when it excludes `m`:
+a pass into level 1 can sample level 0 with `RenderTargetMipView::single(target, 0, 0)`, and a
+view over levels 1 and up is refused. This check is separate from the storage rule above, which holds
+for every draw and refuses a level bound as a written storage image together with any other use of
+that level. A pass into a transient target refuses a `TransientTargetColor` or `TransientTargetDepth`
+of that transient the same way.
+
 For a shader that writes a level directly (a depth pyramid, a blur chain), create the target with
 `.storage(StorageImageAccess::WriteOnly)`, declare the image in the layout with
 `BindEntry::new("Next", BindingKind::StorageImage { access: StorageImageAccess::WriteOnly })`, write

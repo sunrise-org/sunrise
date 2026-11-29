@@ -200,4 +200,12 @@ impl Session {
             .unwrap();
         writer.transition_protocol(Phase::Play, &[3]).unwrap();
     }
+
+    /// Fill the physical writer's play send credit to the exact byte with unpublished
+    /// reservations so any further send hits backpressure until the returned holds drop.
+    #[doc(hidden)]
+    pub fn exhaust_play_credit(&self) -> Vec<PreparedPacket> {
+        let writer = self.writer.lock().unwrap();
+        writer.as_ref().unwrap().exhaust_play_credit(self.serial())
+    }
 }

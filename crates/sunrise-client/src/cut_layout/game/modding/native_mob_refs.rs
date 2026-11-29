@@ -974,7 +974,14 @@ pub(crate) mod tests {
                 .iter()
                 .position(|m| m.core.id == 12)
                 .unwrap();
-            // A size as a spawned slime has (`Slime.finalizeSpawn`): an
+            let z = game
+                .entities
+                .mobs
+                .iter()
+                .position(|m| m.core.id == 13)
+                .unwrap();
+            let zombie_operation = game.entities.mobs[z].ai.mov.operation;
+            // A size as a spawned slime has (`AbstractCubeMob.setSpawnSize`): an
             // unsized one has no health.
             mobs::cube::set_size(&mut game.entities.mobs[i], 2);
             game.entities.mobs[i].ground.on_ground = true;
@@ -984,11 +991,12 @@ pub(crate) mod tests {
             assert!(game.entities.mobs[i].extra.flag);
             assert_eq!(game.entities.mobs[i].ai.mov.speed_modifier, 1.5);
             assert!(!game.mob_set_slime_direction(zombie, 90.0, true, 1.5));
+            assert_eq!(game.entities.mobs[z].ai.mov.operation, zombie_operation);
             assert!(!game.mob_set_slime_direction(slime, f32::NAN, false, 1.0));
             assert!(!game.mob_set_slime_direction(slime, 0.0, false, f64::INFINITY));
             assert_eq!(game.entities.mobs[i].extra.vector[0], 90.0);
             assert!(game.entities.mobs[i].extra.flag);
-            // SlimeMoveControl.tick turns the slime to the yaw and starts the hop.
+            // CubeMobMoveControl.tick turns the slime to the yaw and starts the hop.
             let mut taken = game.entities.mobs.lift();
             let w = game.mob_world_base(&[]);
             let mut events = Vec::new();

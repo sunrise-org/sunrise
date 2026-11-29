@@ -1,8 +1,27 @@
 # PlayerRef::touch_item and touch_orb run the game's own pickup for a player (#6126).
 # pickup_xp fires on the host's own orb pass too (#6126).
 sunrise-gameplay game::lan_actions::pickup_xp_tests::pickup_xp_hears_and_can_veto_the_host_players_own_pickup lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_cooldown_listener_that_discards_the_orb_gets_no_take_sent lib daily resources
 sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_dead_player_or_an_open_transaction_refuses_a_touch lib daily resources
 sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_guest_touches_an_item_and_an_orb_through_the_game_pickup lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_guests_trident_pickup_sends_its_take_to_every_tracking_guest lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_mending_listener_cannot_take_or_remove_again_the_orb_being_taken lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_partial_touch_shows_the_count_before_the_inventory_took_it lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_pickup_xp_listener_touching_the_same_orb_does_not_recurse lib daily resources
 sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_pickup_xp_veto_refuses_a_touched_orb_for_the_host_and_for_a_guest lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_player_of_another_level_is_refused_a_touch lib daily resources
 sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_post_listener_hears_a_partial_touch_and_the_rest_stays_on_the_ground lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_take_reaches_the_tracking_guests_before_the_entity_leaves lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_touch_from_the_items_own_pickup_listener_takes_nothing lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_touch_of_a_parked_levels_orb_is_stale lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::a_touch_shows_no_take_for_a_kept_replacement_or_a_post_discard lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::an_orb_being_taken_cannot_be_taken_again_from_its_cooldown_notice lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::an_orb_removed_after_its_points_were_given_still_counts_as_taken lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::an_orb_taken_from_a_pickup_xp_listener_refuses_the_outer_pickup lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::an_orb_touch_tells_the_cooldown_and_leaves_the_sound_to_the_take lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::every_take_reaches_the_collector_and_a_far_tracking_observer_without_a_second_sound lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::the_host_item_pass_sends_its_take_to_every_tracking_guest lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::the_host_orb_pass_sends_its_take_to_every_tracking_guest_with_or_without_a_listener lib daily resources
 sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::the_host_player_touches_an_item_and_an_orb_through_the_game_pickup lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::the_orb_passes_take_orbs_and_mend_as_vanilla_does lib daily resources
+sunrise-gameplay game::server_side::native_item_entity_refs_server::tests::touch_item_answers_what_the_inventory_took_whatever_a_post_listener_does lib daily resources

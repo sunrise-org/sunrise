@@ -171,50 +171,27 @@ pub fn start(
     });
     let _ = sunrise_world::loot::types::install(crate::game::loot_types::capture);
     if sunrise_world::native_load_hooks::install(
-        sunrise_world::native_load_hooks::NativeLoadHooks {
-            item_ability_default: sunrise_items::item_abilities::vanilla_can_perform,
-            loot_ability:
-                sunrise_gameplay_common::game::api_values::loot_values::dispatch_loot_ability,
-            loot_table_load: |context, id, table| {
-                if !mod_api::__private::listened(mod_api::HookId::LootTableLoad) {
-                    return;
-                }
-                let reader = sunrise_level::api_context::LoadReader(context);
-                let context = mod_api::OwningLoad::new(
-                    sunrise_level::api_context::load_origin(context.origin()),
-                    &reader,
-                );
-                mod_api::dispatch_loot_table_load(&context, id, table);
-            },
-            modify_default_components: |context, item, components| {
-                if !mod_api::__private::listened(mod_api::HookId::ModifyDefaultComponents) {
-                    return;
-                }
-                let reader = sunrise_level::api_context::LoadReader(context);
-                let context = reader.context();
-                mod_api::dispatch_modify_default_components(&context, item, components);
-            },
-        },
+        sunrise_gameplay_common::game::native_hooks::native_load_hooks(
+            sunrise_items::item_abilities::vanilla_can_perform,
+            sunrise_gameplay_common::game::api_values::loot_values::dispatch_loot_ability,
+        ),
     )
     .is_err()
     {
         log::warn!("Native data-load hooks already installed; keeping the first callbacks");
     }
     if sunrise_world::native_worldgen_hooks::install(
-        sunrise_world::native_worldgen_hooks::NativeWorldgenHooks {
-            alter_ground: sunrise_gameplay_common::game::native_ground::alter_ground,
-            on_tree_grow: crate::game::native_tree_grow::on_tree_grow,
-            mirror: sunrise_gameplay_common::game::native_rotate::mirror,
-            rotate: sunrise_gameplay_common::game::native_rotate::rotate,
-            feature: crate::game::native_worldgen_parts::feature,
-        },
+        sunrise_gameplay_common::game::native_hooks::native_worldgen_hooks(
+            crate::game::native_tree_grow::on_tree_grow,
+            crate::game::native_worldgen_parts::feature,
+        ),
     )
     .is_err()
     {
         log::warn!("Native worldgen hooks already installed; keeping the first callbacks");
     }
     if sunrise_items::native_enchantment_hooks::install(
-        sunrise_sim::enchantment_levels::get_enchantment_level,
+        sunrise_gameplay_common::game::native_hooks::enchantment_level_hook(),
     )
     .is_err()
     {

@@ -4,7 +4,6 @@ pub trait Hooks {
     /// A leashed mob's leash was removed, before any lead drop is handled
     /// (Bukkit's `EntityUnleashEvent`).
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_entity_unleash",
         dispatch = "flat",
         side = "server",
         contract = "listen",

@@ -4,7 +4,6 @@ pub trait Hooks {
     /// A raid wave has been spawned at `pos`; `wave` is its one-based wave
     /// number and `raiders` counts the raiders, not the mobs they ride.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_raid_spawn_wave",
         dispatch = "flat",
         side = "server",
         contract = "listen",

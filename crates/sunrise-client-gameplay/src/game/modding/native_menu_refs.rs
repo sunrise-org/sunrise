@@ -70,9 +70,10 @@ impl ClientGame<'_> {
             return false;
         }
         if !self.has_level_transaction() {
-            self.close_container_client();
-            self.set_screen(super::Screen::Playing);
-            self.capture(true);
+            self.send(Serverbound::ContainerClose(ContainerClose {
+                container: menu.fields().window,
+            }));
+            self.close_menu_screen_local();
             return true;
         }
 
@@ -82,15 +83,27 @@ impl ClientGame<'_> {
             container: menu.fields().window,
         });
         let canceled = self.client_packet_send_canceled(&packet);
-        let prepared = self
-            .client
-            .remote
-            .as_ref()
-            .filter(|remote| !canceled && remote.joined && remote.reconfiguring.is_none())
-            .and_then(|remote| {
-                let (_, generation) = remote.session.hold_incarnation()?;
-                remote.session.prepare_held_play(packet, generation).ok()
-            });
+        let prepared = if !canceled {
+            match self
+                .client
+                .remote
+                .as_ref()
+                .filter(|remote| remote.joined && remote.reconfiguring.is_none())
+            {
+                Some(remote) => {
+                    let Some((_, generation)) = remote.session.hold_incarnation() else {
+                        return false;
+                    };
+                    let Ok(prepared) = remote.session.prepare_held_play(packet, generation) else {
+                        return false;
+                    };
+                    Some(prepared)
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
         self.after_commit(After::ClientMenuClose { menu, prepared });
         true
     }

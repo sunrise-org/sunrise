@@ -306,7 +306,7 @@ impl crate::game::ServerGame<'_> {
             .online_player_record(player)
             .filter(|g| !g.dead && !g.disconnect_pending)
             .ok_or(OpenMenuError::PlayerUnavailable)?;
-        if extra.len() > sunrise_protocol::menu_extra::max_data(guest.sender.menu_extra_rev) {
+        if extra.len() > sunrise_protocol::menu_extra::MAX_DATA {
             return Err(OpenMenuError::TooLarge);
         }
         let revision = required_menu_extra_revision(data.len(), kind.player_inventory, kind.slots);
@@ -364,7 +364,7 @@ impl crate::game::ServerGame<'_> {
             .online_player_record(player)
             .filter(|g| g.conn == conn && !g.dead && !g.disconnect_pending)
             .ok_or(OpenMenuError::PlayerUnavailable)?;
-        if extra.len() > sunrise_protocol::menu_extra::max_data(guest.sender.menu_extra_rev) {
+        if extra.len() > sunrise_protocol::menu_extra::MAX_DATA {
             return Err(OpenMenuError::TooLarge);
         }
         let revision = required_menu_extra_revision(data.len(), kind.player_inventory, kind.slots);

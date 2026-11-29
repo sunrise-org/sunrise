@@ -28,8 +28,7 @@ pub trait Hooks {
         version = 3,
         contract = "collect",
         out = "drops",
-        stack_count = "trim",
-        target = "sunrise_gameplay_common::game::native_hooks::container_loot_filled::GameLevel<'_>::native_container_loot_filled"
+        stack_count = "trim"
     )]
     fn container_loot_filled(context: &ContainerLootFilled<'_>, drops: &mut Vec<ItemStack>);
 }

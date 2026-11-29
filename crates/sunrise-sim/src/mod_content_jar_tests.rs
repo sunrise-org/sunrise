@@ -468,6 +468,44 @@ fn assets_only_mod_skips_table_rebuild_and_serves_its_assets() {
     )
     .unwrap();
     assert_eq!(direct, base);
+
+    // `code_only_stamp` changes with inventory and base resources, not passive asset bytes.
+    let s1 = super::super::code_only_stamp(&base, &inventory).unwrap();
+    let other_inv = EnabledMods::new([
+        ("lang_only".into(), Side::Client),
+        ("other".into(), Side::Client),
+    ]);
+    let s2 = super::super::code_only_stamp(&base, &other_inv).unwrap();
+    assert_ne!(s1, s2, "inventory change must rotate code_only_stamp");
+    fixture.write(
+        "lang_only/assets/lang_only/lang/en_us.json",
+        r#"{"lang_only.greeting":"Updated"}"#,
+    );
+    let s3 = super::super::code_only_stamp(&base, &inventory).unwrap();
+    assert_eq!(
+        s1, s3,
+        "passive asset edits must not rotate code_only_stamp (read live from mod source)"
+    );
+    fs::write(
+        base.join("sunrise-resources.json"),
+        r#"{"version":"26.3-b"}"#,
+    )
+    .unwrap();
+    let s4 = super::super::code_only_stamp(&base, &inventory).unwrap();
+    assert_ne!(
+        s1, s4,
+        "base resource manifest change must rotate code_only_stamp"
+    );
+
+    // `needs_known_components` is false for assets-only content and true once an item or
+    // item-bearing block is declared (shared with `validate_components`).
+    assert!(!super::super::needs_known_components(&lang_mod.content));
+    fixture.write(
+        "lang_only/data/lang_only/sunrise/item/coin.json",
+        r#"{"template":"minecraft:iron_ingot"}"#,
+    );
+    let with_item = Content::read(&mod_dir, &pkg.manifest).unwrap();
+    assert!(super::super::needs_known_components(&with_item));
 }
 
 /// A biome modifier a code mod declares applies over the content root with no data pack at

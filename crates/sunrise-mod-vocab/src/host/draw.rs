@@ -1100,7 +1100,24 @@ pub trait RenderLevelStageContext {
 /// Draw recorder handed to a pass callback inside [`FrameGraphContext::add_pass`].
 ///
 /// Draws are recorded as data during [`crate::Hooks::frame_graph_setup`] and executed when the
-/// pass runs in the compiled frame graph. Self-sampling the pass's own target returns
+/// pass runs in the compiled frame graph.
+///
+/// A draw binds nothing of the level its pass renders into, and a draw that does returns
+/// [`PipelineDrawError::TargetReadWriteHazard`] and records nothing. For a pass into a transient
+/// target that is a [`TextureSource::TransientTargetColor`] or
+/// [`TextureSource::TransientTargetDepth`] of it. For a pass into mip level `m` of a mod render
+/// target (`OffscreenPass::mip_level`, default 0), the draw is refused when it binds:
+///
+/// - [`TextureSource::RenderTargetColor`] or [`TextureSource::RenderTargetDepth`] of that target,
+///   whatever `m` is, as these name the target without a mip range;
+/// - a [`TextureSource::RenderTargetColorMip`] view of that target (of any colour attachment)
+///   whose range `base_mip..base_mip + mip_levels` contains `m`;
+/// - a [`StorageImageBinding`] of that target at level `m`.
+///
+/// So an explicit colour mip view of the pass's own target may be sampled when its range excludes
+/// `m`, and a view that overlaps `m` is refused. The storage-image rule is separate and applies
+/// to every draw, offscreen or not: a level a draw binds as a storage image it writes cannot also
+/// be bound by that draw as a sampled view or as another storage access, which is also
 /// [`PipelineDrawError::TargetReadWriteHazard`].
 pub trait OffscreenDrawContext {
     /// Record a retained GPU [`MeshRef`] draw into this offscreen pass. Checked as

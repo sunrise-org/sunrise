@@ -13,9 +13,9 @@ use sunrise_protocol::{
 
 /// The server's complete group and appearance for one position.
 #[derive(Clone, Copy)]
-pub struct ReceivedGroup(pub ConnectionCell);
+pub struct ReceivedCell(pub ConnectionCell);
 
-impl ReceivedGroup {
+impl ReceivedCell {
     pub(in crate::game) fn apply(self, world: &mut World, [x, y, z]: [i32; 3]) {
         world.edit_connection_cell(x, y, z, CellEdit::Cell(self.0), false);
     }
@@ -36,11 +36,11 @@ fn cell_of(entry: &Entry) -> ConnectionCell {
     }
 }
 
-pub(in crate::game) type GroupUpdates = FxHashMap<[i32; 3], ReceivedGroup>;
+pub(in crate::game) type CellUpdates = FxHashMap<[i32; 3], ReceivedCell>;
 
 pub(in crate::game) fn check_group_updates(
     world: &World,
-    updates: impl IntoIterator<Item = ([i32; 3], ReceivedGroup)>,
+    updates: impl IntoIterator<Item = ([i32; 3], ReceivedCell)>,
     limit: usize,
 ) -> Result<()> {
     let (mut old, mut new) = (0, 0);
@@ -75,7 +75,7 @@ pub(in crate::game) fn column_groups(
     let old = world
         .chunks
         .get(&(chunk.x, chunk.z))
-        .map_or(0, |resident| resident.connection_groups.len());
+        .map_or(0, |resident| resident.connection_cells.len());
     let new = sections.iter().map(|section| section.entries.len()).sum();
     check_group_capacity(world, old, new, limit)?;
     let mut seen = sunrise_level::fast_hash::FxHashSet::default();
@@ -100,13 +100,13 @@ pub(in crate::game) fn block_groups(
     world: &World,
     packet: &C,
     sections: &[Section],
-) -> Result<GroupUpdates> {
+) -> Result<CellUpdates> {
     let [section] = sections else {
         return Err(Error::new(
             "connection groups: block update needs one group section",
         ));
     };
-    let mut updates = GroupUpdates::default();
+    let mut updates = CellUpdates::default();
     match packet {
         C::BlockUpdate(block) => {
             let [entry] = section.entries.as_slice() else {
@@ -119,7 +119,7 @@ pub(in crate::game) fn block_groups(
                     "connection groups: group cell not in block update",
                 ));
             }
-            updates.insert(block.pos, ReceivedGroup(cell_of(entry)));
+            updates.insert(block.pos, ReceivedCell(cell_of(entry)));
         }
         C::SectionBlocksUpdate(blocks) if blocks.section == section.pos => {
             let mut positions = [0_u64; 4096 / 64];
@@ -134,7 +134,7 @@ pub(in crate::game) fn block_groups(
                         "connection groups: group cell not in section update",
                     ));
                 }
-                updates.insert(entry.cell.at(section.pos), ReceivedGroup(cell_of(entry)));
+                updates.insert(entry.cell.at(section.pos), ReceivedCell(cell_of(entry)));
             }
         }
         _ => {
@@ -191,7 +191,7 @@ mod tests {
             error.to_string(),
             "connection groups: resident cell limit (1) exceeded"
         );
-        assert!(new_column.connection_groups.is_empty());
+        assert!(new_column.connection_cells.is_empty());
 
         // The column that already holds the cell may be replaced by one appearance-only cell.
         let mut replacement = Chunk::empty(0, 0);
@@ -210,7 +210,7 @@ mod tests {
         // A block update's appearance-only entry counts as a new cell too.
         let updates = [(
             [3, 0, 0],
-            ReceivedGroup(ConnectionCell {
+            ReceivedCell(ConnectionCell {
                 group: None,
                 appearance: Some(CellAppearance { state: 0, faces: 1 }),
             }),
