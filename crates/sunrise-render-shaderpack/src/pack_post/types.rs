@@ -145,7 +145,7 @@ pub fn share_samplers(module: &mut naga::Module, slot: &HashMap<u32, u32>) {
         let Some(b) = g.binding.as_mut() else {
             continue;
         };
-        if !matches!(module.types[g.ty].inner, naga::TypeInner::Sampler { .. }) {
+        if b.group != 0 || !matches!(module.types[g.ty].inner, naga::TypeInner::Sampler { .. }) {
             continue;
         }
         let Some(&to) = slot.get(&b.binding) else {
@@ -421,6 +421,8 @@ pub struct Pass {
     pub shadow_reads: u16,
     /// Buffers written.
     pub written: u16,
+    /// Whether this pass's pipeline writes to its attached depth target (`g.depth_write`).
+    pub writes_depth: bool,
     /// Buffers of `written` whose every pixel the draw provably replaces: no blend, all
     /// channels (the three of a three-channel buffer), a vertex stage covering the screen and no
     /// discard (`coverage`). The frame-start swap reads it (`PackPost::swaps`).

@@ -254,6 +254,7 @@ sunrise-client-render post_chain::tests::a_chain_keeps_the_frame_upright lib dai
 sunrise-client-render post_chain::tests::a_chain_naming_an_unknown_shader_fails_once lib daily gpu
 sunrise-client-render post_chain::tests::a_chain_runs_its_own_glsl lib daily gpu
 sunrise-client-render post_chain::tests::a_pass_reads_the_frame_depth_as_it_is lib daily gpu
+sunrise-client-render post_chain::tests::async_preloaded_depth_chain_export_decision_and_apply_agree lib daily gpu
 sunrise-client-render post_chain::tests::a_preloaded_archive_chain_arrives_compiled lib daily gpu
 sunrise-client-render post_chain::tests::failed_effect_recovers_on_resource_reload lib daily gpu
 sunrise-client-render post_chain::tests::inactive_persistent_targets_retire_without_dropping_compiled_chain lib daily gpu

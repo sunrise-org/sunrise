@@ -1,29 +1,17 @@
-//! Mod pipelines hold shader-pack state only while a shader pack is selected (#6728): the pack's
-//! uniform buffer, each pipeline's pack set-0 group and, under linear light, its gamma fragment
-//! module are built on the selection, for pipelines built before it too, dropped when the pack
-//! is turned off and built again when it is turned back on; nothing is uploaded for a pack
-//! before. Draws on the world's target and on a pack's stay the same throughout.
+//! Mod pipelines hold pack-target variants only while a shader pack is selected (#6841) and
+//! share the single vanilla uniform buffer across plain and pack targets (no second upload):
+//! `deselect_pack` drops pack-target variants when a pack is turned off, refused, or dropped,
+//! and a refused gamma fragment module under linear light suppresses only pack-target draws
+//! while keeping the world slot and `pack_globals` usable.
 use super::*;
 
 impl ModPipelines {
-    /// The thread that built the pack state held now.
-    fn pack_built_on(&self) -> Option<std::thread::ThreadId> {
-        Some(self.pack.as_ref()?.built_on)
-    }
-
-    /// `[pack uniform buffers, pack set-0 groups, pack fragment modules]` held now.
-    fn pack_objects(&self) -> [usize; 3] {
-        let Some(pack) = &self.pack else {
-            return [0; 3];
-        };
-        let sources = || pack.sources.iter().flatten();
-        [
-            1,
-            sources().count(),
-            sources()
-                .filter(|s| matches!(s.fragment, PackFragment::Gamma(_)))
-                .count(),
-        ]
+    /// Cached `VariantTarget::Pack(..)` entries (both built and refused) held now.
+    fn pack_variant_count(&self) -> usize {
+        self.variants
+            .keys()
+            .filter(|(_, _, target)| matches!(target, VariantTarget::Pack(..)))
+            .count()
     }
 }
 
@@ -138,7 +126,7 @@ fn pack_state_exists_only_while_a_pack_is_selected() {
             runs: &runs,
             ..Default::default()
         };
-        // No pack: the world draws, and nothing of a pack is built or uploaded.
+        // No pack: the world draws, no pack variants exist, and only one vanilla buffer uploads.
         let at = render_target(
             &gpu,
             &mut primitives,
@@ -151,8 +139,8 @@ fn pack_state_exists_only_while_a_pack_is_selected() {
             assert_drawn(&at, false, &what("no pack"));
         }
         assert_eq!(
-            primitives.pipelines.pack_objects(),
-            [0, 0, 0],
+            primitives.pipelines.pack_variant_count(),
+            0,
             "{}",
             what("no pack")
         );
@@ -162,38 +150,26 @@ fn pack_state_exists_only_while_a_pack_is_selected() {
         );
         assert_eq!(block_uploads(&gpu, &mut primitives, &two, &[], &[]), 1);
 
-        // A pack pass alone builds nothing: only the pack's selection does.
-        primitives.prepare_pack_pass(&gpu.0, format, false, false);
-        assert_eq!(
-            primitives.pipelines.pack_objects(),
-            [0, 0, 0],
-            "{}",
-            what("a pack pass before any selection")
-        );
-
-        // The selection, before the frame as the pack's installation does, builds them for the
-        // two pipelines built before it. Its buffer starts with the frame before's blocks
-        // (`other_blocks`), so the quad's colour shows the frame uploads its own.
-        let gamma = usize::from(linear) * 2;
+        // Pack draw builds only the drawn slot's pack variant and still uploads one vanilla buffer.
         let at = render_target(&gpu, &mut primitives, format, batch(&two), STAGES - 1, true);
         assert_drawn(&at, true, &what("pack on"));
         assert_eq!(
-            primitives.pipelines.pack_objects(),
-            [1, 2, gamma],
+            primitives.pipelines.pack_variant_count(),
+            1,
             "{}",
             what("pack on")
         );
         assert_eq!(
             block_uploads(&gpu, &mut primitives, &two, &vertices, &runs),
-            2
+            1
         );
-        assert_eq!(block_uploads(&gpu, &mut primitives, &two, &[], &[]), 2);
+        assert_eq!(block_uploads(&gpu, &mut primitives, &two, &[], &[]), 1);
 
-        // Off: all of it goes, the world still draws.
+        // Off: pack variants are dropped, the world still draws.
         primitives.pipelines.deselect_pack();
         assert_eq!(
-            primitives.pipelines.pack_objects(),
-            [0, 0, 0],
+            primitives.pipelines.pack_variant_count(),
+            0,
             "{}",
             what("pack off")
         );
@@ -213,25 +189,24 @@ fn pack_state_exists_only_while_a_pack_is_selected() {
             1
         );
 
-        // On again: built again, and the pack's target draws as before.
+        // On again: pack variant is rebuilt and the pack's target draws as before.
         let at = render_target(&gpu, &mut primitives, format, batch(&two), STAGES - 1, true);
         assert_drawn(&at, true, &what("pack on again"));
         assert_eq!(
-            primitives.pipelines.pack_objects(),
-            [1, 2, gamma],
+            primitives.pipelines.pack_variant_count(),
+            1,
             "{}",
             what("pack on again")
         );
 
-        // A load built while the pack is on gets its own.
+        // A load built while the pack is on clears old variants and builds on next pack draw.
         let three = pipelines(62, 3);
         primitives.pipelines.build(&gpu.0, &three, None).unwrap();
-        let gamma = usize::from(linear) * 3;
         assert_eq!(
-            primitives.pipelines.pack_objects(),
-            [1, 3, gamma],
+            primitives.pipelines.pack_variant_count(),
+            0,
             "{}",
-            what("reload")
+            what("reload before draw")
         );
         let at = render_target(
             &gpu,
@@ -242,6 +217,12 @@ fn pack_state_exists_only_while_a_pack_is_selected() {
             true,
         );
         assert_drawn(&at, true, &what("reload"));
+        assert_eq!(
+            primitives.pipelines.pack_variant_count(),
+            1,
+            "{}",
+            what("reload")
+        );
     }
 }
 
@@ -301,15 +282,15 @@ fn a_refused_gamma_module_keeps_the_pack_group() {
                 program.other.clone(),
             ));
             let source = this.pipeline_source(&gpu.0, &Arc::new(broken), None)?;
-            let frag = source.fragment_shader.clone();
             this.compile(
                 &gpu.0,
                 source,
-                &frag,
                 &VariantTarget::World,
                 &SamplerLayout::EMPTY,
                 None,
             )
+            .map(PipelineSlot::World)
+            .map_err(BuildError::from)
         })
         .unwrap();
     let vertices = quad([8.0, 8.0, 24.0, 24.0], 2.0, COLOR);
@@ -328,7 +309,6 @@ fn a_refused_gamma_module_keeps_the_pack_group() {
     let world = render_target(&gpu, &mut primitives, format, batch(), STAGES - 1, false);
     assert_ne!(world(16, 16), BACKGROUND, "the world draws the quad");
     let pack = render_target(&gpu, &mut primitives, format, batch(), STAGES - 1, true);
-    assert_eq!(primitives.pipelines.pack_objects(), [1, 1, 0]);
     assert!(
         primitives.pipelines.pack_globals(0).is_some(),
         "the pack group stays"
@@ -337,6 +317,39 @@ fn a_refused_gamma_module_keeps_the_pack_group() {
         pack(16, 48),
         BACKGROUND,
         "the mod's own pipeline skips the pack target"
+    );
+    // An offscreen modifier variant on the same refused-gamma pipeline must also refuse rather
+    // than falling back to the linear world fragment module.
+    let offscreen_target = VariantTarget::Offscreen(vec![format], None);
+    let offscreen_formats = [format];
+    let target_state = TargetState {
+        color_formats: &offscreen_formats,
+        depth_format: None,
+        force_depth_attachment: false,
+        standard_z: false,
+        write_mask: wgpu::ColorWrites::ALL,
+    };
+    let compiled = primitives.pipelines.pipelines[0]
+        .as_mut()
+        .and_then(|slot| match slot {
+            PipelineSlot::World(compiled) => Some(compiled),
+            PipelineSlot::OffscreenOnly(_) => None,
+        })
+        .expect("world slot stays built");
+    let cull_modifier =
+        mod_api::PipelineModifier::new(Identifier::parse("test:cull_back").unwrap()).cull(true);
+    let _ = ModPipelines::ensure_target_modifier_variant(
+        &gpu.0,
+        compiled,
+        target_state,
+        &offscreen_target,
+        1,
+        &[0],
+        &[cull_modifier],
+    );
+    assert!(
+        matches!(compiled.variants.get(1), Some(Some(CachedVariant::Refused))),
+        "refused gamma module must refuse offscreen modifier variant instead of falling back"
     );
 }
 
@@ -430,11 +443,21 @@ fn camera_box(color: [u8; 4]) -> Vec<PipelineVertex> {
     vertices
 }
 
-/// A pack of only a `final` showing `colortex0`.
-fn final_pack(folder: &std::path::Path) -> sunrise_shaders::Pack {
+/// A pack owning terrain and `final` so custom-geometry world primitives draw through the
+/// pack's boundary (`prepare_pack_pass` -> `ensure_pack_pipelines`), then `final` shows
+/// `colortex0`.
+fn terrain_and_final_pack(folder: &std::path::Path) -> sunrise_shaders::Pack {
     let shaders = folder.join("shaders");
     std::fs::create_dir_all(&shaders).unwrap();
     for (name, source) in [
+        (
+            "gbuffers_terrain.vsh",
+            "#version 120\nvoid main() { gl_Position = ftransform(); }\n",
+        ),
+        (
+            "gbuffers_terrain.fsh",
+            "#version 120\n/* DRAWBUFFERS:0 */\nvoid main() { gl_FragData[0] = vec4(0.0, 0.0, 0.0, 1.0); }\n",
+        ),
         (
             "final.vsh",
             "#version 120\nvarying vec2 uv;\n\
@@ -449,6 +472,44 @@ fn final_pack(folder: &std::path::Path) -> sunrise_shaders::Pack {
         std::fs::write(shaders.join(name), source).unwrap();
     }
     sunrise_shaders::Pack::open(folder).unwrap()
+}
+
+/// Minimal live `FrameHooks` returning a pre-built `world_primitives::Batch` so
+/// `Renderer::render` routes `STAGE_CUSTOM_GEOMETRY` through the pack's boundary when a
+/// terrain-owning pack is active.
+struct BatchHooks<'a>(world_primitives::Batch<'a>);
+
+impl world_primitives::FrameHooks for BatchHooks<'_> {
+    fn wants_after_sky(&self) -> bool {
+        false
+    }
+
+    fn on_custom_geometry(&mut self, _: &[mod_api::RenderableSection], _: bool) {}
+
+    fn on_after_sky(&mut self, _: &[mod_api::RenderableSection], _: bool) {}
+
+    fn on_prepare_render_buffers(
+        &mut self,
+        _: &[mod_api::RenderableSection],
+        _: bool,
+        _: &mut world_primitives::PreparedHookGeometry,
+    ) {
+    }
+
+    fn on_render_stage(
+        &mut self,
+        _: mod_api::RenderLevelStage,
+        _: &[mod_api::RenderableSection],
+        _: bool,
+    ) -> &[world_primitives::DrawRanges] {
+        &[]
+    }
+
+    fn prepared_primitives(&self) -> world_primitives::Batch<'_> {
+        self.0
+    }
+
+    fn on_after_level(&mut self, _: &[mod_api::RenderableSection], _: bool) {}
 }
 
 fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
@@ -486,13 +547,13 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
         renderer.adapter.get_info()
     );
     let linear = renderer.output.frame.linear_light;
-    let objects = |renderer: &Renderer| {
+    let variants = |renderer: &Renderer| {
         renderer
             .world_primitives
             .as_ref()
             .expect("world primitives")
             .pipelines
-            .pack_objects()
+            .pack_variant_count()
     };
     let vertices = camera_box(COLOR);
     let runs = [PipelineRun {
@@ -509,7 +570,7 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
         let mut frame = crate::gfx::frame_tests::frame(&hud);
         frame.title = false;
         frame.pitch = 0.0;
-        frame.world_primitives = world_primitives::Batch {
+        let batch = world_primitives::Batch {
             pipelines: Batch {
                 set: Some(set),
                 vertices: &vertices,
@@ -518,13 +579,14 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
             },
             ..Default::default()
         };
+        let mut hooks = BatchHooks(batch);
         renderer.screenshot = Some(crate::gfx::ScreenshotRequest {
             path: shots.path().join("frame.png"),
             size: None,
             scaled: false,
             background: false,
         });
-        renderer.render(&frame, None).unwrap();
+        renderer.render(&frame, Some(&mut hooks)).unwrap();
         let shot = renderer
             .screenshot_result
             .take()
@@ -535,7 +597,7 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
         image.rgba[at..at + 4].try_into().unwrap()
     };
     let folder = tempfile::tempdir().unwrap();
-    let pack = final_pack(folder.path());
+    let pack = terrain_and_final_pack(folder.path());
     let post = |renderer: &mut Renderer| {
         let mut macros = sunrise_shaders::Macros::standard();
         renderer.define_pack_macros(&mut macros);
@@ -554,7 +616,7 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
         let post = post(renderer);
         let started = std::time::Instant::now();
         renderer.load_shader_pack(0, post, Vec::new(), "final only".into(), started);
-        assert_eq!(objects(renderer), [0, 0, 0], "while the pack loads");
+        assert_eq!(variants(renderer), 0, "while the pack loads");
         before_install(renderer);
         let mut report = None;
         for _ in 0..6000 {
@@ -569,52 +631,35 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
             .unwrap_or_else(|_| panic!("the pack is refused"))
             .expect("the pack runs");
     };
-    let here = std::thread::current().id();
-    let built_on = |renderer: &Renderer| {
-        (renderer.world_primitives.as_ref())
-            .and_then(|wp| wp.pipelines.pack_built_on())
-            .expect("pack state")
-    };
-    let gamma = usize::from(linear);
 
     let one = pipelines(71, 1);
     renderer.build_mod_pipelines(&one, &|_| None).unwrap();
     let shown = render(&mut renderer, &one);
     eprintln!("MOD_PIPELINE_PACK_STATE_PIXEL no pack {shown:?}");
     assert_eq!(shown, COLOR, "no pack: the mod's quad");
-    assert_eq!(objects(&renderer), [0, 0, 0], "no pack");
+    assert_eq!(variants(&renderer), 0, "no pack");
 
-    // The pack's load builds the state and its installation publishes it, before any frame:
-    // on the pack's thread.
+    // Loading a pack leaves no pack variants until the first pack frame draws.
     assert_eq!(renderer.running_shader_pack(), None, "no pack runs yet");
     load_pack(&mut renderer, &|_| {});
-    assert_eq!(
-        objects(&renderer),
-        [1, 1, gamma],
-        "loaded, before its first frame (linear light {linear})"
-    );
+    assert_eq!(variants(&renderer), 0, "loaded, before its first frame");
     // The first build installed to run, for the dimension it was loaded for.
     assert_eq!(
         renderer.running_shader_pack(),
         Some((0, 1)),
         "the first build"
     );
-    assert_ne!(built_on(&renderer), here, "built on the pack's thread");
     let shown = render(&mut renderer, &one);
     eprintln!("MOD_PIPELINE_PACK_STATE_PIXEL pack on {shown:?}");
     assert_eq!(
         shown, COLOR,
         "the first pack frame: the mod's quad, through the pack's final"
     );
-    assert_eq!(
-        objects(&renderer),
-        [1, 1, gamma],
-        "after the first pack frame"
-    );
+    assert_eq!(variants(&renderer), 1, "after the first pack frame");
 
-    // Turned off: gone at once, and a reload then builds none.
+    // Turned off: pack variants drop at once, and a reload builds none.
     renderer.set_shader_pack(0, None, &[]).unwrap();
-    assert_eq!(objects(&renderer), [0, 0, 0], "turned off");
+    assert_eq!(variants(&renderer), 0, "turned off");
     assert_eq!(
         renderer.running_shader_pack(),
         None,
@@ -623,8 +668,8 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
     let off = pipelines(73, 1);
     renderer.build_mod_pipelines(&off, &|_| None).unwrap();
     assert_eq!(
-        objects(&renderer),
-        [0, 0, 0],
+        variants(&renderer),
+        0,
         "a reload right after the pack went off"
     );
     assert_eq!(
@@ -633,24 +678,23 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
         "pack off: the mod's quad"
     );
 
-    // Set at once (`set_shader_pack`): built by the installation itself, before any frame.
+    // Set at once (`set_shader_pack`): pack variant builds on the first pack frame.
     set_pack(&mut renderer);
-    assert_eq!(objects(&renderer), [1, 1, gamma], "set");
     assert_eq!(
         renderer.running_shader_pack(),
         Some((0, 2)),
         "a new build, numbered after"
     );
-    assert_eq!(built_on(&renderer), here, "built by the installation");
     assert_eq!(
         render(&mut renderer, &off),
         COLOR,
         "pack on again: the mod's quad"
     );
+    assert_eq!(variants(&renderer), 1, "set and drawn");
 
     // Refused (a pack whose thread could not start): gone at once.
     renderer.pack_thread_failed(0, "refused", &std::io::Error::other("test"));
-    assert_eq!(objects(&renderer), [0, 0, 0], "refused");
+    assert_eq!(variants(&renderer), 0, "refused");
     assert_eq!(renderer.running_shader_pack(), None, "refused: none runs");
     assert_eq!(
         render(&mut renderer, &off),
@@ -658,18 +702,11 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
         "refused: the mod's quad"
     );
 
-    // The mods' pipelines rebuilt while the pack loads: the installation builds the state
-    // for the load now running instead of publishing the pack thread's.
+    // The mods' pipelines rebuilt while the pack loads: the new load draws cleanly.
     let two = pipelines(72, 2);
     load_pack(&mut renderer, &|renderer| {
         renderer.build_mod_pipelines(&two, &|_| None).unwrap();
     });
-    assert_eq!(
-        objects(&renderer),
-        [1, 2, 2 * gamma],
-        "a reload while the pack loaded"
-    );
-    assert_eq!(built_on(&renderer), here, "built again by the installation");
     // A refused build is not numbered: the next one to run is the third.
     assert_eq!(
         renderer.running_shader_pack(),
@@ -681,10 +718,11 @@ fn renderer_fixture(window: std::sync::Arc<winit::window::Window>) {
         COLOR,
         "a reload while the pack loaded: the quad"
     );
+    assert_eq!(variants(&renderer), 1, "a reload while the pack loaded");
 
     // Dropped: gone at once.
     renderer.drop_shader_packs();
-    assert_eq!(objects(&renderer), [0, 0, 0], "dropped");
+    assert_eq!(variants(&renderer), 0, "dropped");
     eprintln!("MOD_PIPELINE_PACK_STATE_FIXTURE linear light {linear}: passed");
 }
 

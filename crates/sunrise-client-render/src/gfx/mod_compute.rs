@@ -26,6 +26,8 @@ pub struct RecordedDispatch {
     pub inline: Vec<u8>,
     pub texel: Vec<u8>,
     pub kind: DispatchKind,
+    /// Whether any binding in `entries` samples [`mod_api::TextureSource::WorldDepth`].
+    pub reads_world_depth: bool,
 }
 
 /// How many workgroups a dispatch runs.
@@ -710,6 +712,7 @@ mod tests {
             inline: Vec::new(),
             texel: Vec::new(),
             kind: DispatchKind::Direct(counts),
+            reads_world_depth: false,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
         // Over the device limit and zero-sized dispatches are skipped; the third one runs.
@@ -915,6 +918,7 @@ mod tests {
             inline: Vec::new(),
             texel: Vec::new(),
             kind: DispatchKind::Direct([1, 1, 1]),
+            reads_world_depth: false,
         };
         let texels = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("texels"),

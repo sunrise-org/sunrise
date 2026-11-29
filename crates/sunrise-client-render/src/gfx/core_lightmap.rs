@@ -19,6 +19,7 @@ pub(crate) const GLUE: Glue = Glue {
     finish: "gl_Position.y = -gl_Position.y;",
     vertex_id: "int(gl_VertexIndex)",
     fragment_finish: None,
+    fragment_rewrite: sunrise_glsl::FragmentRewrite::NONE,
     interface: sunrise_shaders::DEVICELESS_INTERFACE_LIMITS,
 };
 
@@ -645,8 +646,8 @@ impl super::Renderer {
             }
         });
         // Only a pack's shader reads the globals: none are made without one.
-        let globals =
-            (palette.is_none() && self.core_lightmap.is_some()).then(|| self.pack_globals(frame));
+        let globals = (palette.is_none() && self.core_lightmap.is_some())
+            .then(|| self.pack_globals(frame, [self.config.width, self.config.height]));
         if let Some(globals) = globals
             && let Some(core) = self.core_lightmap.as_mut()
         {

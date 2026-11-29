@@ -138,24 +138,21 @@ impl Renderer {
             let pack_translucent_blocks = hooks.is_some() && pack_draws_terrain && pack_blendable;
             let pack_weather = hooks.is_some() && pack_draws_weather && pack_blendable;
             let pack_custom_geometry = after_pack_custom_geometry && pack_blendable;
+            let size = self.world_post.size().unwrap_or([1, 1]);
             if pack_features
                 || pack_opaque_blocks
                 || pack_translucent_blocks
                 || pack_weather
                 || pack_custom_geometry
             {
-                self.world_primitives
-                    .as_mut()
-                    .expect("world primitives")
-                    .prepare_pack_pass(
-                        &self.device,
-                        format,
-                        post.rgb & 1 != 0,
-                        self.output.frame.linear_light,
-                    );
+                let wp = self.world_primitives.as_mut().expect("world primitives");
+                wp.prepare_pack_pass(
+                    &self.device,
+                    format,
+                    post.rgb & 1 != 0,
+                    self.output.frame.linear_light,
+                );
             }
-
-            let size = self.world_post.size().unwrap_or([1, 1]);
             let weather = match &self.hud.atlas_texture {
                 Some(atlas) if pack_draws_weather => self
                     .pack_weather
@@ -321,25 +318,37 @@ impl Renderer {
                     translucent_blocks: pack_translucent_blocks,
                     weather: pack_weather,
                     custom_geometry: pack_custom_geometry,
+                    post_pack_depth: !frame.title && native_render::world_drawn_hooked(),
                 },
-                |encoder, boundary| {
-                    use pack_post::WorldBoundary;
+                |encoder, ctx| {
+                    use pack_post::{WorldBoundary, WorldBoundaryContext};
+                    let WorldBoundaryContext {
+                        boundary,
+                        mut world_depth,
+                    } = ctx;
                     if let WorldBoundary::CustomGeometry { color, depth } = boundary {
                         return world_primitives
                             .as_ref()
                             .expect("world primitives")
-                            .draw_pack_custom(encoder, color, depth);
+                            .draw_pack_custom(encoder, color, depth, Some(&mut world_depth));
                     }
                     if let Some(hooks) = hooks.as_deref_mut() {
                         let sections = &self.visible_renderable_sections;
                         let (stage, color, depth) = match boundary {
                             WorldBoundary::AfterSky => {
                                 hooks.on_after_sky(sections, false);
+                                let slot = mod_frame_graph::FrameGraphSlot::AfterStage(
+                                    mod_api::RenderLevelStage::AfterSky,
+                                );
+                                if frame_graph
+                                    .as_ref()
+                                    .is_some_and(|fg| fg.slot_reads_world_depth(slot))
+                                {
+                                    world_depth.ensure_current(encoder);
+                                }
                                 execute_pack_fg_slot(
                                     &mut frame_graph,
-                                    mod_frame_graph::FrameGraphSlot::AfterStage(
-                                        mod_api::RenderLevelStage::AfterSky,
-                                    ),
+                                    slot,
                                     &self.device,
                                     &self.queue,
                                     encoder,
@@ -350,12 +359,18 @@ impl Renderer {
                                 return false;
                             }
                             WorldBoundary::AfterLevel => {
-                                hooks.on_after_level(sections, false);
+                                let slot = mod_frame_graph::FrameGraphSlot::AfterStage(
+                                    mod_api::RenderLevelStage::AfterLevel,
+                                );
+                                if frame_graph
+                                    .as_ref()
+                                    .is_some_and(|fg| fg.slot_reads_world_depth(slot))
+                                {
+                                    world_depth.ensure_current(encoder);
+                                }
                                 execute_pack_fg_slot(
                                     &mut frame_graph,
-                                    mod_frame_graph::FrameGraphSlot::AfterStage(
-                                        mod_api::RenderLevelStage::AfterLevel,
-                                    ),
+                                    slot,
                                     &self.device,
                                     &self.queue,
                                     encoder,
@@ -363,6 +378,7 @@ impl Renderer {
                                     &self.mod_gpu.render_targets,
                                     &self.transient_targets,
                                 );
+                                hooks.on_after_level(sections, false);
                                 return false;
                             }
                             WorldBoundary::AfterOpaqueBlocks { color, depth } => {
@@ -391,14 +407,16 @@ impl Renderer {
                             }
                             WorldBoundary::CustomGeometry { .. } => unreachable!(),
                         };
-                        let draws = hooks.on_render_stage(stage, sections, false);
-                        let drew = world_primitives
+                        let slot = mod_frame_graph::FrameGraphSlot::AfterStage(stage);
+                        if frame_graph
                             .as_ref()
-                            .expect("world primitives")
-                            .draw_pack_prepared(encoder, color, depth, draws);
+                            .is_some_and(|fg| fg.slot_reads_world_depth(slot))
+                        {
+                            world_depth.ensure_current(encoder);
+                        }
                         execute_pack_fg_slot(
                             &mut frame_graph,
-                            mod_frame_graph::FrameGraphSlot::AfterStage(stage),
+                            slot,
                             &self.device,
                             &self.queue,
                             encoder,
@@ -406,7 +424,17 @@ impl Renderer {
                             &self.mod_gpu.render_targets,
                             &self.transient_targets,
                         );
-                        return drew;
+                        let draws = hooks.on_render_stage(stage, sections, false);
+                        return world_primitives
+                            .as_ref()
+                            .expect("world primitives")
+                            .draw_pack_prepared(
+                                encoder,
+                                color,
+                                depth,
+                                draws,
+                                Some(&mut world_depth),
+                            );
                     }
                     false
                 },
@@ -436,12 +464,13 @@ impl Renderer {
                 first_hand_vertex: made_hand_vertex,
                 crosshair,
                 first_crosshair: debug_depth + debug_top,
-                world_depth: false,
+                world_depth: OverlayDepth::None,
                 real: false,
                 hand_drawn: !pack_draws_hand,
                 hand_view_proj,
                 // Frame generation runs where no pack's passes drew the world.
                 pack_tonemap: false,
+                pack_ran: false,
             };
             let onto = (&view_target, &target_texture, generated);
             fg_made =
@@ -524,11 +553,15 @@ impl Renderer {
             },
             crosshair,
             first_crosshair: debug_depth + debug_top,
-            world_depth: scaled.is_none(),
+            world_depth: match &scaled {
+                Some((_, depth)) => OverlayDepth::Scaled(depth),
+                None => OverlayDepth::Window,
+            },
             real: true,
             hand_drawn: !pack_draws_hand,
             hand_view_proj,
             pack_tonemap: pack_owns_tone_curve(drawn_pack_hdr),
+            pack_ran: drawn_pack_hdr.is_some(),
         };
         let readback =
             self.draw_overlay(&mut encoder, frame, &view_target, &target_texture, &overlay);

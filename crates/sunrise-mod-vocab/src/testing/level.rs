@@ -1,7 +1,12 @@
 //! The level fake: blocks, block entities with the game's storages, and entities.
 use super::FAKE_EPOCH;
-use crate::{BlockEntityTypeKey, FluidKey, FluidStack, ItemStack, LevelRef, WorldEpoch};
+use crate::world::saved_chunk::SavedChunkReaderBackend;
+use crate::{
+    BlockEntityTypeKey, ChunkSnapshot, FluidKey, FluidStack, ItemStack, LevelRef, SavedChunkError,
+    SavedChunkReader, WorldEpoch,
+};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 // no wire: in-process testing harness state, not a mod boundary payload.
 /// One level of a test world: the blocks a test names, the block entities standing in it with
@@ -19,12 +24,36 @@ pub struct FakeLevel {
     /// ([`LevelRef::play_fluid_effects`](crate::LevelRef::play_fluid_effects)): kept with the
     /// level, so an abort drops them.
     pub(super) fluid_effects: Vec<QueuedFluidEffects>,
+    loaded_chunks: HashMap<[i32; 2], ChunkSnapshot>,
+    saved_chunks: HashMap<[i32; 2], Result<Option<ChunkSnapshot>, SavedChunkError>>,
 }
 
 #[derive(Clone, Debug)]
 struct ResidentBlockEntity {
     generation: u64,
     entity: FakeBlockEntity,
+}
+
+struct FakeSavedChunkReader(HashMap<[i32; 2], Result<Option<ChunkSnapshot>, SavedChunkError>>);
+
+impl SavedChunkReaderBackend for FakeSavedChunkReader {
+    fn read(&self, pos: [i32; 2]) -> Result<Option<ChunkSnapshot>, SavedChunkError> {
+        self.0.get(&pos).cloned().unwrap_or(Ok(None))
+    }
+
+    fn region_chunks(&self, rx: i32, rz: i32) -> Result<Vec<[i32; 2]>, SavedChunkError> {
+        let mut chunks: Vec<[i32; 2]> = self
+            .0
+            .iter()
+            .filter_map(|(&pos, outcome)| {
+                matches!(outcome, Ok(Some(_)))
+                    .then_some(pos)
+                    .filter(|&[cx, cz]| (cx >> 5) == rx && (cz >> 5) == rz)
+            })
+            .collect();
+        chunks.sort_unstable();
+        Ok(chunks)
+    }
 }
 
 /// A bucket's sound and game event waiting for the outermost commit.
@@ -56,6 +85,8 @@ impl FakeLevel {
             last_block_entity_generation: 0,
             entities: BTreeMap::new(),
             fluid_effects: Vec::new(),
+            loaded_chunks: HashMap::new(),
+            saved_chunks: HashMap::new(),
         }
     }
     /// The handle of this level.
@@ -69,6 +100,39 @@ impl FakeLevel {
     pub fn set_block(&mut self, pos: [i32; 3], name: &str) -> &mut Self {
         self.blocks.insert(pos, name.to_owned());
         self
+    }
+    /// Records a loaded chunk snapshot at `pos`, returned by
+    /// [`ChunkRef::snapshot`](crate::ChunkRef::snapshot).
+    pub fn set_loaded_chunk(&mut self, pos: [i32; 2], snapshot: ChunkSnapshot) -> &mut Self {
+        self.loaded_chunks.insert(pos, snapshot);
+        self
+    }
+    /// Removes a loaded chunk snapshot at `pos` so
+    /// [`ChunkRef::snapshot`](crate::ChunkRef::snapshot) returns `None`.
+    pub fn unload_chunk(&mut self, pos: [i32; 2]) -> Option<ChunkSnapshot> {
+        self.loaded_chunks.remove(&pos)
+    }
+    /// Records the outcome [`SavedChunkReader::read`](crate::SavedChunkReader::read) returns for
+    /// `pos`.
+    pub fn set_saved_chunk(
+        &mut self,
+        pos: [i32; 2],
+        result: Result<Option<ChunkSnapshot>, SavedChunkError>,
+    ) -> &mut Self {
+        self.saved_chunks.insert(pos, result);
+        self
+    }
+    pub(super) fn loaded_chunk(&self, level: LevelRef, pos: [i32; 2]) -> Option<ChunkSnapshot> {
+        (level == self.level)
+            .then(|| self.loaded_chunks.get(&pos).cloned())
+            .flatten()
+    }
+    pub(super) fn saved_chunk_reader(&self, level: LevelRef) -> Option<SavedChunkReader> {
+        (level == self.level).then(|| {
+            SavedChunkReader::from_backend(Arc::new(FakeSavedChunkReader(
+                self.saved_chunks.clone(),
+            )))
+        })
     }
     /// The block entity at `pos`, a vanilla one with no storage put there if none stands there.
     /// Editing an existing resident keeps its handle; inserting after removal creates a new one.

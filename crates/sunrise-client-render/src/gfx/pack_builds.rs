@@ -5,11 +5,10 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// What a pack's thread builds (`Renderer::load_shader_pack`): the pack or why it is refused,
-/// its block ids, and the mod pipelines' state for its targets.
+/// and its block ids.
 pub(crate) type PackBuilt = (
     std::result::Result<super::pack_post::PackPost, super::pack_post::Refused>,
     Vec<i32>,
-    Option<super::mod_pipelines::BuiltPackState>,
 );
 
 /// The thread a `shaders/` pack builds on: what it builds (`PackBuilt`), or the panic that

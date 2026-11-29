@@ -34,7 +34,13 @@ writing:
 
 Ordering anchors reuse the existing `RenderLevelStage` enum (`AfterSky`, `AfterOpaqueBlocks`,
 `AfterOpaqueFeatures`, `AfterTranslucentFeatures`, `AfterTranslucentBlocks`,
-`AfterTranslucentParticles`, `AfterWeather`, `OitTranslucent`, `AfterLevel`). Kept passes are
+`AfterTranslucentParticles`, `AfterWeather`, `OitTranslucent`, `AfterLevel`). At each pass-bearing
+stage (`AfterOpaqueBlocks`, `AfterOpaqueFeatures`, `AfterTranslucentFeatures`,
+`AfterTranslucentBlocks`, `AfterTranslucentParticles`, `AfterWeather`) and at `AfterLevel`,
+scheduled frame-graph passes finish after vanilla's work for that stage and before that stage's
+`Hooks::render_level_stage` mod draws, so a stage draw can sample the offscreen/compute outputs and
+composite them (including `gl_FragDepth`) into the main colour and depth targets on both plain and
+shader-pack routes, and before `OitTranslucent` at `AfterOpaqueFeatures`. Kept passes are
 topologically sorted with deterministic registration-order tie-breaking; cycles are refused with
 `FrameGraphError::Cycle` (logged once per distinct cycle, never panicking). Under an active
 Iris/OptiFine shader pack, scheduled passes run at the pack's corresponding world boundaries
@@ -45,7 +51,8 @@ before `final` composition."#]
         side = "client",
         contract = "listen",
         neoforge = "FrameGraphSetupEvent",
-        cancellable = false
+        cancellable = false,
+        version = 2
     )]
     fn frame_graph_setup(view: &mod_api::WorldRenderView<'_>, graph: &mut dyn FrameGraphContext);
 }

@@ -21,7 +21,6 @@ mod coverage;
 pub mod execution;
 mod image_formats;
 pub mod indirect;
-mod mod_link;
 pub mod mod_pack;
 mod packed;
 pub mod types;

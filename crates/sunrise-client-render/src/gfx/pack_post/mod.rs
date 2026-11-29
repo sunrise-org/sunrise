@@ -72,7 +72,7 @@ pub trait PackPostExt: Sized {
         pages: &[TerrainPage],
         terrain: &mut TerrainDraw<'_>,
         boundaries: WorldBoundaries,
-        boundary: impl FnMut(&mut wgpu::CommandEncoder, WorldBoundary<'_>) -> bool,
+        boundary: impl FnMut(&mut wgpu::CommandEncoder, WorldBoundaryContext<'_>) -> bool,
         lost: &std::sync::atomic::AtomicBool,
         poll: sunrise_render_shaderpack::PollLive,
     ) -> Result<(), String>;
@@ -212,7 +212,7 @@ impl PackPostExt for PackPost {
         pages: &[TerrainPage],
         terrain: &mut TerrainDraw<'_>,
         boundaries: WorldBoundaries,
-        boundary: impl FnMut(&mut wgpu::CommandEncoder, WorldBoundary<'_>) -> bool,
+        boundary: impl FnMut(&mut wgpu::CommandEncoder, WorldBoundaryContext<'_>) -> bool,
         lost: &std::sync::atomic::AtomicBool,
         poll: sunrise_render_shaderpack::PollLive,
     ) -> Result<(), String> {

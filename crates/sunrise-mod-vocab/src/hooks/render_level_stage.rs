@@ -57,7 +57,10 @@ fire on title or connect screens.
 stage. Both pass kinds draw prepared engine lines and quads in call order. `RenderLevelStage`
 and `OitStage` are process-local selectors, not `Wire` values.
 
-Stages that do not run on the active route are not synthesized. When a classic shader pack owns
+Stages that do not run on the active route are not synthesized. Frame-graph passes scheduled at a
+stage's boundary in `Hooks::frame_graph_setup` finish before that stage's `render_level_stage`
+draws run (on both plain and shader-pack routes), so stage draws can sample offscreen/compute
+results and composite them into the main colour and depth targets. When a classic shader pack owns
 terrain, water, features, or weather and exposes a float-blendable world color buffer
 (`colortex0`), `AfterOpaqueBlocks`, `AfterOpaqueFeatures`, `AfterTranslucentFeatures`,
 `AfterTranslucentBlocks`, and `AfterWeather` fire at the pack's own passes (before or after

@@ -1607,12 +1607,13 @@ impl PostEffects {
 
     /// Runs the chains `req` names over `frame` (the frame's texture, copied from)
     /// and puts the result on `target` (its view): `GameRenderer.preparePostEffects`
-    /// then `applyPostEffects`. `frame` must allow `COPY_SRC`. `depth` is the frame's
-    /// depth buffer, for a pass that reads the depth of `minecraft:main` (it must
-    /// allow `TEXTURE_BINDING`; without it that depth reads as 1). Returns whether
-    /// any chain ran.
+    /// then `applyPostEffects`. `frame` must allow `COPY_SRC`. `depth` supplies the
+    /// frame's depth buffer on demand, called at most once and only when the prepared
+    /// selection (after unusable chains are removed) actually reads `minecraft:main`'s
+    /// depth (`use_depth_buffer`); the view must allow `TEXTURE_BINDING` (without one
+    /// that depth reads as 1). Returns whether any chain ran.
     #[allow(clippy::too_many_arguments)]
-    pub fn apply(
+    pub fn apply<'d>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1620,7 +1621,7 @@ impl PostEffects {
         frame: &wgpu::Texture,
         target: &wgpu::TextureView,
         size: [u32; 2],
-        depth: Option<&wgpu::TextureView>,
+        depth: impl FnOnce(&mut wgpu::CommandEncoder) -> Option<&'d wgpu::TextureView>,
         req: &Request,
         mut timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
     ) -> bool {
@@ -1741,11 +1742,30 @@ impl PostEffects {
             timing.as_deref_mut(),
         );
         self.staging = Some(staging);
-        if let Some(view) = depth {
-            self.gl_depth(device, encoder, view, size);
-        }
-        let gl_depth = self.gl_depth_target.take();
-        let depth = depth.and(gl_depth.as_ref().map(|(_, v)| v));
+        let reads_main_depth = self.applied.iter().any(|&slot| {
+            self.chains[slot].chain.as_ref().is_some_and(|chain| {
+                chain.passes.iter().flat_map(|p| &p.refs).any(|r| {
+                    matches!(
+                        r.src,
+                        Src::Target {
+                            index: 0,
+                            depth: true
+                        }
+                    )
+                })
+            })
+        });
+        let gl_depth = if reads_main_depth {
+            if let Some(view) = depth(encoder) {
+                self.gl_depth(device, encoder, view);
+                self.gl_depth_target.take()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let depth = gl_depth.as_ref().map(|(_, v)| v);
         let applied = std::mem::take(&mut self.applied);
         for &slot in &applied {
             let mut chain = self.chains[slot].chain.take().expect("loaded above");
@@ -1778,18 +1798,22 @@ impl PostEffects {
         );
         self.blit = Some(blit);
         self.work = Some(work);
-        self.gl_depth_target = gl_depth;
+        if let Some(gl_depth) = gl_depth {
+            self.gl_depth_target = Some(gl_depth);
+        }
         true
     }
 
-    /// Copies `depth` (the frame's) into `gl_depth_target` with GL's rows, at `size`.
+    /// Copies `depth` (the frame's) into `gl_depth_target` with GL's rows, at `depth`'s own
+    /// dimensions.
     fn gl_depth(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         depth: &wgpu::TextureView,
-        size: [u32; 2],
     ) {
+        let extent = depth.texture().size();
+        let size = [extent.width, extent.height];
         let (layout, pipeline) = self.gl_depth.get_or_insert_with(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Post effect GL depth"),
@@ -2006,20 +2030,28 @@ impl PostEffects {
             (0, Some(depth)) => depth,
             _ => &chain.depths[i].as_ref().expect("made for the pass").1,
         };
+        let view_size = |v: &wgpu::TextureView| {
+            let e = v.texture().size();
+            [e.width, e.height]
+        };
         for pass in &chain.passes {
             if let Some(translated) = &pass.translated {
                 let inputs: Vec<(&wgpu::TextureView, [u32; 2])> = pass
                     .refs
                     .iter()
-                    .map(|r| match r.src {
-                        Src::Target {
-                            index,
-                            depth: false,
-                        } => (view(index), sizes[index]),
-                        Src::Target { index, depth: true } => (depth_view(index), sizes[index]),
-                        Src::Image(i) => (&chain.images[i].1, chain.images[i].2),
+                    .map(|r| {
+                        let v = match r.src {
+                            Src::Target {
+                                index,
+                                depth: false,
+                            } => view(index),
+                            Src::Target { index, depth: true } => depth_view(index),
+                            Src::Image(i) => &chain.images[i].1,
+                        };
+                        (v, view_size(v))
                     })
                     .collect();
+                let out_view = view(pass.output);
                 self.draw_translated(
                     device,
                     queue,
@@ -2027,7 +2059,7 @@ impl PostEffects {
                     pass,
                     translated,
                     &inputs,
-                    (view(pass.output), sizes[pass.output]),
+                    (out_view, view_size(out_view)),
                     format,
                     timing.as_deref_mut(),
                 );
@@ -2543,7 +2575,7 @@ mod tests {
             &frame,
             &view,
             [8, 4],
-            None,
+            |_| None,
             &Request {
                 effects: names,
                 root,
@@ -3221,7 +3253,7 @@ mod tests {
             &frame,
             &view,
             [8, 4],
-            None,
+            |_| None,
             &Request {
                 effects: names,
                 root,
@@ -3397,7 +3429,7 @@ mod tests {
             &frame,
             &view,
             [8, 4],
-            Some(&depth_view),
+            |_| Some(&depth_view),
             &Request {
                 effects: &["minecraft:depth".to_owned()],
                 root: &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
@@ -3604,6 +3636,208 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// On-demand depth provider in `PostEffects::apply`:
+    /// 1. A colour-only selection (no `use_depth_buffer`) must not call the depth provider.
+    /// 2. A real depth-reading chain loaded over the `PostEffects::preload` channel calls the
+    ///    provider once and samples the real depth buffer.
+    #[test]
+    #[ignore = "daily"]
+    fn async_preloaded_depth_chain_export_decision_and_apply_agree() {
+        let _gpu = crate::gfx::test_gpu::lock();
+        let Some((device, queue)) = depth_device() else {
+            return;
+        };
+        let root = scratch(
+            "async_depth",
+            r#"{"passes":[{"vertex_shader":"minecraft:core/quad","fragment_shader":"minecraft:post/depth",
+             "inputs":[{"sampler_name":"Depth","target":"minecraft:main","use_depth_buffer":true}],
+             "output":"minecraft:main"}]}"#,
+        );
+        own_glsl(&root);
+        std::fs::write(
+            root.join("assets/minecraft/post_effect/color_only.json"),
+            r#"{"targets":{"swap":{}},"passes":[
+             {"vertex_shader":"minecraft:core/quad","fragment_shader":"minecraft:post/color_only",
+              "inputs":[{"sampler_name":"In","target":"minecraft:main"}],
+              "output":"swap"},
+             {"vertex_shader":"minecraft:core/quad","fragment_shader":"minecraft:post/color_only",
+              "inputs":[{"sampler_name":"In","target":"swap"}],
+              "output":"minecraft:main"}]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("assets/minecraft/shaders/post/color_only.fsh"),
+            "#version 330\nuniform sampler2D InSampler;\nlayout(location = 0) in vec2 texCoord;\n\
+             layout(location = 0) out vec4 fragColor;\n\
+             void main() { fragColor = texture(InSampler, texCoord); }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("assets/minecraft/shaders/post/depth.fsh"),
+            "#version 330\nuniform sampler2D DepthSampler;\nlayout(location = 0) in vec2 texCoord;\n\
+             layout(location = 0) out vec4 fragColor;\n\
+             void main() { fragColor = vec4(texture(DepthSampler, texCoord).r, 0.0, 0.0, 1.0); }\n",
+        )
+        .unwrap();
+        let source = ResourceSource::directory(root.clone());
+        let size = wgpu::Extent3d {
+            width: 8,
+            height: 4,
+            depth_or_array_layers: 1,
+        };
+        let make_tex = |format, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let frame = make_tex(
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let depth = make_tex(
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let (view, depth_view) = (
+            frame.create_view(&Default::default()),
+            depth.create_view(&Default::default()),
+        );
+
+        let mut effects = PostEffects::new(&device);
+        // 1. Colour-only chain: must NOT call the depth provider.
+        let color_req = vec!["minecraft:color_only".to_owned()];
+        let mut provider_calls = 0usize;
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::GREEN),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.25),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        let ran_color = effects.apply(
+            &device,
+            &queue,
+            &mut encoder,
+            &frame,
+            &view,
+            [size.width, size.height],
+            |_| {
+                provider_calls += 1;
+                Some(&depth_view)
+            },
+            &Request {
+                effects: &color_req,
+                root: &source,
+                menu_blur_radius: 0.0,
+                globals: Globals::default(),
+                extras: None,
+                poly_globals: None,
+            },
+            None,
+        );
+        queue.submit([encoder.finish()]);
+        assert!(ran_color, "colour-only chain must run");
+        assert_eq!(
+            provider_calls, 0,
+            "colour-only selection must not call the depth provider"
+        );
+
+        // 2. Depth-reading chain loaded over the existing preload channel: calls the depth
+        //    provider once and samples the real 0.25 depth (~64/255 in R).
+        effects.preload(
+            &device,
+            &queue,
+            &source,
+            ["minecraft:async_depth"],
+            wgpu::TextureFormat::Rgba8Unorm,
+        );
+        for worker in effects.test_workers.drain(..) {
+            worker.join().unwrap();
+        }
+        let depth_req = vec!["minecraft:async_depth".to_owned()];
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let ran_depth = effects.apply(
+            &device,
+            &queue,
+            &mut encoder,
+            &frame,
+            &view,
+            [size.width, size.height],
+            |_| {
+                provider_calls += 1;
+                Some(&depth_view)
+            },
+            &Request {
+                effects: &depth_req,
+                root: &source,
+                menu_blur_radius: 0.0,
+                globals: Globals::default(),
+                extras: None,
+                poly_globals: None,
+            },
+            None,
+        );
+        assert!(ran_depth, "preloaded depth-reading chain must run");
+        assert_eq!(
+            provider_calls, 1,
+            "depth-reading selection must call the depth provider once"
+        );
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT * size.height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            frame.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+                    rows_per_image: None,
+                },
+            },
+            size,
+        );
+        queue.submit([encoder.finish()]);
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = slice.get_mapped_range().unwrap();
+        let px: [u8; 4] = data[0..4].try_into().unwrap();
+        drop(data);
+        readback.unmap();
+        assert_eq!(
+            px,
+            [64, 0, 0, 255],
+            "preloaded depth chain must read real 0.25 depth"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

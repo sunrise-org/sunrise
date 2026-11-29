@@ -2,15 +2,24 @@
 
 use super::*;
 
+/// Which world depth view post effects sample for `minecraft:main` (`use_depth_buffer`).
+#[derive(Clone, Copy)]
+pub(super) enum OverlayDepth<'a> {
+    None,
+    Window,
+    Scaled(&'a wgpu::TextureView),
+}
+
 /// Counts and offsets `Renderer::draw_overlay` draws from this frame's buffers.
-pub(super) struct Overlay {
+pub(super) struct Overlay<'a> {
     /// Zero when a shader pack draws the hand.
     pub(super) hand_quads: u32,
     pub(super) first_hand_vertex: i32,
     pub(super) crosshair: u32,
     pub(super) first_crosshair: u32,
-    /// The world drew into `depth` (post effects may read it), not a scaled target's.
-    pub(super) world_depth: bool,
+    /// The world depth view post effects may read (`Window` for `&self.depth`, `Scaled` for the
+    /// scaled/pack world target's depth, `None` on generated frames).
+    pub(super) world_depth: OverlayDepth<'a>,
     /// The real frame, not frame generation's made one: the world icon grabs it.
     pub(super) real: bool,
     /// The game drew the first-person hand, in its own pass or at the end of the world's
@@ -21,6 +30,9 @@ pub(super) struct Overlay {
     /// The shader pack whose post passes drew this frame owns the tone curve
     /// (`pack_owns_tone_curve`).
     pub(super) pack_tonemap: bool,
+    /// Whether `PackPost::run` drew this frame, so a depth-reading post effect refreshes
+    /// `world_depth` from `depthtex0` on demand.
+    pub(super) pack_ran: bool,
 }
 
 impl Renderer {
@@ -33,7 +45,7 @@ impl Renderer {
         frame: &Frame,
         view_target: &wgpu::TextureView,
         target_texture: &wgpu::Texture,
-        overlay: &Overlay,
+        overlay: &Overlay<'_>,
     ) -> Option<(ScreenshotRequest, wgpu::Buffer)> {
         // Sunrise's own pass timings (#5887) time the real frame's overlay only: a made frame's
         // would count the same passes twice.
@@ -209,15 +221,29 @@ impl Renderer {
                 crate::spectator_shaders::chains(),
                 target_texture.format(),
             );
+            let device = &self.device;
+            let queue = &self.queue;
+            let window_depth = &self.depth;
+            let pack_post = &mut self.pack_post;
             post.apply(
-                &self.device,
-                &self.queue,
+                device,
+                queue,
                 encoder,
                 target_texture,
                 view_target,
                 [self.config.width, self.config.height],
-                // The scaled world pass drew its own depth buffer.
-                overlay.world_depth.then_some(&self.depth),
+                |encoder| match overlay.world_depth {
+                    OverlayDepth::None => None,
+                    OverlayDepth::Window => Some(window_depth),
+                    OverlayDepth::Scaled(scaled_depth) => {
+                        if overlay.pack_ran
+                            && let Some((_, Some(pack))) = pack_post.as_mut()
+                        {
+                            pack.ensure_world_depth_current(device, encoder, scaled_depth);
+                        }
+                        Some(scaled_depth)
+                    }
+                },
                 &frame.post_effects,
                 timing.as_mut(),
             );

@@ -275,13 +275,14 @@ impl ClientGame<'_> {
         // The old renderer's pack builds still running: the new one waits for them, so the swap
         // doesn't.
         if let Some(old) = &mut self.client.renderer.0 {
+            renderer.continue_pack_generation(old.pack_generation());
             renderer.adopt_pack_builds(old.take_pack_builds());
             renderer.continue_pack_generation(old.pack_generation());
         }
         client_side::native_shaders::follow_device(renderer.device_id());
         let gpu = renderer.mod_gpu();
         if let Some(previous) = &self.client.mod_gpu {
-            gpu.continue_ids_from(previous);
+            gpu.continue_ids_from(previous.id_state());
         }
         self.client.mod_gpu = Some(gpu.clone());
         self.client.renderer.0 = Some(renderer);

@@ -433,6 +433,7 @@ mod tests {
             inline: Vec::new(),
             texel: Vec::new(),
             kind: DispatchKind::Direct([1, 1, 1]),
+            reads_world_depth: false,
         };
 
         // The node: one dispatch, the request, a second dispatch that overwrites the buffer.

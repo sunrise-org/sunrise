@@ -460,7 +460,7 @@ impl super::Renderer {
         encoder: &mut wgpu::CommandEncoder,
         frame: &super::Frame,
         camera: &Camera,
-        overlay: &super::Overlay,
+        overlay: &super::Overlay<'_>,
         (view_target, target, generated): (&wgpu::TextureView, &wgpu::Texture, &wgpu::Texture),
         lifts_world: bool,
     ) -> bool {

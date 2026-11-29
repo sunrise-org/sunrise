@@ -94,7 +94,7 @@ pub(super) fn draw(
         mod_depth_target: std::cell::Cell::new(None),
         depth_compare: std::cell::Cell::new(wgpu::CompareFunction::LessEqual),
         mod_depth_bias: Default::default(),
-        mod_vertex: Default::default(),
+        mod_layouts: Default::default(),
     };
     let draws = crate::pack_draw::DrawUniforms::new(&device);
     let mut notes = Vec::new();

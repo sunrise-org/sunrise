@@ -265,7 +265,8 @@ impl FramePassDescriptor {
         self
     }
 
-    /// Require engine anchor `stage` to execute before this pass.
+    /// Require vanilla's work for engine anchor `stage` to execute before this pass; passes
+    /// scheduled at a stage's boundary finish before that stage's `render_level_stage` mod draws.
     pub fn after_stage(self, stage: RenderLevelStage) -> Self {
         self.after(FramePassRef::Anchor(stage))
     }

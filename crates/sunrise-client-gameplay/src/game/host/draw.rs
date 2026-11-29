@@ -331,6 +331,29 @@ impl<'a, 'g> GamePrepareRenderBuffersContext<'a, 'g> {
     ) -> Self {
         Self { game, surface }
     }
+
+    fn check_world_stage_pipeline(
+        &self,
+        stage: RenderLevelStage,
+        pipeline: RenderPipelineRef,
+    ) -> Result<(), PipelineDrawError> {
+        if !stage.has_render_pass() {
+            return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
+        }
+        let pipelines = &self.game.client.client_pack.render.mod_pipelines;
+        let slot = pipelines
+            .slot(pipeline)
+            .map_err(PipelineDrawError::Pipeline)?;
+        if stage.oit_stage().is_some() {
+            if !pipelines.is_oit_eligible(slot) {
+                pipelines.warn_oit_ineligible(slot);
+                return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
+            }
+        } else if !pipelines.has_depth_stencil(slot) {
+            return Err(PipelineDrawError::DepthlessPipelineInWorldPass { pipeline, stage });
+        }
+        Ok(())
+    }
 }
 
 #[cfg(feature = "client")]
@@ -367,34 +390,7 @@ impl PrepareRenderBuffersContext for GamePrepareRenderBuffersContext<'_, '_> {
         pipeline: RenderPipelineRef,
         quads: &[PipelineQuad],
     ) -> Result<PreparedWorldDraw, PipelineDrawError> {
-        if !stage.has_render_pass() {
-            return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
-        }
-        let slot = self
-            .game
-            .client
-            .client_pack
-            .render
-            .mod_pipelines
-            .slot(pipeline)
-            .map_err(PipelineDrawError::Pipeline)?;
-        if stage.oit_stage().is_some()
-            && !self
-                .game
-                .client
-                .client_pack
-                .render
-                .mod_pipelines
-                .is_oit_eligible(slot)
-        {
-            self.game
-                .client
-                .client_pack
-                .render
-                .mod_pipelines
-                .warn_oit_ineligible(slot);
-            return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
-        }
+        self.check_world_stage_pipeline(stage, pipeline)?;
         self.surface.prepare_draw(stage, |surface| {
             self.game
                 .native_world_draw_pipeline_quads(surface, pipeline, quads)
@@ -409,34 +405,7 @@ impl PrepareRenderBuffersContext for GamePrepareRenderBuffersContext<'_, '_> {
         draw: MeshDraw,
         bindings: &DrawBindings<'_>,
     ) -> Result<PreparedWorldDraw, PipelineDrawError> {
-        if !stage.has_render_pass() {
-            return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
-        }
-        let slot = self
-            .game
-            .client
-            .client_pack
-            .render
-            .mod_pipelines
-            .slot(pipeline)
-            .map_err(PipelineDrawError::Pipeline)?;
-        if stage.oit_stage().is_some()
-            && !self
-                .game
-                .client
-                .client_pack
-                .render
-                .mod_pipelines
-                .is_oit_eligible(slot)
-        {
-            self.game
-                .client
-                .client_pack
-                .render
-                .mod_pipelines
-                .warn_oit_ineligible(slot);
-            return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
-        }
+        self.check_world_stage_pipeline(stage, pipeline)?;
         self.surface.prepare_draw(stage, |surface| {
             self.game
                 .native_world_draw_mesh(surface, pipeline, mesh, draw, bindings)
@@ -448,34 +417,7 @@ impl PrepareRenderBuffersContext for GamePrepareRenderBuffersContext<'_, '_> {
         stage: RenderLevelStage,
         draw: &IndirectDraw<'_>,
     ) -> Result<PreparedWorldDraw, PipelineDrawError> {
-        if !stage.has_render_pass() {
-            return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
-        }
-        let slot = self
-            .game
-            .client
-            .client_pack
-            .render
-            .mod_pipelines
-            .slot(draw.pipeline)
-            .map_err(PipelineDrawError::Pipeline)?;
-        if stage.oit_stage().is_some()
-            && !self
-                .game
-                .client
-                .client_pack
-                .render
-                .mod_pipelines
-                .is_oit_eligible(slot)
-        {
-            self.game
-                .client
-                .client_pack
-                .render
-                .mod_pipelines
-                .warn_oit_ineligible(slot);
-            return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
-        }
+        self.check_world_stage_pipeline(stage, draw.pipeline)?;
         self.surface.prepare_draw(stage, |surface| {
             self.game.native_world_draw_indirect(surface, draw)
         })
@@ -490,34 +432,7 @@ impl PrepareRenderBuffersContext for GamePrepareRenderBuffersContext<'_, '_> {
         draw: MeshDraw,
         bindings: &DrawBindings<'_>,
     ) -> Result<PreparedWorldDraw, PipelineDrawError> {
-        if !stage.has_render_pass() {
-            return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
-        }
-        let slot = self
-            .game
-            .client
-            .client_pack
-            .render
-            .mod_pipelines
-            .slot(pipeline)
-            .map_err(PipelineDrawError::Pipeline)?;
-        if stage.oit_stage().is_some()
-            && !self
-                .game
-                .client
-                .client_pack
-                .render
-                .mod_pipelines
-                .is_oit_eligible(slot)
-        {
-            self.game
-                .client
-                .client_pack
-                .render
-                .mod_pipelines
-                .warn_oit_ineligible(slot);
-            return Err(PipelineDrawError::Pipeline(RenderPipelineError::Invalid));
-        }
+        self.check_world_stage_pipeline(stage, pipeline)?;
         self.surface.prepare_draw(stage, |surface| {
             self.game
                 .native_world_draw_vertices(surface, pipeline, vertices, indices, draw, bindings)

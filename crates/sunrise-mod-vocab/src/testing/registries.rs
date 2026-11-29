@@ -13,6 +13,8 @@ pub struct FakeRegistries {
     loaded: HashSet<String>,
     fluid_sounds: HashMap<String, (&'static str, &'static str)>,
     fluid_buckets: HashMap<String, String>,
+    blocks: Vec<String>,
+    block_slots: HashMap<String, u32>,
 }
 
 impl FakeRegistries {
@@ -83,6 +85,23 @@ impl FakeRegistries {
     pub fn loaded(&mut self, id: &str) -> &mut Self {
         self.loaded.insert(id.to_owned());
         self
+    }
+    /// Returns a host-local default [`BlockState`](crate::BlockState) for `id` (`minecraft:stone`)
+    /// so [`BlockKey::id`](crate::BlockKey::id) resolves it on this [`FakeHost`](super::FakeHost)
+    /// without touching process-global registry tables.
+    pub fn block_state(&mut self, id: &str) -> crate::BlockState {
+        let slot = if let Some(&slot) = self.block_slots.get(id) {
+            slot
+        } else {
+            let slot = u32::try_from(self.blocks.len()).expect("fake block table exhausted");
+            self.blocks.push(id.to_owned());
+            self.block_slots.insert(id.to_owned(), slot);
+            slot
+        };
+        crate::block::block_state::block_state_from_ordinal(crate::BlockKey(slot), 0)
+    }
+    pub(super) fn block_id(&self, key: crate::BlockKey) -> Option<&str> {
+        self.blocks.get(key.0 as usize).map(String::as_str)
     }
 
     /// Item `item`'s default `component`. Every item's report has `minecraft:max_stack_size`,

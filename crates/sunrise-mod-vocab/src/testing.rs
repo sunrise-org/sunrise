@@ -42,6 +42,8 @@ pub fn fresh_case_command(name: &str, flag: &str, case: &str) -> std::process::C
     command
 }
 
+#[path = "testing/chunk_snapshot.rs"]
+mod chunk_snapshot;
 // hidden: only the engine's test platform installs these fixture callbacks.
 #[doc(hidden)]
 #[path = "testing/engine_platform.rs"]
@@ -61,6 +63,7 @@ mod services;
 
 /// An item forward reference missing from a fake's load-owned catalog.
 pub use crate::parts::ItemKeyError;
+pub use chunk_snapshot::FakeChunkSnapshot;
 pub use journal::FakeJournal;
 pub use level::{
     FakeBattery, FakeBlockEntity, FakeContainer, FakeEntity, FakeGameEvent, FakeLevel, FakeSound,
@@ -930,12 +933,35 @@ impl crate::prelude::EntityIdentityBackend for FakeHost {
     }
 }
 impl crate::prelude::KeysBackend for FakeHost {
+    fn block_key_id(&self, key: crate::BlockKey) -> Option<&str> {
+        self.registries.block_id(key)
+    }
+
     fn entity_type_key_id(&self, key: crate::EntityTypeKey) -> Option<crate::RegistryName> {
         crate::content::registry_keys::entity_type_key_id(key)
     }
 
     fn item_key_id(&self, key: crate::ItemKey) -> Option<&str> {
         crate::content::registry_keys::item_id(key)
+    }
+}
+impl crate::prelude::LevelChunksBackend for FakeHost {
+    fn level_chunk_ref(&self, level: LevelRef, pos: [i32; 2]) -> Option<crate::ChunkRef> {
+        (level == self.level.level()).then(|| crate::ChunkRef::new(level, pos))
+    }
+
+    fn chunk_loaded(&self, chunk: crate::ChunkRef) -> bool {
+        self.level
+            .loaded_chunk(chunk.level(), chunk.pos())
+            .is_some()
+    }
+
+    fn chunk_snapshot(&self, chunk: crate::ChunkRef) -> Option<crate::ChunkSnapshot> {
+        self.level.loaded_chunk(chunk.level(), chunk.pos())
+    }
+
+    fn level_saved_chunk_reader(&self, level: LevelRef) -> Option<crate::SavedChunkReader> {
+        self.level.saved_chunk_reader(level)
     }
 }
 impl crate::prelude::PlayerInventoryBackend for FakeHost {
@@ -1034,6 +1060,7 @@ crate::impl_backend_areas!(
         items,
         keys,
         level_blocks,
+        level_chunks,
         level_ticking,
         player_inventory,
         player_modes,

@@ -62,15 +62,10 @@ impl Renderer {
             };
             let mod_runtime = crate::mod_pipelines::pack_runtime_specs();
             let mod_vertex_buffers = [Some(mod_pipelines::PipelineVertex::buffer_layout())];
-            let mod_set1_layouts: Vec<Option<&wgpu::BindGroupLayout>> = self
+            let mod_layouts = self
                 .world_primitives
                 .as_ref()
-                .map(|wp| wp.pipelines.set1_bind_group_layouts())
-                .unwrap_or_default();
-            let mod_vertex_stages = self
-                .world_primitives
-                .as_ref()
-                .map(|wp| wp.pipelines.pack_vertex_stages())
+                .map(|wp| wp.pipelines.pack_mod_layouts())
                 .unwrap_or_default();
             pack_post::PackPost::new_with_mods(
                 (&self.device, &self.queue, &self.adapter),
@@ -78,34 +73,28 @@ impl Renderer {
                 self.output.frame.format,
                 world,
                 mod_runtime
-                    .as_runtime_with_layouts(&mod_vertex_buffers, &mod_set1_layouts)
-                    .with_vertex_stages(&mod_vertex_stages),
+                    .as_runtime(&mod_vertex_buffers)
+                    .with_mod_layouts(&mod_layouts),
                 &std::sync::atomic::AtomicBool::new(false),
             )
         });
         self.pack_loading = None;
-        self.install_shader_pack(dimension, post.transpose(), block_ids.to_vec(), None)
+        self.install_shader_pack(dimension, post.transpose(), block_ids.to_vec())
     }
     /// Runs the pack `set_shader_pack` or `load_shader_pack` built (`None`: no pack), or none when
     /// it can't run, for the dimension `dimension`; the programs that run and their notes.
-    /// `block_ids` are the pack's, as `set_shader_pack` takes them. The mod pipelines' pack
-    /// state is published with a pack that runs (`mod_pack_state`, built with the pack, or
-    /// built here), and dropped with one that doesn't.
+    /// `block_ids` are the pack's, as `set_shader_pack` takes them. When no pack runs, the mod
+    /// pipelines' pack-target variants are dropped.
     fn install_shader_pack(
         &mut self,
         dimension: i32,
         post: std::result::Result<Option<pack_post::PackPost>, pack_post::Refused>,
         block_ids: Vec<i32>,
-        mod_pack_state: Option<mod_pipelines::BuiltPackState>,
     ) -> std::result::Result<Option<(Vec<String>, Vec<String>)>, pack_post::Refused> {
         self.pack_changed();
         let runs = post.as_ref().is_ok_and(Option::is_some);
-        if let Some(world_primitives) = self.world_primitives.as_mut() {
-            if runs {
-                (world_primitives.pipelines).select_pack(&self.device, mod_pack_state);
-            } else {
-                world_primitives.pipelines.deselect_pack();
-            }
+        if !runs && let Some(world_primitives) = self.world_primitives.as_mut() {
+            world_primitives.pipelines.deselect_pack();
         }
         self.replace_pack_block_ids(if runs { block_ids } else { Vec::new() }, runs);
         let mut post = match post {
@@ -322,35 +311,17 @@ impl Renderer {
         }
         let clouds = self.cloud_bindings.clone();
         let mod_runtime = crate::mod_pipelines::pack_runtime_specs();
-        let mod_set1_owned: Vec<Option<wgpu::BindGroupLayout>> = self
+        let mod_layouts = self
             .world_primitives
             .as_ref()
-            .map(|wp| {
-                wp.pipelines
-                    .set1_bind_group_layouts()
-                    .into_iter()
-                    .map(|l| l.cloned())
-                    .collect()
-            })
+            .map(|wp| wp.pipelines.pack_mod_layouts())
             .unwrap_or_default();
-        let mod_vertex_stages = self
-            .world_primitives
-            .as_ref()
-            .map(|wp| wp.pipelines.pack_vertex_stages())
-            .unwrap_or_default();
-        // Built with the pack, off the draw path: the mod pipelines' objects for its targets.
-        let mod_pack_state = self
-            .world_primitives
-            .as_ref()
-            .map(|wp| wp.pipelines.pack_state_builder());
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let cancelled = cancel.clone();
         let build = move || {
             let buffers = pack_terrain_buffers();
             let buffers = &buffers[..terrain_buffer_count(draws)];
             let mod_vertex_buffers = [Some(mod_pipelines::PipelineVertex::buffer_layout())];
-            let mod_set1_refs: Vec<Option<&wgpu::BindGroupLayout>> =
-                mod_set1_owned.iter().map(Option::as_ref).collect();
             let world = pack_post::World {
                 atlas,
                 sprite_rects: &sprite_rects,
@@ -380,16 +351,12 @@ impl Renderer {
                 format,
                 world,
                 mod_runtime
-                    .as_runtime_with_layouts(&mod_vertex_buffers, &mod_set1_refs)
-                    .with_vertex_stages(&mod_vertex_stages),
+                    .as_runtime(&mod_vertex_buffers)
+                    .with_mod_layouts(&mod_layouts),
                 &cancelled,
             );
-            let mod_pack_state = (post.is_ok())
-                .then_some(mod_pack_state)
-                .flatten()
-                .map(|builder| builder.build(&device));
-            // The ids and the mod pipelines' state come back with it, for `install_shader_pack`.
-            (post, block_ids, mod_pack_state)
+            // The ids come back with it, for `install_shader_pack`.
+            (post, block_ids)
         };
         #[cfg(feature = "test-support")]
         let (watch, running) = {
@@ -468,7 +435,7 @@ impl Renderer {
             reason: format!("no thread to build it on: {error}"),
             notes: Vec::new(),
         };
-        let _ = self.install_shader_pack(dimension, Err(refused), Vec::new(), None);
+        let _ = self.install_shader_pack(dimension, Err(refused), Vec::new());
     }
     /// The pack `load_shader_pack` builds, once its thread is done: it runs from now on, as
     /// `set_shader_pack` would run it. Its dimension, label, start and what `set_shader_pack`
@@ -482,7 +449,7 @@ impl Renderer {
         }
         let mut loading = self.pack_loading.take()?;
         let thread = loading.thread.take()?;
-        let (built, block_ids, mod_pack_state) = match thread.join() {
+        let (built, block_ids) = match thread.join() {
             Ok(Ok(built)) => built,
             // A pack that doesn't run keeps no ids.
             Ok(Err(panic)) => (
@@ -491,7 +458,6 @@ impl Renderer {
                     notes: Vec::new(),
                 }),
                 Vec::new(),
-                None,
             ),
             Err(_) => (
                 Err(pack_post::Refused {
@@ -499,7 +465,6 @@ impl Renderer {
                     notes: Vec::new(),
                 }),
                 Vec::new(),
-                None,
             ),
         };
         self.pack_served = loading.served;
@@ -511,12 +476,7 @@ impl Renderer {
             .filter(|ids| built.is_ok() && *ids != block_ids);
         let rewrite = given.is_some();
         let block_ids = given.unwrap_or(block_ids);
-        let report = self.install_shader_pack(
-            loading.dimension,
-            built.map(Some),
-            block_ids,
-            mod_pack_state,
-        );
+        let report = self.install_shader_pack(loading.dimension, built.map(Some), block_ids);
         if rewrite {
             self.write_pack_terrain_ids();
         }

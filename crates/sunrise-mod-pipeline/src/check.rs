@@ -1,6 +1,8 @@
 //! Backend translation checks and located diagnostics for mod render pipeline GLSL programs.
 use naga::ShaderStage;
-use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
+use naga::valid::{
+    Capabilities, ModuleInfo, ShaderStages, SubgroupOperationSet, ValidationFlags, Validator,
+};
 use std::fmt;
 
 /// What is wrong, and where: a file by its asset path (`assets/<namespace>/<path>`, an `#include`d
@@ -39,78 +41,145 @@ pub fn problem(file: &str, stage: Option<ShaderStage>, message: impl Into<String
     }
 }
 
+/// Backend artifacts emitted for one validated entry point.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EntryPointOutputs {
+    pub(crate) spv: Vec<u32>,
+    pub(crate) msl: Option<String>,
+    pub(crate) hlsl: Option<String>,
+}
+
+pub(crate) fn hlsl_options() -> naga::back::hlsl::Options {
+    naga::back::hlsl::Options {
+        shader_model: naga::back::hlsl::ShaderModel::V6_0,
+        ..Default::default()
+    }
+}
+
 /// Validates `module` and translates every entry point for Vulkan (SPIR-V), Metal (MSL) and
 /// DirectX 12 (HLSL), catching backend panics so a mod shader never takes down the game or
-/// `cargo sunrise-mod check`. Returns each refusal as `<backend> refuses it: <reason>`.
-pub fn translate_backends(module: &naga::Module) -> Vec<String> {
-    let info = match Validator::new(ValidationFlags::all(), Capabilities::all()).validate(module) {
+/// `cargo sunrise-mod check`. Returns each entry point's artifacts on success, or each refusal as
+/// `<backend> refuses it: <reason>` on failure.
+pub(crate) fn translate_entry_points(
+    module: &naga::Module,
+) -> Result<Vec<EntryPointOutputs>, Vec<String>> {
+    let info = match Validator::new(ValidationFlags::all(), Capabilities::all())
+        .subgroup_operations(SubgroupOperationSet::all())
+        .subgroup_stages(ShaderStages::all())
+        .validate(module)
+    {
         Ok(info) => info,
-        Err(err) => return vec![format!("validation failed: {err}")],
+        Err(err) => return Err(vec![format!("validation failed: {err}")]),
     };
     translate_validated(module, &info)
 }
 
-fn translate_validated(module: &naga::Module, info: &ModuleInfo) -> Vec<String> {
+/// Forwards to `translate_entry_points` and returns only the backend refusals.
+pub fn translate_backends(module: &naga::Module) -> Vec<String> {
+    translate_entry_points(module).err().unwrap_or_default()
+}
+
+fn translate_validated(
+    module: &naga::Module,
+    info: &ModuleInfo,
+) -> Result<Vec<EntryPointOutputs>, Vec<String>> {
+    let mut outputs = Vec::with_capacity(module.entry_points.len());
     let mut problems = Vec::new();
     for e in &module.entry_points {
         let fail = |backend: &str, err: String| format!("{backend} refuses it: {err}");
-        let spv = refusal(|| {
+        let spv = capture(|| {
             naga::back::spv::write_vec(
                 module,
                 info,
-                &naga::back::spv::Options::default(),
+                &naga::back::spv::Options {
+                    lang_version: (1, 3),
+                    ..Default::default()
+                },
                 Some(&naga::back::spv::PipelineOptions {
                     shader_stage: e.stage,
                     entry_point: e.name.clone(),
                 }),
             )
         });
-        let msl = refusal(|| {
-            naga::back::msl::write_string(
-                module,
-                info,
-                &naga::back::msl::Options {
-                    lang_version: (2, 2),
-                    ..Default::default()
-                },
-                &naga::back::msl::PipelineOptions {
-                    entry_point: Some((e.stage, e.name.clone())),
-                    ..Default::default()
-                },
-            )
-        });
-        let hlsl = refusal(|| {
-            naga::back::hlsl::Writer::new(
-                &mut String::new(),
-                &naga::back::hlsl::Options::default(),
-                &naga::back::hlsl::PipelineOptions {
-                    entry_point: Some((e.stage, e.name.clone())),
-                },
-            )
-            .write(module, info, None)
-        });
-        for (backend, err) in [
-            ("Vulkan (SPIR-V)", spv),
-            ("Metal", msl),
-            ("DirectX 12 (HLSL)", hlsl),
-        ] {
-            if let Some(err) = err {
-                problems.push(fail(backend, err));
+        // Forced hardware early depth tests (`layout(early_fragment_tests) in;`) are gated at
+        // runtime by `RenderCapabilities::shader_early_depth_test` (Vulkan, non-Adreno), so
+        // skip Metal (MSL) and DirectX 12 (HLSL) backend checks when the entry point uses them.
+        let (msl, hlsl) = if e.early_depth_test.is_some() {
+            (None, None)
+        } else {
+            let msl = capture(|| {
+                naga::back::msl::write_string(
+                    module,
+                    info,
+                    &naga::back::msl::Options {
+                        lang_version: (2, 4),
+                        ..Default::default()
+                    },
+                    &naga::back::msl::PipelineOptions {
+                        entry_point: Some((e.stage, e.name.clone())),
+                        ..Default::default()
+                    },
+                )
+                .map(|(source, _)| source)
+            });
+            let hlsl = capture(|| {
+                let mut source = String::new();
+                naga::back::hlsl::Writer::new(
+                    &mut source,
+                    &hlsl_options(),
+                    &naga::back::hlsl::PipelineOptions {
+                        entry_point: Some((e.stage, e.name.clone())),
+                    },
+                )
+                .write(module, info, None)?;
+                Ok::<_, naga::back::hlsl::Error>(source)
+            });
+            (Some(msl), Some(hlsl))
+        };
+        let spv_out = match spv {
+            Ok(words) => Some(words),
+            Err(err) => {
+                problems.push(fail("Vulkan (SPIR-V)", err));
+                None
             }
-        }
+        };
+        let msl_out = match msl {
+            Some(Ok(source)) => Some(source),
+            Some(Err(err)) => {
+                problems.push(fail("Metal", err));
+                None
+            }
+            None => None,
+        };
+        let hlsl_out = match hlsl {
+            Some(Ok(out)) => Some(out),
+            Some(Err(err)) => {
+                problems.push(fail("DirectX 12 (HLSL)", err));
+                None
+            }
+            None => None,
+        };
         if !problems.is_empty() {
-            return problems;
+            return Err(problems);
         }
+        outputs.push(EntryPointOutputs {
+            spv: spv_out.expect("spv succeeded when problems is empty"),
+            msl: msl_out,
+            hlsl: hlsl_out,
+        });
     }
-    problems
+    Ok(outputs)
 }
 
-/// Why a backend refused: its error, or the panic of a backend that cannot translate a shader it
-/// was given (a mod's shader must never take the game or the tool down).
-fn refusal<T, E: fmt::Display>(translate: impl FnOnce() -> Result<T, E>) -> Option<String> {
+/// Captures a backend's output, or why it refused: its error, or the panic of a backend that
+/// cannot translate a shader it was given (a mod's shader must never take the game or the tool
+/// down).
+fn capture<T, E: fmt::Display>(translate: impl FnOnce() -> Result<T, E>) -> Result<T, String> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(translate)) {
-        Ok(result) => result.err().map(|e| e.to_string()),
-        Err(panic) => Some(format!(
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(err)) => Err(err.to_string()),
+        Err(panic) => Err(format!(
             "it panicked: {}",
             panic
                 .downcast_ref::<String>()
