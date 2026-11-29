@@ -156,6 +156,7 @@ pub fn load_owner(guest: &mut Guest, world: &Path, saved: Option<&Level>) -> boo
 /// Save the world's single-player owner: its state into `level` (`store`),
 /// then to its own file, which level.dat names and [`load_owner`] reads.
 /// Returns whether the player file was replaced; world metadata is saved separately.
+#[cfg(any(test, feature = "test-support"))]
 pub fn save_owner(
     guest: &Guest,
     level: &mut Level,
@@ -462,11 +463,13 @@ pub fn player_tag_with_context(
 }
 
 /// The shared player compound for tests and callers without dynamic registry lookups.
+#[cfg(any(test, feature = "test-support"))]
 pub fn player_tag(guest: &Guest, items: &crate::items::Items) -> Tag {
     player_tag_with_context(guest, items, CodecContext::empty())
 }
 
 /// Save a leaving guest, including its saved vehicle tree. Returns whether the file was replaced.
+#[cfg(any(test, feature = "test-support"))]
 pub fn save(guest: &Guest, world: &Path, items: &crate::items::Items) -> bool {
     save_with_context(guest, world, items, CodecContext::empty())
 }
@@ -492,6 +495,7 @@ pub fn save_with_context(
 
 /// [`save`], synced to the disk and saying whether the file was written: a hand-over's commit
 /// point (`player-confirm`) answers only once it is.
+#[cfg(any(test, feature = "test-support"))]
 pub fn save_now(guest: &Guest, world: &Path, items: &crate::items::Items) -> Result<(), String> {
     save_now_with_context(guest, world, items, CodecContext::empty())
 }
@@ -551,6 +555,7 @@ pub struct Autosaves {
 }
 
 impl Autosaves {
+    #[cfg(any(test, feature = "test-support"))]
     pub fn enqueue(&mut self, guest: &Guest, world: &Path, items: &crate::items::Items) {
         self.enqueue_with_context(guest, world, items, CodecContext::empty());
     }
@@ -860,6 +865,7 @@ pub fn store_with_context(
 }
 
 /// Put a guest's state in `level`'s player fields without dynamic registry lookups.
+#[cfg(any(test, feature = "test-support"))]
 pub fn store(guest: &Guest, level: &mut Level, vehicle: Option<Tag>) {
     store_with_context(guest, level, vehicle, CodecContext::empty());
 }

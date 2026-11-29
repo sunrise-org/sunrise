@@ -132,6 +132,7 @@ test-support = [
     "sunrise-gameplay/test-support",
     "sunrise-gameplay-common/test-support",
     "sunrise-level/test-support",
+    "sunrise-sim/test-support",
     "dep:tempfile",
 ]
 # Per-level-tick state digest for determinism checks (game/world/state_digest.rs).
@@ -191,7 +192,7 @@ tempfile = "3"
 png = "0.18"
 zip = { version = "9.1.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 bytemuck = { version = "1.24", features = ["derive"] }
-sunrise-mod-runtime = { path = "../sunrise-mod-runtime", features = ["test-work-count"] }
+sunrise-mod-runtime = { path = "../sunrise-mod-runtime", features = ["test-support", "test-work-count"] }
 sunrise-threads = { path = "../sunrise-threads", features = ["test-allocation-count", "test-game-dir"] }
 # The frame tests name pack render layers.
 sunrise-shaders = { path = "../sunrise-shaders" }

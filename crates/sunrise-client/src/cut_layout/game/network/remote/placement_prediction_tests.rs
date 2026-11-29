@@ -22,7 +22,7 @@ use sunrise_level::chunk::{CellAppearance, ConnectionCell};
 #[cfg(feature = "client")]
 use {
     crate::game::server_side::native_entity_refs::tests::with_game_role_client,
-    sunrise_client_gameplay::game::native_connection_groups::ReceivedGroup,
+    sunrise_client_gameplay::game::native_connection_groups::ReceivedCell,
     sunrise_gameplay::game::native_entity_refs::tests::with_game_role,
 };
 
@@ -805,12 +805,12 @@ fn a_denied_break_restores_wall_sign_text_and_synced_attachments() {
                 faces: 1 << mod_api::Direction::West as u8,
             }),
         };
-        game.server_block(cell, spruce.0 as i32, Some(ReceivedGroup(published)));
+        game.server_block(cell, spruce.0 as i32, Some(ReceivedCell(published)));
         game.predict_break([1, 65, 0], support, 9);
         game.server_block(
             cell,
             spruce.0 as i32,
-            Some(ReceivedGroup(ConnectionCell::default())),
+            Some(ReceivedCell(ConnectionCell::default())),
         );
         game.server_block(cell, spruce.0 as i32, None);
         assert_eq!(game.world.connection_cell(0, 65, 0), published);

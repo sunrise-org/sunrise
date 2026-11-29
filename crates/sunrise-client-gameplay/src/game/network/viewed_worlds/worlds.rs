@@ -8,7 +8,7 @@ use super::{
     routing::RouteError,
 };
 use crate::game::{
-    native_connection_groups::{GroupUpdates, column_groups},
+    native_connection_groups::{CellUpdates, column_groups},
     remote_chunks::{ChunkFormat, section_blocks},
 };
 use std::sync::{
@@ -92,7 +92,7 @@ impl ViewedWorld {
     pub(super) fn apply(
         &mut self,
         packet: C,
-        mut groups: GroupUpdates,
+        mut groups: CellUpdates,
         snapshot: &[Section],
         group_limit: usize,
     ) -> Result<(), RouteError> {
@@ -202,7 +202,7 @@ impl ViewedWorld {
         &mut self,
         [x, y, z]: [i32; 3],
         state: i32,
-        group: Option<crate::game::native_connection_groups::ReceivedGroup>,
+        group: Option<crate::game::native_connection_groups::ReceivedCell>,
     ) {
         if self.world.set_stored(x, y, z, stored_state(state)) {
             if let Some(group) = group {

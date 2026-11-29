@@ -28,20 +28,12 @@ pub const LIVE_DATA_REVISION: u8 = 2;
 pub const REVISION: u8 = OPENING_REVISION;
 /// First revision that supplies the opening generation.
 pub const OPENING_REVISION: u8 = 3;
-/// Bytes a mod may write at most in revisions 1 and 2: fits within vanilla's 1 MiB clientbound custom
+/// Bytes a mod may write at most: fits within vanilla's 1 MiB clientbound custom
 /// payload limit (`CLIENTBOUND_LIMIT`, 1,048,576 bytes) after the worst-case
 /// envelope header (5-byte VarInt window + 1-byte optional-position flag +
-/// 12-byte position + 3-byte VarInt byte-array length = 21 bytes).
-pub const MAX_DATA: usize = crate::packets::custom_payload::CLIENTBOUND_LIMIT - 21;
-
-/// Extra-data budget after allowing for this revision's envelope.
-pub fn max_data(revision: u8) -> usize {
-    if revision >= OPENING_REVISION {
-        MAX_DATA - 8
-    } else {
-        MAX_DATA
-    }
-}
+/// 12-byte position + 3-byte VarInt byte-array length + 8-byte opening
+/// generation = 29 bytes, leaving 1,048,547 bytes).
+pub const MAX_DATA: usize = crate::packets::custom_payload::CLIENTBOUND_LIMIT - 29;
 
 const QUERY: u8 = 0;
 const ANSWER: u8 = 1;
@@ -134,7 +126,7 @@ pub struct Message {
 
 /// Encode an opening for the peer's negotiated revision.
 pub fn encode(message: &Message, revision: u8) -> Result<Vec<u8>> {
-    if message.data.len() > max_data(revision) {
+    if message.data.len() > MAX_DATA {
         return Err(Error::new("menu extra: data too big"));
     }
     let mut w = Writer::new();
@@ -160,7 +152,7 @@ pub fn decode(data: &[u8], revision: u8) -> Result<Message> {
     } else {
         None
     };
-    let data = r.byte_array(max_data(revision))?;
+    let data = r.byte_array(MAX_DATA)?;
     let opening = if revision >= OPENING_REVISION {
         Some(r.i64()? as u64)
     } else {
@@ -201,11 +193,7 @@ mod tests {
             for (window, pos, data) in [
                 (100, Some([-30_000_000, -64, 29_999_999]), vec![]),
                 (100, Some([0, 0, 0]), vec![0, 255, 7]),
-                (
-                    -1,
-                    Some([-30_000_000, -64, 29_999_999]),
-                    vec![9; max_data(revision)],
-                ),
+                (-1, Some([-30_000_000, -64, 29_999_999]), vec![9; MAX_DATA]),
                 (100, None, vec![1, 2, 3]),
             ] {
                 let opening = (revision >= OPENING_REVISION).then_some(u64::MAX - 13);
@@ -232,7 +220,7 @@ mod tests {
             let mut m = Message {
                 window: 1,
                 pos: Some([0; 3]),
-                data: vec![0; max_data(revision) + 1],
+                data: vec![0; MAX_DATA + 1],
                 opening: (revision >= OPENING_REVISION).then_some(23),
             };
             assert!(encode(&m, revision).is_err());

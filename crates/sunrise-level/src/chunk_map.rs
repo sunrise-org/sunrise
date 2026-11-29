@@ -219,7 +219,7 @@ impl ChunkMap {
             self.columns
                 .values()
                 .chain(self.hidden.values())
-                .map(|c| c.connection_groups.len())
+                .map(|c| c.connection_cells.len())
                 .sum(),
         );
         self.group_residency = Some(residency);
@@ -511,11 +511,11 @@ impl ChunkMap {
         } else {
             self.fresh.remove(&key);
         }
-        let groups = chunk.connection_groups.len();
+        let groups = chunk.connection_cells.len();
         let previous = self.columns.insert(key, chunk);
         if let Some(residency) = &mut self.group_residency {
             residency.replace(
-                previous.as_ref().map_or(0, |c| c.connection_groups.len()),
+                previous.as_ref().map_or(0, |c| c.connection_cells.len()),
                 groups,
             );
         }
@@ -579,7 +579,7 @@ impl ChunkMap {
         };
         if let Some(chunk) = &previous {
             if let Some(residency) = &mut self.group_residency {
-                residency.replace(chunk.connection_groups.len(), 0);
+                residency.replace(chunk.connection_cells.len(), 0);
             }
             if let Some(observer) = &self.attachment_observer {
                 observer.unload(Holder::Chunk([key.0, key.1]));

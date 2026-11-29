@@ -18,6 +18,7 @@ pub struct SyncedAttachmentSnapshot {
 impl SyncedAttachmentSnapshot {
     /// Capture every synced binding on `holder` in attachment key order, sharing each
     /// immutable [`AttachmentEntry`] directly without re-encoding decoded values.
+    #[cfg(test)]
     pub fn capture(holder: &Attachments) -> Self {
         Self::capture_with_context(holder, SharedCodecContext::empty())
     }

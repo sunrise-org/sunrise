@@ -50,6 +50,7 @@ workspace = true
 tempfile = "3"
 mod_platform = { package = "sunrise-mod-api", path = "../sunrise-mod-api", features = ["testing"] }
 sunrise-items = { path = "../sunrise-items", features = ["test-support"] }
+sunrise-mod-runtime = { path = "../sunrise-mod-runtime", features = ["test-support"] }
 sunrise-game-data = { path = "../sunrise-game-data", features = ["test-effect-registry"] }
 sunrise-perf = { path = "../sunrise-perf" }
 sunrise-threads = { path = "../sunrise-threads", features = ["sampling-test-support"] }

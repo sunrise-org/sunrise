@@ -74,10 +74,6 @@ pub struct Menu {
     /// Canonical name from the menu registry, retained for slot dispatch.
     pub registry_id: Box<str>,
     pub pos: Option<(i32, i32, i32)>,
-    /// `PlayerEnderChestContainer.activeChest`'s identity: the block entity's
-    /// generation when an ender-chest block opened this menu. None for a
-    /// blockless ender chest (a mod's, or no chest).
-    pub active_chest: Option<u64>,
     /// Where the container's slots live.
     pub slots: Slots,
     /// Runtime identities captured when the container opened, in backing order.
@@ -253,17 +249,6 @@ impl Menu {
         })
     }
 
-    /// `PlayerEnderChestContainer.stillValid`: a menu on an ender-chest block
-    /// needs the same block entity still at `pos`; a blockless one stays valid.
-    pub fn active_chest_valid(&self, world: &World) -> bool {
-        match (self.slots, self.pos, self.active_chest) {
-            (Slots::Ender, Some(pos), Some(generation)) => {
-                world.block_entities.generation(&pos) == Some(generation)
-            }
-            _ => true,
-        }
-    }
-
     /// `AbstractContainerMenu.stillValid` of this menu for the guest: its
     /// slots' own answer, which the parts on its mod
     /// menu type may change (`menu_still_valid`). A mod menu with no backing
@@ -281,7 +266,7 @@ impl Menu {
         world: &World,
         guest: &LiveGuestView<'_>,
     ) -> bool {
-        if !self.backing_valid(world) || !self.active_chest_valid(world) {
+        if !self.backing_valid(world) {
             return false;
         }
         let mut valid = self.slots.in_reach_for(context, guest, self.pos);
@@ -2379,7 +2364,6 @@ pub(crate) mod tests {
         let slots = Slots::Block(k);
         g.menu = Some(Menu {
             window: 1,
-            active_chest: None,
             kind: 0,
             pos: Some(k),
             slots,
@@ -2532,7 +2516,6 @@ pub(crate) mod tests {
         let slots = Slots::Block(k);
         g.menu = Some(Menu {
             window: 1,
-            active_chest: None,
             kind: 0,
             registry_id: "test:station".into(),
             pos: Some(k),
@@ -3641,7 +3624,6 @@ pub(crate) mod tests {
         let mut g = guest();
         g.menu = Some(Menu {
             window: 1,
-            active_chest: None,
             kind: 0,
             pos: Some((0, 0, 0)),
             slots: Slots::Block((0, 0, 0)),
@@ -3771,7 +3753,6 @@ pub(crate) mod tests {
             let mut g = guest();
             g.menu = Some(Menu {
                 window: 1,
-                active_chest: None,
                 kind: 0,
                 pos: Some((0, 0, 0)),
                 slots: Slots::Block((0, 0, 0)),
@@ -4085,7 +4066,6 @@ pub(crate) mod tests {
         let mut g = guest();
         g.menu = Some(Menu {
             window: 1,
-            active_chest: None,
             kind: 0,
             pos: Some((0, 0, 0)),
             slots: Slots::Block((0, 0, 0)),
@@ -4175,7 +4155,6 @@ pub(crate) mod tests {
             let mut g = guest();
             g.menu = Some(Menu {
                 window: 1,
-                active_chest: None,
                 kind: 0,
                 pos: Some((0, 0, 0)),
                 slots: Slots::Block((0, 0, 0)),
@@ -4271,7 +4250,6 @@ pub(crate) mod tests {
             let mut guest = guest();
             guest.menu = Some(Menu {
                 window: 1,
-                active_chest: None,
                 kind: 0,
                 pos: Some((0, 0, 0)),
                 slots: Slots::Block((0, 0, 0)),
@@ -4461,7 +4439,6 @@ pub(crate) mod tests {
             }));
         let make = |kind: &'static crate::containers::ModMenuType| Menu {
             window: 1,
-            active_chest: None,
             kind: 0,
             pos: None,
             slots: Slots::Native,
@@ -4548,7 +4525,6 @@ pub(crate) mod tests {
         let mut g = guest();
         g.menu = Some(Menu {
             window: 1,
-            active_chest: Some(generation),
             block_openers: Some(Arc::new([Some((k, generation)), None])),
             kind: 2,
             pos: Some(k),
@@ -4583,7 +4559,7 @@ pub(crate) mod tests {
         // A blockless ender chest stays valid without a block entity.
         let mut blockless = menu.clone();
         blockless.pos = None;
-        blockless.active_chest = None;
+        blockless.block_openers = None;
         assert!(blockless.still_valid(context, &world, &g));
     }
 

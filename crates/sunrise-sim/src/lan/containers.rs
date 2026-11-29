@@ -457,11 +457,11 @@ impl Hub {
         let revision = self.guests[i].sender.menu_extra_rev;
         if extra
             .as_ref()
-            .is_some_and(|data| data.len() > menu_extra::max_data(revision))
+            .is_some_and(|data| data.len() > menu_extra::MAX_DATA)
         {
             log::error!(
                 "Sunrise: {menu_kind}'s extra data exceeds {} bytes",
-                menu_extra::max_data(revision)
+                menu_extra::MAX_DATA
             );
             return None;
         }
@@ -497,7 +497,6 @@ impl Hub {
             });
             g.menu = Some(Menu {
                 window,
-                active_chest: None,
                 kind,
                 registry_id: menu_kind.into(),
                 pos,

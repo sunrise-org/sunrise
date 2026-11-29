@@ -340,6 +340,39 @@ fn chunk_snapshot_has_at_most_one_payload_for_each_occupied_section() {
 }
 
 #[test]
+fn chunk_snapshot_encodes_group_and_appearance_cells() {
+    use sunrise_level::chunk::{CellAppearance, ConnectionCell};
+
+    let mut chunk = Chunk::empty(0, 0);
+    let cell = ConnectionCell {
+        group: Some(7),
+        appearance: Some(CellAppearance {
+            state: 42,
+            faces: 0b0010_1001,
+        }),
+    };
+    assert_eq!(chunk.set_connection_cell(3, 64, 5, cell), Some(true));
+    let bodies = block_changes::encode_chunk_connection_groups(&chunk);
+    let [body] = bodies.as_slice() else {
+        panic!("expected one section");
+    };
+    assert_eq!(
+        groups(&decode(body)),
+        Section {
+            pos: [0, 4, 0],
+            entries: vec![Entry {
+                cell: Cell::of([3, 64, 5]),
+                group: Some(7),
+                appearance: Some(connection_groups::Appearance {
+                    state: 42,
+                    faces: 0b0010_1001,
+                }),
+            }],
+        }
+    );
+}
+
+#[test]
 fn viewed_group_bundle_keeps_a_normal_scoped_run_first_and_omits_metadata_without_negotiation() {
     let (mut hub, rx_groups, rx_plain) = hub_with_sunrise_and_vanilla();
     hub.ticks = 10;

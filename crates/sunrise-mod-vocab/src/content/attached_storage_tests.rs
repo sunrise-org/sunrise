@@ -451,7 +451,7 @@ fn in_memory_insert_defers_codec_errors_to_save_time() {
 }
 
 #[test]
-fn stock_codec_reports_slot_past_i32_max_at_save_time() {
+fn stock_codec_refuses_slot_past_i32_max_on_write_and_reports_direct_set_at_save_time() {
     let fluids = install_fluids();
     resolve(&[], &["minecraft:water"]);
     let mut host = FakeHost::new();
@@ -463,10 +463,24 @@ fn stock_codec_reports_slot_past_i32_max_at_save_time() {
     let view = resource_util::RangedResourceHandler::of(&mut host, Box::new(tanks), range).unwrap();
     assert_eq!(view.size(&mut host), size);
     assert_eq!(view.capacity(&mut host, 0, Some(&water)), 1000);
+    // Persistent AttachedStacks refuses writes past i32::MAX so save never loses the inventory.
     assert_eq!(
         host.transaction(|host, tx| view.insert(host, tx, &water, 1)),
-        Ok(1)
+        Ok(0)
     );
+    assert!(
+        host.attachments
+            .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
+            .is_ok()
+    );
+    // Direct AttachmentKey::set bypassing AttachedStacks still reports StackEncoding at save time.
+    fluids
+        .set(
+            &mut host as &mut dyn ServerHost,
+            CHUNK,
+            StackList::from([(first_unencodable, (water, 1))]),
+        )
+        .unwrap();
     let err = host
         .attachments
         .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())

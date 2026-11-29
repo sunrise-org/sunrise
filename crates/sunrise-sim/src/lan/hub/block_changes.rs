@@ -60,7 +60,7 @@ fn entry(at: [i32; 3], value: ConnectionCell) -> Entry {
 
 pub(in crate::lan) fn encode_chunk_connection_groups(chunk: &Chunk) -> Vec<Vec<u8>> {
     let mut sections: BTreeMap<i32, Vec<Entry>> = BTreeMap::new();
-    for (&cell, &value) in &chunk.connection_groups {
+    for (&cell, &value) in &chunk.connection_cells {
         let (x, y, z) = chunk.dynamic_cell_coords(cell);
         sections
             .entry(y >> 4)
@@ -359,7 +359,7 @@ impl Hub {
                     }
                 };
                 let groups =
-                    if !chunk.connection_groups.is_empty() && self.has_group_holders(&holders) {
+                    if !chunk.connection_cells.is_empty() && self.has_group_holders(&holders) {
                         encode_chunk_connection_groups(chunk)
                     } else {
                         Vec::new()
@@ -419,7 +419,7 @@ impl Hub {
                     || world
                         .chunks
                         .get(&key)
-                        .is_some_and(|c| !c.connection_groups.is_empty())
+                        .is_some_and(|c| !c.connection_cells.is_empty())
                 {
                     let negotiated = self.has_group_holders(&holders);
                     for &(x, y, z) in &positions {

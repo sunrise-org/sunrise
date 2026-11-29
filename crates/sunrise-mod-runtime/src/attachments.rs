@@ -1604,6 +1604,7 @@ impl AttachmentEntry {
     }
     /// Borrow a value for a query without inserting a default, storing a decoded value,
     /// or changing saved policies or sync state. Decoded bindings never fall back to NBT.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn read<T: Send + Sync + 'static>(
         &self,
         key: &AttachmentType<T>,
@@ -1619,14 +1620,6 @@ impl AttachmentEntry {
     ) -> Result<&T, AttachmentError> {
         key.validate_policy()?;
         self.read_in_installation(AttachmentDescriptorRef::Raw(key), None, ctx)
-    }
-
-    /// Borrow a value for a query using a pre-validated attachment type.
-    pub fn read_checked<T: Send + Sync + 'static>(
-        &self,
-        key: &CheckedAttachmentType<T>,
-    ) -> Result<&T, AttachmentError> {
-        self.read_checked_with_context(key, CodecContext::empty())
     }
 
     /// Borrow a value for a query using a pre-validated attachment type and decode context.

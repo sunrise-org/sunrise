@@ -1,6 +1,6 @@
 pub(in crate::game) use super::prediction_state::{Prediction, RemovedEntity};
 use super::*;
-use crate::game::native_connection_groups::{GroupUpdates, ReceivedGroup, check_group_updates};
+use crate::game::native_connection_groups::{CellUpdates, ReceivedCell, check_group_updates};
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::native_hooks::player_destroyed_block::GameHooks as _;
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
@@ -9,7 +9,7 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn check_active_group_updates(
         &self,
-        groups: &GroupUpdates,
+        groups: &CellUpdates,
         limit: usize,
     ) -> sunrise_protocol::Result<()> {
         check_group_updates(
@@ -98,7 +98,7 @@ impl crate::game::ClientGame<'_> {
                 && chunk.section_index(y).is_some()
             {
                 prediction.state = chunk.block(x & 15, y, z & 15);
-                prediction.group = Some(ReceivedGroup(chunk.connection_cell(x & 15, y, z & 15)));
+                prediction.group = Some(ReceivedCell(chunk.connection_cell(x & 15, y, z & 15)));
                 prediction.removed_entity = None;
             }
         }
@@ -198,7 +198,7 @@ impl crate::game::ClientGame<'_> {
 
     /// ClientLevel.setServerVerifiedBlockState: a predicted block keeps its on-screen
     /// state until acknowledgement, but remembers the server's update for then.
-    pub fn server_block(&mut self, pos: [i32; 3], state: i32, group: Option<ReceivedGroup>) {
+    pub fn server_block(&mut self, pos: [i32; 3], state: i32, group: Option<ReceivedCell>) {
         // An unknown state (a server with mods we lack) reads as air, as in its chunks.
         let state = state.max(0) as u32;
         let state = BlockStateId(if sunrise_level::chunk::known_block_state(state) {

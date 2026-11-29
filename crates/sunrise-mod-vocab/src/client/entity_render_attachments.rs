@@ -39,6 +39,7 @@ impl EntityRenderAttachments {
 }
 
 /// Capture the synced bindings at the engine's publication boundary with an empty decode context.
+#[cfg(test)]
 pub fn capture_entity_render_attachments(attachments: &Attachments) -> EntityRenderAttachments {
     capture_entity_render_attachments_with_context(attachments, SharedCodecContext::empty())
 }

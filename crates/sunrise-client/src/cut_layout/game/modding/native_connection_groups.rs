@@ -789,7 +789,7 @@ mod tests {
                 ((), false)
             });
             assert_eq!(level.connection_group(game, untouched), Ok(None));
-            assert!(game.world.chunks[&(1, 0)].connection_groups.is_empty());
+            assert!(game.world.chunks[&(1, 0)].connection_cells.is_empty());
 
             // A command can temporarily put another dimension in place while a transaction
             // stays open. The same coordinates there must not rewrite the parked baseline.
@@ -986,7 +986,7 @@ mod tests {
             // per-client budget counts one cell.
             assert_eq!(level.set_connection_group(game, pos, Some(4)), Ok(true));
             assert_eq!(level.appearance(game, pos), Ok(Some(presented)));
-            assert_eq!(game.world.chunks[&(0, 0)].connection_groups.len(), 1);
+            assert_eq!(game.world.chunks[&(0, 0)].connection_cells.len(), 1);
             assert_eq!(level.set_connection_group(game, pos, None), Ok(true));
             assert_eq!(level.appearance(game, pos), Ok(Some(presented)));
             assert_eq!(level.set_connection_group(game, pos, Some(4)), Ok(true));
@@ -1023,7 +1023,7 @@ mod tests {
             );
             assert_eq!(level.appearance(game, pos), Ok(None));
             assert_eq!(level.connection_group(game, pos), Ok(None));
-            assert!(game.world.chunks[&(0, 0)].connection_groups.is_empty());
+            assert!(game.world.chunks[&(0, 0)].connection_cells.is_empty());
             assert_eq!(
                 game.world.connection_group_log.as_ref().unwrap(),
                 &[(2, 64, 3)].into_iter().collect()
@@ -1032,7 +1032,7 @@ mod tests {
             // Clearing an appearance with `None` empties a cell that had only it.
             assert_eq!(level.set_appearance(game, pos, Some(presented)), Ok(true));
             assert_eq!(level.set_appearance(game, pos, None), Ok(true));
-            assert!(game.world.chunks[&(0, 0)].connection_groups.is_empty());
+            assert!(game.world.chunks[&(0, 0)].connection_cells.is_empty());
         });
     }
 

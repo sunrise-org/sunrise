@@ -856,7 +856,7 @@ pub struct Chunk {
     /// the map's length is the cell count the per-client limit charges. Read by the mesher when
     /// evaluating connected-texture rules; synced to Sunrise clients over
     /// `sunrise:connection_groups`; dropped with the chunk and never saved to disk.
-    pub connection_groups: crate::fast_hash::FxHashMap<u32, ConnectionCell>,
+    pub connection_cells: crate::fast_hash::FxHashMap<u32, ConnectionCell>,
     /// The standalone models a client mod draws as part of a cell's block
     /// (`ClientRenderClientHost::set_block_extra_models`), by [`Self::dynamic_cell`]: the mesher
     /// draws them after the block's own models. A change of the cell's state drops its list;
@@ -900,11 +900,11 @@ impl Chunk {
             disk_entities: Vec::new(),
             dynamic_emission: Default::default(),
             dynamic_pending: false,
-            connection_groups: Default::default(),
+            connection_cells: Default::default(),
             extra_models: Default::default(),
         }
     }
-    /// The [`Self::dynamic_emission`] / [`Self::connection_groups`] key of the cell at `y`
+    /// The [`Self::dynamic_emission`] / [`Self::connection_cells`] key of the cell at `y`
     /// (chunk-local `x`, `z`): `section << 12 | y << 8 | z << 4 | x`; `None` outside the column.
     pub fn dynamic_cell(&self, x: i32, y: i32, z: i32) -> Option<u32> {
         Some((self.section_index(y)? as u32) << 12 | index(x, y, z) as u32)
@@ -922,11 +922,11 @@ impl Chunk {
     /// cell when none is published or `y` is outside the column.
     #[inline]
     pub fn connection_cell(&self, x: i32, y: i32, z: i32) -> ConnectionCell {
-        if self.connection_groups.is_empty() {
+        if self.connection_cells.is_empty() {
             return ConnectionCell::default();
         }
         self.dynamic_cell(x, y, z)
-            .and_then(|cell| self.connection_groups.get(&cell).copied())
+            .and_then(|cell| self.connection_cells.get(&cell).copied())
             .unwrap_or_default()
     }
     /// Read the mod-published connection group at chunk-local `(x, z)` and world `y`.
@@ -945,7 +945,7 @@ impl Chunk {
     ) -> Option<bool> {
         let cell = self.dynamic_cell(x, y, z)?;
         let mut next = self
-            .connection_groups
+            .connection_cells
             .get(&cell)
             .copied()
             .unwrap_or_default();
@@ -967,12 +967,12 @@ impl Chunk {
 
     pub(crate) fn write_connection_cell(&mut self, cell: u32, value: ConnectionCell) -> bool {
         if !value.is_empty() {
-            self.connection_groups.insert(cell, value) != Some(value)
-        } else if self.connection_groups.remove(&cell).is_some() {
-            if self.connection_groups.is_empty() {
-                self.connection_groups = Default::default();
-            } else if self.connection_groups.len() * 4 < self.connection_groups.capacity() {
-                self.connection_groups.shrink_to_fit();
+            self.connection_cells.insert(cell, value) != Some(value)
+        } else if self.connection_cells.remove(&cell).is_some() {
+            if self.connection_cells.is_empty() {
+                self.connection_cells = Default::default();
+            } else if self.connection_cells.len() * 4 < self.connection_cells.capacity() {
+                self.connection_cells.shrink_to_fit();
             }
             true
         } else {

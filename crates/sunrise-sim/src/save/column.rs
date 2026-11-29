@@ -509,13 +509,8 @@ pub(super) fn encode_full(
                     .map(|(_, data)| data.clone())
             });
             if let Some(data) = preencoded.or_else(|| {
-                let (_, attachments) =
-                    extras.and_then(|e| e.block_entity_attachments.iter().find(|(pos, _)| pos == p))?;
-                debug_assert!(
-                    !attachments.has_live_persistence()
-                        || std::thread::current().name() != Some("sunrise-region-writer"),
-                    "block-entity persistence codecs must run on the server thread before region writer handoff"
-                );
+                let (_, attachments) = extras
+                    .and_then(|e| e.block_entity_attachments.iter().find(|(pos, _)| pos == p))?;
                 Some(attachments.to_nbt_for_save(
                     sunrise_mod_runtime::attachments::CodecContext::empty(),
                     |owner, namespace, name, error| {
@@ -578,11 +573,6 @@ pub(super) fn encode_full(
         } else if let Some(extras) = extras
             && attachment_compound(map.get(&ATTACHMENTS_KEY.into())).is_ok()
         {
-            debug_assert!(
-                !extras.attachments.has_live_persistence()
-                    || std::thread::current().name() != Some("sunrise-region-writer"),
-                "chunk persistence codecs must run on the server thread before region writer handoff"
-            );
             Some(extras.attachments.to_nbt_for_save(
                 sunrise_mod_runtime::attachments::CodecContext::empty(),
                 |owner, namespace, name, error| {

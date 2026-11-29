@@ -2423,7 +2423,7 @@ impl GroupCells {
         let span = -B..16 + B;
         for (dz, row) in region.iter().enumerate() {
             for (dx, chunk) in row.iter().enumerate() {
-                let Some(chunk) = chunk.filter(|c| !c.connection_groups.is_empty()) else {
+                let Some(chunk) = chunk.filter(|c| !c.connection_cells.is_empty()) else {
                     continue;
                 };
                 let (ox, oz) = ((dx as i32 - 1) * 16, (dz as i32 - 1) * 16);
@@ -2433,8 +2433,8 @@ impl GroupCells {
                     span.start.max(chunk.min_y() - base_y)..span.end.min(chunk.max_y() - base_y);
                 // Sparse columns cost one visit per group; dense tall columns cost at
                 // most one hash lookup per padded cell, never one per face or rule.
-                if chunk.connection_groups.len() <= x.len() * y.len() * z.len() {
-                    for (&cell, &value) in &chunk.connection_groups {
+                if chunk.connection_cells.len() <= x.len() * y.len() * z.len() {
+                    for (&cell, &value) in &chunk.connection_cells {
                         let (lx, wy, lz) = chunk.dynamic_cell_coords(cell);
                         let (xx, yy, zz) = (ox + i32::from(lx), wy - base_y, oz + i32::from(lz));
                         if x.contains(&xx) && y.contains(&yy) && z.contains(&zz) {
@@ -2796,7 +2796,7 @@ impl Mesher<'_> {
                 .iter()
                 .flatten()
                 .flatten()
-                .any(|c| !c.connection_groups.is_empty())
+                .any(|c| !c.connection_cells.is_empty())
         {
             let groups = cache.get_or_insert_with(GroupCells::new);
             groups.fill(region, base_y);

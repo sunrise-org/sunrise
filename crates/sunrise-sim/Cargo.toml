@@ -71,6 +71,7 @@ sunrise-core = { path = "../sunrise-core", features = ["test-support"] }
 mod_platform = { package = "sunrise-mod-api", path = "../sunrise-mod-api", features = ["testing"] }
 mod_api = { package = "sunrise-mod-vocab", path = "../sunrise-mod-vocab", features = ["testing"] }
 sunrise-items = { path = "../sunrise-items", features = ["test-support"] }
+sunrise-mod-runtime = { path = "../sunrise-mod-runtime", features = ["test-support"] }
 sunrise-game-data = { path = "../sunrise-game-data", features = ["test-effect-registry"] }
 sunrise-world = { path = "../sunrise-world", features = ["test-support"] }
 png = "0.18"

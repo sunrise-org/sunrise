@@ -726,7 +726,7 @@ impl World {
             return false;
         };
         let previous = chunk
-            .connection_groups
+            .connection_cells
             .get(&cell)
             .copied()
             .unwrap_or_default();
@@ -784,14 +784,14 @@ impl World {
     /// A replacement column carries its complete connection cell map. Compare by cell once,
     /// before adopting it, so a bundle never removes and re-adds an unchanged cell.
     pub fn dirty_connection_group_diff(&mut self, old: &Chunk, next: &Chunk) {
-        let removed_or_changed = old.connection_groups.iter().filter_map(|(&cell, &value)| {
-            (next.connection_groups.get(&cell) != Some(&value)).then_some(cell)
+        let removed_or_changed = old.connection_cells.iter().filter_map(|(&cell, &value)| {
+            (next.connection_cells.get(&cell) != Some(&value)).then_some(cell)
         });
         let new = next
-            .connection_groups
+            .connection_cells
             .keys()
             .copied()
-            .filter(|cell| !old.connection_groups.contains_key(cell));
+            .filter(|cell| !old.connection_cells.contains_key(cell));
         for cell in removed_or_changed.chain(new) {
             let (x, y, z) = next.dynamic_cell_coords(cell);
             self.mark_remesh_at(
@@ -823,7 +823,7 @@ impl World {
         let previous = Arc::make_mut(chunk).set(x & 15, y, z & 15, state.0);
         if previous != state.0 {
             self.capability_generations.invalidate_pos((x, y, z));
-            if !chunk.connection_groups.is_empty()
+            if !chunk.connection_cells.is_empty()
                 && self.replaces_connection_group(BlockStateId(previous), state)
             {
                 self.invalidate_replaced_group((x, y, z));
@@ -1041,7 +1041,7 @@ impl World {
         let chunk = self.chunks.remove(&key)?;
         self.chunk_resends.remove(&key);
         // A surviving quad may join across any side or corner of the dropped column.
-        for &cell in chunk.connection_groups.keys() {
+        for &cell in chunk.connection_cells.keys() {
             let (x, y, z) = chunk.dynamic_cell_coords(cell);
             if x == 0 || x == 15 || z == 0 || z == 15 {
                 self.mark_remesh_at(

@@ -173,6 +173,28 @@ fn client_menu_close_follows_payload_on_commit_and_keeps_menu_on_abort() {
             .set_read_timeout(Some(Duration::from_millis(20)))
             .unwrap();
         assert!(reader.recv().unwrap_err().is_timed_out());
+
+        // Exhaust writer send credit to the exact byte with held reservations so transactional
+        // `menu.close` hits Backpressure, returns false, and leaves the screen open with no packet sent.
+        let held = game
+            .client
+            .remote
+            .as_ref()
+            .unwrap()
+            .session
+            .exhaust_play_credit();
+        assert!(!held.is_empty());
+        game.storage_scope(|game, _| {
+            assert!(!replacement.close(game));
+            ((), true)
+        });
+        drop(held);
+        assert_eq!(game.client.screen, Screen::Inventory);
+        assert_eq!(
+            game.player_container_menu(game.local_player().unwrap()),
+            Some(replacement)
+        );
+        assert!(reader.recv().unwrap_err().is_timed_out());
     });
 }
 

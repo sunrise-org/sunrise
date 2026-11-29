@@ -681,13 +681,13 @@ impl Hub {
                     let grouped = sync_groups
                         && sent_batch
                             .iter()
-                            .any(|&j| !chunks[j].connection_groups.is_empty());
+                            .any(|&j| !chunks[j].connection_cells.is_empty());
                     let bodies = sent_batch.into_iter().flat_map(|j| {
                         let chunk = chunks[j];
                         if memory {
                             super::super::handoff::offer(chunk);
                         }
-                        let groups = if grouped && !chunk.connection_groups.is_empty() {
+                        let groups = if grouped && !chunk.connection_cells.is_empty() {
                             block_changes::encode_chunk_connection_groups(chunk)
                         } else {
                             Vec::new()

@@ -221,7 +221,6 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                 .insert(vehicle, BlockEntity::Chest(vec![None; 27]));
             let menu = Menu {
                 window: 1,
-                active_chest: None,
                 kind: 2,
                 pos: Some(vehicle),
                 slots: Slots::Block(vehicle),
@@ -620,7 +619,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                     let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     let menu = g.menu.as_ref().expect("the ender chest menu opened");
                     assert_eq!(menu.slots, Slots::Ender);
-                    assert!(menu.active_chest.is_some());
+                    assert!(menu.block_openers.is_some());
                     menu.window
                 };
                 // Drain the opening effects from where they are queued.
