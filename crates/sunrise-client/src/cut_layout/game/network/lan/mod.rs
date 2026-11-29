@@ -338,7 +338,9 @@ pub(crate) mod mob_pickup_sync_tests {
 
     /// `ItemEntity.playerTouch` broadcasts the take whoever collects it; the
     /// window is a client too, so a mob's pickup has to reach it or the item
-    /// just vanishes (#12493).
+    /// just vanishes (#12493). `LivingEntity.take` sends it through
+    /// `ServerChunkCache.sendToTrackingPlayers`: a guest beside the item that
+    /// does not track it gets none, one that tracks it gets it.
     #[test]
     #[ignore = "daily"]
     fn a_mob_pickup_reaches_guests_as_a_take() {
@@ -358,12 +360,22 @@ pub(crate) mod mob_pickup_sync_tests {
         let item = game.entities.dropped[0].clone();
         let rx = guest_at(game, [8.5, 80.0, 8.5]);
         game.server_mob_take_item(&item, mob);
-        let sent = takes(&rx);
-        assert!(
-            sent.iter()
-                .any(|p| p.item == item.id as i32 && p.player == mob as i32 && p.amount == 3),
-            "the take: {sent:?}"
-        );
+        assert_eq!(takes(&rx).len(), 0, "a guest not tracking the item");
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .update_guest(1, |g| {
+                g.tracker.track_for_test(item.id as i32, "minecraft:item")
+            })
+            .unwrap();
+        game.server_mob_take_item(&item, mob);
+        let sent: Vec<_> = takes(&rx)
+            .iter()
+            .map(|p| (p.item, p.player, p.amount))
+            .collect();
+        assert_eq!(sent, vec![(item.id as i32, mob as i32, 3)], "the take");
     }
 }
 

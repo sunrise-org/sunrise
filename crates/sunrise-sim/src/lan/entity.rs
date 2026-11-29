@@ -1085,6 +1085,17 @@ impl Tracker {
     pub fn is_tracking(&self, id: i32) -> bool {
         self.seen.contains_key(&id)
     }
+    /// Track `id` (of type `kind`) as a tracking pass pairs it, for a fixture that has none.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn track_for_test(&mut self, id: i32, kind: &str) {
+        self.seen.insert(
+            id,
+            Arc::new(Tracked {
+                uuid: 0,
+                kind: kind.into(),
+            }),
+        );
+    }
     pub fn ids(&self) -> Vec<i32> {
         self.seen.keys().copied().collect()
     }

@@ -5,15 +5,13 @@ use sunrise_gameplay::mob_level::{MobLevel, MobParts};
 use sunrise_sim::entities::ItemEntity;
 
 impl crate::game::ServerGame<'_> {
-    /// Notify tracking clients of a server-side mob item pickup without client particle bookkeeping.
+    /// Notify tracking clients of a server-side mob item pickup without client particle
+    /// bookkeeping: `LivingEntity.take` through `ServerChunkCache.sendToTrackingPlayers`, to every
+    /// guest tracking the item, before the item is discarded.
     pub fn server_mob_take_item(&mut self, item: &ItemEntity, collector: u32) {
         if let Some(host) = &self.server.lan {
-            host.hub.take_item(
-                item.id as i32,
-                collector as i32,
-                item.stack.count as i32,
-                [item.position.x, item.position.y, item.position.z],
-            );
+            host.hub
+                .take_item_tracked(item.id as i32, collector as i32, item.stack.count as i32);
         }
     }
 }
