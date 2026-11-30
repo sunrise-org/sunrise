@@ -12,7 +12,10 @@
 use super::Result;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::random::RandomSource as _;
-use sunrise_gameplay_common::game::collision_source::Mover;
+use sunrise_gameplay_common::game::{
+    collision_source::Mover, commands_common::Target,
+    transactions::entities::EntityRemovalGameExt as _,
+};
 use sunrise_level::random_source;
 use sunrise_sim::join_seq::{JoinSeq, Joined};
 
@@ -256,6 +259,9 @@ impl crate::game::ServerGame<'_> {
                     let Some(i) = self.common.entities.tnts.locate(join) else {
                         continue;
                     };
+                    if self.target_removed(&Target::Tnt(self.common.entities.tnts[i].core.id)) {
+                        continue;
+                    }
                     let at = self.common.entities.tnts[i].core.position;
                     if entity_ticking(at.x.floor() as i32, at.z.floor() as i32)
                         && self.entity_position_accessible([at.x, at.y, at.z])
@@ -288,6 +294,11 @@ impl crate::game::ServerGame<'_> {
                     let Some(i) = self.common.entities.falling.locate(join) else {
                         continue;
                     };
+                    if self
+                        .target_removed(&Target::Falling(self.common.entities.falling[i].core.id))
+                    {
+                        continue;
+                    }
                     let at = self.common.entities.falling[i].core.position;
                     if entity_ticking(at.x.floor() as i32, at.z.floor() as i32)
                         && self.entity_position_accessible([at.x, at.y, at.z])

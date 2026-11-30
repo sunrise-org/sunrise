@@ -3497,6 +3497,160 @@ fn ordered_body_spawn_packets_use_stored_rotation() {
 
 #[test]
 #[ignore = "daily"]
+fn removed_ordered_bodies_skip_their_turn_with_or_without_a_viewer() {
+    use crate::game::native_entity_refs::tests::run_fresh_cases;
+    use sunrise_game_data::gamerules::vanilla::{ENTITY_DROPS, TNT_EXPLODES};
+    use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+    use sunrise_protocol::packets::play::Clientbound;
+    use sunrise_sim::join_seq::JoinSeq;
+
+    const CASE: &str = "SUNRISE_REMOVED_ORDERED_BODIES";
+    if run_fresh_cases(
+        "game::entity_tick_schedule_tests::removed_ordered_bodies_skip_their_turn_with_or_without_a_viewer",
+        CASE,
+        &["headless", "watched"],
+    ) {
+        return;
+    }
+    with_schedule(|game, _| {
+        let watched = std::env::var(CASE).unwrap() == "watched";
+        for command in [
+            "setblock 2 100 3 minecraft:dirt",
+            "setblock 8 99 5 minecraft:stone",
+        ] {
+            assert!(game.as_console(|g| g.run_command(command)), "{command}");
+        }
+        assert!(game.common.ui.rules.bool_at(TNT_EXPLODES));
+        assert!(game.common.ui.rules.bool_at(ENTITY_DROPS));
+        let tnt = id(summon(
+            game,
+            "minecraft:tnt",
+            2.5,
+            2.5,
+            "{fuse:1s,Motion:[0.0d,0.25d,0.0d]}",
+        ));
+        let falling = [
+            id(summon(
+                game,
+                "minecraft:falling_block",
+                8.5,
+                5.5,
+                r#"{BlockState:{Name:"minecraft:sand"},Time:4,Motion:[0.0d,-0.25d,0.0d]}"#,
+            )),
+            id(summon(
+                game,
+                "minecraft:falling_block",
+                11.5,
+                5.5,
+                r#"{BlockState:{Name:"minecraft:sand"},Time:600,DropItem:1b,Motion:[0.0d,-0.25d,0.0d]}"#,
+            )),
+        ];
+        let neighbor = id(summon(
+            game,
+            "minecraft:tnt",
+            13.5,
+            12.5,
+            "{fuse:10s,NoGravity:1b,Motion:[0.25d,0.0d,0.0d]}",
+        ));
+        let rx = watched.then(|| watch_ordered_bodies(game));
+        if let Some(rx) = &rx {
+            game.tick_world(false).unwrap();
+            let paired: Vec<_> = ordered_body_packets(rx)
+                .into_iter()
+                .filter_map(|packet| match packet {
+                    Clientbound::AddEntity(add) => Some(add.id as u32),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(paired, [tnt, neighbor, falling[0], falling[1]]);
+        }
+
+        game.server.ordered.late_from = if watched {
+            JoinSeq::MAX
+        } else {
+            JoinSeq::UNJOINED
+        };
+        game.begin_ordered_ticks();
+        let discard = |game: &mut ServerGame<'_>| {
+            for id in [tnt, falling[0], falling[1]] {
+                assert!(game.entity_discard(game.entity(id).unwrap()));
+            }
+        };
+        let check_turns = |game: &mut ServerGame<'_>| {
+            game.run_ordered_ticks(JoinSeq::MAX, !watched).unwrap();
+            assert_eq!(game.common.entities.tnts.len(), 2);
+            let body = &game.common.entities.tnts[0];
+            assert_eq!(body.core.position.components(), [2.5, 100.0, 2.5]);
+            assert_eq!(body.core.velocity.components(), [0.0, 0.25, 0.0]);
+            assert_eq!(body.fuse, 1);
+            assert_eq!(game.common.entities.falling.len(), 2);
+            for (body, x, age) in [
+                (&game.common.entities.falling[0], 8.5, 4),
+                (&game.common.entities.falling[1], 11.5, 600),
+            ] {
+                assert_eq!(body.core.position.components(), [x, 100.0, 5.5]);
+                assert_eq!(body.core.velocity.components(), [0.0, -0.25, 0.0]);
+                assert_eq!(body.age, age);
+            }
+            let live = &game.common.entities.tnts[1];
+            assert_eq!(live.core.position.components(), [13.75, 100.0, 12.5]);
+            assert_eq!(live.fuse, 9);
+            let registry = game.common.pack.assets.registry;
+            assert_eq!(
+                game.world.block(2, 100, 3),
+                registry.default_state("minecraft:dirt").unwrap()
+            );
+            assert_eq!(
+                game.world.block(8, 100, 5),
+                registry.default_state("minecraft:air").unwrap()
+            );
+            assert!(game.common.entities.dropped.is_empty());
+        };
+        if watched {
+            game.storage_scope(|game, _| {
+                discard(game);
+                assert!(game.common.persist.removals.is_empty());
+                check_turns(game);
+                ((), true)
+            });
+        } else {
+            discard(game);
+            assert_eq!(
+                game.common.persist.removals.as_slice(),
+                [
+                    Target::Tnt(tnt),
+                    Target::Falling(falling[0]),
+                    Target::Falling(falling[1])
+                ]
+            );
+            check_turns(game);
+        }
+
+        if let Some(rx) = &rx {
+            game.native_leaves_flush();
+            game.tick_world(false).unwrap();
+            let packets = ordered_body_packets(rx);
+            assert!(packets.iter().all(|packet| !matches!(
+                packet,
+                Clientbound::Explode(_) | Clientbound::AddEntity(_)
+            )));
+            let mut removed: Vec<_> = packets
+                .iter()
+                .filter_map(|packet| match packet {
+                    Clientbound::RemoveEntities(remove) => Some(remove.ids.as_slice()),
+                    _ => None,
+                })
+                .flatten()
+                .copied()
+                .collect();
+            removed.sort_unstable();
+            assert_eq!(removed, [tnt as i32, falling[0] as i32, falling[1] as i32]);
+        }
+    });
+}
+
+#[test]
+#[ignore = "daily"]
 fn tnt_rotation_survives_entity_nbt_reload_and_dimension_transfer() {
     use sunrise_core::nbt::{Limits, NamedTag, read_named, write_named};
     use sunrise_protocol::packets::play::Clientbound;
