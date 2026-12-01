@@ -28,6 +28,13 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(bench.parse_tick_query(lines), {'average': 12.5, 'p50': 11.0, 'p95': 20.5, 'p99': 31.0})
         self.assertIsNone(bench.parse_tick_query(lines[:1]))
 
+    def test_scene_clock_requires_the_window_size(self):
+        lines = ['Average time per tick: 12.5 ms', 'P50: 11.0 ms P95: 20.5 ms P99: 31.0 ms. Sample: 100']
+        self.assertEqual(bench.parse_scene_tick_query(lines), bench.parse_tick_query(lines))
+        lines[-1] = lines[-1].replace('100', '50')
+        with self.assertRaisesRegex(RuntimeError, 'server returned 50'):
+            bench.parse_scene_tick_query(lines)
+
     def test_gametime_and_tps(self):
         # The console logs vanilla's commands.time.query.gametime: "The game time is %s tick(s)".
         self.assertEqual(bench.parse_gametime(['[12:00:01] [Server thread/INFO]: The game time is 4200 tick(s)']), 4200)
@@ -68,7 +75,8 @@ class ParserTests(unittest.TestCase):
             return server
 
         old = server_answering('[12:00:01] [Server thread/INFO]: The time is 4200')
-        with self.assertRaisesRegex(RuntimeError, r'`time query gametime` got no parseable answer'):
+        with mock.patch.object(bench.process_tree, 'ended', return_value=False), \
+             self.assertRaisesRegex(RuntimeError, r'`time query gametime` got no parseable answer'):
             old.ask('time query gametime', bench.parse_gametime, timeout=0.2)
         real = server_answering('[12:00:02] [Server thread/INFO]: The game time is 4200 tick(s)')
         self.assertEqual(real.ask('time query gametime', bench.parse_gametime), 4200)
@@ -303,6 +311,72 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual(verdict['verdict'], 'inconclusive')
                 self.assertIn(reason, ' '.join(verdict['reasons']))
 
+    def test_stepped_window_arms_each_block_before_ticking_and_samples_while_held(self):
+        bots = mock.Mock()
+        bots.events = []
+        calls = []
+        armed = 0
+        tick = 0
+
+        def send(command):
+            nonlocal armed
+            self.assertTrue(command.startswith('advance '))
+            armed = int(command.split()[1])
+            calls.append(('arm', armed))
+
+        def answer(command, parse, **_):
+            nonlocal tick
+            if command.startswith('scene-ticks '):
+                tick += int(command.split()[1])
+                self.assertEqual(tick, armed)
+                calls.append(('step', tick))
+                return parse([command.split()[-1]])
+            if command == 'time query gametime':
+                return 1000 + tick
+            if command == 'tick query':
+                calls.append(('clock', tick))
+                return {'average': 4.0, 'p50': 3.0, 'p95': 6.0, 'p99': 11.0}
+            return 2
+
+        def snapshot():
+            return (dict.fromkeys(bench.WORK_FIELDS, 0) |
+                    {'joined': 2, 'online': 2, 'moves': 2 * tick, 'failed': 0,
+                     'errors': [None, None], 'spread_ticks': [tick] * 2,
+                     'activity_ticks': [2 * tick, 0, 0, 0, 0, 0]})
+
+        bots.send.side_effect = send
+        bots.wait.side_effect = lambda *_: (0, {'advance': armed})
+        bots.snapshot.side_effect = snapshot
+        bots.finish.return_value = ([], {'joined': 2, 'per_bot': [], 'chunks': 0})
+        server = mock.Mock()
+        server.ask.side_effect = answer
+        result = {}
+        with mock.patch.object(bench.SpreadScene, 'setup', return_value=[]):
+            bench.run_stepped(server, bots, args(bots=2, warmup_ticks=50, measure_ticks=200), result, 0)
+        self.assertEqual(calls, [('arm', 50), ('step', 50),
+                                 ('arm', 150), ('step', 150), ('clock', 150),
+                                 ('arm', 250), ('step', 250), ('clock', 250)])
+        self.assertEqual(result['work']['moves'], 400)
+        self.assertEqual(result['window']['ticks'], 200)
+        self.assertEqual(bench.metric_sample({'spread_mode': 'stepped', **result}),
+                         {'median': 3.0, 'p95': 6.0, 'p99': 11.0})
+
+    def test_stepped_difference_names_the_failed_counters(self):
+        identity = {'sha256': 'pin'}
+        run = dict.fromkeys(('server_binary', 'engine_binary', 'resources_manifest', 'bot_binary'), identity)
+        run.update(spread_mode='stepped', engine_feature=bench.STEPPED_BUILD,
+                   world_sha256='world', spread_positions=[], loaded_start={'players': 50},
+                   loaded={'players': 50, 'items': 18},
+                   work={'hotbar': 3, 'activity_ticks': {'hunt': 32}},
+                   rolling_mspt={'mspt': dict.fromkeys(bench.METRICS, 1)})
+        changed = run | {'work': {'hotbar': 4, 'activity_ticks': {'hunt': 32}}}
+        pair = {'stage': 'aa', 'index': 1, 'order': 'ab', 'runs': {'a': run, 'b': changed}}
+        verdict = bench.compare([pair], dict.fromkeys(bench.METRICS, 0))
+        self.assertEqual(verdict['verdict'], 'inconclusive')
+        self.assertIn('aa pair 1 differs in work.hotbar (not repeatable on this build)', verdict['reasons'])
+        verdict = bench.compare([pair | {'stage': 'ab'}], dict.fromkeys(bench.METRICS, 0))
+        self.assertIn('ab pair 1 differs in work.hotbar (unequal work)', verdict['reasons'])
+
     def test_preset_records_bounds_before_first_arm_and_alternates_pair_order(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -316,13 +390,17 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual((settings.bots, settings.spread, settings.behaviour, settings.warmup, settings.seconds),
                                  (50, 10000, 'random', 60, 60))
                 self.assertEqual(settings.bots_arg, ['--leash', '96'])
+                self.assertEqual(settings.spread_mode, 'stepped')
+                self.assertFalse(settings.raw_ticks)
                 self.assertIsNone(profile_seconds)
                 calls.append((folder.name, settings.exe))
                 return {'error': 'fake run'}
             with mock.patch.object(bench, 'run_once', side_effect=run), contextlib.redirect_stdout(io.StringIO()):
-                code = bench.main(['--scenario', 'spread', '--exe', 'A', '--compare-exe', 'B',
+                code = bench.main(['--scenario', 'spread', '--exe', 'A', '--engine', 'A-engine', '--compare-exe', 'B',
+                                   '--compare-engine', 'B-engine',
                                    '--pre-generated', str(root), '--bots-bin', str(binary), '--out', str(out),
-                                   '--build-command', 'common', '--pairs', '3', '--noise', 'median=1',
+                                   '--build-command', f'cargo build --release --features {bench.STEPPED_BUILD}',
+                                   '--pairs', '3', '--noise', 'median=1',
                                    '--noise', 'p95=2', '--noise', 'p99=3'])
             self.assertEqual(code, 1)
             self.assertEqual(calls, [

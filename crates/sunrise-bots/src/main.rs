@@ -120,6 +120,8 @@ sunrise-bots: load-test bots for a Minecraft Java Edition 26.3 server (offline m
   --click X,Y,Z:SLOT:BUTTON:MODE  3 s after joining, open the block at X,Y,Z (a chest), then a second later
                          click SLOT of its window (ServerboundContainerClickPacket), to test what a server takes
   --scene-tape           run scene ticks with route tape transition and seat receipts
+  --stepped-spread       controlled joins and seeded spread input at scene fences
+  --extra-hotbar TICK    send one extra hotbar packet from bot zero at this spread tick
   --scene-interact TICK:UUID,...  interact with a uniquely tracked entity at a scene fence
   --raw TICK:ID:HEX,...  raw serverbound play packets (id, body in hex) sent TICK ticks after joining,
                          to test what a server takes
@@ -183,6 +185,8 @@ struct Options {
     controlled: bool,
     scene_ticks: bool,
     scene_tape: bool,
+    stepped_spread: bool,
+    extra_hotbar: Option<u64>,
     scene_interactions: Vec<(u64, u128)>,
     view_distance: i8,
     seed: u64,
@@ -224,7 +228,7 @@ struct Options {
     capture: Option<String>,
 }
 
-fn options() -> Result<Options, String> {
+fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut o = Options {
         host: "127.0.0.1".into(),
         port: 25565,
@@ -235,6 +239,8 @@ fn options() -> Result<Options, String> {
         controlled: false,
         scene_ticks: false,
         scene_tape: false,
+        stepped_spread: false,
+        extra_hotbar: None,
         scene_interactions: Vec::new(),
         view_distance: 10,
         seed: 12345,
@@ -263,11 +269,15 @@ fn options() -> Result<Options, String> {
         capture: None,
         brand: None,
     };
-    let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "-h" || arg == "--help" {
             print!("{HELP}");
             std::process::exit(0);
+        }
+        if arg == "--stepped-spread" {
+            o.stepped_spread = true;
+            o.scene_ticks = true;
+            continue;
         }
         if arg == "--scene-tape" {
             o.scene_tape = true;
@@ -314,6 +324,7 @@ fn options() -> Result<Options, String> {
                 o.host = host.into();
                 o.port = port.parse().map_err(|_| number("a port"))?;
             }
+            "--extra-hotbar" => o.extra_hotbar = Some(value.parse().map_err(|_| number("a tick"))?),
             "--bots" => o.bots = value.parse().map_err(|_| number("a number"))?,
             "--behaviour" => o.behaviour = value,
             "--join-every" => o.join_every = value.parse().map_err(|_| number("seconds"))?,
@@ -450,6 +461,14 @@ fn options() -> Result<Options, String> {
     if !o.scene_ticks && !o.scene_interactions.is_empty() {
         return Err("--scene-interact requires --scene-ticks".into());
     }
+    if o.stepped_spread && (!o.controlled || o.behaviour != "random" || o.scene_tape || o.no_read) {
+        return Err("--stepped-spread requires --controlled and --behaviour random".into());
+    }
+    if o.extra_hotbar
+        .is_some_and(|tick| !o.stepped_spread || tick == 0)
+    {
+        return Err("--extra-hotbar requires a positive stepped spread tick".into());
+    }
     Ok(o)
 }
 
@@ -464,6 +483,7 @@ struct Bot {
     hotbar: AtomicU64,
     placements: AtomicU64,
     activity_ticks: [AtomicU64; 6],
+    spread_tick: AtomicU64,
     debug: AtomicBool,
     boundary: AtomicBool,
     chunks: AtomicU64,
@@ -519,6 +539,9 @@ impl Position {
 struct RunControl {
     started: AtomicBool,
     stopped: AtomicBool,
+    joins: AtomicU64,
+    admissions: AtomicU64,
+    spread_until: AtomicU64,
     until: Mutex<Option<Instant>>,
 }
 
@@ -838,6 +861,165 @@ impl ActivitySchedule {
     }
 }
 
+struct SteppedSpread<'a> {
+    options: &'a Options,
+    control: &'a RunControl,
+    index: usize,
+    script: Option<SpreadScript>,
+}
+
+struct SpreadScript {
+    activity: ActivitySchedule,
+    random: Random,
+    home: [f64; 3],
+    position: [f64; 3],
+    waypoint: [f64; 3],
+    heading: f64,
+    sequence: i32,
+}
+
+impl SpreadScript {
+    fn new(seed: u64, home: [f64; 3]) -> Self {
+        let mut random = Random(seed);
+        let heading = random.unit() * std::f64::consts::TAU;
+        Self {
+            activity: ActivitySchedule::new(seed),
+            random,
+            home,
+            position: home,
+            waypoint: home,
+            heading,
+            sequence: 0,
+        }
+    }
+
+    fn advance(&mut self, tick: u64, leash: f64, speed: f64) -> Activity {
+        let changed = self.activity.advance(tick - 1);
+        match self.activity.activity {
+            Activity::Travel => {
+                if changed {
+                    self.heading = self.random.unit() * std::f64::consts::TAU;
+                }
+                if let Some(back) = heading_home(self.position, self.home, leash) {
+                    self.heading = back;
+                }
+                self.position[0] += self.heading.cos() * speed / 20.0;
+                self.position[2] += self.heading.sin() * speed / 20.0;
+            }
+            Activity::Wander => walk_step(
+                &mut self.position,
+                &mut self.waypoint,
+                self.home,
+                self.home[1],
+                &mut self.random,
+            ),
+            Activity::Hunt => {
+                let dx = self.home[0] - self.position[0];
+                let dz = self.home[2] - self.position[2];
+                let length = dx.hypot(dz);
+                if length > 0.0 {
+                    let fraction = (speed / 20.0 / length).min(1.0);
+                    self.position[0] += dx * fraction;
+                    self.position[2] += dz * fraction;
+                }
+            }
+            _ => {}
+        }
+        self.activity.activity
+    }
+}
+
+impl SteppedSpread<'_> {
+    fn fence(
+        &mut self,
+        bot: &Bot,
+        send: impl Fn(Vec<u8>) -> Result<(), sunrise_protocol::Error>,
+    ) -> Result<(), sunrise_protocol::Error> {
+        // The armed budget leaves the closing pong free of input for the next tick.
+        let tick = bot.spread_tick.load(Ordering::Relaxed) + 1;
+        if tick > self.control.spread_until.load(Ordering::Acquire) || lock(&bot.error).is_some() {
+            return Ok(());
+        }
+        let mut position = lock(&bot.position);
+        let Some(home) = position.acknowledged else {
+            *lock(&bot.error) = Some(format!(
+                "spread tick {tick}: no acknowledged start position"
+            ));
+            return Ok(());
+        };
+        let seed = self.options.seed.wrapping_add(self.index as u64);
+        let script = self
+            .script
+            .get_or_insert_with(|| SpreadScript::new(seed, home));
+        let activity = script.advance(tick, self.options.leash, self.options.explore_speed);
+        let [x, y, z] = script.position;
+        let chunk = ((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
+        if !lock(&bot.held).contains(&chunk) {
+            bot.waited.fetch_add(1, Ordering::Relaxed);
+            *lock(&bot.error) = Some(format!("spread tick {tick}: chunk {chunk:?} not tracked"));
+            return Ok(());
+        }
+        if tick == 1 {
+            send(
+                play::Serverbound::SetCreativeModeSlot(play::SetCreativeModeSlot {
+                    slot: 36,
+                    item: Some(Stack::new(STONE, 64)),
+                })
+                .encode(),
+            )?;
+        }
+        let planned_hotbar = match activity {
+            Activity::Hotbar if tick.is_multiple_of(10) => {
+                Some((script.random.unit() * 9.0) as i16)
+            }
+            Activity::Build if tick.is_multiple_of(4) => Some(0),
+            _ => None,
+        };
+        for slot in planned_hotbar
+            .into_iter()
+            .chain((self.index == 0 && self.options.extra_hotbar == Some(tick)).then_some(0))
+        {
+            send(play::Serverbound::SetCarriedItem(play::SetCarriedItem { slot }).encode())?;
+            bot.hotbar.fetch_add(1, Ordering::Relaxed);
+        }
+        if activity == Activity::Build
+            && tick.is_multiple_of(4)
+            && let Some(packet) =
+                build_packet(script.position, script.sequence + 1, &mut script.random)
+        {
+            script.sequence += 1;
+            send(play::Serverbound::UseItemOn(packet).encode())?;
+            bot.placements.fetch_add(1, Ordering::Relaxed);
+        }
+        if activity == Activity::Hunt
+            && tick.is_multiple_of(5)
+            && distance(script.position, script.home) < 0.1
+        {
+            let uuid = (0x5355_4e52_4953_4500u128 << 64) | self.index as u128;
+            let target = lock(&bot.entities)
+                .0
+                .iter()
+                .find_map(|(id, entity)| (entity.uuid == uuid).then_some(*id));
+            let Some(id) = target else {
+                *lock(&bot.error) = Some(format!(
+                    "spread tick {tick}: hunt target {uuid:032x} not tracked"
+                ));
+                return Ok(());
+            };
+            send(play::Serverbound::Attack(play::Attack { id }).encode())?;
+            send(play::Serverbound::Punch(Empty).encode())?;
+            bot.attacks.fetch_add(1, Ordering::Relaxed);
+        }
+        send(play::Serverbound::MovePlayerPos(play::MovePlayerPos { x, y, z, flags: 0 }).encode())?;
+        send(raw(ids::play::serverbound::CLIENT_TICK_END, |_| {}))?;
+        position.sent = script.position;
+        bot.moves.fetch_add(1, Ordering::Relaxed);
+        bot.activity_ticks[activity as usize].fetch_add(1, Ordering::Relaxed);
+        bot.spread_tick.store(tick, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
 fn build_packet(pos: [f64; 3], sequence: i32, random: &mut Random) -> Option<play::UseItemOn> {
     let [x, y, z] = pos;
     if !(-29_999_996.0..29_999_996.0).contains(&x)
@@ -989,7 +1171,11 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 /// Handshake, offline login and configuration; returns the connection in the play state.
-fn join(o: &Options, name: &str) -> Result<Connection, String> {
+fn join(
+    o: &Options,
+    name: &str,
+    before_play: impl FnOnce() -> Result<(), String>,
+) -> Result<Connection, String> {
     let mut c = Connection::connect(&o.host, o.port, Duration::from_secs(10)).map_err(err)?;
     c.send(
         &handshake::Serverbound::Intention(Intention {
@@ -1043,7 +1229,7 @@ fn join(o: &Options, name: &str) -> Result<Connection, String> {
             login::Clientbound::Unknown(..) => {}
         }
     }
-    configure(c, o.view_distance, o.brand.as_deref())
+    configure(c, o.view_distance, o.brand.as_deref(), before_play)
 }
 
 /// The configuration phase as a client: brand, known packs and the Sunrise mod and content checks.
@@ -1051,6 +1237,7 @@ fn configure(
     mut c: Connection,
     view_distance: i8,
     brand: Option<&str>,
+    before_play: impl FnOnce() -> Result<(), String>,
 ) -> Result<Connection, String> {
     use ids::configuration::clientbound as cb;
     c.send(
@@ -1136,6 +1323,7 @@ fn configure(
                         return Err(format!("disconnected during configuration: {reason}"));
                     }
                     configuration::Clientbound::FinishConfiguration(_) => {
+                        before_play()?;
                         c.send(&configuration::Serverbound::FinishConfiguration(Empty).encode())
                             .map_err(err)?;
                         return Ok(c);
@@ -1234,10 +1422,11 @@ fn read(
     track: bool,
     observer: bool,
     ack_rate: Option<f32>,
-    (hold, mut capture, scene): (
+    (hold, mut capture, scene, mut spread): (
         Option<std::path::PathBuf>,
         Option<Capture>,
         Option<&Options>,
+        Option<SteppedSpread<'_>>,
     ),
 ) {
     use ids::play::clientbound as cb;
@@ -1293,7 +1482,11 @@ fn read(
             },
             cb::PING => match r.i32() {
                 Ok(v) => (|| {
-                    if let Some(scene) = scene
+                    if v < 0
+                        && let Some(spread) = &mut spread
+                    {
+                        spread.fence(&bot, send)?;
+                    } else if let Some(scene) = scene
                         && v < 0
                         && v & 1 == 1
                     {
@@ -1434,7 +1627,9 @@ fn read(
                         at.pending = Some(pos);
                     }
                     result.and_then(|()| {
-                        if scene.is_some_and(|options| teleports == 1 || options.scene_tape) {
+                        if scene.is_some_and(|options| {
+                            teleports == 1 || options.scene_tape || options.stepped_spread
+                        }) {
                             send(raw(sb::PLAYER_LOADED, |_| {}))
                         } else {
                             Ok(())
@@ -1544,7 +1739,7 @@ fn read(
     }
 }
 
-/// One bot: join, then move every 50 ms until `until`.
+/// Join one bot and run its scene reader or free-running input loop.
 fn run_bot(
     o: Arc<Options>,
     index: usize,
@@ -1558,7 +1753,15 @@ fn run_bot(
     }
     let name = format!("{}{index}", o.name);
     let asked = Instant::now();
-    let connection = match join(&o, &name) {
+    let connection = match join(&o, &name, || {
+        while o.stepped_spread && control.admissions.load(Ordering::Acquire) <= index as u64 {
+            if control.finished() {
+                return Err("stopped before stepped play admission".into());
+            }
+            thread::park_timeout(Duration::from_millis(10));
+        }
+        Ok(())
+    }) {
         Ok(c) => c,
         Err(e) => {
             *lock(&bot.error) = Some(e);
@@ -1586,8 +1789,15 @@ fn run_bot(
         let observer = o.controlled && index == 0;
         let options = o.clone();
         let hold = o.hold_acks.clone();
+        let control = control.clone();
         thread::spawn(move || {
             let scene = options.scene_ticks.then_some(options.as_ref());
+            let spread = options.stepped_spread.then_some(SteppedSpread {
+                options: &options,
+                control: &control,
+                index,
+                script: None,
+            });
             read(
                 reader,
                 writer,
@@ -1595,7 +1805,7 @@ fn run_bot(
                 track,
                 observer,
                 ack_rate,
-                (hold, capture, scene),
+                (hold, capture, scene, spread),
             )
         })
     };
@@ -1629,6 +1839,14 @@ fn run_bot(
         println!("{}", json!({ "spawn": spawn }));
     }
     if o.scene_ticks {
+        if o.stepped_spread {
+            bot.ready.store(true, Ordering::SeqCst);
+            while !control.finished() && bot.online.load(Ordering::SeqCst) {
+                thread::park_timeout(Duration::from_millis(20));
+            }
+            bot.online.store(false, Ordering::SeqCst);
+            lock(&writer).shutdown();
+        }
         let _ = read_thread.join();
         return;
     }
@@ -2054,7 +2272,7 @@ fn behaviour_of(mode: &str, index: usize) -> Behaviour {
 }
 
 fn main() {
-    let o = match options() {
+    let o = match options(std::env::args().skip(1)) {
         Ok(o) => Arc::new(o),
         Err(e) => {
             eprintln!("sunrise-bots: {e}");
@@ -2076,6 +2294,11 @@ fn main() {
             let mut handles = Vec::new();
             let mut next = Instant::now();
             for (i, bot) in bots.into_iter().enumerate() {
+                if o.stepped_spread {
+                    while !control.finished() && control.joins.load(Ordering::Acquire) <= i as u64 {
+                        thread::park();
+                    }
+                }
                 if !control.wait_for_join_slot(next) {
                     break;
                 }
@@ -2084,7 +2307,9 @@ fn main() {
                 handles.push(thread::spawn(move || {
                     run_bot(o2, i, behaviour, uuids, bot, bot_control);
                 }));
-                next += Duration::from_secs_f64(o.join_every);
+                if !o.stepped_spread {
+                    next += Duration::from_secs_f64(o.join_every);
+                }
             }
             handles
         })
@@ -2110,6 +2335,22 @@ fn main() {
     loop {
         let command = rx.recv_timeout(next_sample.saturating_duration_since(Instant::now()));
         let snapshot = match command.as_ref().map(String::as_str) {
+            Ok("admit") if o.stepped_spread => {
+                control.admissions.fetch_add(1, Ordering::Release);
+                continue;
+            }
+            Ok("join") if o.stepped_spread => {
+                control.joins.fetch_add(1, Ordering::Release);
+                launcher.thread().unpark();
+                continue;
+            }
+            Ok(line) if o.stepped_spread && line.starts_with("advance ") => {
+                if let Ok(tick) = line["advance ".len()..].parse() {
+                    control.spread_until.store(tick, Ordering::Release);
+                    println!("{}", json!({"advance": tick}));
+                }
+                continue;
+            }
             Ok("start") => {
                 control.started.store(true, Ordering::SeqCst);
                 continue;
@@ -2165,6 +2406,18 @@ fn main() {
         });
         if snapshot {
             sample["snapshot"] = json!(true);
+            if o.stepped_spread {
+                sample["spread_ticks"] = json!(
+                    bots.iter()
+                        .map(|b| b.spread_tick.load(Ordering::Relaxed))
+                        .collect::<Vec<_>>()
+                );
+                sample["errors"] = json!(
+                    bots.iter()
+                        .map(|b| lock(&b.error).clone())
+                        .collect::<Vec<_>>()
+                );
+            }
             sample["positions"] = json!(
                 bots.iter()
                     .map(|b| {
@@ -2259,6 +2512,81 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stepped_spread_control_adds_one_packet_and_stops_at_the_armed_tick() {
+        fn packets(extra: bool) -> Vec<Vec<u8>> {
+            let mut flags = vec!["--stepped-spread", "--controlled", "--behaviour", "random"];
+            if extra {
+                flags.extend(["--extra-hotbar", "1"]);
+            }
+            let options = options(flags.into_iter().map(str::to_owned)).unwrap();
+            let bot = Bot::default();
+            lock(&bot.position).acknowledged = Some([0.5, 80.0, 0.5]);
+            lock(&bot.held).insert((0, 0));
+            let control = RunControl::default();
+            let output = std::cell::RefCell::new(Vec::new());
+            let send = |packet| {
+                output.borrow_mut().push(packet);
+                Ok(())
+            };
+            let mut spread = SteppedSpread {
+                options: &options,
+                control: &control,
+                index: 0,
+                script: None,
+            };
+            spread.fence(&bot, send).unwrap();
+            assert!(output.borrow().is_empty());
+            control.spread_until.store(1, Ordering::Release);
+            spread.fence(&bot, send).unwrap();
+            spread.fence(&bot, send).unwrap();
+            assert_eq!(bot.moves.load(Ordering::Relaxed), 1);
+            assert_eq!(bot.spread_tick.load(Ordering::Relaxed), 1);
+            assert_eq!(bot.hotbar.load(Ordering::Relaxed), u64::from(extra));
+            output.into_inner()
+        }
+        let expected = packets(false);
+        assert_eq!(packets(false), expected);
+        let mut control = packets(true);
+        assert_eq!(
+            control.remove(1),
+            play::Serverbound::SetCarriedItem(play::SetCarriedItem { slot: 0 }).encode()
+        );
+        assert_eq!(control, expected);
+    }
+
+    #[test]
+    fn stepped_spread_fails_at_the_scheduled_missing_chunk() {
+        let options = options(
+            ["--stepped-spread", "--controlled", "--behaviour", "random"]
+                .map(str::to_owned)
+                .into_iter(),
+        )
+        .unwrap();
+        let bot = Bot::default();
+        lock(&bot.position).acknowledged = Some([0.5, 80.0, 0.5]);
+        let control = RunControl::default();
+        control.spread_until.store(2, Ordering::Release);
+        let mut spread = SteppedSpread {
+            options: &options,
+            control: &control,
+            index: 0,
+            script: None,
+        };
+        spread
+            .fence(&bot, |_| panic!("missing chunk must prevent sends"))
+            .unwrap();
+        lock(&bot.held).insert((0, 0));
+        spread
+            .fence(&bot, |_| {
+                panic!("late chunk must not resume a failed script")
+            })
+            .unwrap();
+        assert_eq!(bot.spread_tick.load(Ordering::Relaxed), 0);
+        assert_eq!(bot.waited.load(Ordering::Relaxed), 1);
+        assert!(lock(&bot.error).as_ref().unwrap().contains("spread tick 1"));
+    }
+
     use play::{
         AddEntity, Clientbound, MoveEntity, MoveEntityPos, RemoveEntities, SetEntityData, VecDelta,
     };
@@ -2332,7 +2660,8 @@ mod tests {
             .reader
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
-        let handle = thread::spawn(move || configure(Connection::local(client), 10, bot_brand));
+        let handle =
+            thread::spawn(move || configure(Connection::local(client), 10, bot_brand, || Ok(())));
         server.send(&brand_payload(server_brand)).unwrap();
         server
             .send(&config_payload(
@@ -2461,7 +2790,7 @@ mod tests {
                 false,
                 false,
                 ack_rate,
-                (None, None, None),
+                (None, None, None, None),
             )
         });
         for (nonce, size) in [0, 1, 5].into_iter().enumerate() {

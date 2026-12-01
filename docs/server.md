@@ -950,7 +950,7 @@ reproducible by anyone, and show the same gameplay on both sides.
 
 ### Saved-world spread
 
-`tools/bench.py --scenario spread` runs the dedicated Sunrise spread preset. It uses 50 random bots and
+`tools/bench.py --scenario spread --spread-mode free-running` runs the dedicated Sunrise load test. It uses 50 random bots and
 distinct seeded columns in a square extending 5,000 blocks either side of the origin. The bots hold still
 during setup. The runner checks that every bot joined, verifies the server loaded each assigned column,
 and waits for the bots to receive their chunks and acknowledge both absolute teleports. The 60-second
@@ -985,7 +985,7 @@ hashes, source commit labels when supplied, and the start and end game ticks. Or
 remains available for ad hoc runs. `--save-world DIR` exports a successful single run after the server
 stops and requires a fresh destination. Use `--scratch-dir` to place the temporary copies on a suitable disk.
 
-The spread preset subscribes one local bot to the dedicated server's tick debug packets. It brackets the
+The free-running preset subscribes one local bot to the dedicated server's tick debug packets. It brackets the
 window with ordered game-time replies on that same connection and rejects runs with missing samples or a
 tick-count mismatch. The raw nanoseconds measure the tick method, including level and player ticking and
 idle-player handling. The whole-window figures use the median and nearest-rank p95 and p99. The separate
@@ -1001,27 +1001,55 @@ activity counts and the server's loaded player, entity and item counts around th
 sends and loaded populations measure observable work. The server does not expose which moves, attacks or
 placements committed inside this window.
 
-For the paired gate, declare a maximum A/A delta in milliseconds for each whole-window metric before
-the cohort. This command runs the A/A qualification pairs first and then the A/B pairs, reversing the arm
-order after each pair. For a control with both stages on the parent, set `B_ENGINE` and `B_COMMIT` to the
-same binary and commit as A.
+### Stepped spread comparison
+
+Paired runs use the state-digest release build and its scene tick gate. Build both engines with the
+same toolchain, options and release command. Use the same supervisor, prepared resources, bot driver
+and saved world.
+
+```sh
+cargo build --locked --release -p sunrise-game --features sunrise-client/state-digest
+```
+
+The runner opens a fresh copy of the saved world and reserves a spawn area for staging fresh bot
+profiles. It warms terrain, places the bots on the seeded spread columns at cruising height and
+sets a fixed hunt target near each home. It uses the scene's test seed switch and `digest-sync`.
+The bot index, seed, home and logical tick determine movement, activity, hotbar slots, placement
+attempts and attacks. The bots acknowledge chunks at a fixed rate. Missing chunks or a scheduled
+hunt target fail the run at that tick. A closing fence drains the measured input and output before
+the runner reads work and loaded populations.
+
+Use `--spread-mode stepped` to run one arm. `--warmup-ticks` and `--measure-ticks` control the fixed
+windows. A measured window must be a multiple of the server's rolling clock size. For a negative
+control, add `--control-extra-hotbar TICK` to one single run, with the tick inside its measurement
+window. It adds one hotbar packet from the first bot.
+
+The gate resets the tick deadline, handles console commands between blocks, flushes network output
+and waits for every bot's pong. It skips the normal wait path and raw tick debug publication.
+The runner samples `tick query` after each full measured clock window. The measured duration is
+the active server tick, including world and player work before the rolling clock is recorded.
+It excludes the forced flush, pong wait and held console queries. Digest, transcript and profiling
+are off. The reported P50, P95 and P99 are means of the per-window rolling percentiles. These figures
+describe stepped execution with the test build.
+
+Declare the maximum A/A delta for each rolling metric before the cohort. This command runs the A/A
+qualification pairs first, then the A/B pairs, reversing the execution order after each pair.
 
 ```sh
 python3 tools/bench.py --scenario spread --exe "$SUPERVISOR" \
   --engine "$A_ENGINE" --compare-engine "$B_ENGINE" \
   --server-commit "$A_COMMIT" --compare-commit "$B_COMMIT" \
   --bots-bin "$BOTS" --resources "$RESOURCES" --pre-generated "$WORLD" --out "$COHORT" \
-  --build-command 'cargo build --locked --release -p sunrise-game' --pairs 5 \
-  --noise "median=$MEDIAN_BOUND_MS" --noise "p95=$P95_BOUND_MS" --noise "p99=$P99_BOUND_MS"
+  --build-command 'cargo build --locked --release -p sunrise-game --features sunrise-client/state-digest' \
+  --pairs 5 --noise "median=$MEDIAN_BOUND_MS" --noise "p95=$P95_BOUND_MS" --noise "p99=$P99_BOUND_MS"
 ```
 
-The report includes every arm and its order. A pair must match on observed work and loaded populations.
-The game tick count and tick durations are performance outcomes. The verdict is inconclusive when a run
-fails, the workload differs, any absolute A/A delta exceeds its bound, or the two A/B order medians differ
-by more than the bound. For each metric, the tool gives the two orders equal weight, then classifies the
-B-minus-A estimate as faster below the negative bound, slower above the bound, and equal within it.
-Conflicting metric directions yield an inconclusive verdict. The supplied build command is recorded as
-provenance for the existing binaries.
+The report includes every arm and its order. Observed work and both loaded populations must match
+exactly. The verdict is inconclusive on a failed run, a named work mismatch, any A/A delta beyond its
+bound or an A/B order effect beyond its bound. The tool gives the two orders equal weight, then
+classifies B-minus-A as faster below the negative bound, slower above the bound and equal within it.
+Conflicting metric directions yield an inconclusive verdict. The supplied build command is recorded
+as provenance for both binaries.
 
 ## 10. Working version for 2026-10-23
 

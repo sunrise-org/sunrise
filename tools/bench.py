@@ -8,7 +8,8 @@
 Use --scenario spread with --pre-generated to replay the saved-world spread preset.
 Each run starts a loopback server in fresh scratch, waits for the bots, warms up,
 and reports game ticks, rolling tick queries, process use and observed bot work.
-The Sunrise spread preset also measures each tick method via the debug protocol.
+Free-running spread measures tick methods via the debug protocol. Stepped spread
+uses the state-digest release build and samples its rolling tick clock.
 Use --profile SECONDS to request a separate performance capture.
 """
 
@@ -97,6 +98,7 @@ enabled = false
 DONE = re.compile(r'Done|listening|Server started', re.IGNORECASE)
 TICK_AVERAGE = re.compile(r'Average time per tick: ([0-9.]+) ?ms')
 TICK_PERCENTILES = re.compile(r'P50: ([0-9.]+) ?ms P95: ([0-9.]+) ?ms P99: ([0-9.]+) ?ms')
+TICK_SAMPLE_COUNT = re.compile(r'Sample: (\d+)')
 GAMETIME = re.compile(r'The game time is (-?\d+) tick\(s\)')
 COUNTED = re.compile(r'Test passed[.,] count: (\d+)|Test failed', re.IGNORECASE)
 PASSED = re.compile(r'Test (passed|failed)\b', re.IGNORECASE)
@@ -116,6 +118,11 @@ WORK_FIELDS = ('joined', 'chunks', 'unique', 'forgotten', 'resent', 'pulled_back
                'attacks', 'moves', 'hotbar', 'placements')
 ACTIVITIES = ('wander', 'travel', 'stand', 'hotbar', 'hunt', 'build')
 METRICS = ('median', 'p95', 'p99')
+ROLLING_TICKS = 100
+SCENE_READY = re.compile(r'Scene tick gate ready')
+STEPPED_BUILD = 'sunrise-client/state-digest'
+STEPPED_NAME = 'SpreadBot'
+STEPPED_ENGINE_ENV = {'SUNRISE_TEST_SCENE_TICKS': '1', 'SUNRISE_TEST_SEEDS': '1'}
 
 
 def free_port():
@@ -135,6 +142,16 @@ def parse_tick_query(lines):
     if average is None or percentiles is None:
         return None
     return {'average': average, 'p50': percentiles[0], 'p95': percentiles[1], 'p99': percentiles[2]}
+
+
+def parse_scene_tick_query(lines):
+    result = parse_tick_query(lines)
+    sample = next((match for line in lines if (match := TICK_SAMPLE_COUNT.search(line))), None)
+    if result is None or sample is None:
+        return None
+    if int(sample[1]) != ROLLING_TICKS:
+        raise RuntimeError(f'stepped spread needs a {ROLLING_TICKS}-tick clock, server returned {sample[1]}')
+    return result
 
 
 def parse_gametime(lines):
@@ -387,6 +404,9 @@ class Server:
         while time.time() < deadline:
             if (value := parse(self.since(start))) is not None:
                 return value
+            if process_tree.ended(self.process):
+                self.reader.join()
+                raise RuntimeError(f'server exited while running {command!r}: {self.since(start)[-20:]}')
             time.sleep(0.05)
         raise RuntimeError(f'`{command}` got no parseable answer within {timeout} s; its output: {self.since(start)}')
 
@@ -413,10 +433,13 @@ class Server:
 
 
 def bots_command(args, port):
+    stepped = getattr(args, 'spread_mode', None) == 'stepped'
+    control = getattr(args, 'control_extra_hotbar', None)
     return [str(Path(args.bots_bin).resolve()), '--server', f'127.0.0.1:{port}', '--bots', str(args.bots),
             '--behaviour', args.behaviour, '--join-every', str(args.join_every), '--controlled',
             '--seed', str(args.seed), '--view-distance', str(args.view_distance), '--report', '-',
-            *(['--rehome'] if args.spread else []), *args.bots_arg]
+            *(['--stepped-spread', '--name', STEPPED_NAME] if stepped else ['--rehome'] if args.spread else []),
+            *(['--extra-hotbar', str(control)] if control else []), *args.bots_arg]
 
 
 def spread_spots(bots, side, seed):
@@ -492,15 +515,18 @@ def wait_ready(bots, wanted, positions=None, timeout=120):
     raise RuntimeError(f'{wanted} bots did not join and acknowledge their loaded destinations within {timeout} s')
 
 
-def spread(server, bots, args):
+def spread(server, bots, args, *, settle=None):
     spots = spread_spots(args.bots, args.spread, args.seed)
-    names = [f'Bot{i}' for i in range(args.bots)]
+    prefix = STEPPED_NAME if settle else 'Bot'
+    names = [f'{prefix}{i}' for i in range(args.bots)]
     columns = [(x + 0.5, SPREAD_HEIGHT, z + 0.5) for x, z in spots]
     for name, pos in zip(names, columns):
         server.ask(f'tp {name} {pos[0]} {pos[1]} {pos[2]}', teleported(name, pos), timeout=30)
+    if settle:
+        settle()
     wait_ready(bots, args.bots, columns, args.start_timeout)
     grounded = []
-    tag = f'sunrise_bench_{uuid.uuid4().hex}'
+    tag = 'sunrise_bench_height' if settle else f'sunrise_bench_{uuid.uuid4().hex}'
     marker = f'@e[type=minecraft:marker,tag={tag},limit=1]'
     for name, pos in zip(names, columns):
         x, y, z = pos
@@ -514,8 +540,11 @@ def spread(server, bots, args):
                    timeout=30)
         if ground[0] != x or ground[2] != z or not -64 <= ground[1] < y:
             raise RuntimeError(f'{name} destination height probe returned {ground} for column {(x, z)}')
-        server.ask(f'tp {name} {x} {ground[1]} {z}', teleported(name, ground), timeout=30)
-        grounded.append(ground)
+        home = (x, ground[1] + 48, z) if settle else ground
+        server.ask(f'tp {name} {x} {home[1]} {z}', teleported(name, home), timeout=30)
+        grounded.append(home)
+    if settle:
+        settle()
     wait_ready(bots, args.bots, grounded, args.start_timeout)
     return grounded
 
@@ -531,7 +560,7 @@ def split_bot_output(lines):
             if 't' in event:
                 samples.append(event)
                 continue
-            if {'spawn', 'tick_method_ns', 'game_tick'} & event.keys():
+            if {'spawn', 'tick_method_ns', 'game_tick', 'advance'} & event.keys():
                 continue
         rest.append(line)
     summary = ''.join(rest)
@@ -743,6 +772,125 @@ def measured_work(first, last, samples, wanted):
     return work
 
 
+class SpreadScene:
+    def __init__(self, server, bots, args):
+        self.server = server
+        self.bots = bots
+        self.args = args
+        self.marker = 0
+        self.tick = 0
+
+    def run(self, *commands, timeout=120):
+        self.marker += 1
+        mark = f'SPREADBENCH{self.marker}END'
+        return self.server.ask(
+            '\n'.join((*commands, f'say {mark}')),
+            lambda lines: lines if any(mark in line for line in lines) else None,
+            timeout=timeout,
+        )
+
+    def sync(self, entity_id=100000):
+        lines = self.run(f'digest-sync 424242 {entity_id} {self.args.seed}')
+        if not any('digest-sync done' in line for line in lines):
+            raise RuntimeError(f'could not pin stepped spread seeds: {lines[-10:]}')
+
+    def setup(self):
+        self.run('tick freeze', 'forceload add ~-80 ~-80 ~80 ~80', 'scene-warm minecraft:overworld', timeout=180)
+        self.sync()
+        for i in range(self.args.bots):
+            name = f'{STEPPED_NAME}{i}'
+            self.bots.send('join')
+            self.run(f'scene-config {name}', 'scene-ticks 2', 'scene-warm minecraft:overworld',
+                     'scene-ticks 6', timeout=180)
+            self.bots.send('admit')
+            lines = self.run(f'scene-join {name}', 'scene-ticks 1')
+            if not any(f'{name} joined the game' in line for line in lines):
+                raise RuntimeError(f'{name} did not join at its staged tick: {lines[-10:]}')
+
+        def settle():
+            self.run('scene-ticks 1', 'scene-warm minecraft:overworld', timeout=180)
+            self.run('scene-ticks 40', timeout=180)
+
+        positions = spread(self.server, self.bots, self.args, settle=settle)
+        for index, (x, y, z) in enumerate(positions):
+            self.server.ask(
+                f'summon minecraft:pig {x + 2} {y} {z} '
+                f'{{UUID:[I;{0x53554E52},{0x49534500},0,{index}],NoAI:1b,NoGravity:1b,'
+                'PersistenceRequired:1b,Health:1000f,attributes:[{id:"minecraft:max_health",base:1000.0},'
+                '{id:"minecraft:knockback_resistance",base:1.0}],'
+                'active_effects:[{id:"minecraft:resistance",amplifier:4,duration:-1,show_particles:0b}]}',
+                lambda lines: next((True for line in lines if 'Summoned new' in line), None),
+                timeout=30,
+            )
+        self.run('scene-ticks 2')
+        self.sync(200000)
+        self.run('tick unfreeze')
+        return positions
+
+    def advance(self, ticks):
+        if not ticks:
+            return
+        self.tick += ticks
+        cursor = len(self.bots.events)
+        self.bots.send(f'advance {self.tick}')
+        _, ack = self.bots.wait('advance', cursor, 30)
+        if ack['advance'] != self.tick:
+            raise RuntimeError(f'bot driver armed the wrong tick: {ack}')
+        self.run(f'scene-ticks {ticks}', timeout=max(self.args.start_timeout, ticks * 2))
+        self.snapshot()
+
+    def snapshot(self):
+        sample = self.bots.snapshot()
+        errors = [f'{STEPPED_NAME}{i}: {message}' for i, message in enumerate(sample['errors']) if message]
+        if errors:
+            raise RuntimeError('; '.join(errors))
+        require_online(sample, self.args.bots)
+        if sample['spread_ticks'] != [self.tick] * self.args.bots:
+            raise RuntimeError(f'expected each bot at spread tick {self.tick}: {sample["spread_ticks"]}')
+        return sample
+
+
+def run_stepped(server, bots, args, result, start_seconds):
+    scene = SpreadScene(server, bots, args)
+    result['spread_positions'] = scene.setup()
+    scene.advance(args.warmup_ticks)
+    first = scene.snapshot()
+    result['loaded_start'] = loaded_counts(server)
+    start = server.ask('time query gametime', parse_gametime, timeout=30)
+    blocks = []
+    for _ in range(0, args.measure_ticks, ROLLING_TICKS):
+        scene.advance(ROLLING_TICKS)
+        query = server.ask('tick query', parse_scene_tick_query, timeout=30)
+        blocks.append({'spread_tick': scene.tick, **query})
+    end = server.ask('time query gametime', parse_gametime, timeout=30)
+    if end - start != args.measure_ticks:
+        raise RuntimeError(f'expected {args.measure_ticks} game ticks, advanced {end - start}')
+    last = scene.snapshot()
+    result['loaded'] = loaded_counts(server)
+    for loaded in (result['loaded_start'], result['loaded']):
+        if loaded['players'] != args.bots:
+            raise RuntimeError(f'server counted {loaded["players"]} players, expected {args.bots}')
+    _, summary = bots.finish()
+    result.update({
+        'start_seconds': start_seconds,
+        'bots_joined': summary['joined'],
+        'bots_failed': [bot for bot in summary['per_bot'] if bot.get('error')],
+        'chunks_total': summary['chunks'],
+        'window': {'start_tick': start, 'end_tick': end, 'ticks': args.measure_ticks,
+                   'warmup_ticks': args.warmup_ticks},
+        'bot_boundaries': {'start': first, 'end': last},
+        'work': measured_work(first, last, [], args.bots),
+        'rolling_mspt': {
+            'source': 'active tick clock, before scene flush and pong wait',
+            'ticks_per_query': ROLLING_TICKS,
+            'queries': blocks,
+            'average_ms': statistics.fmean(row['average'] for row in blocks),
+            'mspt': {key: statistics.fmean(row[sample] for row in blocks)
+                     for key, sample in (('median', 'p50'), ('p95', 'p95'), ('p99', 'p99'))},
+        },
+    })
+
+
 def export_world(world, destination):
     destination.mkdir(parents=False)
     try:
@@ -758,6 +906,16 @@ def run_once(kind, args, out, profile_seconds=None):
                        XDG_DATA_HOME=scratch / 'xdg-data', XDG_CONFIG_HOME=scratch / 'xdg-config')
     result = {'server': kind, 'bots': args.bots, 'behaviour': args.behaviour,
               'profile': {'recording': False, 'reason': 'disabled' if kind == 'sunrise' else UNSUPPORTED}}
+    stepped = getattr(args, 'spread_mode', None) == 'stepped'
+    if getattr(args, 'scenario', None):
+        result['spread_mode'] = 'stepped' if stepped else 'free-running'
+        for key in ('SUNRISE_TEST_SCENE_TICKS', 'SUNRISE_STATE_DIGEST', 'SUNRISE_STATE_DIGEST_DETAIL',
+                    'SUNRISE_STATE_TRANSCRIPT', 'SUNRISE_TEST_SEEDS'):
+            env.pop(key, None)
+    if stepped:
+        env.update(STEPPED_ENGINE_ENV)
+        result['engine_feature'] = STEPPED_BUILD
+        result['control_extra_hotbar'] = args.control_extra_hotbar
     server = bots = profile_proc = None
     completed = False
     try:
@@ -780,65 +938,70 @@ def run_once(kind, args, out, profile_seconds=None):
         server = Server(command, scratch, out / f'{kind}-{args.bots}.log', env=env)
         server.wait_for(DONE, args.start_timeout)
         wait_for_port(port, server.process, 60)
+        if stepped:
+            server.wait_for(SCENE_READY, 30)
         start_seconds = round(time.monotonic() - started, 2)
         bots_started = time.monotonic()
         with (out / f'{kind}-{args.bots}.bots.log').open('w', encoding='utf-8') as bot_log:
             bots = BotDriver(args, port, bot_log)
-            wait_ready(bots, args.bots, timeout=args.start_timeout)
-            if args.spread:
-                result['spread_positions'] = spread(server, bots, args)
-            bots.send('start')
-            if args.raw_ticks:
-                server.ask('op Bot0', lambda ls: next((True for line in ls if 'Made Bot0 a server operator' in line
-                                                       or 'Nothing changed' in line), None), timeout=30)
-                bots.send('debug')
-                bots.wait('tick_method_ns', 0, 30)
-            warmup_cursor = len(bots.events)
-            time.sleep(args.warmup)
-            result['loaded_start'] = loaded_counts(server)
-            require_online(bots.snapshot(), args.bots)
-            boundaries = []
-
-            def read_time():
+            if stepped:
+                run_stepped(server, bots, args, result, start_seconds)
+            else:
+                wait_ready(bots, args.bots, timeout=args.start_timeout)
+                if args.spread:
+                    result['spread_positions'] = spread(server, bots, args)
+                bots.send('start')
                 if args.raw_ticks:
-                    cursor, reply = bots.boundary()
-                    tick = reply['game_tick']
-                else:
-                    tick = server.ask('time query gametime', parse_gametime, timeout=30)
-                    cursor = len(bots.events)
-                sample = bots.snapshot()
-                require_online(sample, args.bots)
-                boundaries.append((cursor, sample))
-                return tick
+                    server.ask('op Bot0', lambda ls: next((True for line in ls if 'Made Bot0 a server operator' in line
+                                                           or 'Nothing changed' in line), None), timeout=30)
+                    bots.send('debug')
+                    bots.wait('tick_method_ns', 0, 30)
+                warmup_cursor = len(bots.events)
+                time.sleep(args.warmup)
+                result['loaded_start'] = loaded_counts(server)
+                require_online(bots.snapshot(), args.bots)
+                boundaries = []
 
-            measured = measure_window(
-                server, SERVERS[kind], args.seconds, profile=profile_seconds,
-                start_profile_fn=(lambda: start_profile(args.exe, scratch, profile_seconds))
-                if profile_seconds is not None else None, read_time=read_time,
-            )
-            gametime, window, ticks, rss, cpu, profile_proc, profile_error = measured
-            (start, first), (end, last) = boundaries
-            result['window'] = {'start_tick': gametime[0], 'end_tick': gametime[1], 'seconds': window}
-            result['bot_boundaries'] = {'start': first, 'end': last}
-            result['bot_samples'] = [sample for sample in bots.events[warmup_cursor:end] if 'online' in sample]
-            samples = [sample for sample in bots.events[start + 1:end] if 'online' in sample]
-            result['work'] = measured_work(first, last, samples, args.bots)
-            result['work_per_second'] = {key: count / window for key, count in result['work'].items()
-                                         if key != 'activity_ticks'}
-            if args.raw_ticks:
-                result['raw_ticks'] = tick_window(bots.events, start, end)
-            result['loaded'] = loaded_counts(server)
-            for loaded in (result['loaded_start'], result['loaded']):
-                if loaded['players'] != args.bots:
-                    raise RuntimeError(f'server counted {loaded["players"]} players, expected {args.bots}')
-            run_seconds = time.monotonic() - bots_started
-            _, summary = bots.finish()
-            result.update(summarize(kind, args, ticks, rss, cpu, gametime, window, summary,
-                                    start_seconds, run_seconds))
-            result['rolling_mspt'] = {'mean_queries': result['mspt'], 'worst_query_p99': result['mspt_worst_p99']}
-            if profile_seconds is not None:
-                result['profile'] = finish_profile(profile_proc, profile_error, scratch,
-                                                   out / f'{kind}-{args.bots}.hzperf', profile_seconds)
+                def read_time():
+                    if args.raw_ticks:
+                        cursor, reply = bots.boundary()
+                        tick = reply['game_tick']
+                    else:
+                        tick = server.ask('time query gametime', parse_gametime, timeout=30)
+                        cursor = len(bots.events)
+                    sample = bots.snapshot()
+                    require_online(sample, args.bots)
+                    boundaries.append((cursor, sample))
+                    return tick
+
+                measured = measure_window(
+                    server, SERVERS[kind], args.seconds, profile=profile_seconds,
+                    start_profile_fn=(lambda: start_profile(args.exe, scratch, profile_seconds))
+                    if profile_seconds is not None else None, read_time=read_time,
+                )
+                gametime, window, ticks, rss, cpu, profile_proc, profile_error = measured
+                (start, first), (end, last) = boundaries
+                result['window'] = {'start_tick': gametime[0], 'end_tick': gametime[1], 'seconds': window}
+                result['bot_boundaries'] = {'start': first, 'end': last}
+                result['bot_samples'] = [sample for sample in bots.events[warmup_cursor:end] if 'online' in sample]
+                samples = [sample for sample in bots.events[start + 1:end] if 'online' in sample]
+                result['work'] = measured_work(first, last, samples, args.bots)
+                result['work_per_second'] = {key: count / window for key, count in result['work'].items()
+                                             if key != 'activity_ticks'}
+                if args.raw_ticks:
+                    result['raw_ticks'] = tick_window(bots.events, start, end)
+                result['loaded'] = loaded_counts(server)
+                for loaded in (result['loaded_start'], result['loaded']):
+                    if loaded['players'] != args.bots:
+                        raise RuntimeError(f'server counted {loaded["players"]} players, expected {args.bots}')
+                run_seconds = time.monotonic() - bots_started
+                _, summary = bots.finish()
+                result.update(summarize(kind, args, ticks, rss, cpu, gametime, window, summary,
+                                        start_seconds, run_seconds))
+                result['rolling_mspt'] = {'mean_queries': result['mspt'], 'worst_query_p99': result['mspt_worst_p99']}
+                if profile_seconds is not None:
+                    result['profile'] = finish_profile(profile_proc, profile_error, scratch,
+                                                       out / f'{kind}-{args.bots}.hzperf', profile_seconds)
             completed = not run_failed(result)
     except subprocess.CalledProcessError as e:
         result['error'] = f'{e}: {e.stderr or e.stdout}'
@@ -892,7 +1055,13 @@ def table(runs):
     rows = [
         ('Players', ('bots',)),
         ('Entities loaded', ('loaded', 'entities')),
+        ('Spread mode', ('spread_mode',)),
+        ('Engine feature', ('engine_feature',)),
         ('TPS', ('tps',)),
+        ('Stepped active tick average ms', ('rolling_mspt', 'average_ms')),
+        ('Stepped active tick P50 ms (mean of rolling queries)', ('rolling_mspt', 'mspt', 'median')),
+        ('Stepped active tick P95 ms (mean of rolling queries)', ('rolling_mspt', 'mspt', 'p95')),
+        ('Stepped active tick P99 ms (mean of rolling queries)', ('rolling_mspt', 'mspt', 'p99')),
         ('Tick method median ms', ('raw_ticks', 'mspt', 'median')),
         ('Tick method p95 ms', ('raw_ticks', 'mspt', 'p95')),
         ('Tick method p99 ms', ('raw_ticks', 'mspt', 'p99')),
@@ -948,7 +1117,20 @@ def check(args):
         sys.exit('raw ticks require one Sunrise run')
     if getattr(args, 'scenario', None) and (not args.pre_generated or not args.spread):
         sys.exit('--scenario spread needs --pre-generated and a nonzero --spread')
-    forbidden = {'--server', '--bots', '--name', '--report', '--controlled', '--capture', '--no-read',
+    if getattr(args, 'spread_mode', None) == 'stepped':
+        if (args.scenario != 'spread' or args.server != ['sunrise'] or not args.engine or
+                args.behaviour != 'random' or args.profile is not None or args.save_world):
+            sys.exit('stepped mode needs a Sunrise saved spread, explicit state-digest engine, random bots and capture off')
+        if args.measure_ticks < ROLLING_TICKS or args.measure_ticks % ROLLING_TICKS or args.warmup_ticks < 0:
+            sys.exit('stepped measure ticks must be a positive multiple of 100 and warm-up ticks nonnegative')
+        if args.control_extra_hotbar is not None and not (
+                args.warmup_ticks < args.control_extra_hotbar <= args.warmup_ticks + args.measure_ticks):
+            sys.exit('the extra hotbar packet must be inside the stepped measurement window')
+        if (args.compare_engine or args.compare_exe) and args.control_extra_hotbar is not None:
+            sys.exit('the one-action control is only for a single stepped run')
+    elif getattr(args, 'control_extra_hotbar', None) is not None:
+        sys.exit('--control-extra-hotbar requires stepped spread')
+    forbidden = {'--stepped-spread', '--extra-hotbar', '--scene-ticks', '--scene-tape', '--server', '--bots', '--name', '--report', '--controlled', '--capture', '--no-read',
                  '--no-loaded', '--behaviour', '--seed', '--view-distance', '--join-every', '--seconds'}
     if forbidden.intersection(args.bots_arg):
         sys.exit('--bots-arg overrides a setting owned by the runner')
@@ -966,12 +1148,27 @@ def comparison_settings(args):
         sys.exit('--noise requires METRIC=MS')
     if set(bounds) != set(METRICS) or any(not math.isfinite(n) or n < 0 for n in bounds.values()):
         sys.exit('--noise needs finite nonnegative bounds for median, p95 and p99')
-    if (args.pairs < 2 or args.server != ['sunrise'] or not args.raw_ticks or not args.pre_generated
+    if (args.pairs < 2 or args.server != ['sunrise'] or args.spread_mode != 'stepped' or not args.pre_generated
             or args.profile is not None or args.save_world or not args.build_command):
-        sys.exit('comparison needs at least two pairs, a saved Sunrise spread, a common build command and capture off')
-    if bool(args.engine) != bool(args.compare_engine):
-        sys.exit('supply explicit engines for both arms or use both supervisors’ default engines')
+        sys.exit('comparison needs at least two pairs, a stepped saved Sunrise spread, a common build command and capture off')
+    if not args.compare_engine or STEPPED_BUILD not in args.build_command or '--release' not in args.build_command:
+        sys.exit('supply both engines and the common state-digest release build command')
     return bounds
+
+
+def metric_sample(run):
+    if run.get('spread_mode') == 'stepped':
+        return run.get('rolling_mspt', {}).get('mspt')
+    return run.get('raw_ticks', {}).get('mspt') if run.get('raw_ticks') else None
+
+
+def different_fields(left, right, prefix):
+    if isinstance(left, dict) and isinstance(right, dict):
+        for key in sorted(left.keys() | right.keys()):
+            if left.get(key) != right.get(key):
+                yield from different_fields(left.get(key), right.get(key), f'{prefix}.{key}')
+    elif left != right:
+        yield prefix
 
 
 def compare(pairs, bounds):
@@ -980,12 +1177,16 @@ def compare(pairs, bounds):
     for pair in pairs:
         a, b = pair['runs']['a'], pair['runs']['b']
         label = f'{pair["stage"]} pair {pair["index"]}'
-        if run_failed(a) or run_failed(b) or not a.get('raw_ticks') or not b.get('raw_ticks'):
+        if run_failed(a) or run_failed(b) or not metric_sample(a) or not metric_sample(b):
             problems.append(f'{label} has a failed or incomplete run')
             continue
-        for key in ('world_sha256', 'spread_positions', 'work', 'loaded_start', 'loaded'):
-            if a[key] != b[key]:
-                problems.append(f'{label} differs in {key}')
+        for key in ('world_sha256', 'spread_positions', 'spread_mode', 'engine_feature',
+                    'work', 'loaded_start', 'loaded'):
+            if a.get(key) != b.get(key):
+                fields = ', '.join(different_fields(a.get(key), b.get(key), key))
+                reason = ('not repeatable on this build' if pair['stage'] == 'aa'
+                          else 'unequal work') if key in ('work', 'loaded_start', 'loaded') else 'input mismatch'
+                problems.append(f'{label} differs in {fields} ({reason})')
         for arm, run in (('a', a), ('b' if pair['stage'] == 'ab' else 'a', b)):
             for key in ('server_binary', 'engine_binary', 'bot_binary', 'resources_manifest', 'world_sha256'):
                 identity = (arm if key in ('server_binary', 'engine_binary') else 'common', key)
@@ -1000,8 +1201,8 @@ def compare(pairs, bounds):
             for pair in pairs:
                 a, b = pair['runs']['a'], pair['runs']['b']
                 if pair['stage'] == stage and not (run_failed(a) or run_failed(b)) and (
-                        a.get('raw_ticks') and b.get('raw_ticks')):
-                    x, y = (r['raw_ticks']['mspt'][metric] for r in (a, b))
+                        metric_sample(a) and metric_sample(b) and a.get('spread_mode') == b.get('spread_mode')):
+                    x, y = (metric_sample(r)[metric] for r in (a, b))
                     rows.append({'order': pair['order'], 'a': x, 'b': y, 'delta': y - x})
             stages[stage] = rows
         noise = [abs(r['delta']) for r in stages['aa']]
@@ -1060,6 +1261,12 @@ def main(argv=None):
     parser.add_argument('--jar', help="vanilla's server.jar (your own copy)")
     parser.add_argument('--bots-bin', default=str(ROOT / 'target/release' / f'sunrise-bots{EXE}'))
     parser.add_argument('--scenario', choices=PRESETS)
+    parser.add_argument('--spread-mode', choices=('stepped', 'free-running'),
+                        help='paired spread uses stepped; single spread defaults to free-running')
+    parser.add_argument('--warmup-ticks', type=int, default=300, help='stepped spread warm-up ticks')
+    parser.add_argument('--measure-ticks', type=int, default=300, help='stepped spread measured ticks, in blocks of 100')
+    parser.add_argument('--control-extra-hotbar', metavar='TICK', type=int,
+                        help='send one additional hotbar packet from SpreadBot0 at this stepped script tick')
     parser.add_argument('--bots', type=int)
     parser.add_argument('--behaviour')
     parser.add_argument('--join-every', type=float, default=0.5)
@@ -1095,9 +1302,10 @@ def main(argv=None):
             setattr(args, key, preset.get(key, value))
     if 'leash' in preset and '--leash' not in args.bots_arg:
         args.bots_arg += ['--leash', str(preset['leash'])]
-    args.raw_ticks = bool(args.scenario)
-    profile_seconds, _ = check(args)
     paired = args.compare_exe is not None or args.compare_engine is not None
+    args.spread_mode = args.spread_mode or ('stepped' if paired else 'free-running')
+    args.raw_ticks = bool(args.scenario) and args.spread_mode == 'free-running'
+    profile_seconds, _ = check(args)
     args.out.mkdir(parents=True, exist_ok=not paired)
     settings = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     settings['profile'] = profile_seconds
