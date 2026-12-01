@@ -5,6 +5,7 @@ from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
 from dataclasses import asdict
 import errno
+import hashlib
 import itertools
 import json
 import multiprocessing
@@ -22,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tools.region_writer_fault_cases import (
-    PEER, SCHEMA, SECTOR, SENTINEL, SLOT, THRESHOLD, Operation, cases, declared_skips, event_kind, expand, fault_at,
-    validate_baseline,
+    ORACLE_FIELDS, PEER, SCHEMA, SECTOR, SENTINEL, SLOT, THRESHOLD, Operation, cases, declared_skips, event_kind, expand, fault_at,
+    preserve_cuts, validate_baseline,
 )
 from tools.region_writer_fault_evidence import (
     byte_diff, clone, digest, evidence, frame, nbt, payloads, publish_provenance, seed, timestamps,
@@ -504,7 +505,7 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def matrix_shard(run, commands, selection, repeat, max_rows, inputs, names, index, completed, session):
+def matrix_shard(run, commands, selection, repeat, max_rows, inputs, names, index, completed, session, parent):
     blobs = run / "decoded"
     rows, expanded = [], []
     workers_path = run / f"workers-{session}-{index}"
@@ -529,15 +530,17 @@ def matrix_shard(run, commands, selection, repeat, max_rows, inputs, names, inde
                                   java["stamps"])
                 baseline = {"java": java["trace"], "rust": rust["trace"]}
                 write_json(baseline_path, baseline)
-            validate_baseline(case, baseline)
+            validate_baseline(case, baseline, candidate=parent is not None)
             variants = list(expand(case, baseline))
+            if parent is not None:
+                variants = list(preserve_cuts(case, parent[case.name]["variants"], variants, baseline))
             expanded.append(dict(
                 case=asdict(case), seed=evidence(original, {}, case.slots), variants=variants,
                 skips=declared_skips(case, baseline),
             ))
             for row in variants[:max_rows]:
                 previous = completed.get(case.name, {}).get(row["id"])
-                if previous and row["faults"] == previous["faults"]:
+                if previous and all(previous.get(key) == value for key, value in row.items()):
                     rows.append(previous)
                     continue
                 row_root = root / row["id"].replace(":", "-")
@@ -550,6 +553,11 @@ def matrix_shard(run, commands, selection, repeat, max_rows, inputs, names, inde
                     sample.mkdir()
                     java = run_writer(workers, "java", case, row, sample / "java", original, inputs, {})
                     rust = run_writer(workers, "rust", case, row, sample / "rust", original, inputs, java["stamps"])
+                    if "removed_fault" in row:
+                        trace = rust["trace"][row["step"]]
+                        if (any(event["call"] == "seek" and event["offset"] == 0 for event in trace)
+                                or rust["results"][row["step"]] != "ok"):
+                            raise AssertionError(f"{case.name} did not complete without the removed header seek")
                     writers = {"java": java, "rust": rust}
                     checkpoints = observed_row(workers, case, row, writers, sample, blobs, names)
                     checks = verify_witnesses(case.name, row, sample, writers, original)
@@ -575,7 +583,7 @@ def matrix_shard(run, commands, selection, repeat, max_rows, inputs, names, inde
     return rows, expanded
 
 
-def matrix(run, commands, selection, repeat, *, max_rows=None, jobs=1):
+def matrix(run, commands, selection, repeat, *, max_rows=None, jobs=1, parent=None):
     inputs, inputs_manifest = payloads(run / "payloads")
     (run / "decoded").mkdir(exist_ok=True)
     completed = {}
@@ -592,7 +600,7 @@ def matrix(run, commands, selection, repeat, *, max_rows=None, jobs=1):
     jobs = min(jobs, len(selection))
     shards = [selection[index::jobs] for index in range(jobs)]
     args = [(run, commands, shard, repeat, max_rows, inputs, names, index,
-             {case.name: completed.get(case.name, {}) for case in shard}, session)
+             {case.name: completed.get(case.name, {}) for case in shard}, session, parent)
             for index, shard in enumerate(shards)]
     if jobs == 1:
         results = [matrix_shard(*args[0])]
@@ -629,6 +637,8 @@ def main():
     group.add_argument("--matrix", action="store_true")
     group.add_argument("--case", choices=[case.name for case in cases()])
     parser.add_argument("--resume", type=Path, help="reuse completed rows in a stopped run directory")
+    parser.add_argument("--parent-run", type=Path, help="preserve the saved parent manifest's fault conditions")
+    parser.add_argument("--output-directory", type=Path, default=ROOT / ".local/region-writer-faults")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=2)
     parser.add_argument("--max-rows", type=int, help=argparse.SUPPRESS)
@@ -639,31 +649,53 @@ def main():
         parser.error("jobs must be at least one")
     if settings.repeat < 2:
         parser.error("repeat must be at least two")
-    directory = ROOT / ".local/region-writer-faults"
+    directory = settings.output_directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
+    probe = settings.rust_probe.resolve()
+    with probe.open("rb") as stream:
+        probe_sha = hashlib.file_digest(stream, "sha256").hexdigest()
     if settings.resume:
         run = settings.resume.resolve()
         if run.parent != directory or not run.is_dir() or not (run / "identities.json").is_file():
             parser.error("resume requires an existing local region writer fault run")
+        recorded_sha = json.loads((run / "identities.json").read_text()).get("world_probe_sha256")
+        if (recorded_sha or settings.parent_run) and recorded_sha != probe_sha:
+            parser.error("resume requires the same pinned Rust probe")
         if (run / "controls").exists():
             (run / "controls").rename(run / f"controls-{time.time_ns()}")
     else:
         run = Path(tempfile.mkdtemp(prefix="run-", dir=directory))
     print(run, flush=True)
     start = time.monotonic()
-    probes, identities = commands(run, settings.rust_probe.resolve())
+    probes, identities = commands(run, probe)
     identities.update(
+        world_probe_sha256=probe_sha,
         filesystem=subprocess.check_output(["stat", "-f", "-c", "%T", str(run)], text=True).strip(),
         platform=platform.platform(),
         head=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         python=sys.version,
     )
+    if settings.parent_run:
+        parent_identity = json.loads((settings.parent_run / "identities.json").read_text())
+        for field in ORACLE_FIELDS:
+            if identities[field] != parent_identity[field]:
+                parser.error(f"parent and candidate {field} differ")
     write_json(run / "identities.json", identities)
     qualify(run, probes)
     print("Both writers passed the syscall controls.", flush=True)
     if not settings.controls:
         selection = [case for case in cases() if settings.matrix or case.name == settings.case]
-        matrix(run, probes, selection, settings.repeat, max_rows=settings.max_rows, jobs=settings.jobs)
+        parent = None
+        if settings.parent_run:
+            manifest = json.loads((settings.parent_run / "manifest.json").read_text())
+            if manifest["schema"] != SCHEMA:
+                parser.error("parent manifest schema differs")
+            parent = {entry["case"]["name"]: entry for entry in manifest["cases"]}
+            for case in selection:
+                if json.loads(json.dumps(asdict(case))) != parent[case.name]["case"]:
+                    parser.error(f"parent input definition differs for {case.name}")
+        matrix(run, probes, selection, settings.repeat, max_rows=settings.max_rows,
+               jobs=settings.jobs, parent=parent)
     print(f"Elapsed {time.monotonic() - start:.1f} seconds.", flush=True)
 
 

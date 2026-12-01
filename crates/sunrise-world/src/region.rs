@@ -2,6 +2,8 @@
 //! as vanilla's `RegionFile` makes them (a file opened with `open_writable`).
 //! Exports never overwrite a file: use a separate directory for offline
 //! edits and copied .mcc data.
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
 use std::{
     cell::RefCell,
     fs::{self, File, OpenOptions},
@@ -203,11 +205,12 @@ fn read_record(
     if len == 0 {
         return Ok(None); // "Chunk is allocated, but stream is missing"
     }
-    if len as u64 + 4 > (u64::from(offset & 255) * SECTOR as u64) {
+    let external = header[4] & 128 != 0;
+    if !external && len as u64 + 4 > (u64::from(offset & 255) * SECTOR as u64) {
         return Ok(None); // "Chunk stream is truncated"
     }
     let compression = Compression::try_from(header[4] & 127)?;
-    let compressed = if header[4] & 128 != 0 {
+    let compressed = if external {
         // `createExternalChunkInputStream`: the stub's length says nothing
         // about the stream in the `.mcc`, so a stub that also claims inline
         // data only warns; and a stub whose file is gone is a chunk that is
@@ -351,34 +354,45 @@ impl RegionFile {
         }
         let directory = self.path.parent().unwrap_or(Path::new(".")).to_owned();
         let external_file = external_path(&directory, chunk);
-        let mut data = Vec::with_capacity(sectors * SECTOR);
-        if external {
-            let temporary = directory.join(format!(".c.{}.{}.mcc.tmp", chunk.x, chunk.z));
-            let written = File::create(&temporary)
-                .and_then(|mut f| {
-                    f.write_all(&record.compressed)?;
-                    // The region's sync only covers the stub, not this external payload.
-                    f.sync_all()
-                })
-                .and_then(|_| fs::rename(&temporary, &external_file));
-            if let Err(e) = written {
-                let _ = fs::remove_file(&temporary);
-                self.free(start, sectors);
-                return Err(e);
+        let temporary =
+            external.then(|| directory.join(format!(".c.{}.{}.mcc.tmp", chunk.x, chunk.z)));
+        let written = (|| {
+            let mut data = Vec::with_capacity(sectors * SECTOR);
+            if let Some(temporary) = &temporary {
+                {
+                    let mut file = File::create(temporary)?;
+                    file.write_all(&record.compressed)?;
+                    // The region's sync only covers the stub, so force the payload before publication.
+                    file.sync_all()?;
+                }
+                data.extend_from_slice(&1u32.to_be_bytes());
+                data.push(record.compression as u8 | 128);
+            } else {
+                data.extend_from_slice(&(record.compressed.len() as u32 + 1).to_be_bytes());
+                data.push(record.compression as u8);
+                data.extend_from_slice(&record.compressed);
             }
-            data.extend_from_slice(&1u32.to_be_bytes());
-            data.push(record.compression as u8 | 128);
-        } else {
-            data.extend_from_slice(&(record.compressed.len() as u32 + 1).to_be_bytes());
-            data.push(record.compression as u8);
-            data.extend_from_slice(&record.compressed);
-        }
-        data.resize(sectors * SECTOR, 0);
-        let written = self
-            .file
-            .seek(SeekFrom::Start((start * SECTOR) as u64))
-            .and_then(|_| self.file.write_all(&data));
+            data.resize(sectors * SECTOR, 0);
+            let offset = (start * SECTOR) as u64;
+            self.file.seek(SeekFrom::Start(offset))?;
+            let written = self.file.write_all(&data);
+            #[cfg(unix)]
+            let written = match written {
+                Err(e) if external && e.kind() == io::ErrorKind::FileTooLarge => {
+                    self.file.write_all_at(&data[..5], offset)
+                }
+                result => result,
+            };
+            written?;
+            if let Some(temporary) = &temporary {
+                fs::rename(temporary, &external_file)?;
+            }
+            Ok(())
+        })();
         if let Err(e) = written {
+            if let Some(temporary) = &temporary {
+                let _ = fs::remove_file(temporary);
+            }
             self.free(start, sectors);
             return Err(e);
         }
@@ -394,7 +408,7 @@ impl RegionFile {
         }
         self.offsets[i] = (start as u32) << 8 | sectors as u32;
         self.timestamps[i] = record.timestamp;
-        self.write_header()?;
+        self.write_header(true)?;
         if !external {
             remove_if_exists(&external_file)?;
         }
@@ -414,7 +428,7 @@ impl RegionFile {
         }
         self.offsets[i] = 0;
         self.timestamps[i] = timestamp;
-        self.write_header()?;
+        self.write_header(false)?;
         let directory = self.path.parent().unwrap_or(Path::new("."));
         remove_if_exists(&external_path(directory, chunk))?;
         self.free((old >> 8) as usize, (old & 255) as usize);
@@ -460,13 +474,19 @@ impl RegionFile {
 
     /// `RegionFile.writeHeader`: both header sectors from memory, so the
     /// entries dropped as invalid when the file was opened are zero on disk too.
-    fn write_header(&mut self) -> io::Result<()> {
+    fn write_header(&mut self, positioned: bool) -> io::Result<()> {
         let mut header = [0; HEADER];
         for i in 0..1024 {
             header[i * 4..i * 4 + 4].copy_from_slice(&self.offsets[i].to_be_bytes());
             header[SECTOR + i * 4..SECTOR + i * 4 + 4]
                 .copy_from_slice(&self.timestamps[i].to_be_bytes());
         }
+        #[cfg(unix)]
+        if positioned {
+            return self.file.write_all_at(&header, 0);
+        }
+        #[cfg(not(unix))]
+        let _ = positioned;
         self.file.seek(SeekFrom::Start(0))?;
         self.file.write_all(&header)
     }

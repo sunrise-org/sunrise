@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import errno
 
 SCHEMA = 1
+ORACLE_FIELDS = ("minecraft", "server_sha256", "java", "filesystem")
 SECTOR = 4096
 HEADER = 2 * SECTOR
 THRESHOLD = 255 * SECTOR - 5
@@ -236,7 +237,40 @@ def expand(case, baseline):
                        faults={side: fault_at(event, *variants(effect)) for side, event in targets.items()})
 
 
-def validate_baseline(case, baseline):
+def preserve_cuts(case, parent, variants, baseline):
+    current = {row["id"]: row for row in variants}
+    for old in parent:
+        name, step = old["id"], old["step"]
+        row = current.pop(name, None)
+        writing = step is not None and step[2:].isdigit() and case.operations[int(step[2:]) - 1].action == "write"
+        if row is None:
+            grouped = classify(step, baseline["rust"].get(step, ()))
+            if (not writing or name != f"{step}-header-seek-1-error" or set(old["faults"]) != {"rust"}
+                    or old["faults"]["rust"]["selector"]["call"] != "seek" or "header-seek" in grouped
+                    or [event["call"] for event in grouped.get("header", ())] != ["pwrite"]):
+                raise AssertionError(f"{case.name} unexpectedly lost cut {name}")
+            yield {**old, "faults": {}, "removed_fault": old["faults"]["rust"]}
+            continue
+        if (step != row["step"] or old.get("suffix") != row.get("suffix")
+                or row["faults"].keys() != old["faults"].keys()):
+            raise AssertionError(f"{case.name} changed cut {name}")
+        for side, fault in row["faults"].items():
+            previous = old["faults"][side]
+            call = previous.get("selector", {}).get("call")
+            expected = {key: value for key, value in previous.items() if key != "ordinal"}
+            if side == "rust" and writing and call == "write" and (
+                expected["selector"].get("offset") == 0
+                and expected["selector"].get("file", "").endswith(".mca")
+            ):
+                expected["selector"] = {**expected["selector"], "call": "pwrite"}
+            if {key: value for key, value in fault.items() if key != "ordinal"} != expected:
+                raise AssertionError(f"{case.name} changed {side} fault effect or selector for {name}")
+        yield row
+    if current:
+        raise AssertionError(f"{case.name} has new cuts to compare: {sorted(current)}")
+
+
+def validate_baseline(case, baseline, candidate=False):
     """Refuse to expand an unrecognized provider path as if its calls were absent."""
     for side, trace in baseline.items():
         for index, operation in enumerate(case.operations, 1):
@@ -254,8 +288,13 @@ def validate_baseline(case, baseline):
                         needed.add("stage-force")
                 if missing := needed - grouped.keys():
                     raise AssertionError(f"{case.name} {side} {step} missing calls: {sorted(missing)}")
+                if side == "rust" and candidate:
+                    if "header-seek" in grouped or grouped["header"][0]["call"] != "pwrite":
+                        raise AssertionError(f"{case.name} {step} did not use a positioned header")
                 if external and side == "rust":
-                    ordered = ("temp-create", "stage", "stage-force", "temp-close", "rename")
+                    staged = ("temp-create", "stage", "stage-force", "temp-close")
+                    ordered = (*staged, "frame", "rename", "header") if candidate else (
+                        *staged, "rename", "frame", "header")
                     ordinals = [grouped[key][0]["ordinal"] for key in ordered]
                     if ordinals != sorted(ordinals):
                         raise AssertionError(f"{case.name} Sunrise external write order changed: {ordinals}")
