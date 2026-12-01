@@ -12,7 +12,9 @@ pub use jar::{
     JarConflict, JarInputsError, JarRef, JarRequirement, MissingJar, collect_jar_requirements,
     missing_jars,
 };
-pub use runtime_files::{RUNTIME_DIR, RuntimeData, RuntimeTable};
+pub use runtime_files::{
+    MAX_RUNTIME_FILE, MAX_RUNTIME_TOTAL, RUNTIME_DIR, RuntimeData, RuntimeTable,
+};
 
 use mod_surface::uses::{ManifestFacts, USES_FILE};
 use serde::{
@@ -1443,12 +1445,16 @@ impl Package {
 
     /// The package's runtime files, read from `path` (a folder or a `.smod`) and each checked
     /// against its `[runtime]` SHA-512: the one place their bytes are hashed. A mismatch is
-    /// refused by name. `None` for a package with no `[runtime]`.
+    /// refused by name, and so is a file over [`MAX_RUNTIME_FILE`] bytes or a table over
+    /// [`MAX_RUNTIME_TOTAL`] bytes: each is read no further than one byte past the bound, so an
+    /// oversized entry is refused without being inflated. `None` for a package with no
+    /// `[runtime]`.
     pub fn read_runtime(&self, path: &Path) -> Result<Option<RuntimeData>, String> {
         let Some(table) = &self.manifest.runtime else {
             return Ok(None);
         };
         let mut files = Vec::new();
+        let mut total = 0u64;
         let runtime_dir = path.is_dir().then(|| path.join(RUNTIME_DIR));
         let mut zip = if runtime_dir.is_some() {
             None
@@ -1463,15 +1469,26 @@ impl Package {
             let read = if let Some(path) = &path {
                 std::fs::File::open(path)
                     .map_err(|e| format!("{entry}: {e}"))?
+                    .take(MAX_RUNTIME_FILE + 1)
                     .read_to_end(&mut bytes)
             } else {
                 zip.as_mut()
                     .expect("an archive")
                     .by_name(&entry)
                     .map_err(|e| format!("{entry}: {e}"))?
+                    .take(MAX_RUNTIME_FILE + 1)
                     .read_to_end(&mut bytes)
             };
             read.map_err(|e| format!("{entry}: {e}"))?;
+            if bytes.len() as u64 > MAX_RUNTIME_FILE {
+                return Err(format!("{entry} is over {} MiB", MAX_RUNTIME_FILE >> 20));
+            }
+            total = total
+                .checked_add(bytes.len() as u64)
+                .ok_or("runtime is too large")?;
+            if total > MAX_RUNTIME_TOTAL {
+                return Err(format!("runtime is over {} MiB", MAX_RUNTIME_TOTAL >> 20));
+            }
             table.check(name, &bytes)?;
             files.push((
                 name.to_owned(),

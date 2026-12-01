@@ -15,6 +15,16 @@ use std::{
 
 pub use mod_source::package::RUNTIME_DIR;
 
+/// The most one file below `runtime/` may hold, unpacked: the content file bound
+/// ([`crate::content::MAX_FILE`]), because a runtime file is data the package carries like any
+/// other data file, never code the game runs.
+pub const MAX_RUNTIME_FILE: u64 = crate::content::MAX_FILE;
+/// The most a package's runtime files may hold together, unpacked: the source bound
+/// ([`super::MAX_SOURCE_BYTES`]), because these bytes, unlike content, are read whole and stay in
+/// memory for the package's lifetime. A compression bomb is refused by name either way, before
+/// anything past the bound is inflated.
+pub const MAX_RUNTIME_TOTAL: u64 = super::MAX_SOURCE_BYTES;
+
 /// A `[runtime]` table: each file's name under `runtime/` and its SHA-512.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(try_from = "BTreeMap<String, String>")]
@@ -64,13 +74,26 @@ impl RuntimeTable {
         sha.finalize().iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    /// Refuse a package whose `runtime/` holds a file this table does not list or lacks one it
-    /// lists. `found` is each file under `runtime/` as `(name below it, bytes)`.
+    /// Refuse a package whose `runtime/` holds a file this table does not list, lacks one it
+    /// lists, or holds one over [`MAX_RUNTIME_FILE`] bytes or [`MAX_RUNTIME_TOTAL`] bytes in all.
+    /// `found` is each file under `runtime/` as `(name below it, bytes)`; its declared size is
+    /// enough to refuse a compression bomb here, before any of it is inflated.
     pub fn check_layout(table: Option<&Self>, found: &[(String, u64)]) -> Result<(), String> {
-        for (name, _) in found {
+        let mut total = 0u64;
+        for (name, size) in found {
             if !table.is_some_and(|table| table.lists(name)) {
                 return Err(format!("{RUNTIME_DIR}/{name}: not listed in [runtime]"));
             }
+            if *size > MAX_RUNTIME_FILE {
+                return Err(format!(
+                    "{RUNTIME_DIR}/{name} is over {} MiB",
+                    MAX_RUNTIME_FILE >> 20
+                ));
+            }
+            total = total.checked_add(*size).ok_or("runtime is too large")?;
+        }
+        if total > MAX_RUNTIME_TOTAL {
+            return Err(format!("runtime is over {} MiB", MAX_RUNTIME_TOTAL >> 20));
         }
         if let Some(table) = table
             && let Some(missing) = table

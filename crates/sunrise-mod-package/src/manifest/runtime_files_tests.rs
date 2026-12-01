@@ -1,5 +1,5 @@
 use super::*;
-use std::io::Write;
+use std::io::{Read, Write};
 
 const NAV: &[u8] = b"baked lookup table";
 const IMAGE: &[u8] = b"\x7fELF an interpreter image";
@@ -139,15 +139,67 @@ fn a_content_mod_has_no_runtime() {
 }
 
 #[test]
-fn the_table_and_the_folder_have_no_file_count_or_size_caps() {
+fn an_oversized_runtime_file_is_refused_by_name_before_it_is_inflated() {
+    // An archive's directory declares each entry's size, so a compression bomb is refused when the
+    // package opens, before any of it is inflated.
+    let archive = std::env::temp_dir().join(format!("runtime-bomb-{}.smod", std::process::id()));
     let hash = sha512_of(b"1");
-    let many: std::collections::BTreeMap<String, String> =
-        (0..300).map(|i| (format!("f{i}"), hash.clone())).collect();
-    let table = RuntimeTable::try_from(many).unwrap();
-    let sizes: Vec<_> = (0..300)
-        .map(|i| (format!("f{i}"), (64 << 20) + 1))
+    let manifest = format!(
+        "id='bomb'\nname='Bomb'\nversion='0.1.0'\napi='0.2'\ncapabilities=['registries']\n\
+         [native]\ngame='26.3'\nsunrise='{}'\nmixins='{}'\n\
+         [runtime]\n\"x\"='{hash}'\n",
+        "a".repeat(40),
+        "b".repeat(40),
+    );
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file(MANIFEST, options).unwrap();
+    zip.write_all(manifest.as_bytes()).unwrap();
+    zip.start_file("runtime/x", options).unwrap();
+    std::io::copy(&mut std::io::repeat(0).take(MAX_RUNTIME_FILE + 1), &mut zip).unwrap();
+    zip.finish().unwrap();
+    let error = Package::read(&archive).err().unwrap();
+    let _ = std::fs::remove_file(&archive);
+    assert!(
+        error.contains("runtime/x") && error.contains("over 16 MiB"),
+        "{error}"
+    );
+
+    // A folder's file can grow after the package opened: its bytes are bounded as they are read.
+    let folder = Folder::new("oversized");
+    let package = Package::read(folder.path()).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(folder.path().join("runtime/image"))
+        .unwrap()
+        .set_len(MAX_RUNTIME_FILE + 1)
+        .unwrap();
+    let error = package.read_runtime(folder.path()).unwrap_err();
+    assert!(
+        error.contains("runtime/image") && error.contains("over 16 MiB"),
+        "{error}"
+    );
+
+    // The table's declared sizes are bounded per file and in total, so a package is refused before
+    // any of its runtime bytes are read.
+    let table = |names: &[&str]| {
+        RuntimeTable::try_from(
+            names
+                .iter()
+                .map(|name| ((*name).to_owned(), hash.clone()))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+        .unwrap()
+    };
+    let mut sizes: Vec<_> = ["a", "b", "c", "d"]
+        .iter()
+        .map(|name| ((*name).to_owned(), MAX_RUNTIME_FILE))
         .collect();
-    RuntimeTable::check_layout(Some(&table), &sizes).unwrap();
+    RuntimeTable::check_layout(Some(&table(&["a", "b", "c", "d"])), &sizes).unwrap();
+    sizes.push(("e".to_owned(), 1));
+    let error =
+        RuntimeTable::check_layout(Some(&table(&["a", "b", "c", "d", "e"])), &sizes).unwrap_err();
+    assert!(error.contains("over 64 MiB"), "{error}");
 }
 
 #[test]
