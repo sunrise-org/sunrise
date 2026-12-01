@@ -57,10 +57,10 @@ fn a_lowered_limit_refuses_logins_and_keeps_the_players_on() {
     let (hub, _rx) = hub_with_a_guest();
     let address = ADDRESS.parse().unwrap();
     let shared = &hub.lan.shared;
-    assert!(shared.try_admit(address, 11, "First").is_none());
-    assert!(shared.try_admit(address, 12, "Second").is_none());
+    shared.place_player(11, 11, "First".into());
+    shared.place_player(12, 12, "Second".into());
     assert!(
-        shared.try_admit(address, 13, "Third").is_some(),
+        shared.verify_login(13, address, 13, "Third").is_err(),
         "2 places, 2 on"
     );
     shared.set_max_players(1);
@@ -68,9 +68,13 @@ fn a_lowered_limit_refuses_logins_and_keeps_the_players_on() {
     let status: serde_json::Value = serde_json::from_str(&shared.status_json()).unwrap();
     assert_eq!(status["players"]["max"], 1);
     assert_eq!(status["players"]["online"], 2);
-    assert!(shared.try_admit(address, 13, "Third").is_some(), "full");
+    assert!(
+        shared.verify_login(13, address, 13, "Third").is_err(),
+        "full"
+    );
     shared.set_max_players(3);
-    assert!(shared.try_admit(address, 13, "Third").is_none());
+    assert!(shared.verify_login(13, address, 13, "Third").is_ok());
+    shared.place_player(13, 13, "Third".into());
     assert_eq!(shared.online(), 3);
 }
 
@@ -91,9 +95,10 @@ fn lowering_the_limit_to_zero_only_admits_players_with_a_bypass() {
     let address = ADDRESS.parse().unwrap();
     lan.shared.set_max_players(0);
     assert_eq!(
-        lan.shared.try_admit(address, 12, "Player"),
+        lan.shared.verify_login(12, address, 12, "Player").err(),
         Some(translatable("multiplayer.disconnect.server_full", &[]))
     );
-    assert!(lan.shared.try_admit(address, OP, "Operator").is_none());
+    assert!(lan.shared.verify_login(11, address, OP, "Operator").is_ok());
+    lan.shared.place_player(11, OP, "Operator".into());
     assert_eq!(lan.shared.online(), 1);
 }

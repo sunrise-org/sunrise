@@ -6,6 +6,7 @@
 //! decoded packets with these threads, so a world that is not open to the
 //! network pays nothing.
 pub mod abilities;
+mod admission;
 mod advancements;
 pub mod announced_channels;
 pub mod config_payloads;
@@ -72,11 +73,12 @@ use std::{
     time::{Duration, Instant},
 };
 use sunrise_protocol::packets::play;
+#[cfg(test)]
+use sunrise_protocol::text::translatable;
 use sunrise_protocol::{
     GAME_VERSION, PROTOCOL_VERSION,
     crypto::uuid_string,
     packets::{configuration::ClientInformation, handshake::Intention},
-    text::translatable,
 };
 
 /// Staging margin for the hosted side's ordered event unions and delivery record.
@@ -110,9 +112,8 @@ pub enum NetEvent {
     Packet(u32, Box<play::Serverbound>, usize),
     /// The connection ended (reason for the log).
     Left(u32, String),
-    /// PlayerList.disconnectAllPlayersWithProfile: a new login of this
-    /// profile replaces the player already in the world.
-    Duplicate(u128),
+    /// The admitted connections selected by PlayerList.disconnectAllPlayersWithProfile.
+    Duplicate(Vec<u32>),
 }
 impl crate::raw_payloads::HostedEvent for NetEvent {
     fn delivery(
@@ -198,7 +199,7 @@ impl NetEvent {
                 size_of::<play::Serverbound>().saturating_add(packet.as_ref().owned_heap_bytes())
             }
             Self::Left(_, reason) => reason.capacity(),
-            Self::Duplicate(_) => 0,
+            Self::Duplicate(conns) => conns.capacity().saturating_mul(size_of::<u32>()),
         };
         // Source snapshot, guest inbox, derived HostEvent batch and credit marker,
         // with spare-capacity allowance. No wire-length proxy for owned buffers.
@@ -224,10 +225,15 @@ pub enum Out {
     Disconnect(sunrise_core::nbt::Tag),
 }
 
-/// PlayerList.canPlayerLogin for a dedicated server: the disconnect reason
-/// (bans, whitelist) for a profile connecting from an address, if refused.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LoginStage {
+    Verification,
+    ConfigurationFinished,
+}
+
+/// The bans and whitelist refusal for a profile connecting from an address.
 pub type LoginGate =
-    Arc<dyn Fn(SocketAddr, u128, &str) -> Option<sunrise_core::nbt::Tag> + Send + Sync>;
+    Arc<dyn Fn(LoginStage, SocketAddr, u128, &str) -> Option<sunrise_core::nbt::Tag> + Send + Sync>;
 
 #[derive(Clone, Debug)]
 pub struct VerifiedSession {
@@ -657,8 +663,7 @@ pub struct Shared {
     /// `DedicatedServer.setAcceptsTransfers`: whether a login by transfer from another server
     /// is accepted (`accepts-transfers`), live.
     accepts_transfers: AtomicBool,
-    /// PlayerList.players in join order: profile id and name.
-    online: Mutex<Vec<(u128, String)>>,
+    admission: Mutex<admission::Admission>,
     next: AtomicU32,
     stop: AtomicBool,
     random: Mutex<u64>,
@@ -719,60 +724,6 @@ impl Shared {
             }
         }
     }
-    /// PlayerList.canPlayerLogin then disconnectAllPlayersWithProfile: the
-    /// refusal reason, or None once the profile holds a place. A profile
-    /// already playing is kicked and its place awaited.
-    pub fn try_admit(
-        &self,
-        address: SocketAddr,
-        uuid: u128,
-        name: &str,
-    ) -> Option<sunrise_core::nbt::Tag> {
-        if self.shutting_down.load(Ordering::Relaxed) {
-            return Some(translatable("multiplayer.disconnect.server_shutdown", &[]));
-        }
-        // IntegratedPlayerList.canPlayerLogin: the owner's name (ignoring case,
-        // `isSingleplayerOwner`) is refused while a player of that name is online.
-        if self.is_singleplayer_owner(name)
-            && self
-                .online
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|(_, online)| online.eq_ignore_ascii_case(name))
-        {
-            return Some(translatable("multiplayer.disconnect.name_taken", &[]));
-        }
-        if let Some(gate) = &self.config.gate
-            && let Some(reason) = gate(address, uuid, name)
-        {
-            return Some(reason);
-        }
-        {
-            let online = self.online.lock().unwrap();
-            let bypass = self.config.bypasses_limit.as_ref().is_some_and(|b| b(uuid));
-            let taken = online.len();
-            if taken >= self.max_players() && !bypass {
-                return Some(translatable("multiplayer.disconnect.server_full", &[]));
-            }
-        }
-        if self.is_online(uuid) {
-            let _ = self.events.send(NetEvent::Duplicate(uuid));
-            let deadline = std::time::Instant::now() + Duration::from_secs(30);
-            while self.is_online(uuid) {
-                if std::time::Instant::now() > deadline {
-                    return Some(translatable("multiplayer.disconnect.slow_login", &[]));
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        }
-        self.online.lock().unwrap().push((uuid, name.to_owned()));
-        None
-    }
-    /// A stop has begun: every login from now on is refused as the server's shutdown.
-    pub fn refuse_logins(&self) {
-        self.shutting_down.store(true, Ordering::Relaxed);
-    }
     #[cfg(feature = "net-trace")]
     pub fn set_capture_tick(&self, tick: i64) {
         if let Some(capture) = &self.capture {
@@ -809,9 +760,6 @@ impl Shared {
             capture.finish();
         }
     }
-    fn is_online(&self, uuid: u128) -> bool {
-        self.online.lock().unwrap().iter().any(|(u, _)| *u == uuid)
-    }
     pub fn motd(&self) -> String {
         self.motd.lock().unwrap().clone()
     }
@@ -847,12 +795,6 @@ impl Shared {
     pub fn set_accepts_transfers(&self, accept: bool) {
         self.accepts_transfers.store(accept, Ordering::Relaxed);
     }
-    pub fn release(&self, uuid: u128) {
-        self.online.lock().unwrap().retain(|(u, _)| *u != uuid);
-    }
-    pub fn online(&self) -> usize {
-        self.online.lock().unwrap().len()
-    }
     fn next_random(&self, bound: usize) -> usize {
         let mut r = self.random.lock().unwrap();
         *r = r
@@ -866,8 +808,8 @@ impl Shared {
     pub fn status_json(&self) -> String {
         use crate::server::json::Json;
         let motd = self.motd.lock().unwrap().clone();
-        let online: Vec<(u128, String)> = self.online.lock().unwrap().clone();
-        let count = self.online();
+        let online = self.online_profiles();
+        let count = online.len();
         let mut players = vec![
             (
                 "max".to_owned(),
@@ -959,6 +901,8 @@ pub struct Lan {
     events: crate::raw_payloads::ingress::Consumer<NetEvent>,
     #[cfg(feature = "state-digest")]
     scene: Option<scene_ticks::Staged>,
+    #[cfg(feature = "test-support")]
+    test_events: std::cell::RefCell<Vec<crate::raw_payloads::ingress::OwnedReceipt<NetEvent>>>,
     configuration_requests: Option<Receiver<configuration_tasks::ConfigurationRequest>>,
     login_profiles: Option<Receiver<login_profile::LoginProfileRequest>>,
     pub port: u16,
@@ -1098,7 +1042,7 @@ impl Lan {
             hide_online_players: AtomicBool::new(hide_online_players),
             enable_status: AtomicBool::new(enable_status),
             accepts_transfers: AtomicBool::new(config.accepts_transfers),
-            online: Mutex::new(Vec::new()),
+            admission: Mutex::default(),
             next: AtomicU32::new(1),
             stop: AtomicBool::new(false),
             connections: AtomicUsize::new(0),
@@ -1119,6 +1063,8 @@ impl Lan {
             events,
             #[cfg(feature = "state-digest")]
             scene: scene_ticks::enabled().then(scene_ticks::Staged::default),
+            #[cfg(feature = "test-support")]
+            test_events: Default::default(),
             configuration_requests: request_rx,
             login_profiles: profile_rx,
             port: 0,
@@ -1254,9 +1200,36 @@ impl Lan {
         if let Some(staged) = &self.scene {
             return staged.events.take();
         }
-        self.events.take_turn()
+        let events = self.events.take_turn();
+        #[cfg(feature = "test-support")]
+        {
+            let mut staged = self.test_events.take();
+            staged.extend(events);
+            return staged;
+        }
+        #[cfg(not(feature = "test-support"))]
+        events
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn stage_test_event(
+        &self,
+        ready: impl Fn(&NetEvent) -> bool,
+    ) -> Result<(), std::sync::mpsc::RecvTimeoutError> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let event = self
+                .events
+                .recv_timeout_owned(deadline.saturating_duration_since(Instant::now()))?;
+            let matched = ready(event.value());
+            self.test_events.borrow_mut().push(event);
+            if matched {
+                return Ok(());
+            }
+        }
     }
     pub fn stop(&mut self) {
+        self.shared.refuse_logins();
         self.shared.stop.store(true, Ordering::Relaxed);
         if let Some(handoffs) = &self.shared.handoffs {
             handoffs.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -1865,10 +1838,10 @@ mod tests {
             ..NetConfig::loopback(0, "Stopping".into(), 8)
         };
         let lan = Lan::start_with(Arc::new(data::SyncData::empty()), config).unwrap();
-        assert!(lan.shared.try_admit(MEMORY_ADDRESS, 1, "Player").is_none());
+        lan.shared.place_player(1, 1, "Player".into());
         lan.shared.refuse_logins();
         assert_eq!(
-            lan.shared.try_admit(MEMORY_ADDRESS, 2, "Late"),
+            lan.shared.verify_login(2, MEMORY_ADDRESS, 2, "Late").err(),
             Some(translatable("multiplayer.disconnect.server_shutdown", &[]))
         );
         assert_eq!(lan.shared.online(), 1);
@@ -1889,11 +1862,27 @@ mod tests {
         };
         let lan = Lan::start_with(Arc::new(data::SyncData::empty()), owned).unwrap();
         let taken = Some(translatable("multiplayer.disconnect.name_taken", &[]));
-        assert!(lan.shared.try_admit(MEMORY_ADDRESS, 1, "Owner").is_none());
-        assert_eq!(lan.shared.try_admit(MEMORY_ADDRESS, 2, "oWNER"), taken);
-        assert_eq!(lan.shared.try_admit(MEMORY_ADDRESS, 1, "Owner"), taken);
-        assert!(lan.shared.try_admit(MEMORY_ADDRESS, 3, "Guest").is_none());
-        assert_eq!(lan.shared.online(), 2);
+        let (owner, _) = lan
+            .shared
+            .verify_login(1, MEMORY_ADDRESS, 1, "Owner")
+            .ok()
+            .unwrap();
+        assert_eq!(
+            lan.shared.verify_login(2, MEMORY_ADDRESS, 2, "oWNER").err(),
+            taken
+        );
+        lan.shared.place_player(1, 1, "Owner".into());
+        drop(owner);
+        assert_eq!(
+            lan.shared.verify_login(2, MEMORY_ADDRESS, 1, "Owner").err(),
+            taken
+        );
+        assert!(
+            lan.shared
+                .verify_login(3, MEMORY_ADDRESS, 3, "Guest")
+                .is_ok()
+        );
+        assert_eq!(lan.shared.online(), 1);
 
         let dedicated = NetConfig {
             announce: false,
@@ -1901,8 +1890,16 @@ mod tests {
             ..NetConfig::loopback(0, "Dedicated".into(), 8)
         };
         let lan = Lan::start_with(Arc::new(data::SyncData::empty()), dedicated).unwrap();
-        assert!(lan.shared.try_admit(MEMORY_ADDRESS, 1, "Owner").is_none());
-        assert!(lan.shared.try_admit(MEMORY_ADDRESS, 2, "oWNER").is_none());
+        assert!(
+            lan.shared
+                .verify_login(1, MEMORY_ADDRESS, 1, "Owner")
+                .is_ok()
+        );
+        assert!(
+            lan.shared
+                .verify_login(2, MEMORY_ADDRESS, 2, "oWNER")
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1913,7 +1910,7 @@ mod tests {
             ..NetConfig::loopback(0, "Status".into(), 8)
         };
         let lan = Lan::start_with(Arc::new(data::SyncData::empty()), config).unwrap();
-        assert!(lan.shared.try_admit(MEMORY_ADDRESS, 1, "Player").is_none());
+        lan.shared.place_player(1, 1, "Player".into());
         assert!(lan.shared.status_json().contains("\"sample\""));
         lan.shared.set_hide_online_players(true);
         let hidden = lan.shared.status_json();

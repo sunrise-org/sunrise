@@ -26,8 +26,10 @@ impl crate::game::ServerGame<'_> {
         let json = guest
             .advancements
             .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION);
-        if let Ok(text) = serde_json::to_string_pretty(&json) {
-            let _ = sunrise_sim::save::write_durable(&path, text.as_bytes());
+        if let Ok(text) = serde_json::to_string_pretty(&json)
+            && let Err(error) = sunrise_sim::save::write_durable(&path, text.as_bytes())
+        {
+            log::warn!("Sunrise: {} is not saved: {error}", path.display());
         }
     }
     /// `PlayerAdvancements.save` and `ServerStatsCounter.save` of a network player.

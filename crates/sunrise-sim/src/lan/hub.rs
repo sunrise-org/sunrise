@@ -1759,10 +1759,10 @@ impl Hub {
                     g.sender.send(joined.clone());
                 }
             }
-            {
-                let value = true;
-                self.guests.update(i, |guest| guest.placed = value);
-            }
+            self.guests.update(i, |guest| guest.placed = true);
+            self.lan.shared.place_player(conn, uuid, name.clone());
+        } else {
+            self.lan.shared.hold_player(conn);
         }
         self.resend_teleport(i, None);
         let g = &self.guests[i];
@@ -1977,6 +1977,7 @@ impl Hub {
             g.level_entered = self.ticks;
             g.last_reported = (g.position, [g.yaw, g.pitch]);
         });
+        self.lan.shared.place_player(conn, uuid, name.clone());
         // The player list entry of the newcomer, to everyone placed or held (itself included).
         let newcomer = C::PlayerInfoUpdate(play::PlayerInfoUpdate {
             actions: Self::INFO_ACTIONS,

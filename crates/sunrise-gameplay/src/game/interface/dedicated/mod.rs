@@ -32,7 +32,7 @@ use sunrise_server_files::{
     },
 };
 use sunrise_sim::lan::{
-    ClientsOnlyReason, LoginGate, NetConfig, NetLog, OnlineMode, SessionVerifier,
+    ClientsOnlyReason, LoginGate, LoginStage, NetConfig, NetLog, OnlineMode, SessionVerifier,
     hub::{HubConfig, effective_view_distance},
     viewed_levels::areas as viewed,
 };
@@ -1093,10 +1093,12 @@ impl crate::game::ServerGame<'_> {
         self.prepare_levels()?;
         let level_load_time = level_load_started.elapsed();
         let gate_lists = lists.clone();
-        let gate: LoginGate = Arc::new(move |address, uuid, name| {
+        let gate: LoginGate = Arc::new(move |stage, address, uuid, name| {
             // `ServerActivityMonitor.reportLoginActivity`: a login attempt, however it ends. The management
             // protocol's `server/activity` notification is rate limited from these.
-            events::record_server("login_activity", serde_json::json!({}));
+            if stage == LoginStage::Verification {
+                events::record_server("login_activity", serde_json::json!({}));
+            }
             let user = NameAndId {
                 id: uuid,
                 name: name.to_owned(),

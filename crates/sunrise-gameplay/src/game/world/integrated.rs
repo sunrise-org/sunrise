@@ -466,7 +466,7 @@ impl crate::game::ServerGame<'_> {
                 launch.online_auth,
                 launch.session_verifier.clone(),
             ),
-            gate: Some(Arc::new(move |address, uuid, _| {
+            gate: Some(Arc::new(move |_, address, uuid, _| {
                 refused(
                     uuid == owner,
                     published.published.load(Ordering::Relaxed) != 0,

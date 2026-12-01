@@ -13,6 +13,7 @@ pub mod transaction_packets;
 use super::config_payloads::ConfigIo;
 use super::{
     Body, Joined, NetEvent, Out, Shared,
+    admission::{LoginAttempt, LoginWait, SHUTDOWN},
     data::{CORE_PACK, SyncData},
     io_pool::{self, Session as _},
 };
@@ -1263,8 +1264,6 @@ fn serve_connection(
                 let Some(decision) = shared.hand_off(id, intention, peer_ip) else {
                     return Ok(());
                 };
-                // A server draining its players for a stop keeps listening: `try_admit` refuses
-                // an accepted login there as it refuses one no listener heard.
                 if shared.stop.load(Ordering::Relaxed) {
                     return Ok(());
                 }
@@ -1546,34 +1545,38 @@ fn serve_login(
             None => (offline_uuid(&hello.name), Vec::new()),
         },
     };
-    // verifyLoginAndFinishConnectionSetup: PlayerList.canPlayerLogin, then
-    // duplicates and a full server.
-    if let Some(reason) = shared.try_admit(address, uuid, &name) {
-        let text = refuse(&mut c, shared, "Server thread", &user, &reason);
-        lost(shared, &user, &text);
+    let Some(conn) = shared.next_id() else {
         return Ok(());
-    }
-    // A player a proxy said would arrive (`player-expect`) uses the expectation up
-    // here, as the login starts: one that ran out while the player was still in
-    // configuration (a resource pack prompt) would otherwise make it an ordinary
-    // login from this server's own file.
-    let expected = shared.config.arrivals.as_ref().and_then(|table| {
-        table
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take_until(uuid, std::time::Instant::now())
-    });
-    // A login that does not reach play (it failed in configuration) gives the
-    // expectation back, so the proxy's next attempt is still expected.
-    let put_back = || {
-        if let (Some(deadline), Some(table)) = (expected, shared.config.arrivals.as_ref()) {
-            table.lock().unwrap_or_else(|e| e.into_inner()).put_back(
-                uuid,
-                deadline,
-                std::time::Instant::now(),
-            );
+    };
+    let (attempt, victims) = match shared.verify_login(conn, address, uuid, &name) {
+        Ok(verified) => verified,
+        Err(reason) => {
+            let text = refuse(&mut c, shared, "Server thread", &user, &reason);
+            lost(shared, &user, &text);
+            return Ok(());
         }
     };
+    // Vanilla enables compression before waiting for the old player to leave.
+    let threshold = shared.config.compression_threshold;
+    if threshold >= 0 && !c.is_memory() {
+        c.send(&login::Clientbound::Compression(login::Compression { threshold }).encode())
+            .map_err(e)?;
+        c.set_compression(threshold);
+    }
+    match attempt
+        .wait_for_leave(uuid, victims, &c.reader)
+        .map_err(|e| e.to_string())?
+    {
+        LoginWait::Ready => {}
+        LoginWait::Gone => return Ok(()),
+        LoginWait::Refused(reason) => {
+            let text = refuse(&mut c, shared, "Server thread", &user, &reason);
+            lost(shared, &user, &text);
+            return Ok(());
+        }
+    }
+    // Take the proxy expectation before configuration can outlast it.
+    let expected = attempt.take_expectation(uuid);
     let result = login_and_configure(&mut c, shared, uuid, &name, &user, properties);
     match result {
         Ok(Some(parts)) => {
@@ -1583,19 +1586,14 @@ fn serve_login(
                 parts,
                 address,
                 counted,
-                expected.is_some(),
+                expected,
                 virtual_host,
+                attempt,
             );
             Ok(())
         }
-        Ok(None) => {
-            put_back();
-            shared.release(uuid);
-            Ok(())
-        }
+        Ok(None) => Ok(()),
         Err(err) => {
-            put_back();
-            shared.release(uuid);
             // ServerConfigurationPacketListenerImpl.onDisconnect.
             let profile = format!("{name} ({})", uuid_string(uuid));
             lost(shared, &profile, "Disconnected");
@@ -1630,13 +1628,6 @@ fn login_and_configure(
     // success and the player list.
     let properties =
         super::login_profile::edited(shared.login_profiles.as_ref(), uuid, name, properties);
-    // ServerLoginPacketListenerImpl: memory connections are not compressed.
-    let threshold = shared.config.compression_threshold;
-    if threshold >= 0 && !c.is_memory() {
-        c.send(&login::Clientbound::Compression(login::Compression { threshold }).encode())
-            .map_err(e)?;
-        c.set_compression(threshold);
-    }
     c.send(
         &login::Clientbound::LoginFinished(login::LoginFinished {
             profile: login::GameProfile {
@@ -2536,24 +2527,21 @@ fn wait_alive<T>(
 }
 
 fn play(
-    c: Connection,
+    mut c: Connection,
     shared: &Arc<Shared>,
     parts: Parts,
     address: std::net::SocketAddr,
     counted: Option<super::Counted>,
     expected: bool,
     virtual_host: Option<VirtualHost>,
+    attempt: LoginAttempt,
 ) {
-    let Some(conn) = shared.next_id() else {
-        shared.release(parts.uuid);
-        return;
-    };
+    let conn = attempt.conn;
     #[cfg(feature = "net-trace")]
     let capture = match shared.open_capture(conn, &parts.name) {
         super::CaptureAdmission::Disabled => None,
         super::CaptureAdmission::Opened(clock, writer) => Some((clock, writer)),
         super::CaptureAdmission::Sealed => {
-            shared.release(parts.uuid);
             return;
         }
     };
@@ -2567,7 +2555,6 @@ fn play(
             if let Some((_, capture)) = capture {
                 capture.close(Some("outbox_failed"));
             }
-            shared.release(parts.uuid);
             return;
         }
     };
@@ -2620,7 +2607,7 @@ fn play(
         payload_transport: parts.payload_transport,
         conn,
         shared: shared.clone(),
-        uuid: parts.uuid,
+        login_attempt: Some(attempt),
         name: parts.name.clone(),
         required_pack,
         rate: PacketRate::new(shared.config.rate_limit, Instant::now()),
@@ -2644,11 +2631,23 @@ fn play(
         expected,
     };
     let mut session = Box::new(session);
-    if shared
-        .events
-        .send(NetEvent::Joined(Box::new(joined), parts.configured))
-        .is_err()
-    {
+    let published = {
+        let _admission = shared.admission.lock().unwrap();
+        (!shared.is_stopping()).then(|| {
+            shared
+                .events
+                .send(NetEvent::Joined(Box::new(joined), parts.configured))
+        })
+    };
+    if !matches!(published, Some(Ok(()))) {
+        if published.is_none() {
+            let _ = c.send(
+                &play::Clientbound::Disconnect(cfg::Disconnect {
+                    reason: translatable(SHUTDOWN, &[]),
+                })
+                .encode(),
+            );
+        }
         session.left("server closed".to_owned());
         #[cfg(feature = "net-trace")]
         if let Some(capture) = outbox.take_capture() {
@@ -2679,7 +2678,7 @@ struct PlayConn {
     payload_transport: Arc<Transport>,
     conn: u32,
     shared: Arc<Shared>,
-    uuid: u128,
+    login_attempt: Option<LoginAttempt>,
     name: String,
     required_pack: bool,
     rate: Option<PacketRate>,
@@ -2831,7 +2830,7 @@ impl io_pool::Session for PlayConn {
         self.payload_tick(now)
     }
     fn left(&mut self, reason: String) {
-        // Publish logout before releasing the profile, even if gameplay filled its queue.
+        // A full gameplay queue must still receive the transport report.
         let _ = self
             .shared
             .events
@@ -2841,7 +2840,7 @@ impl io_pool::Session for PlayConn {
     fn closed(&mut self) {
         self.payload_transport.close();
         self.shared.closing.fetch_sub(1, Ordering::AcqRel);
-        self.shared.release(self.uuid);
+        self.login_attempt = None;
         self.counted = None;
     }
 }
@@ -4263,7 +4262,7 @@ mod tests {
             payload_transport: Transport::empty(),
             conn: 1,
             shared: lan.shared.clone(),
-            uuid: 2,
+            login_attempt: None,
             name: "p".to_owned(),
             required_pack: false,
             rate: None,
@@ -4405,7 +4404,7 @@ mod tests {
             payload_transport: Transport::empty(),
             conn: 1,
             shared: lan.shared.clone(),
-            uuid,
+            login_attempt: None,
             name: if uuid == 1 { "Owner" } else { "p" }.to_owned(),
             required_pack: false,
             rate: None,
@@ -4462,7 +4461,7 @@ mod tests {
             payload_transport: Transport::empty(),
             conn: 1,
             shared: lan.shared.clone(),
-            uuid,
+            login_attempt: None,
             name: if uuid == 1 { "Owner" } else { "p" }.to_owned(),
             required_pack: false,
             rate: None,
@@ -4545,8 +4544,7 @@ mod tests {
         };
         assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
 
-        // An in-flight login past try_admit that reaches play after seal is closed without
-        // entering play or escaping manifest accounting.
+        // A login verified before sealing must still pass the capture gate at play entry.
         let dir_sealed = tempfile::tempdir().unwrap();
         let lan = crate::lan::Lan::start_in_capture_dir(
             Arc::new(crate::lan::data::SyncData::empty()),

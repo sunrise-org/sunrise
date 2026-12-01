@@ -69,19 +69,18 @@ impl Hub {
                         }
                     });
                 }
-                NetEvent::Duplicate(uuid) => {
+                NetEvent::Duplicate(conns) => {
                     credits.push(credit);
-                    let conns: Vec<u32> = self
-                        .guests
-                        .iter()
-                        .filter(|g| g.uuid == uuid && g.participates_online())
-                        .map(|g| g.conn)
-                        .collect();
                     for conn in conns {
-                        self.kick(
-                            conn,
-                            translatable("multiplayer.disconnect.duplicate_login", &[]),
-                        );
+                        if let Some(i) = self.guests.connection_index(conn) {
+                            let at = self.pending_kicks.len();
+                            self.kick(
+                                conn,
+                                translatable(crate::lan::admission::DUPLICATE_LOGIN, &[]),
+                            );
+                            events.extend(self.pending_kicks.drain(at..));
+                            events.push(HostEvent::Left(Box::new(self.remove_guest(i, ""))));
+                        }
                     }
                 }
             }

@@ -695,7 +695,7 @@ pub fn expect_request(hub: &mut Hub, args: &str, now: Instant) -> serde_json::Va
         return error("that player is already connected to this server");
     }
     let shared = &hub.lan.shared;
-    let (online, max_players) = (shared.online(), shared.max_players());
+    let (online, max_players) = (shared.login_slots_taken(), shared.max_players());
     let bypass = shared
         .config
         .bypasses_limit
@@ -724,7 +724,10 @@ pub fn status_request(hub: &Hub, now: Instant) -> serde_json::Value {
     let Some(transfers) = &hub.transfers else {
         return error(OFF);
     };
-    let (online, max_players) = (hub.lan.shared.online(), hub.lan.shared.max_players());
+    let (online, max_players) = (
+        hub.lan.shared.login_slots_taken(),
+        hub.lan.shared.max_players(),
+    );
     let (placed, frozen) = placed_and_frozen(hub);
     serde_json::json!({
         "ok": true,
@@ -1380,17 +1383,27 @@ mod hub_tests {
         gone.released = true;
         hub.guests.extend([placed, frozen, held, gone]);
         table(&hub).expect(5, Duration::from_secs(10), now).unwrap();
-        // A login takes its place on the network thread (`try_admit`): three logins here.
         let address = "127.0.0.1:25565".parse().unwrap();
-        for uuid in 1..=3 {
-            assert!(hub.lan.shared.try_admit(address, uuid, "p").is_none());
-        }
+        hub.lan.shared.place_player(1, 1, "Placed".into());
+        hub.lan.shared.place_player(2, 2, "Frozen".into());
+        let (_held, _) = hub
+            .lan
+            .shared
+            .verify_login(3, address, 3, "Held")
+            .ok()
+            .unwrap();
+        hub.lan.shared.hold_player(3);
         assert_eq!(
             super::status_request(&hub, now),
             serde_json::json!({"ok": true, "players": 2, "held": 1, "expected": 1, "frozen": 1,
                 "online": 3, "max_players": 4, "full": false, "stopping": false})
         );
-        assert!(hub.lan.shared.try_admit(address, 6, "p").is_none());
+        let (_login, _) = hub
+            .lan
+            .shared
+            .verify_login(6, address, 6, "p")
+            .ok()
+            .unwrap();
         let status = super::status_request(&hub, now);
         assert_eq!(status["online"], 4);
         assert_eq!(status["full"], true);
@@ -1507,7 +1520,12 @@ mod hub_tests {
             super::expect_request(hub, &format!("{uuid:032x}"), at)
         };
         let address = "127.0.0.1:25565".parse().unwrap();
-        assert!(hub.lan.shared.try_admit(address, 1, "p").is_none());
+        let (login, _) = hub
+            .lan
+            .shared
+            .verify_login(1, address, 1, "p")
+            .ok()
+            .unwrap();
         assert_eq!(expect(&mut hub, 2, now)["ok"], true);
         assert_eq!(expect(&mut hub, 2, now)["renewed"], true);
         let full = serde_json::json!({ "error": super::FULL });
@@ -1518,8 +1536,7 @@ mod hub_tests {
         let later = now + Duration::from_secs(11);
         assert_eq!(expect(&mut hub, 3, later)["ok"], true);
         assert_eq!(expect(&mut hub, 4, later), full);
-        // A login gives a place back when it ends (`Shared::release`).
-        hub.lan.shared.release(1);
+        drop(login);
         assert_eq!(expect(&mut hub, 4, later)["ok"], true);
     }
 

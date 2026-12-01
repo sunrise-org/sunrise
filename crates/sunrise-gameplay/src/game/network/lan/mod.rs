@@ -445,9 +445,17 @@ impl crate::game::ServerGame<'_> {
     /// and `lan_disconnect`.
     pub(in crate::game) fn stop_network_transport(&mut self) {
         if let Some(host) = self.server.lan.as_mut() {
-            host.hub.lan.shared.refuse_logins();
             host.hub.lan.stop();
-            let _ = host.hub.lan.poll();
+            for receipt in host.hub.lan.poll() {
+                if let lan::NetEvent::Joined(joined, _) = receipt.into_parts().0 {
+                    joined
+                        .sender
+                        .disconnect(sunrise_protocol::text::translatable(
+                            "multiplayer.disconnect.server_shutdown",
+                            &[],
+                        ));
+                }
+            }
         }
     }
 
@@ -1467,12 +1475,18 @@ impl crate::game::ServerGame<'_> {
                     host.hub.broadcast(&C::PlayerInfoUpdate(*update));
                 }
                 HostEvent::Joined(conn, configured) => {
-                    let host = self.server.lan.as_ref()?;
-                    if host
-                        .hub
-                        .guest(conn)
-                        .is_none_or(|g| !g.left_reason.is_empty())
-                    {
+                    let host = self.server.lan.as_mut()?;
+                    let Some(guest) = host.hub.guest(conn).filter(|g| g.play_connection_open())
+                    else {
+                        continue;
+                    };
+                    if let Some(reason) = host.hub.lan.shared.configuration_refusal(
+                        conn,
+                        guest.address(),
+                        guest.uuid,
+                        &guest.name,
+                    ) {
+                        host.hub.kick(conn, reason);
                         continue;
                     }
                     let prepared = if let Some(ref lease) = configured {
@@ -1729,6 +1743,13 @@ impl crate::game::ServerGame<'_> {
                     for e in guest.tracker.take_events() {
                         self.tell_tracking(guest.uuid, &guest.name, &e);
                     }
+                    self.server
+                        .lan
+                        .as_ref()?
+                        .hub
+                        .lan
+                        .shared
+                        .finish_leave(guest.conn);
                 }
                 HostEvent::CloseInvalidContainer {
                     conn,
@@ -1877,9 +1898,6 @@ impl crate::game::ServerGame<'_> {
         let Some(mut host) = self.server.lan.take() else {
             return;
         };
-        // ServerLoginPacketListenerImpl waits for PlayerList.remove, which saves the old
-        // guest. Snapshot the new requests before polling play events: the old connection
-        // publishes Left before releasing the reservation that admitted its replacement.
         let configuration_requests = self
             .server
             .level_pass
@@ -3366,6 +3384,9 @@ impl LanHost {
     }
 }
 
+#[cfg(test)]
+mod admission_tests;
+
 #[cfg(any(test, feature = "parity-fixtures"))]
 pub(in crate::game) mod tests {
     #[cfg(test)]
@@ -3506,7 +3527,7 @@ pub(in crate::game) mod tests {
                 let (gate, gate_calls) = mpsc::channel();
                 let net = NetConfig {
                     compression_threshold: -1,
-                    gate: Some(Arc::new(move |addr, uuid, name| {
+                    gate: Some(Arc::new(move |_, addr, uuid, name| {
                         let _ = gate.send((addr, uuid, name.to_owned()));
                         None
                     })),
