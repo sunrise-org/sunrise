@@ -516,7 +516,7 @@ impl crate::game::ClientGame<'_> {
             };
             match outcome {
                 Ok(Ok(())) => {
-                    let light_at = |[x, y, z]: [i32; 3]| self.common.world.light(x, y, z);
+                    let light_at = |[x, y, z]: [i32; 3]| self.common.lv.world.light(x, y, z);
                     let level = world_origin.map(|origin| LevelLight {
                         origin,
                         light_at: &light_at,
@@ -594,7 +594,7 @@ mod tests {
             cells[index(11, 64, 4)] = 0x37;
             let section = chunk.section_index(64).unwrap();
             Arc::make_mut(&mut chunk.sections[section]).light = Light::packed(cells);
-            game.world.chunks.insert((0, 1), Arc::new(chunk));
+            game.lv.world.chunks.insert((0, 1), Arc::new(chunk));
 
             let renderer = RegisteredEntityRenderer::new(Arc::new(LitQuad), None);
             let at = DVec3::new(10.875, 64.25, 20.375);

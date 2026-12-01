@@ -14,13 +14,14 @@ impl crate::game::ServerGame<'_> {
         for (dim, a, b) in boxes {
             self.clone_enter(dim)?;
             let (min_y, max_y) = (
-                self.common.world.shape.min_y,
-                self.common.world.shape.max_y(),
+                self.common.lv.world.shape.min_y,
+                self.common.lv.world.shape.max_y(),
             );
             if !(b[1] >= min_y
                 && a[1] < max_y
                 && (a[0] >> 4..=b[0] >> 4).all(|x| {
-                    (a[2] >> 4..=b[2] >> 4).all(|z| self.common.world.chunks.contains_key(&(x, z)))
+                    (a[2] >> 4..=b[2] >> 4)
+                        .all(|z| self.common.lv.world.chunks.contains_key(&(x, z)))
                 }))
             {
                 return Err(err("argument.pos.unloaded", &[]));
@@ -32,10 +33,11 @@ impl crate::game::ServerGame<'_> {
     /// chunks' wider column, and the chunk is resident): a write it refuses
     /// changes nothing, so `CloneCommands.clone` does not count it.
     pub(in crate::game::server_side) fn clone_writable(&self, pos: [i32; 3]) -> bool {
-        pos[1] >= self.common.world.shape.min_y
-            && pos[1] < self.common.world.shape.max_y()
+        pos[1] >= self.common.lv.world.shape.min_y
+            && pos[1] < self.common.lv.world.shape.max_y()
             && self
                 .common
+                .lv
                 .world
                 .chunks
                 .contains_key(&(pos[0] >> 4, pos[2] >> 4))

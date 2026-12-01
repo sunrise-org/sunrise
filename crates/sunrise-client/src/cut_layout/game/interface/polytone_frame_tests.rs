@@ -55,7 +55,8 @@ fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     test(&mut game);
@@ -134,7 +135,7 @@ fn a_frame_of_gpu_records_only_draws_their_quads() {
 fn rain_under_the_surface_is_hidden_from_its_first_frame() {
     with_game(|game| {
         // The fixture's world has nothing in these columns: the surface is its bottom.
-        let bottom = f64::from(game.world.bottom_y());
+        let bottom = f64::from(game.lv.world.bottom_y());
         let camera = [0.5, bottom + 4.0, 0.5];
         rain_particles(game, &rain_pack(true), camera);
         let rain = ParticleOptions::named("test:rain");
@@ -161,7 +162,7 @@ fn rain_under_the_surface_is_hidden_from_its_first_frame() {
 #[ignore = "daily"]
 fn a_pending_clear_goes_before_the_heightmap_is_read() {
     with_game(|game| {
-        let bottom = f64::from(game.world.bottom_y());
+        let bottom = f64::from(game.lv.world.bottom_y());
         let camera = [0.5, bottom + 4.0, 0.5];
         rain_particles(game, &rain_pack(true), camera);
         game.client.particles.0.add(

@@ -165,10 +165,11 @@ fn interception_does_not_send_item_use_or_release_packets() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(Hit {
                 pos: [0, 64, 0],
                 face: [0, 1, 0],

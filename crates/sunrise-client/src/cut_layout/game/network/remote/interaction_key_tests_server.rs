@@ -54,8 +54,8 @@ fn interaction_key_literal_matrix_preserves_actions_and_swing_independently() {
                         .registry
                         .default_state("minecraft:lever")
                         .unwrap();
-                    game.world.set(0, 63, 0, stone).unwrap();
-                    game.world.set(0, 64, 0, lever).unwrap();
+                    game.lv.world.set(0, 63, 0, stone).unwrap();
+                    game.lv.world.set(0, 64, 0, lever).unwrap();
                     game.set_test_forced_hit(Some(hit()));
                     let before = game.client.remote.as_ref().unwrap().sequence;
                     let before_swings = game.swings_started;
@@ -72,7 +72,7 @@ fn interaction_key_literal_matrix_preserves_actions_and_swing_independently() {
                         // Enter the off-hand turn after the main-hand item has passed.
                         game.common.inventory[game.common.selected] = None;
                         game.offhand = Some(ItemStack::new("minecraft:stone", 1));
-                        game.world.set(0, 64, 0, stone).unwrap();
+                        game.lv.world.set(0, 64, 0, stone).unwrap();
                         game.remote_use(attempt);
                     }
                     assert_eq!(
@@ -123,8 +123,8 @@ fn no_interaction_listener_attack_mining_offhand_and_pick() {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(0, 63, 0, stone).unwrap();
-                game.world.set(0, 64, 0, stone).unwrap();
+                game.lv.world.set(0, 63, 0, stone).unwrap();
+                game.lv.world.set(0, 64, 0, stone).unwrap();
                 game.set_test_forced_hit(Some(hit()));
                 let sequence = game.client.remote.as_ref().unwrap().sequence;
                 let swings = game.swings_started;
@@ -186,8 +186,8 @@ fn no_listener_preserves_natural_swing_and_unsuccessful_use_stays_quiet() {
                 .registry
                 .default_state("minecraft:lever")
                 .unwrap();
-            game.world.set(0, 63, 0, stone).unwrap();
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 63, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             game.set_test_forced_hit(Some(hit()));
             let sequence = game.client.remote.as_ref().unwrap().sequence;
             game.remote_use(InteractionAttempt::Press);
@@ -246,7 +246,7 @@ fn pick_keeps_packet_veto_and_never_swings() {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(0, 64, 0, stone).unwrap();
+                game.lv.world.set(0, 64, 0, stone).unwrap();
                 game.set_test_forced_hit(Some(hit()));
                 use sunrise_client::interaction_input::InteractionWorld;
                 sunrise_client_gameplay::game::client_side::remote_client::RemoteInputWorld(game)
@@ -289,8 +289,8 @@ fn silent_policy_does_not_leak_into_next_ordinary_use() {
                 .registry
                 .default_state("minecraft:lever")
                 .unwrap();
-            game.world.set(0, 63, 0, stone).unwrap();
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 63, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             game.set_test_forced_hit(Some(hit()));
             game.remote_use(InteractionAttempt::Press);
             assert_eq!(game.swings_started, 0);

@@ -10,6 +10,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let places: Vec<(u32, Vec3)> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -33,6 +34,7 @@ impl crate::game::ServerGame<'_> {
         };
         let proposal = self
             .common
+            .lv
             .entities
             .mobs
             .iter()

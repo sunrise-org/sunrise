@@ -988,7 +988,7 @@ pub struct ServerState {
     /// This game is that server thread's (game/world/integrated.rs).
     pub serving: Option<integrated::Serving>,
     pub(in crate::game::server_side) dedicated_services: Option<dedicated::Services>,
-    pub streaming: sunrise_level::chunk_streamer::ChunkStreamer,
+    pub lv: Box<levels::ServerLevel>,
     pub be_anims: sunrise_level::block_entity_ticks::BlockEntityTicks,
     pub settings: sunrise_level::sim_settings::SimSettings,
     pub(in crate::game) profile: crate::game::server_side::profile_capture_server::ServerProfile,
@@ -1025,8 +1025,6 @@ pub struct ServerState {
     /// entity's own tick (`applyEffectsFromBlocks`), inside the entity pass,
     /// so they too first tick on the next tick.
     pub(in crate::game::server_side) contact_drops: std::ops::Range<u32>,
-    /// Lecterns whose page-turn pulse is running (ticks left).
-    pub(in crate::game::server_side) lectern_pulses: Vec<((i32, i32, i32), i32)>,
     /// The world spawn search's origin chunk and fallback height, once known.
     pub(in crate::game::server_side) spawn_origin: Option<((i32, i32), i32)>,
     /// `native_create_spawn_position` was asked, and a mod chose the spawn.
@@ -1114,7 +1112,6 @@ pub struct ServerState {
     /// Reusable visited-cell set for `sweep_item_inside` and `sweep_projectile_inside`.
     pub(in crate::game) inside_visited_scratch: sunrise_level::fast_hash::FxHashSet<i64>,
     pub(in crate::game) natural_admission: Option<natural_spawning::NaturalAdmission>,
-    pub tick_chunks: sunrise_sim::tick_chunk_membership::TickChunkMembership,
     /// Worn armor as of the last equipment check (frost walker).
     pub(in crate::game::server_side) location_armor: [Option<ItemStack>; 4],
     /// The boats a mob's lead can hang on, for this tick's mob ticks.
@@ -1123,7 +1120,6 @@ pub struct ServerState {
     pub(in crate::game::server_side) watched_vehicles: Vec<lan_vehicles::WatchedVehicle>,
     /// The ender dragon fight (game/mobs/dragon.rs).
     pub fight: dragon::Fight,
-    pub knot_state: levels::KnotLevelState,
     /// This window's player's place in `riding`'s passengers, as `Guest.vehicle_order` is a guest's.
     pub(in crate::game::server_side) riding_order: i64,
     /// Vehicles that gained a rider this tick whose `START_RIDING_TRIGGER` was
@@ -1139,11 +1135,6 @@ pub struct ServerState {
     pub ender_items: Vec<Option<ItemStack>>,
     pub ender_open: Option<(i32, i32, i32)>,
     pub(in crate::game::server_side) creaking: creaking::CreakingState,
-    /// The active level's stored `ServerChunkCache.spawnEnemies` setting.
-    pub(in crate::game) chunk_spawn_enemies: bool,
-    /// Reused candidate buffers for natural spawning.
-    pub(in crate::game::server_side) spawn_scratch: natural_spawning::SpawnScratch,
-    pub hoppers: HashMap<(i32, i32, i32), sunrise_gameplay_common::hoppers::HopperState>,
     /// The source of the running dispenser behaviour, including across mod callbacks.
     pub(in crate::game::server_side) dispense_source: Option<dispenser::DispenseSource>,
     /// Open mod menus whose `menu_slot_changed` dispatch is currently on the call stack.
@@ -1205,14 +1196,11 @@ pub struct ServerState {
     /// does not consume the action (handleUseItemOn's ANY_BLOCK_USE).
     pub use_failed: bool,
     pub block_use_original: Vec<(Hand, Option<ItemStack>)>,
-    /// Level events of this tick for the guests, with their excluded source.
-    pub lan_events: Vec<QueuedLevelEvent>,
     /// Jukebox level events 1010 (song name) and 1011 (`None`) for the guests;
     /// the song's network id is only known once the hub is in hand.
     pub lan_songs: Vec<([i32; 3], Option<String>)>,
     pub(in crate::game::server_side) lan_cushion_breaks:
         Vec<(sunrise_world::registry::BlockStateId, [f64; 3])>,
-    pub lan_queues: levels::LanEventLevelState,
     /// Spear stabs that landed (the stabbing guest), queued while the hub is
     /// taken: `broadcastEntityEvent(player, 2)`.
     pub(in crate::game::server_side) lan_kinetic_hits: Vec<Option<u32>>,
@@ -1230,12 +1218,6 @@ pub struct ServerState {
     pub(in crate::game::server_side) known_movement: Vec3,
     /// Global level events for every guest (`ServerLevel.globalLevelEvent`), with their level.
     pub lan_global_events: Vec<(&'static str, i32, [i32; 3], i32)>,
-    /// `ContainerOpenersCounter`: how many players (the host and the guests)
-    /// have each chest open.
-    pub lid_openers: HashMap<(i32, i32, i32), i32>,
-    /// The block entity each `lid_openers` count belongs to: a replacement at
-    /// the same position starts a new `ContainerOpenersCounter`.
-    pub(in crate::game::server_side) lid_opener_entities: HashMap<(i32, i32, i32), u64>,
     pub lan_acting: Option<u32>,
     /// The abilities of the server player whose turn it is (`as_guest`): their record's
     /// copy, which the turn reads and writes and the put-back at the end of `guest_turn` stores. None outside a turn.
@@ -1329,7 +1311,6 @@ pub struct ServerState {
     pub effect_rng: sunrise_core::random::LegacyRandom,
     pub sculk: sculk_server::SculkState,
 
-    pub save: ServerShared<Arc<SaveDir>>,
     /// Must precede session_lock: dropping the writer drains writes while the world is locked.
     pub(in crate::game::server_side) player_autosaves:
         ServerOnly<sunrise_sim::lan::playerdata::Autosaves>,
@@ -1343,9 +1324,6 @@ pub struct ServerState {
     pub server_loot: ServerOnly<sunrise_sim::structure_blocks::LootSnapshot>,
     /// A server's levels other than the one in place (game/world/levels.rs).
     pub levels: ServerOnly<levels::Levels>,
-    pub chunk_ticking: levels::ChunkTickingLevelState,
-    /// Entities of types Sunrise does not simulate.
-    pub others: ServerShared<sunrise_sim::join_seq::ResidentList<commands::OtherEntity>>,
     /// Item entities spawned and block entities removed while the block
     /// behaviour ran (spilled contents, popped resources).
     pub spill: ServerOnly<spill_common::Spill>,
@@ -1398,23 +1376,107 @@ impl ServerState {
         creative_catalog: ServerOnly<Arc<sunrise_items::creative_catalog::Catalog>>,
         ws: Box<super::WrappedServerInit>,
     ) -> Box<Self> {
+        let wind_bursts = Default::default();
+        let wind_source = Default::default();
+        let late_wind_pushes = Default::default();
+        let hook_targets = Default::default();
+        let hook_pulls = Default::default();
+        let smash_pushes = Default::default();
+        let sweeps = Default::default();
+        let trader = Default::default();
+        let cat = Default::default();
+        let portals = Default::default();
+        let collider_histories = Default::default();
+        let ticked_entities_through = u32::MAX;
+        let spawn_spiral = Default::default();
+        let last_hurt_by_player = HashMap::new();
+        let lead_killers = HashMap::new();
+        let love_cause = HashMap::new();
+        let died = Default::default();
+        let chat_broadcasts = Default::default();
+        let ordered = Default::default();
+        let level_up_sound = Default::default();
+        let sleep_seen = (0, 0);
+        let world_root = PathBuf::new();
+        let level_pass = Default::default();
+        let tick_scratch = TickScratch::default();
+        let menu_publications = HashMap::new();
+        let link_scratch = Default::default();
+        let inside_visited_scratch = Default::default();
+        let tick_chunks = Default::default();
+        let location_armor = Default::default();
+        let fight = dragon::Fight::default();
+        let knot_state = Default::default();
+        let ender_items = vec![None; 27];
+        let creaking = Default::default();
+        let spawn_scratch = Default::default();
+        let hoppers = HashMap::new();
+        let mod_container_viewers = HashMap::new();
+        let held_out = Vec::with_capacity(4);
+        let vehicle_mobs = Default::default();
+        let missing_professions = Default::default();
+        let level_shapes = Default::default();
+        let structure_templates = HashMap::new();
+        let spawn_counts = HashMap::new();
+        let spawn_policies = HashMap::new();
+        let async_chunk_requests = Default::default();
+        let saved_chunk_readers = Default::default();
+        let detached_generators = Default::default();
+        let lan_queues = Default::default();
+        let stabbed = HashMap::new();
+        let lid_openers = HashMap::new();
+        let lid_opener_entities = HashMap::new();
+        let crash_save = Default::default();
+        let bosses = Default::default();
+        let rand_sequences = Default::default();
+        let brushing = Default::default();
+        let acting_input = acting_state::ServerActingInput::default();
+        let pending_guest_ui = acting_state::ServerPendingGuestUi::default();
+        #[cfg(any(test, feature = "test-support"))]
+        let test_positional_sound_counts = Default::default();
+        let effect_rng = sunrise_core::random::LegacyRandom::new(0);
+        let sculk = Default::default();
+        let player_autosaves = ws.player_autosaves;
+        let session_lock = ws.session_lock;
+        let paused_mob_hurt = ws.paused_mob_hurt;
+        let raiding = ws.raiding;
+        let world_tables = ws.world_tables;
+        let server_loot = ws.server_loot;
+        let levels = ws.levels;
+        let chunk_ticking = ws.chunk_ticking;
+        let others = ServerShared::new(Default::default());
         Box::new(Self {
-            wind_bursts: Default::default(),
-            wind_source: Default::default(),
-            late_wind_pushes: Default::default(),
-            hook_targets: Default::default(),
-            hook_pulls: Default::default(),
-            smash_pushes: Default::default(),
-            sweeps: Default::default(),
-            trader: Default::default(),
-            cat: Default::default(),
-            portals: Default::default(),
+            wind_bursts,
+            wind_source,
+            late_wind_pushes,
+            hook_targets,
+            hook_pulls,
+            smash_pushes,
+            sweeps,
+            trader,
+            cat,
+            portals,
             hold_server: false,
-            collider_histories: Default::default(),
+            collider_histories,
             lan: None,
             serving: None,
             dedicated_services: None,
-            streaming,
+            lv: Box::new(levels::ServerLevel {
+                streaming,
+                save,
+                tick_chunks,
+                chunk_ticking,
+                others,
+                hoppers,
+                knot_state,
+                lectern_pulses: Vec::new(),
+                lid_openers,
+                lid_opener_entities,
+                lan_events: Vec::new(),
+                lan_queues,
+                chunk_spawn_enemies: true,
+                spawn_scratch,
+            }),
             be_anims,
             settings,
             profile,
@@ -1429,110 +1491,100 @@ impl ServerState {
             ticket_activation: None,
             item_destroyed_damage: None,
             next_entity: 0,
-            ticked_entities_through: u32::MAX,
+            ticked_entities_through,
             contact_drops: 0..0,
-            lectern_pulses: Vec::new(),
             spawn_origin: None,
             spawn_hook_fired: false,
             spawn_hook_cancelled: false,
-            spawn_spiral: Default::default(),
+            spawn_spiral,
             player_spawn: None,
             spawn_wait: Vec::new(),
             attack_ticks: 100,
             attack_item: None,
-            last_hurt_by_player: HashMap::new(),
-            lead_killers: HashMap::new(),
-            love_cause: HashMap::new(),
-            died: Default::default(),
+            last_hurt_by_player,
+            lead_killers,
+            love_cause,
+            died,
             crossbow_sounds: [false; 2],
             shield_cooldown: 0,
             command_source: None,
             native_command_filter: false,
-            chat_broadcasts: Default::default(),
+            chat_broadcasts,
             // `computeNextAutosaveInterval` at the clock's 20 ticks a second.
             ticks_until_autosave: 6000,
             applied_modifiers: Vec::new(),
             xp_delay: 0,
-            ordered: Default::default(),
-            level_up_sound: Default::default(),
+            ordered,
+            level_up_sound,
             predicted_swings: 0,
             player_beds: Vec::new(),
-            sleep_seen: (0, 0),
-            world_root: PathBuf::new(),
+            sleep_seen,
+            world_root,
             carrier_retention_snapshot: Vec::new(),
             owner_migration: None,
             world_debug: false,
             server_trips: Vec::new(),
             level_teleports: Vec::new(),
             teleport_notes: Vec::new(),
-            level_pass: Default::default(),
+            level_pass,
             respawn_config: None,
             end_portal_travel: false,
-            tick_scratch: TickScratch::default(),
-            menu_publications: HashMap::new(),
+            tick_scratch,
+            menu_publications,
             staged_menu_open: 0,
-            link_scratch: Default::default(),
-            inside_visited_scratch: Default::default(),
+            link_scratch,
+            inside_visited_scratch,
             natural_admission: None,
-            tick_chunks: Default::default(),
-            location_armor: Default::default(),
+            location_armor,
             leash_boats: Vec::new(),
             watched_vehicles: Vec::new(),
-            fight: dragon::Fight::default(),
-            knot_state: Default::default(),
+            fight,
             riding_order: 0,
             started_riding: Vec::new(),
             rotation_forced: false,
             pending_vehicle: None,
-            ender_items: vec![None; 27],
+            ender_items,
             ender_open: None,
-            creaking: Default::default(),
-            chunk_spawn_enemies: true,
-            spawn_scratch: Default::default(),
-            hoppers: HashMap::new(),
+            creaking,
             dispense_source: None,
             slot_changed_active: Vec::new(),
             contents_changing: Vec::new(),
-            mod_container_viewers: HashMap::new(),
+            mod_container_viewers,
             item_columns: None,
             pickup_columns: None,
             pass_mobs: None,
-            held_out: Vec::with_capacity(4),
-            vehicle_mobs: Default::default(),
-            missing_professions: Default::default(),
+            held_out,
+            vehicle_mobs,
+            missing_professions,
             collider_changes: Vec::new(),
-            level_shapes: Default::default(),
+            level_shapes,
             singleplayer_profile: None,
-            structure_templates: HashMap::new(),
-            spawn_counts: HashMap::new(),
-            spawn_policies: HashMap::new(),
-            async_chunk_requests: Default::default(),
-            saved_chunk_readers: Default::default(),
-            detached_generators: Default::default(),
+            structure_templates,
+            spawn_counts,
+            spawn_policies,
+            async_chunk_requests,
+            saved_chunk_readers,
+            detached_generators,
             server_tick_deadline: None,
             forced_hit: None,
             guest_use: None,
             use_failed: false,
             block_use_original: Vec::new(),
-            lan_events: Vec::new(),
             lan_songs: Vec::new(),
             lan_cushion_breaks: Vec::new(),
-            lan_queues: Default::default(),
             lan_kinetic_hits: Vec::new(),
-            stabbed: HashMap::new(),
+            stabbed,
             stab_players: Vec::new(),
             player_stabs: Vec::new(),
             known_movement: Vec3::ZERO,
             lan_global_events: Vec::new(),
-            lid_openers: HashMap::new(),
-            lid_opener_entities: HashMap::new(),
             lan_acting: None,
             acting_abilities: None,
             save_after_guest_turn: false,
             world_save_starting: false,
             lan_guest_swaps: Vec::new(),
             interrupted_turns: Vec::new(),
-            crash_save: Default::default(),
+            crash_save,
             lan_ender_menus: Vec::new(),
             guest_packets: Vec::new(),
             guest_cooldowns: Vec::new(),
@@ -1553,31 +1605,28 @@ impl ServerState {
             admin_feedback: Vec::new(),
             console_broadcast: None,
             rcon_source: false,
-            bosses: Default::default(),
-            rand_sequences: Default::default(),
-            brushing: Default::default(),
+            bosses,
+            rand_sequences,
+            brushing,
             restore_player_state: true,
-            acting_input: acting_state::ServerActingInput::default(),
-            pending_guest_ui: acting_state::ServerPendingGuestUi::default(),
+            acting_input,
+            pending_guest_ui,
             audio_capture_active: false,
             pending_sounds: Vec::new(),
             #[cfg(any(test, feature = "test-support"))]
-            test_positional_sound_counts: Default::default(),
+            test_positional_sound_counts,
             pending_particles: Vec::new(),
             pending_explosions: Vec::new(),
             pending_native_sounds: Vec::new(),
-            effect_rng: sunrise_core::random::LegacyRandom::new(0),
-            sculk: Default::default(),
-            save,
-            player_autosaves: ws.player_autosaves,
-            session_lock: ws.session_lock,
-            paused_mob_hurt: ws.paused_mob_hurt,
-            raiding: ws.raiding,
-            world_tables: ws.world_tables,
-            server_loot: ws.server_loot,
-            levels: ws.levels,
-            chunk_ticking: ws.chunk_ticking,
-            others: ServerShared::new(Default::default()),
+            effect_rng,
+            sculk,
+            player_autosaves,
+            session_lock,
+            paused_mob_hurt,
+            raiding,
+            world_tables,
+            server_loot,
+            levels,
             spill: ws.spill,
             creative_catalog,
             game_tests: ws.game_tests,
@@ -1627,7 +1676,7 @@ impl sunrise_gameplay_common::game::Side for ServerState {
 
     #[inline(always)]
     fn streaming_state(&self) -> &sunrise_level::chunk_streamer::ChunkState {
-        self.streaming.state()
+        self.lv.streaming.state()
     }
 
     #[inline(always)]

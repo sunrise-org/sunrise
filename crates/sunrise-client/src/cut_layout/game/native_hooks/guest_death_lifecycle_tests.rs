@@ -60,7 +60,8 @@ fn lifecycle(heal: bool) {
             with_game(|game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                 game.build_registries();
                 game.load_server_loot();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 sunrise_gameplay::game::native_player_death::tests::add_guest(game);
@@ -103,7 +104,7 @@ fn lifecycle(heal: bool) {
                         Some(ItemStack::new("minecraft:diamond", 3))
                     );
                     assert_eq!(guest.carried, Some(ItemStack::new("minecraft:diamond", 2)));
-                    assert!(game.entities.dropped.is_empty());
+                    assert!(game.lv.entities.dropped.is_empty());
                 }
                 assert_eq!(seen.lock().unwrap().ticks, 20);
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];

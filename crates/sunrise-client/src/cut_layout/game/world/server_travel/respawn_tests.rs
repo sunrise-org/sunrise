@@ -30,8 +30,9 @@ fn put_guest_in_end_exit(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     });
     game.enter_level(Dim::End).unwrap();
     game.server
+        .lv
         .streaming
-        .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
     assert!(
         game.set_state_named([0, 100, 0], "minecraft:end_portal", &[])
             .unwrap()
@@ -244,7 +245,7 @@ fn ordinary_end_exit(available: bool, veto: Option<Dim>, spectator: bool) {
         if let Some(charged) = charged {
             let [x, y, z] = ANCHOR;
             assert_eq!(
-                game.world.block(x, y, z),
+                game.lv.world.block(x, y, z),
                 charged,
                 "teleporting does not consume a charge"
             );
@@ -325,7 +326,7 @@ fn a_travel_veto_can_refuse_a_spectators_resolved_end_exit() {
 fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
     with_end_travel(Some(Dim::Overworld), |game, rx, heard| {
         // The saved Nether point is missing, and the fallback Overworld column is cold.
-        assert!(!game.server.streaming.is_lit(0, 0));
+        assert!(!game.server.lv.streaming.is_lit(0, 0));
         game.enter_level(Dim::Nether).unwrap();
         light_spawn_chunks(game);
         put_guest_in_end_exit(game);
@@ -390,7 +391,7 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
 fn cold_legacy_end_exit(point: [f64; 3], floor: [i32; 3], landing: [f64; 3]) {
     with_end_travel(None, move |game, rx, heard| {
         game.level.world_spawn_angle = [20.0, 5.0];
-        assert!(!game.server.streaming.is_lit(0, 0));
+        assert!(!game.server.lv.streaming.is_lit(0, 0));
         put_guest_in_end_exit(game);
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.respawn_elsewhere = None;
@@ -584,21 +585,22 @@ fn with_anchor_death(
             let (_scratch, mut fixture, rx) = server_with_a_nether_anchor(&mut resources);
             let game = fixture.game_mut();
             light_spawn_chunks(game);
-            *game.world.random = LegacyRandom::new(12345);
+            *game.lv.world.random = LegacyRandom::new(12345);
             if matches!(rules, AnchorRules::SetInCompletion) {
                 game.enter_level(Dim::End).unwrap();
                 let [x, y, z] = LATE_ANCHOR;
                 let registry = game.pack.assets.registry;
                 let anchor = registry.default_state("minecraft:respawn_anchor").unwrap();
-                let mut chunk = Chunk::with_layout(x >> 4, z >> 4, game.world.layout());
+                let mut chunk = Chunk::with_layout(x >> 4, z >> 4, game.lv.world.layout());
                 chunk.set(x & 15, y, z & 15, anchor.0);
                 game.server
+                    .lv
                     .save
                     .0
                     .save(&[Arc::new(chunk)], registry, world_biomes!(game))
                     .unwrap();
                 assert!(
-                    !game.world.loaded(x, z),
+                    !game.lv.world.loaded(x, z),
                     "writing the fixture does not load its chunk"
                 );
             }
@@ -680,7 +682,10 @@ fn a_forced_spawnpoint_on_a_respawn_anchor_still_depletes_with_its_sound() {
         let sound = &sounds[0];
         assert_eq!([sound.x, sound.y, sound.z], ANCHOR.map(|c| c * 8));
         assert_eq!((sound.source, sound.volume, sound.pitch), (4, 1.0, 1.0));
-        assert_eq!(game.world.block(ANCHOR[0], ANCHOR[1], ANCHOR[2]), charged);
+        assert_eq!(
+            game.lv.world.block(ANCHOR[0], ANCHOR[1], ANCHOR[2]),
+            charged
+        );
     });
 }
 

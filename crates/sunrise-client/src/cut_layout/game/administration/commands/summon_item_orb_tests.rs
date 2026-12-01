@@ -42,7 +42,8 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     test(&mut game);
@@ -62,7 +63,7 @@ fn a_summoned_orb_keeps_the_position_it_was_asked_for() {
         let ok = game.run_command("summon minecraft:experience_orb 4.5 100.8 4.5");
         let lines = std::mem::replace(&mut game.server.chat_capture, prev).unwrap_or_default();
         assert!(ok, "{lines:?}");
-        let orb = game.entities.orbs.last().expect("an orb");
+        let orb = game.lv.entities.orbs.last().expect("an orb");
         assert_eq!(orb.core.position, Vec3::new(4.5, 100.8, 4.5));
         assert_eq!(orb.core.velocity, Vec3::ZERO);
         assert_eq!(orb.points(), 0);

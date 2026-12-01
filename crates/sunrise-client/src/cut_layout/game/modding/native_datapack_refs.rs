@@ -30,7 +30,7 @@ mod tests {
             || {
                 sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                     game.install_live_features();
-                    let level = game.level(game.dim.id()).unwrap();
+                    let level = game.level(game.lv.dim.id()).unwrap();
                     let candidate = |power: i64| {
                         DatapackCandidate::build(
                             mod_api::__private::datapack_registry_declarations(),

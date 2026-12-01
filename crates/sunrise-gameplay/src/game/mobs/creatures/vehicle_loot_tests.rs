@@ -24,9 +24,10 @@ const TABLE: &str = r#"{"pools":[
 
 /// The item entities a real death spawns, by item id.
 fn death_drops(game: &mut ServerGame<'_>, victim: &Mob) -> Vec<String> {
-    game.common.entities.dropped.clear();
+    game.common.lv.entities.dropped.clear();
     game.mob_die(victim);
     game.common
+        .lv
         .entities
         .dropped
         .iter()
@@ -77,16 +78,18 @@ fn a_boat_mount_reaches_the_death_loot_vehicle_predicate() {
             .server_loot
             .0
             .set(Some(std::sync::Arc::new(loot)));
-        game.entities
+        game.lv
+            .entities
             .boats
             .push(Boat::new(70, "oak".into(), Vec3::ZERO, 0.0));
-        game.entities
+        game.lv
+            .entities
             .boats
             .push(Boat::new(72, "birch".into(), Vec3::ZERO, 0.0));
         let mut victim = Mob::new(71, zombie, Vec3::ZERO, 0.0);
         victim.extra.mount = Some(70);
         victim.last_damage = Some((sunrise_sim::mobs::Damage::fall(), 0));
-        game.entities.mobs.push(victim.clone());
+        game.lv.entities.mobs.push(victim.clone());
 
         let projected = game.target_loot_entity(crate::game::commands::Target::Mob(71));
         let vehicle = projected.vehicle.as_deref().expect("the boat mount");
@@ -95,7 +98,7 @@ fn a_boat_mount_reaches_the_death_loot_vehicle_predicate() {
         assert!(!vehicle.on_fire);
         assert_eq!(death_drops(game, &victim), ["minecraft:diamond"]);
 
-        game.entities.boats.update(0, |boat| boat.fire_ticks = 1);
+        game.lv.entities.boats.update(0, |boat| boat.fire_ticks = 1);
         let projected = game.target_loot_entity(crate::game::commands::Target::Mob(71));
         assert!(projected.vehicle.as_deref().unwrap().on_fire);
         assert_eq!(
@@ -105,7 +108,8 @@ fn a_boat_mount_reaches_the_death_loot_vehicle_predicate() {
         );
 
         victim.extra.mount = Some(72);
-        game.entities
+        game.lv
+            .entities
             .mobs
             .update(0, |mob| mob.extra.mount = Some(72));
         let projected = game.target_loot_entity(crate::game::commands::Target::Mob(71));
@@ -152,12 +156,13 @@ fn the_target_projection_is_the_entity_the_roll_reads() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.entities
+        game.lv
+            .entities
             .boats
             .push(Boat::new(70, "oak".into(), Vec3::ZERO, 0.0));
         let mut victim = Mob::new(71, zombie, Vec3::ZERO, 0.0);
         victim.extra.mount = Some(70);
-        game.entities.mobs.push(victim);
+        game.lv.entities.mobs.push(victim);
 
         let this = game.target_loot_entity(crate::game::commands::Target::Mob(71));
         let params = EntityLootParams {

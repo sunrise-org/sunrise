@@ -27,7 +27,7 @@ fn every_ordinary_resident_family_binds_its_actual_owned_slot() {
     with_game(|game| {
         // A handle resolves only for an entity in an accessible section
         // (`LevelEntityGetter`); every entity here stands in chunk (0, 0).
-        fixture_resident_column(&mut game.world, (0, 0));
+        fixture_resident_column(&mut game.lv.world, (0, 0));
         let index = Arc::new(Mutex::new(AttachmentIndex::default()));
         let key = ("test".into(), "all_resident_families".into());
         let mut maps = Vec::new();
@@ -67,7 +67,7 @@ fn every_ordinary_resident_family_binds_its_actual_owned_slot() {
                 bind(game, id, Kind::$kind);
             }};
         }
-        summon!("pig", Mob, entities.mobs; core);
+        summon!("pig", Mob, lv.entities.mobs; core);
         game.summon_with_nbt(
             "minecraft:item",
             [0.5, 70.0, 0.5],
@@ -75,52 +75,53 @@ fn every_ordinary_resident_family_binds_its_actual_owned_slot() {
         )
         .unwrap();
         game.lan_assign_ids();
-        let id = game.entities.dropped[0].core.id;
+        let id = game.lv.entities.dropped[0].core.id;
         bind(game, id, Kind::Item);
-        summon!("experience_orb", Orb, entities.orbs; core);
-        summon!("snowball", Projectile, entities.projectiles; core);
-        summon!("armor_stand", Stand, entities.armor_stands; core);
-        summon!("item_frame", Frame, entities.item_frames);
-        summon!("painting", Painting, entities.paintings);
-        summon!("oak_boat", Boat, entities.boats; core);
-        summon!("minecart", Cart, entities.carts; core);
-        summon!("marker", Other, server.others.0);
+        summon!("experience_orb", Orb, lv.entities.orbs; core);
+        summon!("snowball", Projectile, lv.entities.projectiles; core);
+        summon!("armor_stand", Stand, lv.entities.armor_stands; core);
+        summon!("item_frame", Frame, lv.entities.item_frames);
+        summon!("painting", Painting, lv.entities.paintings);
+        summon!("oak_boat", Boat, lv.entities.boats; core);
+        summon!("minecart", Cart, lv.entities.carts; core);
+        summon!("marker", Other, server.lv.others.0);
         game.add_fangs([0.5, 70.0, 0.5], 0.0, 0, 0);
-        let id = game.entities.fangs.list[0].id;
+        let id = game.lv.entities.fangs.list[0].id;
         bind(game, id, Kind::Fangs);
-        summon!("end_crystal", Crystal, entities.crystals);
-        summon!("tnt", Tnt, entities.tnts; core);
-        summon!("falling_block", Falling, entities.falling; core);
-        summon!("firework_rocket", Rocket, entities.rockets; core);
+        summon!("end_crystal", Crystal, lv.entities.crystals);
+        summon!("tnt", Tnt, lv.entities.tnts; core);
+        summon!("falling_block", Falling, lv.entities.falling; core);
+        summon!("firework_rocket", Rocket, lv.entities.rockets; core);
         game.summon_with_nbt("minecraft:trident", [0.5, 70.0, 0.5], "{}")
             .unwrap();
         game.lan_assign_ids();
-        let id = game.entities.tridents[0].core.id;
+        let id = game.lv.entities.tridents[0].core.id;
         bind(game, id, Kind::Trident);
         game.add_ominous_item_spawner(ItemStack::new("minecraft:stone", 1), [0.5, 70.0, 0.5], 60);
-        let id = game.entities.ominous_spawners[0].id;
+        let id = game.lv.entities.ominous_spawners[0].id;
         bind(game, id, Kind::Spawner);
-        summon!("area_effect_cloud", Cloud, entities.breath_clouds);
-        summon!("lightning_bolt", Bolt, entities.bolts);
-        summon!("cushion", Cushion, entities.cushions);
+        summon!("area_effect_cloud", Cloud, lv.entities.breath_clouds);
+        summon!("lightning_bolt", Bolt, lv.entities.bolts);
+        summon!("cushion", Cushion, lv.entities.cushions);
         let fence = [0, 70, 0];
         game.tie_knot(fence);
-        let mob_id = game.entities.mobs[0].core.id;
+        let mob_id = game.lv.entities.mobs[0].core.id;
         assert!(game.set_leash(
             sunrise_gameplay_common::game::commands_common::Target::Mob(mob_id),
             sunrise_sim::mobs::leash::Holder::Knot(fence),
             None,
         ));
-        let id = game.entities.knots[0].id;
+        let id = game.lv.entities.knots[0].id;
         bind(game, id, Kind::Knot);
         game.summon_with_nbt("minecraft:ender_dragon", [0.5, 70.0, 0.5], "{}")
             .unwrap();
         game.lan_assign_ids();
-        let id = game.entities.dragon.as_ref().unwrap().id;
+        let id = game.lv.entities.dragon.as_ref().unwrap().id;
         bind(game, id, Kind::Dragon);
         // #792: a general row joins its own family's list; the lookup is the
         // same table path every family takes.
-        game.entities
+        game.lv
+            .entities
             .general
             .rows
             .push(sunrise_gameplay_common::game::general::GeneralRow {

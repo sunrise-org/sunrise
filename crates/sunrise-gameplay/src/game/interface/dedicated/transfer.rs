@@ -200,16 +200,16 @@ impl crate::game::ServerGame<'_> {
             .then(|| self.server.levels.0.parked.get(&Dim::from_id(&dimension)))
             .flatten();
         let ticking = parked.map_or_else(
-            || self.server.chunk_ticking.tickets.levels(),
+            || self.server.lv.chunk_ticking.tickets.levels(),
             |p| p.ticket_levels(),
         );
         let world: &sunrise_level::world::World = match parked {
-            Some(p) => &p.world,
-            None => &self.common.world,
+            Some(p) => &p.lv.world,
+            None => &self.common.lv.world,
         };
         let streaming: &sunrise_level::chunk_streamer::ChunkState = match parked {
-            Some(p) => &p.streaming,
-            None => &self.server.streaming,
+            Some(p) => &p.server.streaming,
+            None => &self.server.lv.streaming,
         };
         let in_place = parked.is_some() || dimension == hub.config.dimension;
         let Some(host) = self.server.lan.as_mut() else {
@@ -405,7 +405,7 @@ impl crate::game::ServerGame<'_> {
         let window = host.hub.guests[i].menu.as_ref().map(|m| m.window);
         // The menu closes in the player's own level, as when it leaves (`game/network/lan/mod.rs`'s close of
         // every guest): a chest's lid, a villager's trade and a dropped cursor stack belong there.
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         let level = Dim::from_id(&host.hub.guests[i].dimension);
         if let Err(e) = self.enter_level(level) {
             return json!({ "error": format!("the player's level could not be opened: {e}") });
@@ -545,7 +545,7 @@ mod tests {
             // The Nether parked, the Overworld in place.
             game.enter_level(Dim::Nether).unwrap();
             game.enter_level(Dim::Overworld).unwrap();
-            assert_eq!(game.dim, Dim::Overworld);
+            assert_eq!(game.lv.dim, Dim::Overworld);
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             assert_eq!(hub.config.dimension, "minecraft:overworld");
             hub.transfers = Some(arrivals::Transfers::new(arrivals::Settings::default()));
@@ -646,7 +646,7 @@ mod tests {
     };
 
     fn write_saved_player(game: &mut ServerGame<'_>, player: u128) {
-        game.server.world_root = game.server.save.0.root.clone();
+        game.server.world_root = game.server.lv.save.0.root.clone();
         let tag = Tag::compound([
             (
                 "Pos",
@@ -817,7 +817,7 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game_at(root, |game| {
                 write_saved_player(game, player);
-                game.world.loaded_entities.push((
+                game.lv.world.loaded_entities.push((
                     (0, 0),
                     vec![
                         Tag::compound([

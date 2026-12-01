@@ -30,7 +30,7 @@ fn victory_rewards_players_in_hero_set_order() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_guests(|game| {
-            let dim = game.dim.id();
+            let dim = game.lv.dim.id();
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             // Hub order is first 14, then 13. The Java HashSet puts 13 first.
             for (conn, uuid) in [(12, 14), (13, 13)] {

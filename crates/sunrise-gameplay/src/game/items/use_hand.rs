@@ -96,7 +96,11 @@ impl crate::game::ServerGame<'_> {
         if use_block.or(!(sneaking && hands_full))
             && let Some(hit) = block_hit
         {
-            let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+            let state = self
+                .common
+                .lv
+                .world
+                .block(hit.pos[0], hit.pos[1], hit.pos[2]);
             let mut block_answer = self.use_item_on_block(
                 hit,
                 self.common.hand,
@@ -322,7 +326,12 @@ impl crate::game::ServerGame<'_> {
                         .common
                         .res
                         .facts()
-                        .get(self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                        .get(
+                            self.common
+                                .lv
+                                .world
+                                .block(hit.pos[0], hit.pos[1], hit.pos[2]),
+                        )
                         .name
                         .clone();
                     match &*name {
@@ -697,6 +706,7 @@ impl crate::game::ServerGame<'_> {
                             return None;
                         };
                         self.common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -776,6 +786,7 @@ impl crate::game::ServerGame<'_> {
                             return None;
                         };
                         self.common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -808,7 +819,7 @@ impl crate::game::ServerGame<'_> {
             ConsumeSound::Direct { id, range } => (id, Some(*range)),
         };
         let at = [pos.x, pos.y, pos.z].map(|v| f64::from(v) + 0.5);
-        let level = self.level(self.common.dim.id())?;
+        let level = self.level(self.common.lv.dim.id())?;
         self.native_queue_sound(super::native_level_effects::NativeSoundRequest {
             level,
             sound: id,
@@ -931,7 +942,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // ArrowState posts projectile_shoot on the arrow's first tick.
-        let pitch = 1.0 / (self.common.world.random.next_float() * 0.4 + 1.2) + power * 0.5;
+        let pitch = 1.0 / (self.common.lv.world.random.next_float() * 0.4 + 1.2) + power * 0.5;
         // BowItem.releaseUsing: `playSound(null, getX(), getY(), getZ(), ...)`, at
         // the feet: an eye-height source a few cm from the listener pans hard.
         let feet = self

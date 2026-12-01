@@ -259,7 +259,7 @@ impl crate::game::ClientGame<'_> {
             items: self.items(),
             registry: self.common.pack.assets.registry,
             brewing: None,
-            mobs: &self.common.entities.mobs,
+            mobs: &self.common.lv.entities.mobs,
         }
     }
 
@@ -407,7 +407,7 @@ impl crate::game::ClientGame<'_> {
         include_data: bool,
     ) -> Option<ItemStack> {
         let world = self.client_level_view_world(level)?;
-        if level.dimension() != self.common.dim.key()
+        if level.dimension() != self.common.lv.dim.key()
             || !world.is_loaded_at(pos[0], pos[1], pos[2])
             || self.local_player() != Some(player)
         {

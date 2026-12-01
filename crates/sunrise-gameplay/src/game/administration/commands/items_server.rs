@@ -325,13 +325,13 @@ impl crate::game::ServerGame<'_> {
         // `ChiseledBookShelfBlockEntity.setItem`: the slot written is the one
         // `updateState` takes, even when its occupancy does not change.
         let mut shelf_slot = None;
-        match self.common.world.block_entities.get_mut(&key) {
+        match self.common.lv.world.block_entities.get_mut(&key) {
             Some(BlockEntity::Furnace(f)) if i == 0 => {
                 f.set_input(&self.common.loop_context, recipes, stack)
             }
             Some(BlockEntity::Furnace(f)) => {
                 f.items[i] = stack;
-                self.common.world.modified.insert((p[0] >> 4, p[2] >> 4));
+                self.common.lv.world.modified.insert((p[0] >> 4, p[2] >> 4));
                 return true;
             }
             Some(BlockEntity::ChiseledBookshelf(_)) if !book => return true,
@@ -761,6 +761,7 @@ impl crate::game::ServerGame<'_> {
             Slot::Mob(id, key) => {
                 let m = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -769,6 +770,7 @@ impl crate::game::ServerGame<'_> {
             }
             Slot::Stand(id, i) => self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -778,6 +780,7 @@ impl crate::game::ServerGame<'_> {
                 .cloned(),
             Slot::Item(id) => self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -786,6 +789,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|s| &*s.item != "minecraft:air" && s.count > 0),
             Slot::Dragon(id, i) => self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -795,6 +799,7 @@ impl crate::game::ServerGame<'_> {
                 .cloned(),
             Slot::Frame(id) => self
                 .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -892,7 +897,7 @@ impl crate::game::ServerGame<'_> {
                     // over `ender_items`: the write goes into the copy as well.
                     if let Some(key) = self.server.ender_open
                         && let Some(BlockEntity::Chest(items)) =
-                            self.common.world.block_entities.get_mut(&key)
+                            self.common.lv.world.block_entities.get_mut(&key)
                         && let Some(open) = items.get_mut(*i)
                     {
                         *open = stack;
@@ -904,6 +909,7 @@ impl crate::game::ServerGame<'_> {
             Slot::Mob(id, key) => {
                 let Some(index) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -914,7 +920,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(slot) = mob_slot(key) else {
                     return false;
                 };
-                let m = &self.common.entities.mobs[index];
+                let m = &self.common.lv.entities.mobs[index];
                 let old = m.equipment_stacks()[slot].clone();
                 let first_tick = m.first_tick;
                 let at = [m.core.position.x, m.core.position.y, m.core.position.z];
@@ -932,7 +938,7 @@ impl crate::game::ServerGame<'_> {
                                 .get(&s.item)
                                 .is_some_and(|i| i.equip_slot.is_some()))
                 });
-                let changed = self.common.entities.mobs[index].set_equipment_stack(slot, stack);
+                let changed = self.common.lv.entities.mobs[index].set_equipment_stack(slot, stack);
                 if changed && !first_tick && !same && self.common.is_logical_server() {
                     self.mob_equip_event(*id, at, equippable);
                 }
@@ -952,6 +958,7 @@ impl crate::game::ServerGame<'_> {
                 });
                 let Some(a) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -988,6 +995,7 @@ impl crate::game::ServerGame<'_> {
             }
             Slot::Dragon(id, i) => self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_mut()
@@ -995,6 +1003,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|d| d.equipment.set(*i, stack)),
             Slot::Item(id) => match self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -1012,6 +1021,7 @@ impl crate::game::ServerGame<'_> {
             },
             Slot::Frame(id) => match self
                 .common
+                .lv
                 .entities
                 .item_frames
                 .iter()

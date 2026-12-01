@@ -51,7 +51,7 @@ mod tests {
             let held = render
                 .model(&mod_api::Identifier::parse("minecraft:block/gold_block").unwrap())
                 .unwrap();
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -65,7 +65,7 @@ mod tests {
                     ClientRenderClientHost::set_block_extra_models(game, [0, 64, 0], &[bad]),
                     Err(BlockExtraModelsError::Model(reason)),
                 );
-                assert_eq!(game.world.extra_models(0, 64, 0), [held]);
+                assert_eq!(game.lv.world.extra_models(0, 64, 0), [held]);
             }
         });
     }

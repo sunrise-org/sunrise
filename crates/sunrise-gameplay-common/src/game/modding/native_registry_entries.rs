@@ -230,7 +230,7 @@ pub trait NativeRegistryReads<'g>: crate::game::SideGame<'g> {
             return Ok(table.visit_ids(visit));
         }
         if registry == "minecraft:dimension" {
-            let mut flow = visit(self.dim.id());
+            let mut flow = visit(self.lv.dim.id());
             if flow.is_continue() {
                 ModdingSideOps::side_visit_parked_dimensions(self.side_state(), |dim| {
                     if flow.is_continue() {

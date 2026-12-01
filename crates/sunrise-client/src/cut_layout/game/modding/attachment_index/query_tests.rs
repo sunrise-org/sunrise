@@ -59,29 +59,29 @@ fn inspecting_a_loaded_chunk_does_not_create_or_dirty_attachment_storage() {
         let column = Arc::new(Chunk::with_layout(
             pos[0],
             pos[1],
-            game.world.shape.column(),
+            game.lv.world.shape.column(),
         ));
-        game.world.chunks.insert(coord, column.clone());
-        game.world.modified.clear();
-        game.world.attachment_syncs.clear();
+        game.lv.world.chunks.insert(coord, column.clone());
+        game.lv.world.modified.clear();
+        game.lv.world.attachment_syncs.clear();
         assert_eq!(key.has(game, holder), Ok(false));
         assert_eq!(
             key.get_existing(game, holder, |value| value.copied()),
             Ok(None)
         );
-        let kept = game.world.chunks.get(&coord).unwrap();
+        let kept = game.lv.world.chunks.get(&coord).unwrap();
         assert!(Arc::ptr_eq(kept, &column));
         assert!(kept.saved.is_none());
-        assert!(!game.world.modified.contains(&coord));
-        assert!(game.world.attachment_syncs.is_empty());
+        assert!(!game.lv.world.modified.contains(&coord));
+        assert!(game.lv.world.attachment_syncs.is_empty());
         key.set(game, holder, 37).unwrap();
-        assert!(game.world.modified.contains(&coord));
+        assert!(game.lv.world.modified.contains(&coord));
         assert_eq!(
             key.get_existing(game, holder, |value| value.copied()),
             Ok(Some(37))
         );
         assert!(
-            game.world.attachment_syncs.is_empty(),
+            game.lv.world.attachment_syncs.is_empty(),
             "the unsynced key has no packet"
         );
     });
@@ -94,7 +94,8 @@ fn query_snapshot_dimension_and_stale_writes() {
         game.options.dedicated = Some(Vec::new());
         game.native_level_opened(Dim::Overworld);
         assert!(values(game, key).is_empty());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((2, 3), Arc::new(Chunk::empty(2, 3)));
         key.set(game, Holder::Chunk([2, 3]), 10).unwrap();
@@ -112,7 +113,8 @@ fn query_snapshot_dimension_and_stale_writes() {
             row.set(game, 12),
             Err(mod_api::AttachmentRowError::StaleHolder)
         );
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((2, 3), Arc::new(Chunk::empty(2, 3)));
         key.set(game, Holder::Chunk([2, 3]), 20).unwrap();
@@ -121,7 +123,7 @@ fn query_snapshot_dimension_and_stale_writes() {
         assert_eq!(values(game, key), [11]);
         row.set(game, 12).unwrap();
         assert_eq!(values(game, key), [12]);
-        let retained = game.world.chunks.remove(&(2, 3)).unwrap();
+        let retained = game.lv.world.chunks.remove(&(2, 3)).unwrap();
         assert!(values(game, key).is_empty());
         assert_eq!(
             row.with_value(game.attachment_frame_borrow(), |value| *value)
@@ -132,14 +134,15 @@ fn query_snapshot_dimension_and_stale_writes() {
             row.remove(game),
             Err(mod_api::AttachmentRowError::StaleHolder)
         );
-        game.world.chunks.insert((2, 3), retained);
+        game.lv.world.chunks.insert((2, 3), retained);
         assert_eq!(
             row.set(game, 13),
             Err(mod_api::AttachmentRowError::StaleHolder)
         );
         let fresh = game.query_mut(key).unwrap();
         let fresh_row = fresh.iter().try_next().unwrap().unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((2, 3), Arc::new(Chunk::empty(2, 3)));
         assert_eq!(
@@ -156,7 +159,8 @@ fn query_writes_join_transaction_journal_without_implicit_commit() {
     with_query_game(|game, key| {
         game.options.dedicated = Some(Vec::new());
         game.native_level_opened(Dim::Overworld);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((2, 3), Arc::new(Chunk::empty(2, 3)));
         key.set(game, Holder::Chunk([2, 3]), 10).unwrap();
@@ -208,7 +212,8 @@ fn rolled_back_attachment_queries_cannot_read_or_write_a_resident_holder() {
     with_query_game(|game, key| {
         game.options.dedicated = Some(Vec::new());
         game.native_level_opened(Dim::Overworld);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((2, 3), Arc::new(Chunk::empty(2, 3)));
         let holder = Holder::Chunk([2, 3]);

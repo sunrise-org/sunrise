@@ -37,10 +37,12 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
             mod_platform::testing::with_mods(mods, || {
                 with_game(|game| {
                     game.options.dedicated = Some(Vec::new());
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                         .unwrap();
                     let registry = game.pack.assets.registry;
@@ -51,10 +53,10 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
                     let obsidian = state("minecraft:obsidian");
                     for x in [4, 10] {
                         for z in [2, 4, 7, 9] {
-                            game.world.set(x, 63, z, stone).unwrap();
+                            game.lv.world.set(x, 63, z, stone).unwrap();
                         }
                         for z in [4, 9] {
-                            game.world.set(x, 65, z, glass).unwrap();
+                            game.lv.world.set(x, 65, z, glass).unwrap();
                         }
                     }
                     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
@@ -65,7 +67,7 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
 
                     for (occupy_target, z) in [(false, 2), (true, 7)] {
                         trace.lock().unwrap().occupy_target = occupy_target;
-                        game.world.set(4, 64, z, stone).unwrap();
+                        game.lv.world.set(4, 64, z, stone).unwrap();
                         *game.held_mut() = Some(ItemStack::new("minecraft:stone", 2));
                         game.server.guest_use = Some(GuestUse::on_block(mod_api::Hand::Main));
                         let hit = Hit {
@@ -92,10 +94,10 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
                         assert_eq!(game.held().unwrap().count, count);
                         assert_eq!(left.count, count);
                         assert_eq!(
-                            game.world.block(4, 64, z + 2),
+                            game.lv.world.block(4, 64, z + 2),
                             if occupy_target { obsidian } else { stone }
                         );
-                        let dispenser_state = game.world.block(10, 64, z + 2);
+                        let dispenser_state = game.lv.world.block(10, 64, z + 2);
                         if occupy_target {
                             assert_eq!(dispenser_state, obsidian);
                         } else {
@@ -105,16 +107,20 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
                             );
                         }
                         assert_eq!(
-                            game.world.block(4, 64, z),
+                            game.lv.world.block(4, 64, z),
                             stone,
                             "occupied original destination"
                         );
-                        assert_eq!(game.world.block(10, 64, z), air, "dispenser's front cell");
+                        assert_eq!(
+                            game.lv.world.block(10, 64, z),
+                            air,
+                            "dispenser's front cell"
+                        );
                         for x in [4, 10] {
-                            assert_eq!(game.world.block(x, 64, z + 3), air, "second candidate");
+                            assert_eq!(game.lv.world.block(x, 64, z + 3), air, "second candidate");
                         }
                     }
-                    game.world.set(10, 64, 12, stone).unwrap();
+                    game.lv.world.set(10, 64, 12, stone).unwrap();
                     let left = game
                         .dispense_item(
                             (9, 64, 12),
@@ -177,16 +183,18 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
             mod_platform::testing::with_mods(mods, || {
                 with_game(|game| {
                     game.options.dedicated = Some(Vec::new());
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                         .unwrap();
                     let registry = game.pack.assets.registry;
                     let stone = registry.default_state("minecraft:stone").unwrap();
-                    game.world.set(4, 63, 4, stone).unwrap();
-                    game.world.set(8, 63, 5, stone).unwrap();
+                    game.lv.world.set(4, 63, 4, stone).unwrap();
+                    game.lv.world.set(8, 63, 5, stone).unwrap();
                     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
                     bind_local_player(game, 20, 123);
                     game.server.lan_acting_name = Some("Placer".into());
@@ -242,7 +250,8 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
                     remote.logged_in = true;
                     remote.entity_id = 7;
                     remote.profile = 42;
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                     let stone = game
@@ -251,7 +260,7 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
                         .registry
                         .default_state("minecraft:stone")
                         .unwrap();
-                    game.world.set(6, 63, 4, stone).unwrap();
+                    game.lv.world.set(6, 63, 4, stone).unwrap();
                     game.yaw = 90.0;
                     game.pitch = -20.0;
                     let client_hit = Hit {
@@ -321,10 +330,12 @@ fn substituted_placement_uses_the_held_item_preclear_and_selected_placed_by() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
@@ -346,8 +357,8 @@ fn substituted_placement_uses_the_held_item_preclear_and_selected_placed_by() {
                 ("minecraft:oak_door", 7, 1, stone, air),
                 ("minecraft:oak_door", 9, 2, air, roof),
             ] {
-                game.world.set(4, 63, z, stone).unwrap();
-                game.world.set(4, 65, z, roof).unwrap();
+                game.lv.world.set(4, 63, z, stone).unwrap();
+                game.lv.world.set(4, 65, z, roof).unwrap();
                 let hit = Hit {
                     pos: [4, 63, z],
                     face: [0, 1, 0],
@@ -358,8 +369,8 @@ fn substituted_placement_uses_the_held_item_preclear_and_selected_placed_by() {
                 game.server.guest_use = Some(GuestUse::on_block(mod_api::Hand::Main));
                 assert!(game.use_hand(Some(&hit)).unwrap());
                 assert_eq!(game.held().unwrap().count, remaining);
-                assert_eq!(game.world.block(4, 64, z), primary);
-                assert_eq!(game.world.block(4, 65, z), above);
+                assert_eq!(game.lv.world.block(4, 64, z), primary);
+                assert_eq!(game.lv.world.block(4, 65, z), above);
             }
         });
     });

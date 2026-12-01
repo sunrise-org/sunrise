@@ -91,6 +91,7 @@ pub(crate) mod tests {
                 with_game(|game| {
                     let spawned = spawn_pig(game).unwrap();
                     let m = game
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -133,6 +134,7 @@ pub(crate) mod tests {
                 with_game(|game| {
                     let spawned = spawn_pig(game).unwrap();
                     let m = game
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -169,6 +171,7 @@ pub(crate) mod tests {
                 with_game(|game| {
                     let spawned = spawn_pig(game).unwrap();
                     let m = game
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -195,6 +198,7 @@ pub(crate) mod tests {
                 with_game(|game| {
                     let spawned = spawn_pig(game).expect("a skipped finalization still spawns");
                     let m = game
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -220,10 +224,10 @@ pub(crate) mod tests {
             },
             || {
                 with_game(|game| {
-                    let before = game.entities.mobs.len();
+                    let before = game.lv.entities.mobs.len();
                     assert_eq!(spawn_pig(game), None);
                     assert_eq!(
-                        game.entities.mobs.len(),
+                        game.lv.entities.mobs.len(),
                         before,
                         "a stopped spawn adds no mob"
                     );
@@ -240,6 +244,7 @@ pub(crate) mod tests {
         with_game(|game| {
             let alone = spawn_pig(game).unwrap();
             let m = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -261,6 +266,7 @@ pub(crate) mod tests {
                 with_game(|game| {
                     let spawned = spawn_pig(game).unwrap();
                     let m = game
+                        .lv
                         .entities
                         .mobs
                         .iter()

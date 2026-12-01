@@ -19,13 +19,14 @@ fn a_bound_cart_survives_the_parked_level_swap() {
     bound_cart_case(CartKind::Rideable, |game| {
         game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
             .unwrap();
-        assert!(game.entities.carts.is_empty());
+        assert!(game.lv.entities.carts.is_empty());
         assert_eq!(
             game.server
                 .levels
                 .0
                 .parked_mut(sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap()
+                .lv
                 .entities
                 .carts[0]
                 .core
@@ -34,7 +35,7 @@ fn a_bound_cart_survives_the_parked_level_swap() {
         );
         game.enter_level(sunrise_gameplay_common::game::Dim::Overworld)
             .unwrap();
-        assert_eq!(game.entities.carts[0].core.id, 71);
+        assert_eq!(game.lv.entities.carts[0].core.id, 71);
     });
 }
 
@@ -43,8 +44,9 @@ pub(crate) fn bound_cart_case(
     action: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
 ) {
     super::super::native_entity_refs::tests::with_resident_game(|game| {
-        game.server.chunk_ticking.tickets.update(None);
-        game.entities
+        game.server.lv.chunk_ticking.tickets.update(None);
+        game.lv
+            .entities
             .carts
             .push(Minecart::new(71, kind, Vec3::new(0.5, 70.0, 0.5)));
         let holder = {
@@ -54,7 +56,7 @@ pub(crate) fn bound_cart_case(
         let index = Arc::new(Mutex::new(AttachmentIndex::default()));
         let mut values = Attachments::default();
         VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
-        let original = game.entities.carts.update(0, |cart| {
+        let original = game.lv.entities.carts.update(0, |cart| {
             cart.attachment_lifetime().bind(&mut values, &index, holder);
             cart.attachment_lifetime().registration().unwrap()
         });
@@ -63,6 +65,7 @@ pub(crate) fn bound_cart_case(
         assert_eq!(before.len(), 1);
         action(game);
         let current = game
+            .lv
             .entities
             .carts
             .update(0, |cart| cart.attachment_lifetime().registration().unwrap());
@@ -74,25 +77,26 @@ pub(crate) fn bound_cart_case(
         game.server.next_entity = game.server.next_entity.max(72);
         game.summon_with_nbt("minecraft:minecart", [8.5, 70.0, 0.5], "{}")
             .unwrap();
-        let spawned = game.entities.carts[0].core.id;
+        let spawned = game.lv.entities.carts[0].core.id;
         assert_ne!(spawned, 71);
         let spawned_holder = game.entity(spawned).unwrap();
         let mut spawned_values = Attachments::default();
         VALUE
             .set(&mut spawned_values, Holder::Entity(spawned), 40)
             .unwrap();
-        let spawned_registration = game.entities.carts.update(0, |cart| {
+        let spawned_registration = game.lv.entities.carts.update(0, |cart| {
             cart.attachment_lifetime()
                 .bind(&mut spawned_values, &index, spawned_holder);
             cart.attachment_lifetime().registration().unwrap()
         });
         game.restore_entities(taken);
-        assert_eq!(game.entities.carts.last().unwrap().core.id, spawned);
+        assert_eq!(game.lv.entities.carts.last().unwrap().core.id, spawned);
         for (i, expected) in [
             (0, original),
-            (game.entities.carts.len() - 1, spawned_registration),
+            (game.lv.entities.carts.len() - 1, spawned_registration),
         ] {
             let actual = game
+                .lv
                 .entities
                 .carts
                 .update(i, |cart| cart.attachment_lifetime().registration().unwrap());
@@ -116,22 +120,23 @@ pub(crate) fn bound_cart_case(
         );
         let live = game.entity(71).unwrap();
         assert!(game.entity_remove(live, mod_api::RemovalReason::Discarded));
-        let clone = game.entities.carts[0].clone();
+        let clone = game.lv.entities.carts[0].clone();
         assert!(!game.store_cart_back(0, clone));
         game.native_removals_flush();
-        assert!(!game.entities.carts.iter().any(|cart| cart.core.id == 71));
+        assert!(!game.lv.entities.carts.iter().any(|cart| cart.core.id == 71));
         assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
         VALUE.set(&mut values, Holder::Entity(71), 30).unwrap();
         let surviving = index.lock().unwrap().snapshot(&key);
         assert_eq!(surviving.len(), 1);
         assert_eq!(surviving[0].holder, spawned_holder);
         let i = game
+            .lv
             .entities
             .carts
             .iter()
             .position(|cart| cart.core.id == spawned)
             .unwrap();
-        drop(game.entities.carts.remove(i));
+        drop(game.lv.entities.carts.remove(i));
         assert!(index.lock().unwrap().snapshot(&key).is_empty());
         assert_eq!(before[0].entry.read(&VALUE), Ok(&10));
         assert_eq!(
@@ -173,7 +178,7 @@ fn destroyed_carts_retain_authoritative_state_and_retire_their_registration() {
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_resident_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.server.chunk_ticking.tickets.update(None);
+                game.server.lv.chunk_ticking.tickets.update(None);
                 game.reset_entity_residency();
                 let start = Vec3::new(0.5, 70.0, 0.5);
                 let mut cart = Minecart::new(
@@ -192,10 +197,11 @@ fn destroyed_carts_retain_authoritative_state_and_retire_their_registration() {
                 cart.hurt_time = 3;
                 cart.damage = 7.0;
                 cart.fuse = 0;
-                game.entities.carts.push(cart);
+                game.lv.entities.carts.push(cart);
                 let other = Vec3::new(400.5, 70.0, 0.5);
                 prepare_entity_ticking_neighborhood(game, ChunkPos::new(25, 0));
-                game.entities
+                game.lv
+                    .entities
                     .carts
                     .push(Minecart::new(73, CartKind::Rideable, other));
                 // Prevent the other cart's own tick from changing the hook's write.
@@ -203,7 +209,7 @@ fn destroyed_carts_retain_authoritative_state_and_retire_their_registration() {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let mut rider = sunrise_sim::mobs::Mob::new(72, kind, start, 0.0);
                 rider.extra.mount = Some(71);
-                game.persist.off_level.insert(
+                game.lv.persist.off_level.insert(
                     72,
                     sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(rider),
                 );
@@ -211,12 +217,12 @@ fn destroyed_carts_retain_authoritative_state_and_retire_their_registration() {
                 let holder = game.entity(71).unwrap();
                 let mut values = Attachments::default();
                 VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
-                let registration = game.entities.carts.update(0, |cart| {
+                let registration = game.lv.entities.carts.update(0, |cart| {
                     cart.attachment_lifetime().bind(&mut values, &index, holder);
                     cart.attachment_lifetime().registration().unwrap()
                 });
-                let join = game.entities.carts[0].core.join;
-                let mut expected_random = game.entities.carts[0].random.clone();
+                let join = game.lv.entities.carts[0].core.join;
+                let mut expected_random = game.lv.entities.carts[0].random.clone();
                 if mode != 2 {
                     expected_random.next_double();
                 }
@@ -235,15 +241,15 @@ fn destroyed_carts_retain_authoritative_state_and_retire_their_registration() {
                 }
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
                 assert!(game.entity(71).is_none());
-                assert!(!game.entities.carts.iter().any(|cart| cart.core.id == 71));
+                assert!(!game.lv.entities.carts.iter().any(|cart| cart.core.id == 71));
                 assert_vehicle_residency_retired(game, 71);
                 assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
                 assert_eq!(
-                    game.entities.carts[0].core.velocity,
+                    game.lv.entities.carts[0].core.velocity,
                     Vec3::new(7.0, 8.0, 9.0)
                 );
                 let Some(sunrise_gameplay_common::game::entity_memory::RemovedVehicle::Cart(cart)) =
-                    game.persist.removed_vehicles.get(&71)
+                    game.lv.persist.removed_vehicles.get(&71)
                 else {
                     panic!("the canceled passenger must retain the removed cart");
                 };
@@ -277,7 +283,7 @@ fn destroyed_carts_retain_authoritative_state_and_retire_their_registration() {
                 }
                 game.mob_object_mut(72).unwrap().extra.mount = None;
                 game.release_removed_vehicle(71);
-                assert!(!game.persist.removed_vehicles.contains_key(&71));
+                assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
                 assert_vehicle_residency_retired(game, 71);
             });
         });
@@ -291,7 +297,7 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
         for primed in [false, true] {
             super::super::native_entity_refs::tests::with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.server.chunk_ticking.tickets.update(None);
+                game.server.lv.chunk_ticking.tickets.update(None);
                 game.reset_entity_residency();
                 assert!(game.ui.rules.set(
                     "tnt_explodes",
@@ -304,11 +310,11 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                game.world.set(0, 63, 0, stone).unwrap();
+                game.lv.world.set(0, 63, 0, stone).unwrap();
                 let mut cart = Minecart::new(71, CartKind::Tnt, start);
                 cart.no_gravity = true;
                 cart.core.velocity = Vec3::new(0.4, -1.0, 0.0);
@@ -316,7 +322,7 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                 cart.fuse = if primed { 0 } else { -1 };
                 // MinecartTNT.causeFallDamage attempts a blast on this landing.
                 cart.fall_distance = 10.0;
-                game.entities.carts.push(cart);
+                game.lv.entities.carts.push(cart);
                 if ridden {
                     game.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, start));
                     super::super::native_entity_refs::tests::bind_local_player(game, 70, 70);
@@ -327,17 +333,17 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                 }
                 if primed {
                     // Vanilla discards an already-primed cart even though no blast runs.
-                    assert!(game.entities.carts.is_empty());
+                    assert!(game.lv.entities.carts.is_empty());
                     assert_vehicle_residency_retired(game, 71);
                     if ridden {
                         assert_eq!(game.riding, None);
                     }
                 } else {
-                    assert_eq!(game.entities.carts.len(), 1);
-                    assert_eq!(game.entities.carts[0].tick_count, 10);
-                    assert_ne!(game.entities.carts[0].core.position, start);
+                    assert_eq!(game.lv.entities.carts.len(), 1);
+                    assert_eq!(game.lv.entities.carts[0].tick_count, 10);
+                    assert_ne!(game.lv.entities.carts[0].core.position, start);
                     assert_eq!(
-                        game.entities.carts[0].fall_distance.to_bits(),
+                        game.lv.entities.carts[0].fall_distance.to_bits(),
                         0.0_f64.to_bits()
                     );
                     if ridden {
@@ -346,12 +352,12 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                     } else {
                         game.tick_carts();
                     }
-                    assert_eq!(game.entities.carts[0].tick_count, 11);
+                    assert_eq!(game.lv.entities.carts[0].tick_count, 11);
                     // A burning arrow cannot explode this unprimed cart, but
                     // MinecartTNT.hurtServer still forwards its ordinary damage.
-                    let before = game.entities.carts[0].damage;
+                    let before = game.lv.entities.carts[0].damage;
                     game.arrow_hits_cart(0, 1.0, Vec3::ZERO, true, false, None, None);
-                    assert_eq!(game.entities.carts[0].damage, before + 10.0);
+                    assert_eq!(game.lv.entities.carts[0].damage, before + 10.0);
                 }
             });
         }
@@ -365,7 +371,7 @@ fn terminal_vehicle_damage_and_native_removal_retire_residency() {
         for mode in 0..3 {
             super::super::native_entity_refs::tests::with_resident_game(|game| {
                 game.reset_entity_residency();
-                game.server.chunk_ticking.tickets.update(None);
+                game.server.lv.chunk_ticking.tickets.update(None);
                 game.summon_with_nbt(
                     if cart {
                         "minecraft:minecart"
@@ -377,9 +383,9 @@ fn terminal_vehicle_damage_and_native_removal_retire_residency() {
                 )
                 .unwrap();
                 let id = if cart {
-                    game.entities.carts[0].core.id
+                    game.lv.entities.carts[0].core.id
                 } else {
-                    game.entities.boats[0].core.id
+                    game.lv.entities.boats[0].core.id
                 };
                 assert!(matches!(
                     game.with_resident_slot(

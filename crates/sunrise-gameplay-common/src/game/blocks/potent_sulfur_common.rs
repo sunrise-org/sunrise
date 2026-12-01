@@ -14,7 +14,7 @@ pub const GEYSER_CONTINUOUS_ACTIVE: &str =
 impl crate::game::CommonGame<'_> {
     /// The `potent_sulfur_state` of the block at `pos`, with its block state.
     pub fn potent_sulfur_state(&self, pos: Pos) -> Option<(BlockStateId, Geyser)> {
-        let state = self.world.block(pos.0, pos.1, pos.2);
+        let state = self.lv.world.block(pos.0, pos.1, pos.2);
         let value = self
             .pack
             .assets
@@ -35,7 +35,7 @@ impl crate::game::CommonGame<'_> {
 
     /// `PotentSulfurBlockEntity.findNoxiousGasSourceBlock` of the sulfur at `pos`.
     pub fn potent_sulfur_source(&self, pos: Pos) -> Option<[i32; 3]> {
-        let level = SulfurLevel::new(&self.world, self.res.facts(), self.collision);
+        let level = SulfurLevel::new(&self.lv.world, self.res.facts(), self.collision);
         find_noxious_gas_source_block(&level, [pos.0, pos.1, pos.2])
     }
 }

@@ -141,7 +141,8 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_client_game(|game| {
                 let _server = logged_client(game);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let stone = game
@@ -159,7 +160,7 @@ pub(crate) mod tests {
                 let pos = PROGRESS_POS;
                 let four = [[4, 64, 4], [4, 64, 5], [5, 64, 4], [5, 64, 5]];
                 for p in four {
-                    game.world.set(p[0], p[1], p[2], stone).unwrap();
+                    game.lv.world.set(p[0], p[1], p[2], stone).unwrap();
                 }
                 game.client.settings.improved_transparency = false;
                 let camera = glam::DVec3::new(4.5, 65.0, 4.5);
@@ -216,7 +217,7 @@ pub(crate) mod tests {
                 game.set_client_mining(None);
                 assert!(game.client.mining_crack.is_none());
                 assert!(game.crack_stages().is_empty());
-                game.world.set(9, 64, 4, dirt).unwrap();
+                game.lv.world.set(9, 64, 4, dirt).unwrap();
                 game.destroy_block_progress(11, [9, 64, 4], 1);
                 assert_eq!(game.crack_stages(), [([9, 64, 4], 1)]);
                 assert_eq!(
@@ -226,15 +227,16 @@ pub(crate) mod tests {
                 );
                 game.destroy_block_progress(11, [9, 64, 4], -1);
                 for chunk_x in 1..=2 {
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((chunk_x, 0), Arc::new(Chunk::empty(chunk_x, 0)));
                 }
                 for far in [[24, 64, 4], [44, 64, 4]] {
-                    game.world.set(far[0], far[1], far[2], stone).unwrap();
+                    game.lv.world.set(far[0], far[1], far[2], stone).unwrap();
                 }
                 invalid.store(true, Ordering::Relaxed);
-                game.world.game_time = 0;
+                game.lv.world.game_time = 0;
                 game.destroy_block_progress(10, pos, 5);
                 let drawn = game.crack_stages();
                 assert_eq!(drawn.len(), 65, "base plus at most 64 display extras");
@@ -274,18 +276,18 @@ pub(crate) mod tests {
                 assert_eq!(rendered.len(), 5);
                 assert!(rendered.iter().any(|(p, _)| *p == [24, 64, 4]));
                 assert!(!rendered.iter().any(|(p, _)| *p == [44, 64, 4]));
-                game.world.game_time += 100;
+                game.lv.world.game_time += 100;
                 let calls_before = calls.lock().unwrap().len();
                 game.destroy_block_progress(10, pos, 5);
                 game.destroy_block_progress(11, [9, 64, 4], 1);
                 assert_eq!(calls.lock().unwrap().len(), calls_before);
 
-                game.world.game_time = 499;
+                game.lv.world.game_time = 499;
                 game.tick_remote_level().unwrap();
-                assert_eq!(game.world.game_time, 500);
+                assert_eq!(game.lv.world.game_time, 500);
                 assert_eq!(game.client.destroying.len(), 2, "400 ticks is still live");
                 game.tick_remote_level().unwrap();
-                assert_eq!(game.world.game_time, 501);
+                assert_eq!(game.lv.world.game_time, 501);
                 assert_eq!(game.crack_stage_map().get(&pos), Some(&5));
                 assert!(game.cracks(camera).iter().any(|(p, _)| *p == pos));
 
@@ -297,19 +299,19 @@ pub(crate) mod tests {
                     sunrise_core::geometry::Vec3::new(4.5, 65.0, 4.5),
                 ));
                 game.set_local_mode(sunrise_command::args::GameMode::Survival);
-                game.world.game_time = 519;
+                game.lv.world.game_time = 519;
                 game.vanilla_key_mapping("key.attack")
                     .unwrap()
                     .click(game)
                     .unwrap();
                 game.tick_remote_level().unwrap();
-                assert_eq!(game.world.game_time, 520);
+                assert_eq!(game.lv.world.game_time, 520);
                 assert!(!game.client.destroying.contains_key(&11));
                 assert_eq!(game.client.destroying[&10].updated_at, 519);
                 assert_eq!(game.crack_stage_map().get(&pos), Some(&5));
                 assert_eq!(calls.lock().unwrap().len(), calls_before);
 
-                game.world.game_time = 919;
+                game.lv.world.game_time = 919;
                 game.tick_remote_level().unwrap();
                 assert!(
                     game.client.destroying.is_empty(),
@@ -321,16 +323,16 @@ pub(crate) mod tests {
                 for x in 0..=8 {
                     for z in 0..=8 {
                         for y in 64..=70 {
-                            game.world.set(x, y, z, stone).unwrap();
+                            game.lv.world.set(x, y, z, stone).unwrap();
                         }
                     }
                 }
                 game.client.particles.0.seed_randoms(0, 0, 0);
-                game.world.game_time = 1000;
+                game.lv.world.game_time = 1000;
                 game.destroy_block_progress(10, pos, 5);
                 let calls_before = calls.lock().unwrap().len();
                 refresh_on_animate.store(true, Ordering::Relaxed);
-                game.world.game_time = 1419;
+                game.lv.world.game_time = 1419;
                 game.tick_remote_level().unwrap();
                 assert!(!refresh_on_animate.load(Ordering::Relaxed));
                 assert_eq!(game.client.destroying[&10].updated_at, 1420);
@@ -363,7 +365,8 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_client_game(|game| {
                 let _server = logged_client(game);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let stone = game
@@ -373,7 +376,7 @@ pub(crate) mod tests {
                     .default_state("minecraft:stone")
                     .unwrap();
                 let pos = [4, 64, 4];
-                game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+                game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
                 game.destroy_block_progress(-1, pos, 3);
                 assert_eq!(*calls.lock().unwrap(), [3]);
                 let crack = &game.client.destroying[&-1];
@@ -393,7 +396,7 @@ pub(crate) mod tests {
             game.destroy_block_progress(-10, [1, 64, 1], -1);
             assert!(!game.client.destroying.contains_key(&-10));
             assert!(game.client.destroying.contains_key(&-11));
-            game.world.game_time += 420;
+            game.lv.world.game_time += 420;
             game.tick().unwrap();
             assert_eq!(
                 game.ticks, 0,

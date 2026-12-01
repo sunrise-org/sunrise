@@ -13,7 +13,7 @@ impl crate::game::ClientGame<'_> {
         limit: usize,
     ) -> sunrise_protocol::Result<()> {
         check_group_updates(
-            &self.common.world,
+            &self.common.lv.world,
             groups.iter().filter_map(|(&pos, &group)| {
                 (!self
                     .client
@@ -69,7 +69,7 @@ impl crate::game::ClientGame<'_> {
         let Some((pos, _, _)) = kept else {
             return false;
         };
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.tutorial_destroy(state, -1.0);
         self.send(S::PlayerAction(play::PlayerAction {
             action: 2,
@@ -179,7 +179,7 @@ impl crate::game::ClientGame<'_> {
         seq: i32,
     ) -> Option<BlockStateId> {
         let [x, y, z] = pos;
-        let before = self.common.world.block(x, y, z);
+        let before = self.common.lv.world.block(x, y, z);
         let here = self.player_position();
         if let Some(r) = self.client.remote.as_mut() {
             r.predictions
@@ -226,7 +226,7 @@ impl crate::game::ClientGame<'_> {
         }
         let previous = self.write_client_block(pos, state, None);
         if let Some(group) = group {
-            group.apply(&mut self.common.world, pos);
+            group.apply(&mut self.common.lv.world, pos);
         }
         self.finish_client_block_write(pos, previous, state, false);
     }
@@ -245,23 +245,25 @@ impl crate::game::ClientGame<'_> {
         let updates = settled.iter().filter_map(|&([x, y, z], ref prediction)| {
             prediction
                 .group
-                .filter(|_| self.common.world.is_loaded_at(x, y, z))
+                .filter(|_| self.common.lv.world.is_loaded_at(x, y, z))
                 .map(|group| ([x, y, z], group))
         });
-        if let Err(error) =
-            check_group_updates(&self.common.world, updates, self.connection_group_limit())
-        {
+        if let Err(error) = check_group_updates(
+            &self.common.lv.world,
+            updates,
+            self.connection_group_limit(),
+        ) {
             return self.refuse_remote_input(error);
         }
         for (pos, prediction) in settled {
             let [x, y, z] = pos;
             let state = prediction.state;
-            let changed = self.common.world.block(x, y, z) != state;
+            let changed = self.common.lv.world.block(x, y, z) != state;
             let previous = changed
                 .then(|| self.write_client_block(pos, state, prediction.removed_entity))
                 .flatten();
             if let Some(group) = prediction.group {
-                group.apply(&mut self.common.world, pos);
+                group.apply(&mut self.common.lv.world, pos);
             }
             if !changed {
                 continue;
@@ -283,12 +285,12 @@ impl crate::game::ClientGame<'_> {
         restored: Option<Box<RemovedEntity>>,
     ) -> Option<BlockStateId> {
         let [x, y, z] = pos;
-        let previous = self.common.world.block(x, y, z);
-        if !self.common.world.loaded(x, z) || self.common.world.set(x, y, z, state).is_err() {
+        let previous = self.common.lv.world.block(x, y, z);
+        if !self.common.lv.world.loaded(x, z) || self.common.lv.world.set(x, y, z, state).is_err() {
             return None;
         }
         if previous != state
-            && let Some(chunk) = self.common.world.chunks.get_mut(&(x >> 4, z >> 4))
+            && let Some(chunk) = self.common.lv.world.chunks.get_mut(&(x >> 4, z >> 4))
         {
             Arc::make_mut(chunk)
                 .update_packet_motion_blocking(pos, &self.common.pack.assets.properties);
@@ -306,7 +308,11 @@ impl crate::game::ClientGame<'_> {
                 attachments,
                 ..
             } = *restored;
-            self.common.world.block_entities.replace((x, y, z), entity);
+            self.common
+                .lv
+                .world
+                .block_entities
+                .replace((x, y, z), entity);
             if let Some(remote) = self.client.remote.as_mut() {
                 let holder = Holder::BlockEntity(pos);
                 if let Some(attachments) = attachments {

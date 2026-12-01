@@ -42,7 +42,7 @@ fn bossbar_store_keeps_the_number_it_is_given() {
     assert!(game.run_command("bossbar add demo:bar Demo"));
     assert!(game.run_command("bossbar set demo:bar max 10"));
     // CustomBossEvent.setValue stores the number and clamps only the progress.
-    game.world.game_time = 50;
+    game.lv.world.game_time = 50;
     assert!(
         game.run_command("execute store result bossbar demo:bar value run time query gametime")
     );
@@ -52,11 +52,11 @@ fn bossbar_store_keeps_the_number_it_is_given() {
     assert!(ok);
     assert_eq!(said, ["Custom bossbar [Demo] has a value of 50"]);
     // CustomBossEvent.setMax stores the new max and leaves the value alone.
-    game.world.game_time = 5;
+    game.lv.world.game_time = 5;
     assert!(game.run_command("execute store result bossbar demo:bar max run time query gametime"));
     assert_eq!(bar(&*game), (50, 5), "value survives a smaller max");
     // setMax does not raise a max below one to one.
-    game.world.game_time = 0;
+    game.lv.world.game_time = 0;
     assert!(game.run_command("execute store result bossbar demo:bar max run time query gametime"));
     assert_eq!(bar(&*game), (50, 0));
 }

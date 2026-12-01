@@ -52,7 +52,7 @@ fn place<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
         state.properties.insert((*key).into(), (*value).into());
     }
     let id = registry.id(&state).unwrap();
-    game.world.set(pos[0], pos[1], pos[2], id).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], id).unwrap();
     id
 }
 
@@ -98,7 +98,7 @@ fn click_as_guest(
 }
 
 fn state(game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) -> BlockStateId {
-    game.world.block(pos[0], pos[1], pos[2])
+    game.lv.world.block(pos[0], pos[1], pos[2])
 }
 
 fn held(game: &sunrise_gameplay::game::ServerGame<'_>) -> Option<(String, u32)> {
@@ -235,9 +235,9 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
     // SpawnEggItem.useOn: a pig egg spawns a pig on the clicked face.
     let stone = [12, 4, 3];
     place(game, stone, "minecraft:stone", &[]);
-    let mobs = game.entities.mobs.len();
+    let mobs = game.lv.entities.mobs.len();
     click(game, stone, ItemStack::new("minecraft:pig_spawn_egg", 1));
-    assert_eq!(game.entities.mobs.len(), mobs, "the egg spawned a mob");
+    assert_eq!(game.lv.entities.mobs.len(), mobs, "the egg spawned a mob");
     assert_eq!(
         held(&*game),
         Some(("minecraft:pig_spawn_egg".into(), 1)),
@@ -248,7 +248,11 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
         stone,
         placeable("minecraft:pig_spawn_egg", 1, "minecraft:stone"),
     );
-    assert_eq!(game.entities.mobs.len(), mobs + 1, "a matching egg spawns");
+    assert_eq!(
+        game.lv.entities.mobs.len(),
+        mobs + 1,
+        "a matching egg spawns"
+    );
     assert_eq!(held(&*game), None, "a matching egg is used up");
 }
 
@@ -315,9 +319,9 @@ fn a_builder_use_on_is_unaffected() {
 
     let stone = [12, 4, 3];
     place(game, stone, "minecraft:stone", &[]);
-    let mobs = game.entities.mobs.len();
+    let mobs = game.lv.entities.mobs.len();
     click(game, stone, ItemStack::new("minecraft:pig_spawn_egg", 1));
-    assert_eq!(game.entities.mobs.len(), mobs + 1, "the egg spawns");
+    assert_eq!(game.lv.entities.mobs.len(), mobs + 1, "the egg spawns");
     assert_eq!(held(&*game), None, "the egg is used up");
 }
 
@@ -347,7 +351,7 @@ fn an_adventure_use_on_is_not_predicted_on_the_client() {
             game.motion,
             sunrise_core::geometry::Vec3::new(0.5, 4.0, 0.5),
         ));
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );

@@ -79,7 +79,8 @@ fn a_client_follows_an_items_and_a_mobs_no_gravity() {
         game.handle_packet(data(31, vec![no_gravity(true)]))
             .unwrap();
         let item = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .find(|d| d.core.id == 30)
@@ -87,7 +88,8 @@ fn a_client_follows_an_items_and_a_mobs_no_gravity() {
                 .no_gravity
         };
         let pig = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == 31)

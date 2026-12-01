@@ -47,9 +47,12 @@ mod tests {
                 super::super::native_entity_refs::tests::with_game(|game| {
                     // `entity_mount` is heard on a server thread.
                     game.options.dedicated = Some(Vec::new());
-                    fixture_resident_column(&mut game.world, (0, 0));
+                    fixture_resident_column(&mut game.lv.world, (0, 0));
                     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    game.entities.mobs.push(Mob::new(80, pig, Vec3::ZERO, 0.0));
+                    game.lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(80, pig, Vec3::ZERO, 0.0));
                     let player =
                         sunrise_gameplay::game::native_player_death::tests::add_guest(game)
                             .entity();
@@ -60,7 +63,8 @@ mod tests {
                     case(game, conn);
                     // The unload save takes the pig away with its chunk; every other case keeps it.
                     let mount = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                        game.entities
+                        game.lv
+                            .entities
                             .mobs
                             .iter()
                             .find(|m| m.core.id == 80 && !m.removed)
@@ -115,7 +119,7 @@ mod tests {
     fn a_staged_save_ejects_a_mob_riding_a_player() {
         ejected(|game, _| {
             // The entity stage runs once per loaded chunk, as the unload save's fixture has one.
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -138,7 +142,7 @@ mod tests {
         ejected(|game, _| {
             let keys = [(0, 0)].into_iter().collect();
             let (records, _) = game.unloading_entity_snapshots(&keys);
-            game.server.save.0.save_entities_later(records).unwrap();
+            game.server.lv.save.0.save_entities_later(records).unwrap();
             game.remove_unloading_entities(&keys);
         });
     }
@@ -187,10 +191,11 @@ mod tests {
     #[ignore = "daily"]
     fn a_mob_rides_a_guest_sits_on_it_and_the_guest_is_told() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             for id in [80, 81] {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(id, pig.clone(), Vec3::ZERO, 0.0));
             }
@@ -211,7 +216,7 @@ mod tests {
                 Err(Refusal::SameEntity)
             );
             assert_eq!(game.entity_ride_player(first, player, false), Ok(()));
-            assert_eq!(game.entities.mobs[0].extra.mount, Some(player.id()));
+            assert_eq!(game.lv.entities.mobs[0].extra.mount, Some(player.id()));
             assert_eq!(game.entity_vehicle(first), Some(player));
             assert_eq!(
                 collect_entity_visit(|visit| player.visit_passengers(game, visit)),
@@ -230,7 +235,7 @@ mod tests {
             game.sync_riders();
             let [x, _, z] = game.entity_position(player).unwrap();
             let [low, high] = game.entity_bounding_box(player).unwrap();
-            let m = &game.entities.mobs[0];
+            let m = &game.lv.entities.mobs[0];
             let offset = riders::vehicle_attachment(m, (high[0] - low[0]) as f32);
             assert_eq!(
                 m.extra.mount,
@@ -252,7 +257,7 @@ mod tests {
             // Forced past the one-passenger limit, as vanilla's force is.
             assert_eq!(game.entity_ride_player(second, player, true), Ok(()));
             assert!(game.entity_stop_riding(first));
-            assert_eq!(game.entities.mobs[0].extra.mount, None);
+            assert_eq!(game.lv.entities.mobs[0].extra.mount, None);
             assert!(game.entity_eject_passengers(player));
             game.lan_riding(&[], &mut riding);
             assert!(riding.told_self.is_empty(), "told it carries nothing now");
@@ -299,7 +304,7 @@ mod tests {
                 });
             // The player left the level: its passenger gets off.
             game.sync_riders();
-            assert_eq!(game.entities.mobs[0].extra.mount, None);
+            assert_eq!(game.lv.entities.mobs[0].extra.mount, None);
         });
     }
 }

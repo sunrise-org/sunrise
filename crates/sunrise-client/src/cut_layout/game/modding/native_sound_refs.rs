@@ -41,7 +41,7 @@ pub(crate) mod tests {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: game.dim.id().to_owned(),
+                dimension: game.lv.dim.id().to_owned(),
                 allow_flight: true,
                 seed: 0,
                 max_players: 3,
@@ -126,9 +126,10 @@ pub(crate) mod tests {
             assert!(game.player(99).is_none());
 
             // play_bound_sound: players in range get a SoundEntity packet.
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(40, kind, Vec3::new(2.0, 64.0, 2.0), 0.0));
             let cow = game.entity(40).unwrap();
@@ -181,7 +182,7 @@ pub(crate) mod tests {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: game.dim.id().to_owned(),
+                dimension: game.lv.dim.id().to_owned(),
                 allow_flight: true,
                 seed: 0,
                 max_players: 3,
@@ -210,7 +211,7 @@ pub(crate) mod tests {
             // The sound source's draws bookend the queue's: each queued sound
             // takes one of its own, distinct from every neighbour's.
             let before = game.server.lan.as_ref().unwrap().hub.next_sound_seed();
-            let mut level_random = game.world.random.clone();
+            let mut level_random = game.lv.world.random.clone();
             for _ in 0..2 {
                 assert!(game.native_queue_sound(
                     sunrise_gameplay::game::server_side::native_level_effects::NativeSoundRequest {
@@ -230,7 +231,7 @@ pub(crate) mod tests {
             // The gameplay random is exactly where it was: a mod's sound
             // moves no level draw.
             assert_eq!(
-                game.world.random.next_long(),
+                game.lv.world.random.next_long(),
                 level_random.next_long(),
                 "a queued sound draws no level-random long"
             );

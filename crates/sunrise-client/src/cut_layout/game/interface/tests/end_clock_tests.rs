@@ -44,7 +44,7 @@ pub(crate) fn game<'a>(
     game.build_registries();
     game.set_allow_commands(true);
     // The player stands in the End, so `/time` without `of` names its clock.
-    game.dim = Dim::End;
+    game.lv.dim = Dim::End;
     game
 }
 

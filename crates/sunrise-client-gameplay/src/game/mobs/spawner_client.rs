@@ -33,7 +33,7 @@ impl ClientGame<'_> {
     }
     /// Drops the display mobs of spawners and trial spawners that are gone.
     pub(in crate::game) fn forget_spawner_displays(&mut self) {
-        let entities = &self.common.world.block_entities;
+        let entities = &self.common.lv.world.block_entities;
         self.client.spawners.0.displays.retain(|k, _| {
             matches!(
                 entities.get(k),
@@ -44,7 +44,14 @@ impl ClientGame<'_> {
     /// `Mob.handleEntityEvent` 20 (`spawnAnim` on a client): the poof about
     /// mob `id`.
     pub(in crate::game) fn poof_particles(&mut self, id: u32) {
-        let Some(m) = self.common.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some(m) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        else {
             return;
         };
         let (at, w, h) = (m.core.position, f64::from(m.width()), f64::from(m.height()));
@@ -81,7 +88,8 @@ impl ClientGame<'_> {
     /// The client copy's tick: particles and the spin while a player is near.
     pub(in crate::game) fn client_tick_spawner(&mut self, key: Pos) {
         let near = {
-            let Some(BlockEntity::Spawner(s)) = self.common.world.block_entities.get(&key) else {
+            let Some(BlockEntity::Spawner(s)) = self.common.lv.world.block_entities.get(&key)
+            else {
                 return;
             };
             let range = f64::from(s.required_player_range);
@@ -108,7 +116,8 @@ impl ClientGame<'_> {
         let display = self.update_spawner_display(key);
         let pos = [key.0, key.1, key.2];
         let random = self.client.particles.0.level_random();
-        let Some(BlockEntity::Spawner(s)) = self.common.world.block_entities.get_mut(&key) else {
+        let Some(BlockEntity::Spawner(s)) = self.common.lv.world.block_entities.get_mut(&key)
+        else {
             return;
         };
         if let Some(p) = s.client_tick(near, display, random, pos) {
@@ -152,7 +161,7 @@ impl ClientGame<'_> {
     /// knows the mob.
     /// A trial spawner shows one only in the states with a spinning mob.
     pub(in crate::game::client_side) fn spawner_display_kind(&self, key: Pos) -> Option<String> {
-        let id = match self.common.world.block_entities.get(&key)? {
+        let id = match self.common.lv.world.block_entities.get(&key)? {
             BlockEntity::Spawner(s) => s.next_data()?.id()?,
             BlockEntity::TrialSpawner(s) => {
                 let block = self
@@ -160,7 +169,7 @@ impl ClientGame<'_> {
                     .pack
                     .assets
                     .registry
-                    .state(self.common.world.block(key.0, key.1, key.2))?;
+                    .state(self.common.lv.world.block(key.0, key.1, key.2))?;
                 if sunrise_game_data::block_entity_types::factory_block(&block.name)
                     != "minecraft:trial_spawner"
                 {
@@ -209,7 +218,7 @@ impl ClientGame<'_> {
             {
                 continue;
             }
-            let (spin, scale) = match self.common.world.block_entities.get(key) {
+            let (spin, scale) = match self.common.lv.world.block_entities.get(key) {
                 Some(BlockEntity::Spawner(s)) => {
                     s.display_pose(alpha as f32, mob.width(), mob.height())
                 }
@@ -228,7 +237,7 @@ impl ClientGame<'_> {
                 * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.2, 0.0))
                 * glam::Mat4::from_rotation_x((-30.0_f32).to_radians())
                 * glam::Mat4::from_scale(glam::Vec3::splat(scale));
-            let light = self.common.world.light(key.0, key.1, key.2);
+            let light = self.common.lv.world.light(key.0, key.1, key.2);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             self.mark_entity(out.len(), &mob.kind.id);
             if mob.species() == sunrise_sim::mobs::Species::SulfurCube {

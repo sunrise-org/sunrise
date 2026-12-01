@@ -23,7 +23,7 @@ type Pos = (i32, i32, i32);
 
 impl TrialSpawnerLevel for GameLevel<'_, '_> {
     fn game_time(&self) -> i64 {
-        self.game.world.game_time
+        self.game.lv.world.game_time
     }
     fn mob_spawning(&self) -> bool {
         self.game
@@ -64,15 +64,39 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
         self.w.visual_hit(v(from), v(to))
     }
     fn entity_block(&self, uuid: Uuid) -> Option<[i32; 3]> {
-        let (id, _) = self.game.persist.uuids.iter().find(|(_, u)| **u == uuid)?;
-        let m = self.game.entities.mobs.iter().find(|m| m.core.id == *id)?;
+        let (id, _) = self
+            .game
+            .lv
+            .persist
+            .uuids
+            .iter()
+            .find(|(_, u)| **u == uuid)?;
+        let m = self
+            .game
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == *id)?;
         (!m.removed && m.alive()).then(|| {
             [m.core.position.x, m.core.position.y, m.core.position.z].map(|v| v.floor() as i32)
         })
     }
     fn entity_box(&self, uuid: Uuid) -> Option<([f64; 3], f32)> {
-        let (id, _) = self.game.persist.uuids.iter().find(|(_, u)| **u == uuid)?;
-        let m = self.game.entities.mobs.iter().find(|m| m.core.id == *id)?;
+        let (id, _) = self
+            .game
+            .lv
+            .persist
+            .uuids
+            .iter()
+            .find(|(_, u)| **u == uuid)?;
+        let m = self
+            .game
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == *id)?;
         let b = m.bounds();
         (!m.removed && m.alive()).then(|| {
             (
@@ -108,12 +132,13 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         };
         let Some((lease, BlockEntity::TrialSpawner(mut spawner))) =
-            self.common.world.block_entities.take(&key)
+            self.common.lv.world.block_entities.take(&key)
         else {
             return Ok(());
         };
         let result = self.server_tick_trial_spawner(key, &mut spawner, current, ominous);
         self.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::TrialSpawner(spawner));
@@ -153,7 +178,7 @@ impl crate::game::ServerGame<'_> {
             .pack
             .assets
             .registry
-            .state(self.common.world.block(key.0, key.1, key.2))?;
+            .state(self.common.lv.world.block(key.0, key.1, key.2))?;
         if sunrise_game_data::block_entity_types::factory_block(&block.name)
             != "minecraft:trial_spawner"
         {
@@ -178,7 +203,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         let pos = [key.0, key.1, key.2];
         let mut random = std::mem::replace(
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             crate::rng_count::placeholder_level(LegacyRandom::new(0)),
         );
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
@@ -253,14 +278,14 @@ impl crate::game::ServerGame<'_> {
             state
         };
         drop(lent);
-        self.common.world.random = random;
+        self.common.lv.world.random = random;
         self.server.rand_sequences = sequences.into_inner();
         let (created, rides) = extras;
         let ids = self.add_planned(planned, created, rides);
         let mut by_uuid = HashMap::new();
         for (provisional, uuid) in uuids {
             if let Some(id) = ids.get(&provisional) {
-                self.common.persist.uuids.insert(*id, uuid);
+                self.common.lv.persist.uuids.insert(*id, uuid);
                 by_uuid.insert(uuid, *id);
             }
         }
@@ -288,10 +313,16 @@ impl crate::game::ServerGame<'_> {
                 }
                 TrialEvent::TrialOmen(uuid) => self.bad_omen_to_trial_omen(uuid),
                 TrialEvent::Discard(uuid) => {
-                    if let Some((&id, _)) =
-                        self.common.persist.uuids.iter().find(|(_, u)| **u == uuid)
+                    if let Some((&id, _)) = self
+                        .common
+                        .lv
+                        .persist
+                        .uuids
+                        .iter()
+                        .find(|(_, u)| **u == uuid)
                         && let Some(m) = self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -327,7 +358,7 @@ impl crate::game::ServerGame<'_> {
         state: TrialState,
         ominous: bool,
     ) -> Result<()> {
-        let current = self.common.world.block(key.0, key.1, key.2);
+        let current = self.common.lv.world.block(key.0, key.1, key.2);
         let Some(mut block) = self.common.pack.assets.registry.state(current).cloned() else {
             return Ok(());
         };
@@ -378,12 +409,17 @@ impl crate::game::ServerGame<'_> {
     /// `sendBlockUpdated` of a block entity: the clients load its new update tag.
     pub fn mark_block_entity_updated(&mut self, key: Pos) {
         self.common
+            .lv
             .world
             .path_type_block_updated(sunrise_core::position::BlockPos::new(key.0, key.1, key.2));
-        if let Some(log) = self.common.world.block_log.as_mut() {
+        if let Some(log) = self.common.lv.world.block_log.as_mut() {
             log.push(key);
         }
-        self.common.world.modified.insert((key.0 >> 4, key.2 >> 4));
+        self.common
+            .lv
+            .world
+            .modified
+            .insert((key.0 >> 4, key.2 >> 4));
     }
 }
 

@@ -26,17 +26,18 @@ fn a_silent_tnt_cart_primes_without_its_sound() {
     // Silent: the fuse is lit, the entity event goes out, no sound is played.
     tnt_cart(game, 42, true);
     game.start_audio_capture();
-    let mut silent = game.entities.carts[0].clone();
+    let mut silent = game.lv.entities.carts[0].clone();
     game.activate_cart(&mut silent, true);
     assert_eq!(silent.fuse, 80, "a silent cart still primes");
     assert!(
         game.server
+            .lv
             .lan_queues
             .entity_events
             .iter()
             .any(|(id, event)| *id == 42 && *event == 70),
         "a silent cart still broadcasts EntityEvent.TNT_PRIME: {:?}",
-        game.server.lan_queues.entity_events
+        game.server.lv.lan_queues.entity_events
     );
     let sounds = std::mem::take(&mut game.server.pending_sounds);
     game.stop_audio_capture();
@@ -46,7 +47,7 @@ fn a_silent_tnt_cart_primes_without_its_sound() {
     // source (`SoundSource.BLOCKS` ordinal 4), volume and pitch 1.
     tnt_cart(game, 43, false);
     game.start_audio_capture();
-    let mut normal = game.entities.carts[0].clone();
+    let mut normal = game.lv.entities.carts[0].clone();
     game.activate_cart(&mut normal, true);
     assert_eq!(normal.fuse, 80);
     let sounds = std::mem::take(&mut game.server.pending_sounds);

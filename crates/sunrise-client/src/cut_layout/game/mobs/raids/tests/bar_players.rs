@@ -20,10 +20,12 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
         std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap()).join("raid-bar-world");
     for x in -5..5 {
         for z in -5..5 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(x, z))
                 .unwrap();
         }
@@ -34,8 +36,8 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
     let mut head_state = registry.state(foot).unwrap().clone();
     head_state.properties.insert("part".into(), "head".into());
     let head = registry.id(&head_state).unwrap();
-    game.world.set(2, 200, 2, foot).unwrap();
-    game.world.set(2, 200, 1, head).unwrap();
+    game.lv.world.set(2, 200, 2, foot).unwrap();
+    game.lv.world.set(2, 200, 1, head).unwrap();
     let kind = game
         .res
         .mob_types()
@@ -45,7 +47,7 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
     let mut villager = sunrise_sim::mobs::Mob::new(162, kind, Vec3::new(3.5, 200.0, 2.5), 0.0);
     villager.no_ai = true;
     villager.extra.bed = Some([2, 200, 1]);
-    game.entities.mobs.push(villager);
+    game.lv.entities.mobs.push(villager);
     // The local player, at the raid's centre.
     let ints = [0, 0, 0, 1];
     game.level.player_uuid = Some(ints);

@@ -244,9 +244,9 @@ fn a_server_never_ticks_a_client_ticker() {
         game.set_allow_commands(true);
         assert!(game.run_command("forceload add 1600 1600"));
         let deadline = Instant::now() + Duration::from_secs(120);
-        while !game.world.chunks.contains_key(&CHUNK) || game.server.streaming.busy() {
+        while !game.lv.world.chunks.contains_key(&CHUNK) || game.server.lv.streaming.busy() {
             assert!(Instant::now() < deadline, "chunk {CHUNK:?} did not load");
-            game.server.streaming.wait(Duration::from_millis(5));
+            game.server.lv.streaming.wait(Duration::from_millis(5));
             game.side_update_world();
         }
         game.tick_world(true).unwrap();
@@ -259,7 +259,7 @@ fn a_server_never_ticks_a_client_ticker() {
         let [x, y, z] = HUMS[0];
         assert!(
             matches!(
-                game.world.block_entities.get(&(x, y, z)),
+                game.lv.world.block_entities.get(&(x, y, z)),
                 Some(BlockEntity::Mod(_))
             ),
             "the hum was placed"

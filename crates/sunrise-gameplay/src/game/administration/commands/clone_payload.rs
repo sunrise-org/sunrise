@@ -14,15 +14,15 @@ impl crate::game::ServerGame<'_> {
         key: (i32, i32, i32),
     ) -> CloneBlockPayload {
         CloneBlockPayload {
-            entity: self.common.world.block_entities.get(&key).cloned(),
-            name: self.common.world.block_names.get(&key).cloned(),
-            pending: self.common.world.block_entity_extras(key).pending_loot,
+            entity: self.common.lv.world.block_entities.get(&key).cloned(),
+            name: self.common.lv.world.block_names.get(&key).cloned(),
+            pending: self.common.lv.world.block_entity_extras(key).pending_loot,
         }
     }
     /// Replacements discard the previous marker before removal can access it.
     pub(in crate::game::server_side) fn discard_clone_loot(&mut self, pos: [i32; 3]) {
         sunrise_gameplay_common::game::container_loot_level::take_block_pending(
-            &mut self.common.world,
+            &mut self.common.lv.world,
             (pos[0], pos[1], pos[2]),
         );
     }
@@ -33,12 +33,12 @@ impl crate::game::ServerGame<'_> {
     ) {
         let key = (pos[0], pos[1], pos[2]);
         if let Some(entity) = payload.entity {
-            self.common.world.replace_block_entity(key, entity);
+            self.common.lv.world.replace_block_entity(key, entity);
             match payload.name {
-                Some(name) => self.common.world.block_names.insert(key, name),
-                None => self.common.world.block_names.remove(&key),
+                Some(name) => self.common.lv.world.block_names.insert(key, name),
+                None => self.common.lv.world.block_names.remove(&key),
             };
-            self.common.world.with_chunk_extras(key, |extras| {
+            self.common.lv.world.with_chunk_extras(key, |extras| {
                 extras.pending_loot.remove(&key);
                 extras
                     .pending_loot

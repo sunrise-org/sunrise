@@ -39,10 +39,10 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn schedule_command_block(&mut self, pos: Pos) {
         let at = BlockPos::new(pos.0, pos.1, pos.2);
         if self.captures_placement() {
-            let state = self.world.block(pos.0, pos.1, pos.2);
+            let state = self.lv.world.block(pos.0, pos.1, pos.2);
             let block = self.res.behaviours().block(state);
             self.after_commit(After::LevelWrite(Box::new(PendingWrite::BlockTick(
-                self.dim,
+                self.lv.dim,
                 at,
                 block,
                 1,
@@ -76,7 +76,7 @@ impl crate::game::ServerGame<'_> {
     /// `CommandBlockEntity.scheduleTick`.
     pub(in crate::game::server_side) fn schedule_command_block_tick(&mut self, pos: Pos) {
         mark_condition_met(
-            &mut self.common.world,
+            &mut self.common.lv.world,
             self.common.pack.assets.registry,
             pos,
         );
@@ -111,14 +111,14 @@ impl crate::game::ServerGame<'_> {
             self.journal_block_entity(pos);
         }
         let auto = command_block::automatic_block(name);
-        if defaults && let Some(c) = command_block_mut(&mut self.common.world, pos) {
+        if defaults && let Some(c) = command_block_mut(&mut self.common.lv.world, pos) {
             c.track_output = feedback;
             c.auto = auto;
         }
         let at = BlockPos::new(pos.0, pos.1, pos.2);
         let signal = self.with_level(|b, level, ticks| b.has_neighbor_signal(level, ticks, at));
         let registry = self.common.pack.assets.registry;
-        if let Some((was, auto)) = set_powered(&mut self.common.world, registry, pos, signal)
+        if let Some((was, auto)) = set_powered(&mut self.common.lv.world, registry, pos, signal)
             && signal
             && !was
             && !auto
@@ -131,7 +131,7 @@ impl crate::game::ServerGame<'_> {
             if staged {
                 self.journal_chunk_save(chunk, SaveChunkScope::Level);
             } else {
-                self.common.world.modified.insert(chunk);
+                self.common.lv.world.modified.insert(chunk);
             }
         }
     }
@@ -150,7 +150,7 @@ impl crate::game::ServerGame<'_> {
         };
         if mode == Mode::Auto {
             mark_condition_met(
-                &mut self.common.world,
+                &mut self.common.lv.world,
                 self.common.pack.assets.registry,
                 key,
             );
@@ -158,7 +158,7 @@ impl crate::game::ServerGame<'_> {
         match command_block::tick_action(mode, was_met, conditional(state)) {
             Some(true) => self.command_block_execute(key, state),
             Some(false) => {
-                if let Some(c) = command_block_mut(&mut self.common.world, key) {
+                if let Some(c) = command_block_mut(&mut self.common.lv.world, key) {
                     c.success_count = 0;
                 }
             }
@@ -184,7 +184,7 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|c| !c.command.is_empty());
         if has_command {
             self.perform_command_block(pos);
-        } else if let Some(c) = command_block_mut(&mut self.common.world, pos) {
+        } else if let Some(c) = command_block_mut(&mut self.common.lv.world, pos) {
             c.success_count = 0;
         }
         self.execute_chain(pos, facing_step(state));
@@ -213,13 +213,13 @@ impl crate::game::ServerGame<'_> {
                 break;
             };
             if c.powered || c.auto {
-                if mark_condition_met(&mut self.common.world, registry, pos) {
+                if mark_condition_met(&mut self.common.lv.world, registry, pos) {
                     if !self.perform_command_block(pos) {
                         break;
                     }
                     self.update_output_signal(pos);
                 } else if conditional(state)
-                    && let Some(c) = command_block_mut(&mut self.common.world, pos)
+                    && let Some(c) = command_block_mut(&mut self.common.lv.world, pos)
                 {
                     c.success_count = 0;
                 }
@@ -236,8 +236,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `BaseCommandBlock.performCommand`: runs the block's command at game master level.
     pub(in crate::game::server_side) fn perform_command_block(&mut self, pos: Pos) -> bool {
-        let game_time = self.common.world.game_time;
-        let Some(c) = command_block_mut(&mut self.common.world, pos) else {
+        let game_time = self.common.lv.world.game_time;
+        let Some(c) = command_block_mut(&mut self.common.lv.world, pos) else {
             return false;
         };
         if c.last_execution == game_time {
@@ -257,7 +257,7 @@ impl crate::game::ServerGame<'_> {
             .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCKS_WORK)
             && !command.is_empty()
         {
-            if let Some(c) = command_block_mut(&mut self.common.world, pos) {
+            if let Some(c) = command_block_mut(&mut self.common.lv.world, pos) {
                 c.last_output = None;
             }
             let Some(state) = self.common.block_state_at(pos) else {
@@ -274,8 +274,8 @@ impl crate::game::ServerGame<'_> {
                 eyes: false,
                 silent: false,
                 store: None,
-                dimension: self.common.dim,
-                origin_dimension: self.common.dim,
+                dimension: self.common.lv.dim,
+                origin_dimension: self.common.lv.dim,
                 origin_player: false,
                 native_output: None,
                 level: None,
@@ -283,11 +283,11 @@ impl crate::game::ServerGame<'_> {
                 cart: None,
             };
             let successes = self.run_as_game_master(&command, source);
-            if let Some(c) = command_block_mut(&mut self.common.world, pos) {
+            if let Some(c) = command_block_mut(&mut self.common.lv.world, pos) {
                 c.success_count = successes;
             }
         }
-        if let Some(c) = command_block_mut(&mut self.common.world, pos) {
+        if let Some(c) = command_block_mut(&mut self.common.lv.world, pos) {
             c.last_execution = if c.update_last_execution {
                 game_time
             } else {
@@ -303,7 +303,7 @@ impl crate::game::ServerGame<'_> {
         pos: Pos,
         format: impl FnOnce(Text) -> Text,
     ) {
-        if let Some(c) = command_block_mut(&mut self.common.world, pos)
+        if let Some(c) = command_block_mut(&mut self.common.lv.world, pos)
             && c.track_output
         {
             let time = chrono::Local::now().format("[%H:%M:%S] ").to_string();
@@ -372,7 +372,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let tag = Tag::compound(block.save());
-        let state = self.common.world.block(pos.0, pos.1, pos.2).0;
+        let state = self.common.lv.world.block(pos.0, pos.1, pos.2).0;
         let Some(kind) = host.hub.encoder.entity_type(state) else {
             return;
         };
@@ -415,8 +415,8 @@ impl crate::game::ServerGame<'_> {
         if let Ok(id) = registry.resolve(&wanted)
             && wanted != *current
         {
-            let old = self.common.world.block(pos.0, pos.1, pos.2);
-            let (lease, entity) = self.common.world.block_entities.take(&pos).unzip();
+            let old = self.common.lv.world.block(pos.0, pos.1, pos.2);
+            let (lease, entity) = self.common.lv.world.block_entities.take(&pos).unzip();
             let at = BlockPos::new(pos.0, pos.1, pos.2);
             let lease = self.with_level(|b, level, ticks| {
                 level.command_block_transition = lease.map(|lease| CommandBlockTransition {
@@ -432,12 +432,12 @@ impl crate::game::ServerGame<'_> {
                     .map(|change| change.lease)
             });
             if let Some((lease, entity)) = lease.zip(entity) {
-                self.common.world.block_entities.put(lease, entity);
+                self.common.lv.world.block_entities.put(lease, entity);
             }
             let _ = self.server_process_level_events();
         }
         let command = s.command.clone();
-        let Some(c) = command_block_mut(&mut self.common.world, pos) else {
+        let Some(c) = command_block_mut(&mut self.common.lv.world, pos) else {
             return;
         };
         c.set_command(&command);
@@ -487,7 +487,7 @@ mod mode_switch_tests {
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
             let pos = (1, 64, 1);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -497,12 +497,13 @@ mod mode_switch_tests {
                 .registry
                 .default_state("minecraft:command_block")
                 .unwrap();
-            game.world.set(pos.0, pos.1, pos.2, old).unwrap();
+            game.lv.world.set(pos.0, pos.1, pos.2, old).unwrap();
             let mut command = CommandBlock::default();
             command.set_command("say preserved");
             command.powered = true;
             command.last_output = Some(Text::literal("previous output"));
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(pos, BlockEntity::CommandBlock(Box::new(command)));
             for (mode, conditional) in [

@@ -123,16 +123,18 @@ fn with_operators(
                 // (process-wide: each test runs in its own process).
                 sunrise_command::vanilla::set_dedicated_commands(true);
                 game.register_native_commands();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let back = game.enter_command_level(sunrise_gameplay_common::game::Dim::Nether);
                 assert_eq!(
-                    game.dim,
+                    game.lv.dim,
                     sunrise_gameplay_common::game::Dim::Nether,
                     "the fixture has a Nether"
                 );
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 if let Some(back) = back {
@@ -372,8 +374,9 @@ fn a_tracking_command_block_is_logged_while_feedback_is_off() {
                     .registry
                     .default_state("minecraft:command_block")
                     .unwrap();
-                game.world.set(1, 64, 1, state).unwrap();
+                game.lv.world.set(1, 64, 1, state).unwrap();
                 let last_output = |game: &sunrise_gameplay::game::ServerGame<'_>| match game
+                    .lv
                     .world
                     .block_entities
                     .get(&(1, 64, 1))
@@ -384,7 +387,7 @@ fn a_tracking_command_block_is_logged_while_feedback_is_off() {
                     _ => panic!("the command block is gone"),
                 };
                 let run = |game: &mut sunrise_gameplay::game::ServerGame<'_>, command: &str| {
-                    game.world.block_entities.insert(
+                    game.lv.world.block_entities.insert(
                         (1, 64, 1),
                         BlockEntity::CommandBlock(Box::new(CommandBlock {
                             command: command.into(),

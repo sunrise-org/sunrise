@@ -60,14 +60,15 @@ mod typed_state_range_read_tests {
         }
         // The helper's empty resident column has not passed server loading.
         // Use actual streaming and forced-ticket paths, never a lit/status override.
-        game.world.chunks.remove(&(0, 0));
+        game.lv.world.chunks.remove(&(0, 0));
         // Game::new pauses its placeholder streamer until world opening.
-        game.server.streaming.paused = false;
+        game.server.lv.streaming.paused = false;
         assert!(game.run_command("forceload add 0 0 15 15"));
         game.update_chunk_tickets();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        while !game.server.streaming.is_lit(0, 0) || !game.world.chunks.contains_key(&(0, 0)) {
-            let _ = game.server.streaming.update(&mut game.common.world);
+        while !game.server.lv.streaming.is_lit(0, 0) || !game.lv.world.chunks.contains_key(&(0, 0))
+        {
+            let _ = game.server.lv.streaming.update(&mut game.common.lv.world);
             game.spawn_loaded_entities();
             assert!(
                 std::time::Instant::now() < deadline,
@@ -86,7 +87,7 @@ mod typed_state_range_read_tests {
         let chest = game.block_entity_nbt([0, 200, 0]).unwrap();
         let (expected_chest, _) = sunrise_core::nbt::parse_snbt(r#"{components:{},x:0,y:200,z:0,id:"minecraft:chest",Items:[{count:3,Slot:0b,id:"minecraft:stone"}]}"#).unwrap();
         assert_eq!(chest, expected_chest);
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let mut failures = Vec::new();
         let mut callback = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                             x: i32,
@@ -107,7 +108,7 @@ mod typed_state_range_read_tests {
                     }
                 }
                 assert_eq!(game.block_entity_nbt([0, 200, 0]).as_ref(), Some(&chest));
-                assert_eq!(game.world.game_time, clock);
+                assert_eq!(game.lv.world.game_time, clock);
             }
         };
         callback(game, 0, "always", true);
@@ -159,7 +160,7 @@ mod typed_state_range_read_tests {
             }
         }
         assert_eq!(game.block_entity_nbt([0, 200, 0]).as_ref(), Some(&chest));
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         assert!(
             failures.is_empty(),
             "typed state range failures:\n{}",
@@ -224,14 +225,15 @@ mod typed_state_range_read_tests {
         }
         // The helper's empty resident column has not passed server loading.
         // Use actual streaming and forced-ticket paths, never a lit/status override.
-        game.world.chunks.remove(&(0, 0));
+        game.lv.world.chunks.remove(&(0, 0));
         // Game::new pauses its placeholder streamer until world opening.
-        game.server.streaming.paused = false;
+        game.server.lv.streaming.paused = false;
         assert!(game.run_command("forceload add 0 0 15 15"));
         game.update_chunk_tickets();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        while !game.server.streaming.is_lit(0, 0) || !game.world.chunks.contains_key(&(0, 0)) {
-            let _ = game.server.streaming.update(&mut game.common.world);
+        while !game.server.lv.streaming.is_lit(0, 0) || !game.lv.world.chunks.contains_key(&(0, 0))
+        {
+            let _ = game.server.lv.streaming.update(&mut game.common.lv.world);
             game.spawn_loaded_entities();
             assert!(
                 std::time::Instant::now() < deadline,
@@ -284,7 +286,7 @@ mod typed_state_range_read_tests {
         assert!(game.run_command("setblock 0 200 0 minecraft:chest"));
         assert!(game.run_command("item replace block 0 200 0 container.0 with minecraft:stone 3"));
         let chest = game.block_entity_nbt([0, 200, 0]).unwrap();
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let callback = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                         x: i32,
                         name: &str,
@@ -302,7 +304,7 @@ mod typed_state_range_read_tests {
                     );
                 }
                 assert_eq!(game.block_entity_nbt([0, 200, 0]).as_ref(), Some(&chest));
-                assert_eq!(game.world.game_time, clock);
+                assert_eq!(game.lv.world.game_time, clock);
             }
         };
         for facing in ["down", "up", "north", "south", "west", "east"] {

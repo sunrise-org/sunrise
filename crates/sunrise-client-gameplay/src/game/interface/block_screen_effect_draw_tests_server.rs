@@ -5,10 +5,11 @@ use sunrise_sim::motion::{MotionWorld, WATER};
 /// Sample the player's fluid state as a tick would, without advancing their fire timer.
 pub(in crate::game) fn sample_eye_in_water(game: &mut crate::game::ClientGame<'_>) -> bool {
     // The fluid scan requires the chunks around the interaction box to be loaded too.
-    let layout = game.common.world.layout();
+    let layout = game.common.lv.world.layout();
     for (x, z) in [(-1, -1), (-1, 0), (0, -1)] {
-        if !game.common.world.chunks.contains_key(&(x, z)) {
+        if !game.common.lv.world.chunks.contains_key(&(x, z)) {
             game.common
+                .lv
                 .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::with_layout(x, z, layout)));
@@ -19,7 +20,7 @@ pub(in crate::game) fn sample_eye_in_water(game: &mut crate::game::ClientGame<'_
         side: &side,
         entities: &[],
         player: game.common.player.as_mut().unwrap(),
-        scene: &mut game.common.world,
+        scene: &mut game.common.lv.world,
         assets: &game.common.pack.assets,
         collision_binding: game.common.collision,
         resources: game.common.motion,

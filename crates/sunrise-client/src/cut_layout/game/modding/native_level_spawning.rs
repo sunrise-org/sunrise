@@ -60,7 +60,8 @@ mod tests {
     fn a_level_checks_spawn_rules_with_the_light_a_mod_names() {
         use mod_api::{LevelReadError, LightOverride, SpawnReason};
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let dirt = game
@@ -69,9 +70,9 @@ mod tests {
                 .registry
                 .default_state("minecraft:dirt")
                 .unwrap();
-            game.world.set(8, 63, 8, dirt).unwrap();
-            game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
-            let level = game.level(game.dim.id()).unwrap();
+            game.lv.world.set(8, 63, 8, dirt).unwrap();
+            game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+            let level = game.level(game.lv.dim.id()).unwrap();
             let host: &dyn Host = game;
             let ask = |light| {
                 level.check_spawn_rules(
@@ -127,7 +128,7 @@ mod tests {
         #[cfg(feature = "client")]
         with_client_game(|game| {
             let epoch = game.native_lifecycle.epoch().unwrap();
-            let level = LevelRef::new(epoch, game.dim.key());
+            let level = LevelRef::new(epoch, game.lv.dim.key());
             let host: &dyn Host = game;
             assert_eq!(
                 level.check_spawn_rules(
@@ -233,10 +234,11 @@ mod tests {
             vec![mod_api::ModEntry::new("light-probe", Box::new(probe))].into(),
             || {
                 with_game(|game| {
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+                    game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
                     let at = [8, 64, 8];
                     let real = {
                         let natural = game.natural_level();
@@ -245,8 +247,8 @@ mod tests {
                             SpawnLevel::sky_light(&natural, 8, 64, 8),
                         )
                     };
-                    let before = <(u64, Option<f64>)>::from(&*game.world.random);
-                    let level = game.level(game.dim.id()).unwrap();
+                    let before = <(u64, Option<f64>)>::from(&*game.lv.world.random);
+                    let level = game.level(game.lv.dim.id()).unwrap();
                     let host: &dyn Host = game;
                     let real_sky = level.brightness(host, LightLayer::Sky, at);
                     assert!(real_sky.is_some());
@@ -311,7 +313,7 @@ mod tests {
                     let again: Vec<i64> = hooks.lock().unwrap().iter().map(|h| h.draw).collect();
                     assert_eq!(again, draws, "an unchanged state replays the same rolls");
                     assert_eq!(
-                        <(u64, Option<f64>)>::from(&*game.world.random),
+                        <(u64, Option<f64>)>::from(&*game.lv.world.random),
                         before,
                         "the level random is not moved"
                     );
@@ -319,7 +321,8 @@ mod tests {
                     // `SpawnPlacements.checkSpawnRules` refuses a type not allowed in
                     // Peaceful before its predicate: neither the registered rule nor the hook
                     // runs, whatever the light.
-                    game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
+                    game.lv.world.health_rules.difficulty =
+                        sunrise_world::food::Difficulty::Peaceful;
                     rules.lock().unwrap().clear();
                     hooks.lock().unwrap().clear();
                     let host: &dyn Host = game;
@@ -388,10 +391,11 @@ mod tests {
                 || {
                     with_game(|game| {
                         game.options.dedicated = Some(Vec::new());
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                        game.world.health_rules.difficulty =
+                        game.lv.world.health_rules.difficulty =
                             sunrise_world::food::Difficulty::Normal;
                         game.player = Some(sunrise_sim::motion::PlayerMotion::new(
                             game.motion,
@@ -411,20 +415,22 @@ mod tests {
                             })),
                             ..Spawner::default()
                         };
-                        game.world
+                        game.lv
+                            .world
                             .block_entities
                             .insert(key, BlockEntity::Spawner(Box::new(spawner)));
                         // A known nonzero stream, not the seed-zero placeholder.
-                        game.world.random = LevelRandom::for_level(LegacyRandom::new(0x5eed_6042));
+                        game.lv.world.random =
+                            LevelRandom::for_level(LegacyRandom::new(0x5eed_6042));
                         game.tick_spawner(key).unwrap();
-                        let delay = match game.world.block_entities.get(&key) {
+                        let delay = match game.lv.world.block_entities.get(&key) {
                             Some(BlockEntity::Spawner(s)) => s.spawn_delay,
                             _ => panic!("the spawner is gone"),
                         };
                         after = Some((
-                            <(u64, Option<f64>)>::from(&*game.world.random),
+                            <(u64, Option<f64>)>::from(&*game.lv.world.random),
                             delay,
-                            game.entities.mobs.len(),
+                            game.lv.entities.mobs.len(),
                         ));
                     });
                 },
@@ -466,7 +472,7 @@ mod tests {
         )];
         with_types(ExecutionRole::IntegratedServer, |game| {
             mod_platform::testing::with_mods(mods.into(), || {
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let cow = game
                     .level_spawn_entity(level, "minecraft:cow", [8.5, 64.0, 8.25], &living())
                     .unwrap();
@@ -478,6 +484,7 @@ mod tests {
                 );
                 assert_eq!(game.entity_position(cow), Some([8.5, 64.0, 8.25]));
                 let mob = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -493,8 +500,8 @@ mod tests {
                     ]
                 );
 
-                let mobs = game.entities.mobs.len();
-                let stale = LevelRef::new(WorldEpoch::new(0), game.dim.key());
+                let mobs = game.lv.entities.mobs.len();
+                let stale = LevelRef::new(WorldEpoch::new(0), game.lv.dim.key());
                 let at = [8.5, 64.0, 8.5];
                 let refused: [(LevelRef, &str, [f64; 3]); 10] = [
                     (level, "minecraft:cow", [f64::NAN, 64.0, 8.5]),
@@ -542,7 +549,7 @@ mod tests {
                     None
                 );
                 assert_eq!(game.server.next_entity, next_id);
-                assert_eq!(game.entities.mobs.len(), mobs);
+                assert_eq!(game.lv.entities.mobs.len(), mobs);
                 assert_eq!(heard.lock().unwrap().len(), 3, "no refusal told a mod");
             });
         });
@@ -567,10 +574,11 @@ mod tests {
     #[ignore = "daily"]
     fn a_spawned_mob_starts_with_its_velocity_and_rotation() {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let mut spawn = living();
             spawn.velocity = [0.25, 0.5, -0.125];
             spawn.rotation = Some([45.0, -10.0]);
@@ -578,6 +586,7 @@ mod tests {
                 .level_spawn_entity(level, "minecraft:cow", [8.5, 64.0, 8.5], &spawn)
                 .unwrap();
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -608,13 +617,13 @@ mod tests {
                     None
                 );
             }
-            assert!(game.entities.dragon.is_none());
+            assert!(game.lv.entities.dragon.is_none());
             let mut facing = living();
             facing.rotation = Some([30.0, 0.0]);
             let dragon = game
                 .level_spawn_entity(level, "ender_dragon", [8.5, 80.0, 8.5], &facing)
                 .unwrap();
-            let d = game.entities.dragon.as_ref().unwrap();
+            let d = game.lv.entities.dragon.as_ref().unwrap();
             assert_eq!((d.id, d.yaw), (dragon.id(), 30.0));
         });
     }
@@ -626,10 +635,11 @@ mod tests {
     #[ignore = "daily"]
     fn a_thrown_spawn_takes_its_velocity_item_and_owner() {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let cow = game
                 .level_spawn_entity(level, "minecraft:cow", [8.5, 64.0, 8.5], &living())
                 .unwrap();
@@ -643,6 +653,7 @@ mod tests {
                 .unwrap();
             assert_eq!(game.entity_owner(shot), Some(cow));
             let p = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -678,12 +689,12 @@ mod tests {
                 .unwrap();
             assert_eq!(game.entity(stand.id()), Some(stand));
             spawn.owner = Some(stand);
-            let projectiles = game.entities.projectiles.len();
+            let projectiles = game.lv.entities.projectiles.len();
             assert_eq!(
                 game.level_spawn_entity(level, "minecraft:snowball", [8.5, 65.5, 8.5], &spawn),
                 None
             );
-            assert_eq!(game.entities.projectiles.len(), projectiles);
+            assert_eq!(game.lv.entities.projectiles.len(), projectiles);
         });
     }
 
@@ -728,12 +739,13 @@ mod tests {
             C::WaterAmbient,
         ];
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             // The persistent categories' pass, under vanilla's default rules.
-            game.world.game_time = 400;
-            let level = game.level(game.dim.id()).unwrap();
+            game.lv.world.game_time = 400;
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert_eq!(game.level_spawn_limits(level), Some(SpawnLimits::VANILLA));
             let both = SpawnFlags {
                 monsters: true,
@@ -775,7 +787,7 @@ mod tests {
                 "flags leave limits"
             );
 
-            let stale = LevelRef::new(WorldEpoch::new(0), game.dim.key());
+            let stale = LevelRef::new(WorldEpoch::new(0), game.lv.dim.key());
             assert_eq!(game.level_spawn_limits(stale), None);
             assert_eq!(game.level_spawn_flags(stale), None);
             assert!(!game.level_set_spawn_limits(stale, SpawnLimits::VANILLA));

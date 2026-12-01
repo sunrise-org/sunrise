@@ -205,7 +205,8 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let state = game
@@ -228,7 +229,7 @@ pub(crate) mod tests {
                         "minecraft:diamond"
                     };
                     entity.items = vec![Some(ItemStack::new(item, 1))];
-                    game.world.block_entities.set_mod_containers(
+                    game.lv.world.block_entities.set_mod_containers(
                         [(
                             state.0,
                             Arc::new(ModContainer {
@@ -241,7 +242,8 @@ pub(crate) mod tests {
                     );
                 }
                 let pos = BlockPos::new(1, 64, 2);
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert((pos.x, pos.y, pos.z), BlockEntity::Mod(Box::new(entity)));
                 check(game, pos, state);
@@ -283,7 +285,7 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.block_entities.set_mod_containers(
+            game.lv.world.block_entities.set_mod_containers(
                 [(
                     state.0,
                     Arc::new(ModContainer {
@@ -300,8 +302,8 @@ pub(crate) mod tests {
             }
             let pos = BlockPos::new(1, 64, 2);
             for len in [3, 0, 1] {
-                game.world.random.set_seed(7);
-                game.world.block_entities.insert(
+                game.lv.world.random.set_seed(7);
+                game.lv.world.block_entities.insert(
                     (pos.x, pos.y, pos.z),
                     BlockEntity::Mod(Box::new(ModBlockEntity::new(
                         "removal:machine".into(),
@@ -358,18 +360,18 @@ pub(crate) mod tests {
                 .default_state("minecraft:air")
                 .unwrap();
             let key = (pos.x, pos.y, pos.z);
-            let entity = game.world.block_entities.remove(&key).unwrap();
-            let start = game.entities.dropped.len();
+            let entity = game.lv.world.block_entities.remove(&key).unwrap();
+            let start = game.lv.entities.dropped.len();
             // Control: the same block write without a Part to contribute any spawns.
-            game.world.set(pos.x, pos.y, pos.z, stone).unwrap();
-            game.world.random.set_seed(7);
+            game.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
+            game.lv.world.random.set_seed(7);
             assert!(game.set_block_live([pos.x, pos.y, pos.z], air, 0, false));
-            let baseline = game.world.random.next_int();
-            assert_eq!(game.entities.dropped.len(), start);
+            let baseline = game.lv.world.random.next_int();
+            assert_eq!(game.lv.entities.dropped.len(), start);
 
-            game.world.set(pos.x, pos.y, pos.z, stone).unwrap();
-            game.world.block_entities.insert(key, entity.clone());
-            game.world.random.set_seed(7);
+            game.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
+            game.lv.world.block_entities.insert(key, entity.clone());
+            game.lv.world.random.set_seed(7);
             let (seeds, tape) = record_seeds(|| [unique_seed(), unique_seed()]);
             replay_seeds(tape.clone(), || {
                 assert!(game.set_block_live([pos.x, pos.y, pos.z], air, 0, false));
@@ -378,8 +380,8 @@ pub(crate) mod tests {
                 tape.complete(),
                 "only the two accepted calls construct entities"
             );
-            assert_eq!(game.world.random.next_int(), baseline);
-            let [explicit, default] = &game.entities.dropped[start..] else {
+            assert_eq!(game.lv.world.random.next_int(), baseline);
+            let [explicit, default] = &game.lv.entities.dropped[start..] else {
                 panic!("expected two items, in submission order");
             };
             assert_eq!(explicit.core.position, Vec3::new(1.25, 65.75, 2.5));
@@ -408,17 +410,17 @@ pub(crate) mod tests {
             }
 
             // The same removal with the side effects skipped retires the row and publishes no item.
-            let published = game.entities.dropped.len();
-            game.world.set(pos.x, pos.y, pos.z, stone).unwrap();
-            game.world.block_entities.insert(key, entity);
+            let published = game.lv.entities.dropped.len();
+            game.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
+            game.lv.world.block_entities.insert(key, entity);
             assert!(game.set_block_live(
                 [pos.x, pos.y, pos.z],
                 air,
                 sunrise_world::level::flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS,
                 false
             ));
-            assert!(game.world.block_entities.get(&key).is_none());
-            assert_eq!(game.entities.dropped.len(), published);
+            assert!(game.lv.world.block_entities.get(&key).is_none());
+            assert_eq!(game.lv.entities.dropped.len(), published);
         });
     }
     #[test]
@@ -533,7 +535,8 @@ pub(crate) mod tests {
         use sunrise_core::random::LegacyRandom;
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -542,7 +545,7 @@ pub(crate) mod tests {
             let pos = BlockPos::new(1, 64, 2);
             let break_of =
                 |game: &mut sunrise_gameplay::game::ServerGame<'_>, state, item, exp_to_drop| {
-                    game.world.random =
+                    game.lv.world.random =
                         sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
                     let dropped = game.with_level(|_, level, _| {
                         level.block_dropped(
@@ -555,7 +558,7 @@ pub(crate) mod tests {
                             exp_to_drop,
                         )
                     });
-                    (dropped, game.world.random.next_int())
+                    (dropped, game.lv.world.random.next_int())
                 };
             let (plain_ore, ore_after) = break_of(game, ore, "minecraft:diamond", None);
             let (plain_dirt, dirt_after) = break_of(game, dirt, "minecraft:dirt", None);
@@ -665,7 +668,8 @@ pub(crate) mod tests {
 
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let stone = game
@@ -676,7 +680,7 @@ pub(crate) mod tests {
                 .unwrap();
             let pos = BlockPos::new(1, 64, 2);
             let break_of = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                game.world.random =
+                game.lv.world.random =
                     sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
                 let dropped = game.with_level(|_, level, _| {
                     level.block_dropped(
@@ -692,7 +696,7 @@ pub(crate) mod tests {
                         None,
                     )
                 });
-                (dropped, game.world.random.next_int())
+                (dropped, game.lv.world.random.next_int())
             };
 
             let ((baseline, baseline_after), entity_seeds) =
@@ -775,7 +779,8 @@ pub(crate) mod tests {
 
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -794,7 +799,7 @@ pub(crate) mod tests {
                     ItemStack::new("minecraft:air", 1),
                     ItemStack::new("minecraft:diamond_pickaxe", 0),
                 ] {
-                    game.world.random =
+                    game.lv.world.random =
                         sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
                     let edited = game.with_level(|_, level, _| {
                         level.block_dropped(
@@ -847,7 +852,8 @@ pub(crate) mod tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             let _mods = game_thread();
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -871,7 +877,7 @@ pub(crate) mod tests {
                     id.into(),
                     ModBlockEntityFields::default(),
                 )));
-                game.world.block_entities.insert(key, entity);
+                game.lv.world.block_entities.insert(key, entity);
                 let holder = Holder::BlockEntity([pos.x, pos.y, pos.z]);
                 let host: &mut dyn mod_api::Host = game;
                 hoard_key().set(host, holder, hoard).unwrap();
@@ -902,7 +908,7 @@ pub(crate) mod tests {
                     "{id} holding {hoard}, side effects {side_effects}"
                 );
                 assert!(random, "{id}: the random drew only the scatter");
-                assert!(game.world.block_entities.get(&key).is_none());
+                assert!(game.lv.world.block_entities.get(&key).is_none());
             }
             // Only the two `doubler:hoard` removals with side effects asked it.
             assert_eq!(HOARD_ASKED.load(Ordering::Relaxed) - asked, 2);
@@ -926,7 +932,8 @@ pub(crate) mod tests {
         };
         sunrise_gameplay::game::native_entity_refs::tests::with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = &game.pack.assets.registry;
@@ -934,8 +941,8 @@ pub(crate) mod tests {
             let granite = registry.default_state("minecraft:granite").unwrap();
             let pos = BlockPos::new(1, 64, 2);
             let key = (pos.x, pos.y, pos.z);
-            game.world.set(pos.x, pos.y, pos.z, hoard).unwrap();
-            game.world.block_entities.set_mod_containers(
+            game.lv.world.set(pos.x, pos.y, pos.z, hoard).unwrap();
+            game.lv.world.block_entities.set_mod_containers(
                 [(
                     hoard.0,
                     Arc::new(ModContainer {
@@ -952,7 +959,7 @@ pub(crate) mod tests {
                 data: vec![1],
                 ..Default::default()
             };
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 key,
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(
                     "doubler:hoard".into(),
@@ -963,13 +970,13 @@ pub(crate) mod tests {
             let host: &mut dyn mod_api::Host = game;
             hoard_key().set(host, holder, 5).unwrap();
             let asked = HOARD_ASKED.load(Ordering::Relaxed);
-            let dropped = game.entities.dropped.len();
+            let dropped = game.lv.entities.dropped.len();
             assert!(game.tick_mod_block_entity(key));
-            assert_eq!(game.world.block(pos.x, pos.y, pos.z), granite);
+            assert_eq!(game.lv.world.block(pos.x, pos.y, pos.z), granite);
             assert_eq!(HOARD_ASKED.load(Ordering::Relaxed), asked + 1);
-            assert!(game.world.block_entities.get(&key).is_none());
-            assert!(game.world.block_entities.attachments(key).is_none());
-            let out: Vec<_> = game.entities.dropped[dropped..]
+            assert!(game.lv.world.block_entities.get(&key).is_none());
+            assert!(game.lv.world.block_entities.attachments(key).is_none());
+            let out: Vec<_> = game.lv.entities.dropped[dropped..]
                 .iter()
                 .map(|d| (d.stack.item.to_string(), d.stack.count))
                 .collect();
@@ -995,11 +1002,12 @@ mod crafter_drop_name_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.build_registries();
             game.set_allow_commands(true);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
@@ -1009,7 +1017,7 @@ mod crafter_drop_name_tests {
                     .rules
                     .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS)
             );
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let mut unexpected = Vec::new();
             // Positive name-copy and unnamed controls precede the assigned case.
             for (x, z, kind, name) in [
@@ -1025,18 +1033,19 @@ mod crafter_drop_name_tests {
                 let key = (x, 200, z);
                 let item_id = format!("minecraft:{kind}");
                 assert_eq!(
-                    &*game.res.facts().get(game.world.block(x, 200, z)).name,
+                    &*game.res.facts().get(game.lv.world.block(x, 200, z)).name,
                     item_id
                 );
                 assert_eq!(
-                    &*game.res.facts().get(game.world.block(x, 199, z)).name,
+                    &*game.res.facts().get(game.lv.world.block(x, 199, z)).name,
                     "minecraft:stone"
                 );
                 assert_eq!(
-                    game.world.block_names.get(&key),
+                    game.lv.world.block_names.get(&key),
                     name.map(|n| Tag::String(n.into())).as_ref()
                 );
                 let entity = game
+                    .lv
                     .world
                     .block_entities
                     .get(&key)
@@ -1051,7 +1060,7 @@ mod crafter_drop_name_tests {
                         .and_then(|t| t.get("h212")),
                     Some(&Tag::Int(1))
                 );
-                assert!(game.world.loaded(x, z), "actual destruction-level chunk");
+                assert!(game.lv.world.loaded(x, z), "actual destruction-level chunk");
                 assert!(game.run_command(&format!(
                 "execute if data block {x} 200 {z} {{id:\"minecraft:{kind}\",x:{x},y:200,z:{z}}}"
             )));
@@ -1066,13 +1075,13 @@ mod crafter_drop_name_tests {
                         ))
                     );
                 }
-                let start = game.entities.dropped.len();
+                let start = game.lv.entities.dropped.len();
                 assert!(game.run_command(&format!("setblock {x} 200 {z} air destroy")));
                 game.flush_spill();
-                assert!(game.res.facts().is_air(game.world.block(x, 200, z)));
-                assert!(!game.world.block_entities.contains_key(&key));
-                assert!(!game.world.block_names.contains_key(&key));
-                let emitted = &game.entities.dropped[start..];
+                assert!(game.res.facts().is_air(game.lv.world.block(x, 200, z)));
+                assert!(!game.lv.world.block_entities.contains_key(&key));
+                assert!(!game.lv.world.block_names.contains_key(&key));
+                let emitted = &game.lv.entities.dropped[start..];
                 let matching: Vec<_> = emitted
                     .iter()
                     .filter(|d| *d.stack.item == item_id)
@@ -1122,7 +1131,7 @@ mod crafter_drop_name_tests {
                     );
                     assert_eq!(emitted.len(), 2);
                 }
-                assert_eq!(game.world.game_time, clock, "zero observation ticks");
+                assert_eq!(game.lv.world.game_time, clock, "zero observation ticks");
             }
             assert!(
                 unexpected.is_empty(),

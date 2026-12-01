@@ -513,7 +513,8 @@ pub(crate) mod interact_vibration_tests {
                 game.player = Some(player);
                 game.creative = false;
                 *game.held_mut() = Some(ItemStack::new("minecraft:rotten_flesh", 1));
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let cake = game.with_level(|b, level, _| {

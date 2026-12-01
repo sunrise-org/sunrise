@@ -269,7 +269,7 @@ impl crate::game::ClientGame<'_> {
     fn adopt(&mut self, mut renderer: Box<Renderer>, world_kept: bool) {
         if !world_kept {
             // A new renderer starts with the vanilla column.
-            renderer.clear_sections(self.common.world.layout());
+            renderer.clear_sections(self.common.lv.world.layout());
         }
         // And has no wall for the world border. Its sections' sources are kept as the meshes
         // on their way carry them.
@@ -283,7 +283,7 @@ impl crate::game::ClientGame<'_> {
             let context = self.worker_context();
             self.client
                 .streaming
-                .reload_resources(&mut self.common.world, context);
+                .reload_resources(&mut self.common.lv.world, context);
         }
         self.apply_ui_settings();
     }
@@ -293,11 +293,11 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn all_sections_changed(&mut self) {
         self.client.pending_uploads.0.clear();
         if let Some(renderer) = self.client.renderer.0.as_mut() {
-            renderer.clear_sections(self.common.world.layout());
+            renderer.clear_sections(self.common.lv.world.layout());
         }
         self.client
             .streaming
-            .reload_sections(&mut self.common.world);
+            .reload_sections(&mut self.common.lv.world);
     }
 }
 

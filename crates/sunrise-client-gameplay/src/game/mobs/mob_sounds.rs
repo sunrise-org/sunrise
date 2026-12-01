@@ -18,6 +18,7 @@ impl ClientGame<'_> {
             .riding
             .and_then(|id| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -65,11 +66,11 @@ impl ClientGame<'_> {
     /// swaps the flying loop for the aggressive one and back), forget the mobs
     /// that are gone, and read what the instances follow.
     pub(in crate::game::client_side) fn start_mob_sounds(&mut self) -> Vec<MobSound> {
-        let game_time = self.common.world.game_time;
+        let game_time = self.common.lv.world.game_time;
         let mut mobs = Vec::new();
         let mut bee_indices = Vec::new();
 
-        for m in &self.common.entities.mobs {
+        for m in &self.common.lv.entities.mobs {
             if m.removed {
                 continue;
             }
@@ -121,7 +122,7 @@ impl ClientGame<'_> {
     /// `ClientPacketListener.handleEntityEvent` 21 starts a fresh instance
     /// for every guardian attack event, even while an earlier one plays.
     pub(in crate::game::client_side) fn start_guardian_sound(&mut self, id: u32) {
-        let Some(m) = self.common.entities.mobs.iter().find(|m| {
+        let Some(m) = self.common.lv.entities.mobs.iter().find(|m| {
             m.core.id == id
                 && !m.removed
                 && matches!(m.species(), Species::Guardian | Species::ElderGuardian)
@@ -148,6 +149,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn start_sniffer_digging_sound(&mut self, id: u32) {
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()

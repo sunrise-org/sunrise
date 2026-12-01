@@ -577,7 +577,8 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         match target {
             Target::Player | Target::Guest(_) => keys.player,
             Target::Mob(id) => {
-                self.entities
+                self.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == id)?
@@ -600,12 +601,13 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             Target::Player | Target::Guest(_) => super::native_living_body::PLAYER,
             Target::Mob(id) => {
                 super::native_living_body::body_kind_name(sunrise_sim::health::LivingBody::Mob(
-                    self.entities.mobs.iter().find(|mob| mob.core.id == id)?,
+                    self.lv.entities.mobs.iter().find(|mob| mob.core.id == id)?,
                 ))
             }
             Target::Item(_) => "minecraft:item",
             Target::Orb(_) => "minecraft:experience_orb",
             Target::Projectile(id) => self
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -615,6 +617,7 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             Target::General(id) => self.general_kind(id)?,
             Target::Frame(id) => {
                 if self
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -627,12 +630,14 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             }
             Target::Painting(_) => "minecraft:painting",
             Target::Boat(id) => self
+                .lv
                 .entities
                 .boats
                 .iter()
                 .find(|b| b.core.id == id)?
                 .entity_type_name(),
             Target::Cart(id) => self
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -748,7 +753,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The server entity read boundary, distinguishing absent handles from parked bodies.
     fn native_server_entity_target(&self, entity: EntityRef) -> Result<Target, EntityReadError> {
-        self.resolve_server_entity_in(entity, self.dim.key())
+        self.resolve_server_entity_in(entity, self.lv.dim.key())
             .map(|(target, _)| target)
     }
 
@@ -804,7 +809,8 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         &self,
         entity: EntityRef,
     ) -> Option<(Target, Option<Location>)> {
-        self.resolve_server_entity_in(entity, self.dim.key()).ok()
+        self.resolve_server_entity_in(entity, self.lv.dim.key())
+            .ok()
     }
 
     /// Resolve an entity handle for a visitor query on either side.
@@ -818,14 +824,14 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Whether a world position sits in an accessible entity section.
     fn entity_position_accessible(&self, pos: [f64; 3]) -> bool {
-        entity_section_accessible(&self.world.chunks, pos)
+        entity_section_accessible(&self.lv.world.chunks, pos)
     }
 
     /// Whether `target` is discoverable through `LevelEntityGetter`.
     fn entity_target_accessible(&self, target: Target) -> bool {
         match target {
             Target::Player | Target::Guest(_) => true,
-            Target::DragonPart(_) => self.entities.dragon.as_ref().is_some_and(|d| {
+            Target::DragonPart(_) => self.lv.entities.dragon.as_ref().is_some_and(|d| {
                 self.entity_position_accessible([d.position.x, d.position.y, d.position.z])
             }),
             _ => self
@@ -988,7 +994,7 @@ pub trait NativeEntityRefsCommonGameExt6<'__sg>: crate::game::SideGame<'__sg> {
         let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
             return None;
         };
-        let mob = self.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let mob = self.lv.entities.mobs.iter().find(|m| m.core.id == id)?;
         Some(self.mob_portal_eligible(mob))
     }
 }
@@ -1022,6 +1028,7 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
             }
             if let Target::Stand(id) = t
                 && let Some(name) = self
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -1044,15 +1051,16 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
         match self.native_entity_read_target(entity)? {
             Target::Player | Target::Guest(_) => None,
             Target::Mob(id) => {
-                let mob = self.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let mob = self.lv.entities.mobs.iter().find(|m| m.core.id == id)?;
                 mob.custom_name_text.clone().or_else(|| {
                     mob.custom_name
                         .as_deref()
                         .map(sunrise_game_data::text::Text::literal)
                 })
             }
-            Target::General(id) => self.entities.general.row(id)?.custom_name.clone(),
+            Target::General(id) => self.lv.entities.general.row(id)?.custom_name.clone(),
             Target::Stand(id) => self
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -1060,7 +1068,8 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
                 .custom_name
                 .clone(),
             Target::Frame(id) => decode(
-                self.entities
+                self.lv
+                    .entities
                     .item_frames
                     .iter()
                     .find(|f| f.id == id)?
@@ -1068,7 +1077,8 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
                     .as_ref()?,
             ),
             Target::Bolt(id) => decode(
-                self.entities
+                self.lv
+                    .entities
                     .bolts
                     .iter()
                     .find(|b| b.id == id)?
@@ -1076,7 +1086,8 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
                     .as_ref()?,
             ),
             Target::Cushion(id) => decode(
-                self.entities
+                self.lv
+                    .entities
                     .cushions
                     .iter()
                     .find(|c| c.id == id)?
@@ -1084,6 +1095,7 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
                     .as_ref()?,
             ),
             Target::Falling(id) => self
+                .lv
                 .entities
                 .falling
                 .iter()

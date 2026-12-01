@@ -14,7 +14,7 @@ impl crate::game::ClientGame<'_> {
         &self,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = self.common.dim.key();
+            let key = self.common.lv.dim.key();
             mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(epoch, key, 0))
         });
@@ -73,6 +73,7 @@ impl crate::game::ClientGame<'_> {
             });
             let cart_boxes = self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -86,6 +87,7 @@ impl crate::game::ClientGame<'_> {
                 .collect();
             let arrow_boxes = self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -93,6 +95,7 @@ impl crate::game::ClientGame<'_> {
                 .map(|p| p.core.position)
                 .chain(
                     self.common
+                        .lv
                         .entities
                         .tridents
                         .iter()
@@ -118,6 +121,7 @@ impl crate::game::ClientGame<'_> {
                 .collect();
             let trigger_extras: Vec<Aabb> = self
                 .common
+                .lv
                 .entities
                 .bolts
                 .iter()
@@ -134,7 +138,7 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             let mut golem_chests: Vec<(i32, i32, i32)> = Vec::new();
-            for &key in self.common.world.chest_openers.keys() {
+            for &key in self.common.lv.world.chest_openers.keys() {
                 golem_chests.push(key);
                 golem_chests.extend(self.common.chest_other_half(key));
             }
@@ -150,7 +154,7 @@ impl crate::game::ClientGame<'_> {
                 golem_chests,
             )
         };
-        let dimension = self.common.dim.level();
+        let dimension = self.common.lv.dim.level();
         let rules = self.common.level_rules();
         let api_level = self.native_client_level();
         let liquid_transaction_open = self.has_level_transaction();
@@ -160,7 +164,7 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .and_then(|r| r.level_environment.as_deref()),
             &self.common.res,
-            self.common.dim.id(),
+            self.common.lv.dim.id(),
             &self.dimension_type().id,
         );
         let side = client_game_side!(self, self.client_game_side_meta());
@@ -207,7 +211,7 @@ impl crate::game::ClientGame<'_> {
             cake_requested: std::cell::Cell::new(false),
             cake_answer: None,
             api_level,
-            part_state_index: self.common.attachment_indexes.get(&self.common.dim),
+            part_state_index: self.common.attachment_indexes.get(&self.common.lv.dim),
             attachment_query_scopes: &self.common.transactions.attachment_query_scopes,
             attachment_decode_context: self.side_attachment_codec_context(),
             command_block_transition: None,
@@ -215,17 +219,17 @@ impl crate::game::ClientGame<'_> {
                 gateways: &mut scratch_gateways,
                 hoppers: &mut scratch_hoppers,
             },
-            border: self.common.border.geometry(),
+            border: self.common.lv.border.geometry(),
             redstone_experiments,
             cart_boxes,
-            item_frames: &self.common.entities.item_frames,
-            carts: &mut self.common.entities.carts,
+            item_frames: &self.common.lv.entities.item_frames,
+            carts: &mut self.common.lv.entities.carts,
             arrow_boxes,
             other_entities,
-            crystals: &self.common.entities.crystals,
+            crystals: &self.common.lv.entities.crystals,
             trigger_hooks,
             trigger_extras,
-            world: &mut self.common.world,
+            world: &mut self.common.lv.world,
             facts: self.common.res.facts(),
             // The client's state holds no world tables: its level's suffocation rules are the
             // game's own.
@@ -236,7 +240,7 @@ impl crate::game::ClientGame<'_> {
                 )
                 .with_tag_items(tag_items),
             collision: self.common.collision,
-            events: &mut self.common.level_events,
+            events: &mut self.common.lv.level_events,
             dimension,
             darken,
             environment,
@@ -286,7 +290,7 @@ impl crate::game::ClientGame<'_> {
             interacting: None,
             interacting_tool: None,
             location: location_world::LocationRefs {
-                dimension: self.common.dim.id(),
+                dimension: self.common.lv.dim.id(),
                 end: &self.common.end,
                 tags: sunrise_gameplay_common::game::advancements_common::TagSources {
                     pack_tags: None,
@@ -302,7 +306,7 @@ impl crate::game::ClientGame<'_> {
         let result = f(
             self.common.res.behaviours(),
             &mut level,
-            &mut self.common.block_ticks,
+            &mut self.common.lv.block_ticks,
         );
         drop(level);
         if !placement_preview
@@ -322,8 +326,8 @@ impl crate::game::ClientGame<'_> {
                     for at in [from, to] {
                         let p = [at.0, at.1, at.2];
                         self.client.be_anims.remove_position(p);
-                        self.common.world.shulkers.remove(&p);
-                        self.common.world.chest_openers.remove(&at);
+                        self.common.lv.world.shulkers.remove(&p);
+                        self.common.lv.world.chest_openers.remove(&at);
                     }
                     if self
                         .common
@@ -334,11 +338,12 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
                 PositionChange::Land { at } => {
-                    if self.common.world.block_entities.get(&at).is_none() {
+                    if self.common.lv.world.block_entities.get(&at).is_none() {
                         self.common
+                            .lv
                             .world
                             .set_block_entity_extras(at, Default::default());
-                        self.common.world.block_names.remove(&at);
+                        self.common.lv.world.block_names.remove(&at);
                     }
                 }
             }
@@ -361,7 +366,7 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         let [x, y, z] = pos;
         let at = BlockPos::new(x, y, z);
-        let previous = self.common.world.block(x, y, z);
+        let previous = self.common.lv.world.block(x, y, z);
         self.with_level(|b, level, ticks| {
             let changed = b.set_block(level, ticks, at, state, flags);
             if create_entity {
@@ -438,13 +443,13 @@ impl crate::game::ClientGame<'_> {
     /// Reset and rebind client-visible entity residency without touching server parked levels
     /// or LAN guest tables.
     pub(in crate::game) fn client_reset_entity_residency(&mut self) {
-        let dimension = self.common.dim.key();
+        let dimension = self.common.lv.dim.key();
         let table = self.common.resident_entities.table.get_mut();
         table.reset();
         let journal = table.producer();
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Mob,
-            self.entities.mobs,
+            self.lv.entities.mobs,
             &journal,
             Owner {
                 dimension,
@@ -453,7 +458,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Item,
-            self.entities.dropped,
+            self.lv.entities.dropped,
             &journal,
             Owner {
                 dimension,
@@ -462,7 +467,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Orb,
-            self.entities.orbs,
+            self.lv.entities.orbs,
             &journal,
             Owner {
                 dimension,
@@ -471,7 +476,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Stand,
-            self.entities.armor_stands,
+            self.lv.entities.armor_stands,
             &journal,
             Owner {
                 dimension,
@@ -480,7 +485,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Frame,
-            self.entities.item_frames,
+            self.lv.entities.item_frames,
             &journal,
             Owner {
                 dimension,
@@ -489,7 +494,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Painting,
-            self.entities.paintings,
+            self.lv.entities.paintings,
             &journal,
             Owner {
                 dimension,
@@ -498,7 +503,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Boat,
-            self.entities.boats,
+            self.lv.entities.boats,
             &journal,
             Owner {
                 dimension,
@@ -507,7 +512,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Cart,
-            self.entities.carts,
+            self.lv.entities.carts,
             &journal,
             Owner {
                 dimension,
@@ -516,7 +521,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Fangs,
-            self.entities.fangs.list,
+            self.lv.entities.fangs.list,
             &journal,
             Owner {
                 dimension,
@@ -525,7 +530,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Crystal,
-            self.entities.crystals,
+            self.lv.entities.crystals,
             &journal,
             Owner {
                 dimension,
@@ -534,7 +539,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Tnt,
-            self.entities.tnts,
+            self.lv.entities.tnts,
             &journal,
             Owner {
                 dimension,
@@ -543,7 +548,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Cushion,
-            self.entities.cushions,
+            self.lv.entities.cushions,
             &journal,
             Owner {
                 dimension,
@@ -552,7 +557,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Knot,
-            self.entities.knots,
+            self.lv.entities.knots,
             &journal,
             Owner {
                 dimension,
@@ -561,7 +566,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Falling,
-            self.entities.falling,
+            self.lv.entities.falling,
             &journal,
             Owner {
                 dimension,
@@ -570,7 +575,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Rocket,
-            self.entities.rockets,
+            self.lv.entities.rockets,
             &journal,
             Owner {
                 dimension,
@@ -579,7 +584,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Trident,
-            self.entities.tridents,
+            self.lv.entities.tridents,
             &journal,
             Owner {
                 dimension,
@@ -588,7 +593,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Spawner,
-            self.entities.ominous_spawners,
+            self.lv.entities.ominous_spawners,
             &journal,
             Owner {
                 dimension,
@@ -597,7 +602,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Cloud,
-            self.entities.breath_clouds,
+            self.lv.entities.breath_clouds,
             &journal,
             Owner {
                 dimension,
@@ -606,7 +611,7 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             Bolt,
-            self.entities.bolts,
+            self.lv.entities.bolts,
             &journal,
             Owner {
                 dimension,
@@ -615,14 +620,14 @@ impl crate::game::ClientGame<'_> {
         );
         sunrise_gameplay_common::game::resident_state::bind_resident_list!(
             General,
-            self.entities.general.rows,
+            self.lv.entities.general.rows,
             &journal,
             Owner {
                 dimension,
                 kind: Kind::General
             }
         );
-        self.common.entities.projectiles.bind_residency(
+        self.common.lv.entities.projectiles.bind_residency(
             &journal,
             Owner {
                 dimension,
@@ -630,7 +635,7 @@ impl crate::game::ClientGame<'_> {
             },
             |entity| (entity.core.id, entity.join_seq()),
         );
-        self.common.entities.dragon.bind_residency_specialized(
+        self.common.lv.entities.dragon.bind_residency_specialized(
             &journal,
             Owner {
                 dimension,
@@ -673,16 +678,16 @@ impl crate::game::ClientGame<'_> {
 
     /// Forget client-side records for a removed remote entity (omitting server hurt tracking).
     pub(in crate::game) fn client_forget_entity(&mut self, id: u32) {
-        self.common.persist.transient.remove(&id);
-        self.common.persist.uuids.remove(&id);
-        self.common.persist.score_destroyed.remove(&id);
+        self.common.lv.persist.transient.remove(&id);
+        self.common.lv.persist.uuids.remove(&id);
+        self.common.lv.persist.score_destroyed.remove(&id);
         self.common
             .forget_entity_initialization(mod_api::Holder::Entity(id));
         self.common.entity_attachments.remove(&id);
         self.common.entity_attachments.remove_collider(id);
-        self.common.persist.raw.remove(&id);
-        self.common.persist.no_physics.remove(&id);
-        self.common.persist.piston_movement.remove(&id);
+        self.common.lv.persist.raw.remove(&id);
+        self.common.lv.persist.no_physics.remove(&id);
+        self.common.lv.persist.piston_movement.remove(&id);
     }
 
     /// The reach of the block entity a block state holds (see [`Self::block_entity_reach_entry`]).
@@ -751,7 +756,7 @@ impl crate::game::ClientGame<'_> {
                     &mut entity,
                 );
                 if let Some(resolved) = resolved {
-                    let light = self.common.world.light(
+                    let light = self.common.lv.world.light(
                         o.core.position.x.floor() as i32,
                         o.light_probe_y().floor() as i32,
                         o.core.position.z.floor() as i32,
@@ -788,7 +793,7 @@ impl crate::game::ClientGame<'_> {
             let red = ((t.sin() + 1.0) * 0.5 * 255.0) as u32;
             let blue = (((t + 4.188_79).sin() + 1.0) * 0.1 * 255.0) as u32;
             let color = 0x8000_0000 | blue << 16 | 255 << 8 | red;
-            let light = self.common.world.light(
+            let light = self.common.lv.world.light(
                 o.core.position.x.floor() as i32,
                 o.light_probe_y().floor() as i32,
                 o.core.position.z.floor() as i32,

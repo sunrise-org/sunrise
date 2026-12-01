@@ -51,9 +51,10 @@ fn same_mob_guest_attack_survives_movement_panic() {
                     .join("same-mob-guest-attack");
                 game.options.dedicated = Some(Vec::new());
                 game.load_server_loot();
-                game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
-                game.world.game_time = 1000;
-                game.world
+                game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+                game.lv.world.game_time = 1000;
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let stone = game
@@ -64,7 +65,7 @@ fn same_mob_guest_attack_survives_movement_panic() {
                     .unwrap();
                 for x in 0..16 {
                     for z in 0..16 {
-                        game.world.set(x, 79, z, stone).unwrap();
+                        game.lv.world.set(x, 79, z, stone).unwrap();
                     }
                 }
 
@@ -94,7 +95,7 @@ fn same_mob_guest_attack_survives_movement_panic() {
                 mob.ground.on_ground = true;
                 mob.ai.speed = 0.2;
                 mob.ai.target = Some(Who::Player);
-                game.common.entities.mobs.push(mob);
+                game.common.lv.entities.mobs.push(mob);
                 // Who::Player names the selected player, so bind it to the nearby guest.
                 host.mob_players.insert(ZOMBIE, TARGET_GUEST);
 
@@ -129,7 +130,7 @@ fn same_mob_guest_attack_survives_movement_panic() {
                 // Keep the zombie's grounded speed path active. Move the guest beyond
                 // melee range without unloading the chunk and clear the hurt cooldown,
                 // so unchanged health cannot be explained by invulnerability.
-                game.entities.mobs[0].ground.on_ground = true;
+                game.lv.entities.mobs[0].ground.on_ground = true;
                 game.server
                     .lan
                     .as_mut()

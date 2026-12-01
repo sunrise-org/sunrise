@@ -564,7 +564,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
     fn block_name(&self, p: [i32; 3]) -> Arc<str> {
         self.res
             .facts()
-            .get(self.world.block(p[0], p[1], p[2]))
+            .get(self.lv.world.block(p[0], p[1], p[2]))
             .name
             .clone()
     }
@@ -572,7 +572,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
     fn dispenser_block_name(&self, p: (i32, i32, i32)) -> Arc<str> {
         self.res
             .facts()
-            .get(self.world.block(p.0, p.1, p.2))
+            .get(self.lv.world.block(p.0, p.1, p.2))
             .name
             .clone()
     }
@@ -600,7 +600,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
 
     fn biome_name_at(&self, p: sunrise_core::geometry::Vec3) -> Option<String> {
         let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
-        let c = self.world.chunks.get(&(x >> 4, z >> 4))?;
+        let c = self.lv.world.chunks.get(&(x >> 4, z >> 4))?;
         Some(world_biomes!(self).name(c.biome(x, y, z)).to_owned())
     }
 

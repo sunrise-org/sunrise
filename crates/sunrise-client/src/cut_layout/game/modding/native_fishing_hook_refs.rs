@@ -71,7 +71,10 @@ mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.entities.mobs.push(Mob::new(99, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(99, kind, Vec3::ZERO, 0.0));
             let mob = game.entity(99).unwrap();
             assert!(game.fishing_hook(mob).is_none());
 
@@ -88,11 +91,11 @@ mod tests {
 
             game.hook.as_mut().unwrap().set_hooked_in(99);
             assert_eq!(hook.hooked_in(game), Some(mob));
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             assert_eq!(hook.hooked_in(game), None);
 
             // A box query finds it, as `Level.getEntities` does.
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let found =
                 collect_game_entities_in(game, level, [0.0, 60.0, 0.0], [6.0, 70.0, 6.0]).unwrap();
             assert_eq!(found, vec![entity]);

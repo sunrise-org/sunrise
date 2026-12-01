@@ -6,6 +6,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn block_entity_tag(&self, pos: [i32; 3]) -> Option<Tag> {
         let e = self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))?;

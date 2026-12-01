@@ -6,7 +6,7 @@ impl ServerGame<'_> {
     /// `Armadillo.mobInteract`: a brush brushes a scute off an adult
     /// (`brushOffScute`) and loses 16 durability.
     pub(in crate::game) fn interact_armadillo(&mut self, index: usize, item: &str) -> bool {
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         if !self.common.held().is_some_and(|s| {
             self.stack_can_perform(s, ability::BRUSH_BRUSH, item == "minecraft:brush")
         }) || m.species() != Species::Armadillo
@@ -22,7 +22,7 @@ impl ServerGame<'_> {
         let target = self.target_loot_entity(crate::game::commands::Target::Mob(id));
         let actor = self.interacting_loot_entity();
         let mut stacks = self.entity_interact_loot_at(table, target, Some(actor), tool.as_ref());
-        let kind = crate::game::native_hooks::mob_kind(&self.common.entities.mobs[index]);
+        let kind = crate::game::native_hooks::mob_kind(&self.common.lv.entities.mobs[index]);
         let player = Some(self.native_acting_id());
         self.native_use_drops(
             table,

@@ -265,7 +265,7 @@ impl ServerGame<'_> {
         };
         // Building works on the level in place: the destination goes in place for it, and the
         // level that was in place comes back.
-        let source = self.common.dim;
+        let source = self.common.lv.dim;
         self.enter_level(plan.dim)
             .map_err(|_| PortalError::LevelMissing)?;
         let built = self.create_exit_portal(&plan);

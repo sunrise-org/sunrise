@@ -25,7 +25,7 @@ fn actual_guest_membership_and_lifetime_survive_nested_body_loans_and_reset() {
             sync_codec: None,
         };
         let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-        let dimension = game.dim.key();
+        let dimension = game.lv.dim.key();
         let id = NonZeroU32::new(12).unwrap();
         let host = game.server.lan.as_mut().unwrap();
         host.hub.guests.update(0, |guest| guest.placed = false);
@@ -298,7 +298,7 @@ fn production_login_and_local_body_constructor_admit_profile_and_real_loan() {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.dim.id().into(),
+            dimension: game.lv.dim.id().into(),
             allow_flight: true,
             seed: 0,
             max_players: 2,
@@ -352,15 +352,16 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
         };
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.native_level_opened(game.dim);
+        game.native_level_opened(game.lv.dim);
         let parent = game
             .spawn_dragon_spawned(
                 [0.0; 3],
                 sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
             )
             .unwrap();
-        let uuids =
-            std::array::from_fn::<_, 8, _>(|i| game.entities.dragon.as_ref().unwrap().parts[i].3);
+        let uuids = std::array::from_fn::<_, 8, _>(|i| {
+            game.lv.entities.dragon.as_ref().unwrap().parts[i].3
+        });
         let parts: Vec<_> = game
             .resident_entities
             .table
@@ -384,8 +385,9 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
             assert!(game.level_entity(id as i32).is_none());
             assert_eq!(game.level_dragon_part(id), Some(Target::DragonPart(id)));
             assert_eq!(
-                game.with_resident_slot(&game.dim.key(), NonZeroU32::new(id).unwrap(), |slot| slot
-                    .is_bound()),
+                game.with_resident_slot(&game.lv.dim.key(), NonZeroU32::new(id).unwrap(), |slot| {
+                    slot.is_bound()
+                }),
                 SlotAccess::Done(false)
             );
             assert_eq!(
@@ -408,13 +410,13 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
             );
             use sunrise_mod_runtime::attachments::HasAttachmentLifetime;
             assert!(
-                game.entities.dragon.as_mut().unwrap().parts[usize::from(offset)]
+                game.lv.entities.dragon.as_mut().unwrap().parts[usize::from(offset)]
                     .attachment_lifetime()
                     .is_bound()
             );
         }
         assert_eq!(VALUE.get(game, mod_api::Holder::Entity(parent)), Ok(99));
-        let index = game.attachment_indexes[&game.dim].clone();
+        let index = game.attachment_indexes[&game.lv.dim].clone();
         let key = ("source_test".into(), "part_lifetime".into());
         let retained = index.lock().unwrap().snapshot(&key);
         assert_eq!(retained.len(), 8);
@@ -428,7 +430,7 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
         VALUE
             .set(game, mod_api::Holder::Entity(parent + 1), 7)
             .unwrap();
-        let home = game.dim;
+        let home = game.lv.dim;
         game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
             .unwrap();
         game.prune_entity_attachments();
@@ -455,7 +457,7 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
             game.server_resident_entity(parent + 9),
             EntityLookup::Missing
         );
-        game.entities.dragon.discard();
+        game.lv.entities.dragon.discard();
         for id in parent..=parent + 8 {
             assert_eq!(game.server_resident_entity(id), EntityLookup::Missing);
         }
@@ -492,14 +494,14 @@ fn dragon_part_registrations_retire_on_replacement_command_and_chunk_unload() {
     for operation in 0..3 {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.native_level_opened(game.dim);
+            game.native_level_opened(game.lv.dim);
             install_dragon(game, 420);
             for id in 421..=428 {
                 VALUE
                     .set(game, mod_api::Holder::Entity(id), id as i32)
                     .unwrap();
             }
-            let index = game.attachment_indexes[&game.dim].clone();
+            let index = game.attachment_indexes[&game.lv.dim].clone();
             let key = ("source_test".into(), "part_retirement".into());
             let retained = index.lock().unwrap().snapshot(&key);
             assert_eq!(retained.len(), 8);
@@ -525,7 +527,11 @@ fn dragon_part_registrations_retire_on_replacement_command_and_chunk_unload() {
             for id in 421..=428 {
                 assert_eq!(game.server_resident_entity(id), EntityLookup::Missing);
                 assert_eq!(
-                    game.with_resident_slot(&game.dim.key(), NonZeroU32::new(id).unwrap(), |_| ()),
+                    game.with_resident_slot(
+                        &game.lv.dim.key(),
+                        NonZeroU32::new(id).unwrap(),
+                        |_| ()
+                    ),
                     SlotAccess::Missing
                 );
             }
@@ -560,8 +566,8 @@ fn parked_mob_attachment_values_survive_other_level_cleanup() {
         };
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.native_level_opened(game.dim);
-        let home = game.dim;
+        game.native_level_opened(game.lv.dim);
+        let home = game.lv.dim;
         let id = game
             .spawn_mob_spawned(
                 "cow",

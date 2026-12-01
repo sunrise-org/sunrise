@@ -14,11 +14,11 @@ mod tests {
         use sunrise_items::items::ItemStack;
 
         super::super::native_entity_refs::tests::with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let stone = || ItemStack::new("minecraft:stone", 3);
 
             // Block.popResource: three level-random offsets, then the entity.
-            let mut random = game.world.random.clone();
+            let mut random = game.lv.world.random.clone();
             let at = spill::pop_position(&mut random, [4, 64, -2]);
             let popped = game
                 .level_pop_resource(level, [4, 64, -2], stone())
@@ -30,7 +30,7 @@ mod tests {
                 Some("minecraft:item")
             );
             assert_eq!(game.entity_position(popped), Some(at));
-            let item = game.entities.dropped.last().unwrap();
+            let item = game.lv.entities.dropped.last().unwrap();
             assert_eq!((item.pickup_delay, item.stack.count), (10, 3));
             assert_eq!(item.core.velocity.y, 0.2);
             // The offsets are drawn even when nothing drops.
@@ -45,7 +45,7 @@ mod tests {
             );
             let _ = spill::pop_position(&mut random, [0; 3]);
             let _ = spill::pop_position(&mut random, [0; 3]);
-            assert_eq!(random.next_long(), game.world.random.next_long());
+            assert_eq!(random.next_long(), game.lv.world.random.next_long());
 
             // new ItemEntity(level, x, y, z, stack, delta...): the pickup delay
             // is the caller's, as ItemEntity.setPickupDelay at construction.
@@ -53,20 +53,20 @@ mod tests {
                 .level_spawn_item_with_motion(level, 1.5, 70.0, 2.5, stone(), [0.0, 0.3, 0.0], 40)
                 .unwrap();
             assert_eq!(game.entity_position(spawned), Some([1.5, 70.0, 2.5]));
-            let item = game.entities.dropped.last().unwrap();
+            let item = game.lv.entities.dropped.last().unwrap();
             assert_eq!((item.pickup_delay, item.core.velocity.y), (40, 0.3));
             assert!(
                 game.level_spawn_item(level, 1.5, 70.0, 2.5, stone(), 32767)
                     .is_some()
             );
-            assert_eq!(game.entities.dropped.last().unwrap().pickup_delay, 32767);
+            assert_eq!(game.lv.entities.dropped.last().unwrap().pickup_delay, 32767);
             // Signed negative and > i16::MAX delays pass straight through in memory;
             // only NBT save narrows to (short), matching ItemEntity.setPickUpDelay.
             assert!(
                 game.level_spawn_item(level, 1.5, 70.0, 2.5, stone(), -5)
                     .is_some()
             );
-            assert_eq!(game.entities.dropped.last().unwrap().pickup_delay, -5);
+            assert_eq!(game.lv.entities.dropped.last().unwrap().pickup_delay, -5);
             assert!(
                 game.level_spawn_item_with_motion(
                     level,
@@ -79,7 +79,10 @@ mod tests {
                 )
                 .is_some()
             );
-            assert_eq!(game.entities.dropped.last().unwrap().pickup_delay, 40_000);
+            assert_eq!(
+                game.lv.entities.dropped.last().unwrap().pickup_delay,
+                40_000
+            );
             assert!(
                 game.level_spawn_item(level, f64::NAN, 70.0, 2.5, stone(), 0)
                     .is_none()
@@ -98,14 +101,15 @@ mod tests {
             // the others, which keep their numbers.
             use sunrise_sim::join_seq::Joined;
             let joins = |game: &sunrise_gameplay::game::ServerGame<'_>| -> Vec<(u32, u64)> {
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter()
                     .map(|d| (d.core.id, d.join_seq().get()))
                     .collect()
             };
             let before = joins(game);
-            let out = game.entities.dropped.lift();
+            let out = game.lv.entities.dropped.lift();
             let hooked = game
                 .level_spawn_item(level, 1.5, 70.0, 2.5, stone(), 0)
                 .unwrap();
@@ -119,11 +123,11 @@ mod tests {
 
             // ExperienceOrb.award: 100 is 73, 17, 7 and 3, far apart from other orbs.
             assert!(game.level_award_experience(level, 100.5, 70.0, 0.5, 100));
-            let values: Vec<u32> = game.entities.orbs.iter().map(|o| o.points()).collect();
+            let values: Vec<u32> = game.lv.entities.orbs.iter().map(|o| o.points()).collect();
             assert_eq!(values, [73, 17, 7, 3]);
             assert!(!game.level_award_experience(level, 100.5, 70.0, 0.5, 0));
 
-            let stale = LevelRef::new(WorldEpoch::new(0), game.dim.key());
+            let stale = LevelRef::new(WorldEpoch::new(0), game.lv.dim.key());
             assert!(
                 game.level_spawn_item(stale, 0.0, 0.0, 0.0, stone(), 0)
                     .is_none()
@@ -184,18 +188,25 @@ mod tests {
                 };
                 // A takes X; B, far off, ticks after A. The award is id 160.
                 // The per-orb scan runs before tick increments ticks, so 0 scans now.
-                game.entities.orbs.push(orb(40, 0.5, 3, 0));
-                game.entities.orbs.push(orb(80, 0.5, 3, 1));
-                game.entities.orbs.push(orb(120, 100.5, 3, 0));
+                game.lv.entities.orbs.push(orb(40, 0.5, 3, 0));
+                game.lv.entities.orbs.push(orb(80, 0.5, 3, 1));
+                game.lv.entities.orbs.push(orb(120, 100.5, 3, 0));
                 game.server.next_entity = 159;
                 // Only initial residents take turns; each scan sees hook-awarded residents.
-                let ticking: Vec<_> = game.entities.orbs.iter().map(|orb| orb.core.join).collect();
+                let ticking: Vec<_> = game
+                    .lv
+                    .entities
+                    .orbs
+                    .iter()
+                    .map(|orb| orb.core.join)
+                    .collect();
                 for join in ticking {
-                    if let Some(index) = game.entities.orbs.locate(join) {
+                    if let Some(index) = game.lv.entities.orbs.locate(join) {
                         game.merge_orb(index);
                     }
                 }
                 let left: Vec<(u32, u32)> = game
+                    .lv
                     .entities
                     .orbs
                     .iter()

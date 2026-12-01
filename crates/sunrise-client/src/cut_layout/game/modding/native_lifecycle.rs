@@ -493,7 +493,8 @@ pub(crate) mod tests {
                     .unwrap();
 
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(410, pig, Default::default(), 0.0));
                 assert!(matches!(

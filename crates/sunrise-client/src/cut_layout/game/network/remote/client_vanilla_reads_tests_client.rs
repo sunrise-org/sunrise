@@ -9,7 +9,7 @@ pub(in crate::game) fn stand(
 ) {
     game.client
         .streaming
-        .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
     let stone = game
         .pack
         .assets
@@ -18,7 +18,7 @@ pub(in crate::game) fn stand(
         .unwrap();
     for x in 0..16 {
         for z in 0..16 {
-            game.world.set(x, 63, z, stone).unwrap();
+            game.lv.world.set(x, 63, z, stone).unwrap();
         }
     }
     game.handle_packet(C::PlayerPosition(play::PlayerPosition {

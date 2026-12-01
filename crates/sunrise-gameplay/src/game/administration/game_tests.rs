@@ -774,7 +774,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.game_tests.0.runner.is_none() {
             return;
         }
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         self.server.game_tests.0.ticking = true;
         let mut infos = std::mem::take(&mut self.server.game_tests.0.ticker);
         for info in infos.iter_mut().filter(|i| i.dim == dim) {
@@ -880,7 +880,7 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
         f: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        if dim == self.common.dim {
+        if dim == self.common.lv.dim {
             return Some(f(self));
         }
         let back = self.enter_command_level(dim)?;
@@ -896,7 +896,8 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn load_test_chunks(&mut self, area: &BoundingBox) {
         let missing = |g: &Self| -> bool {
             (area.min[0] >> 4..=area.max[0] >> 4).any(|x| {
-                (area.min[2] >> 4..=area.max[2] >> 4).any(|z| !g.world.chunks.contains_key(&(x, z)))
+                (area.min[2] >> 4..=area.max[2] >> 4)
+                    .any(|z| !g.lv.world.chunks.contains_key(&(x, z)))
             })
         };
         if !missing(self) {
@@ -905,8 +906,9 @@ impl crate::game::ServerGame<'_> {
         self.force_load_test_chunks(area);
         let deadline = Instant::now() + std::time::Duration::from_secs(120);
         while missing(self) && Instant::now() < deadline {
-            let _ = self.server.streaming.update(&mut self.common.world);
+            let _ = self.server.lv.streaming.update(&mut self.common.lv.world);
             self.server
+                .lv
                 .streaming
                 .wait(std::time::Duration::from_millis(5));
         }
@@ -929,7 +931,7 @@ impl crate::game::ServerGame<'_> {
         ));
         self.set_test_block_state(pos, "minecraft:test_instance_block", flags::UPDATE_ALL);
         if self.test_instance_at(pos).is_none() {
-            self.common.world.block_entities.insert(
+            self.common.lv.world.block_entities.insert(
                 pos,
                 BlockEntity::TestInstanceBlock(Box::<TestInstanceBlock>::default()),
             );
@@ -984,7 +986,7 @@ impl crate::game::ServerGame<'_> {
             .registry
             .default_state("minecraft:test_instance_block");
         for at in self.structure_boundary(pos) {
-            if Some(self.common.world.block(at.0, at.1, at.2)) != block {
+            if Some(self.common.lv.world.block(at.0, at.1, at.2)) != block {
                 self.set_test_block_state(at, "minecraft:barrier", flags::UPDATE_ALL);
             }
         }
@@ -1026,7 +1028,7 @@ impl crate::game::ServerGame<'_> {
         };
         (b.min[0] >> 4..=b.max[0] >> 4).all(|cx| {
             (b.min[2] >> 4..=b.max[2] >> 4)
-                .all(|cz| self.common.world.chunks.contains_key(&(cx, cz)))
+                .all(|cz| self.common.lv.world.chunks.contains_key(&(cx, cz)))
         })
     }
 
@@ -1075,7 +1077,8 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(callback) = info.def.callback.clone() {
             let context = mod_api::GameTestContext::new(
-                self.level(self.common.dim.id()).expect("test server level"),
+                self.level(self.common.lv.dim.id())
+                    .expect("test server level"),
                 self.test_origin(info),
                 match info.rotation() {
                     Rotation::None => 0,
@@ -1159,7 +1162,7 @@ impl crate::game::ServerGame<'_> {
     /// the test block.
     fn test_block_entity(&self, info: &Info, relative: Pos) -> Result<Pos, TestError> {
         let absolute = self.test_absolute_pos(info, relative);
-        match self.common.world.block_entities.get(&absolute) {
+        match self.common.lv.world.block_entities.get(&absolute) {
             None => Err(self.pos_assertion(
                 info,
                 relative,
@@ -1211,7 +1214,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|&relative| {
                 let at = self.test_absolute_pos(info, relative);
                 registry
-                    .state(self.common.world.block(at.0, at.1, at.2))
+                    .state(self.common.lv.world.block(at.0, at.1, at.2))
                     .is_some_and(|s| {
                         &*s.name == "minecraft:test_block"
                             && s.properties.get("mode").map(String::as_str)
@@ -1409,7 +1412,7 @@ impl crate::game::ServerGame<'_> {
         if passed {
             self.remove_test_barriers(info.pos);
         } else if halt {
-            self.server.streaming.clear_forced();
+            self.server.lv.streaming.clear_forced();
             self.clear_game_tests();
             return;
         }
@@ -1419,7 +1422,7 @@ impl crate::game::ServerGame<'_> {
         runner.batch_pending = runner.batch_pending.saturating_sub(1);
         if runner.batch_pending == 0 {
             let next = runner.current + 1;
-            self.server.streaming.clear_forced();
+            self.server.lv.streaming.clear_forced();
             self.run_batch(next);
         }
     }
@@ -1680,7 +1683,7 @@ impl crate::game::ServerGame<'_> {
             .map(|v| v.floor() as i32);
         for &dim in dimensions {
             let back = self.enter_command_level(dim);
-            if self.common.dim != dim {
+            if self.common.lv.dim != dim {
                 continue;
             }
             let y = self.test_position_in_level((pos[0], pos[2])).1;
@@ -1813,7 +1816,7 @@ pub mod tests {
                                 );
                             };
                         let parameters = |game: &crate::game::ServerGame<'_>| {
-                            let w = &game.world.weather;
+                            let w = &game.lv.world.weather;
                             (
                                 w.clear_time,
                                 w.rain_time,
@@ -1822,14 +1825,15 @@ pub mod tests {
                                 w.thundering,
                             )
                         };
-                        game.world.weather.raining = true;
-                        game.world.weather.thundering = true;
-                        game.world.weather.set_levels(1.0, 1.0);
+                        game.lv.world.weather.raining = true;
+                        game.lv.world.weather.thundering = true;
+                        game.lv.world.weather.set_levels(1.0, 1.0);
                         game.server
                             .levels
                             .0
                             .parked_mut(Dim::Nether)
                             .unwrap()
+                            .lv
                             .world
                             .weather
                             .set_levels(1.0, 1.0);
@@ -1843,12 +1847,12 @@ pub mod tests {
                         // The Overworld is still locally thundering despite the now-clear flags.
                         run_batch(game, Dim::Overworld, "rain");
                         assert_eq!(parameters(game), (0, 100_000, 100_000, true, false));
-                        game.world.weather.clear_time = 73;
+                        game.lv.world.weather.clear_time = 73;
                         game.clear_game_tests();
                         // resetWeatherCycle still runs, but the saved thunder write is vetoed.
                         assert_eq!(parameters(game), (73, 0, 0, false, false));
 
-                        game.world.weather.rain_time = 9;
+                        game.lv.world.weather.rain_time = 9;
                         run_batch(game, Dim::Nether, "thunder");
                         assert_eq!(parameters(game), (73, 9, 0, false, false));
                         game.clear_game_tests();
@@ -1866,7 +1870,7 @@ pub mod tests {
                                 (nether(), 0, 100_000, true, true),
                             ]
                         );
-                        assert_eq!(game.dim, Dim::Nether);
+                        assert_eq!(game.lv.dim, Dim::Nether);
                     });
                 });
             },
@@ -1921,7 +1925,8 @@ pub mod tests {
         game.install_root_block_transformers();
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         TestServerGame {

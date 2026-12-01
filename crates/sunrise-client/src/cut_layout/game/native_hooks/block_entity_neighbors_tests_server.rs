@@ -23,13 +23,14 @@ fn installed_block_entity_neighbor_parts_dispatch_through_game() {
         mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
         with_game(|game| {
             let directory = tempfile::tempdir().unwrap();
-            game.server.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
+            game.server.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                 directory.path().to_path_buf(),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -47,7 +48,7 @@ fn installed_block_entity_neighbor_parts_dispatch_through_game() {
                 (far, glass),
                 (bare, stone),
             ] {
-                game.world.set(pos.x, pos.y, pos.z, state).unwrap();
+                game.lv.world.set(pos.x, pos.y, pos.z, state).unwrap();
             }
             for enabled in [true, false] {
                 weak.store(enabled, Ordering::SeqCst);

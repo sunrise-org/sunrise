@@ -92,9 +92,10 @@ fn rolls_live_death_context_without_dropping() {
         let mut sword = ItemStack::new("minecraft:iron_sword", 1);
         sword.enchant("minecraft:looting", 3);
         killer.set_equipment_stack(0, Some(sword));
-        game.entities.mobs.push(victim);
-        game.entities.mobs.push(killer);
-        game.entities
+        game.lv.entities.mobs.push(victim);
+        game.lv.entities.mobs.push(killer);
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(14, zombie, Vec3::ZERO, 0.0));
         game.server.next_entity = game.server.next_entity.max(14);
@@ -160,12 +161,12 @@ fn rolls_live_death_context_without_dropping() {
                 .collect::<Vec<_>>()
         };
         assert!(saddles(game).is_empty());
-        game.entities.mobs[0].extra.mount = Some(14);
+        game.lv.entities.mobs[0].extra.mount = Some(14);
         assert_eq!(saddles(game), ["minecraft:saddle"]);
-        game.entities.mobs[0].extra.mount = None;
-        assert!(game.entities.dropped.is_empty());
-        assert!(game.entities.orbs.is_empty());
-        assert_eq!(game.entities.mobs[0].health, health);
+        game.lv.entities.mobs[0].extra.mount = None;
+        assert!(game.lv.entities.dropped.is_empty());
+        assert!(game.lv.entities.orbs.is_empty());
+        assert_eq!(game.lv.entities.mobs[0].health, health);
 
         game.spawn_item(
             ItemStack::new("minecraft:stick", 1),
@@ -173,10 +174,10 @@ fn rolls_live_death_context_without_dropping() {
             [0.0; 3],
             0,
         );
-        let item = game.entity(game.entities.dropped[0].core.id).unwrap();
-        game.entities.mobs[0].extra.death_table_seed = 0;
-        *game.world.random = LegacyRandom::new(741);
-        let expected_next = game.world.random.clone().next_long();
+        let item = game.entity(game.lv.entities.dropped[0].core.id).unwrap();
+        game.lv.entities.mobs[0].extra.death_table_seed = 0;
+        *game.lv.world.random = LegacyRandom::new(741);
+        let expected_next = game.lv.world.random.clone().next_long();
         let unknown_type = Identifier::parse("test:no_damage_type").unwrap();
         let unknown_table = Identifier::parse("test:no_table").unwrap();
         let stale = EntityRef::new(victim.epoch(), 9999);
@@ -201,7 +202,7 @@ fn rolls_live_death_context_without_dropping() {
             victim.roll_death_loot(game, Some(&unknown_table), source, None),
             Err(DeathLootError::UnknownTable)
         );
-        assert_eq!(game.world.random.next_long(), expected_next);
+        assert_eq!(game.lv.world.random.next_long(), expected_next);
 
         game.options.execution_role =
             sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;

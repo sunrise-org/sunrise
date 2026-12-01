@@ -103,7 +103,7 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or_else(|| {
                 let dimension = self
                     .current_player_resident_location()
-                    .map_or(self.common.dim.key(), |at| at.owner.dimension);
+                    .map_or(self.common.lv.dim.key(), |at| at.owner.dimension);
                 (
                     Owner {
                         dimension,

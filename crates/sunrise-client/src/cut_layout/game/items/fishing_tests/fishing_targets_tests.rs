@@ -133,26 +133,26 @@ pub(crate) fn setup_game<'a>(
 
 pub(crate) fn clear_entities(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.hook.discard();
-    game.entities.mobs.clear();
-    game.entities.dropped.clear();
-    game.entities.boats.clear();
-    game.entities.carts.clear();
-    game.entities.armor_stands.clear();
-    game.entities.tnts.clear();
-    game.entities.falling.clear();
-    game.entities.orbs.clear();
-    game.entities.projectiles.clear();
-    game.entities.rockets.clear();
-    game.entities.tridents.clear();
-    game.entities.item_frames.clear();
-    game.entities.paintings.clear();
-    game.entities.cushions.clear();
-    game.entities.crystals.clear();
+    game.lv.entities.mobs.clear();
+    game.lv.entities.dropped.clear();
+    game.lv.entities.boats.clear();
+    game.lv.entities.carts.clear();
+    game.lv.entities.armor_stands.clear();
+    game.lv.entities.tnts.clear();
+    game.lv.entities.falling.clear();
+    game.lv.entities.orbs.clear();
+    game.lv.entities.projectiles.clear();
+    game.lv.entities.rockets.clear();
+    game.lv.entities.tridents.clear();
+    game.lv.entities.item_frames.clear();
+    game.lv.entities.paintings.clear();
+    game.lv.entities.cushions.clear();
+    game.lv.entities.crystals.clear();
     game.discard_resident_dragon();
-    game.server.others.0.clear();
-    game.server.knot_state.knot_ids.clear();
-    game.server.knot_state.broken_knots.clear();
-    game.entities.knots.clear();
+    game.server.lv.others.0.clear();
+    game.server.lv.knot_state.knot_ids.clear();
+    game.server.lv.knot_state.broken_knots.clear();
+    game.lv.entities.knots.clear();
     game.reset_entity_residency();
     game.bind_local_player_residency();
 }
@@ -197,41 +197,41 @@ pub(crate) fn summon_target(
             assert!(game.run_command(
                 r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
             ));
-            TrackedTarget::Frame(game.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(game.lv.entities.item_frames.last().unwrap().id)
         }
         "item_frame_empty" => {
             assert!(game.run_command(
                 "summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b}"
             ));
-            TrackedTarget::Frame(game.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(game.lv.entities.item_frames.last().unwrap().id)
         }
         "item_frame_fixed" => {
             assert!(game.run_command(
                 r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Fixed:1b,Item:{id:"minecraft:diamond",count:1}}"#
             ));
-            TrackedTarget::Frame(game.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(game.lv.entities.item_frames.last().unwrap().id)
         }
         "glow_item_frame" => {
             assert!(game.run_command(
                 r#"summon minecraft:glow_item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
             ));
-            TrackedTarget::Frame(game.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(game.lv.entities.item_frames.last().unwrap().id)
         }
         "painting" => {
             assert!(game.run_command(
                 r#"summon minecraft:painting 3.5 64.5 4.5 {block_pos:[I;3,64,4],facing:1b,variant:"minecraft:kebab"}"#
             ));
-            TrackedTarget::Painting(game.entities.paintings.last().unwrap().id)
+            TrackedTarget::Painting(game.lv.entities.paintings.last().unwrap().id)
         }
         "falling_block" => {
             assert!(game.run_command(
                 r#"summon minecraft:falling_block 3.5 65.0 4.5 {BlockState:"minecraft:sand",Time:1,Motion:[0.0d,0.0d,0.0d]}"#
             ));
-            TrackedTarget::Falling(game.entities.falling.last().unwrap().core.id)
+            TrackedTarget::Falling(game.lv.entities.falling.last().unwrap().core.id)
         }
         "end_crystal" => {
             assert!(game.run_command("summon minecraft:end_crystal 4.5 64.0 4.5 {}"));
-            TrackedTarget::Crystal(game.entities.crystals.last().unwrap().id)
+            TrackedTarget::Crystal(game.lv.entities.crystals.last().unwrap().id)
         }
         "ender_dragon" => {
             assert!(game.run_command(
@@ -242,23 +242,23 @@ pub(crate) fn summon_target(
         }
         "armor_stand" => {
             assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {}"));
-            TrackedTarget::Stand(game.entities.armor_stands.last().unwrap().core.id)
+            TrackedTarget::Stand(game.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "armor_stand_marker" => {
             assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {Marker:1b}"));
-            TrackedTarget::Stand(game.entities.armor_stands.last().unwrap().core.id)
+            TrackedTarget::Stand(game.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "armor_stand_small" => {
             assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {Small:1b}"));
-            TrackedTarget::Stand(game.entities.armor_stands.last().unwrap().core.id)
+            TrackedTarget::Stand(game.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "armor_stand_nogravity" => {
             assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {NoGravity:1b}"));
-            TrackedTarget::Stand(game.entities.armor_stands.last().unwrap().core.id)
+            TrackedTarget::Stand(game.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "leash_knot" => {
             assert!(game.run_command("summon minecraft:leash_knot 3.5 64.375 4.5 {}"));
-            TrackedTarget::ExplicitKnot(game.server.others.0.last().unwrap().id)
+            TrackedTarget::ExplicitKnot(game.server.lv.others.0.last().unwrap().id)
         }
         "leash_knot_tied" => {
             assert!(game.run_command(
@@ -267,6 +267,7 @@ pub(crate) fn summon_target(
             game.tick_server(false).unwrap();
             let id = *game
                 .server
+                .lv
                 .knot_state
                 .knot_ids
                 .get(&[3, 64, 4])
@@ -277,13 +278,13 @@ pub(crate) fn summon_target(
             assert!(game.run_command(
                 r#"summon minecraft:cushion 3.5 64.0 4.5 {block_pos:[I;3,64,4],color:"white"}"#
             ));
-            TrackedTarget::Cushion(game.entities.cushions.last().unwrap().id)
+            TrackedTarget::Cushion(game.lv.entities.cushions.last().unwrap().id)
         }
         "dropped_item" => {
             assert!(game.run_command(
                 r#"summon minecraft:item 3.5 64.0 4.5 {Item:{id:"minecraft:diamond",count:1},Motion:[0.0d,0.0d,0.0d],PickupDelay:32767}"#
             ));
-            TrackedTarget::Item(game.entities.dropped.last().unwrap().core.id)
+            TrackedTarget::Item(game.lv.entities.dropped.last().unwrap().core.id)
         }
         other => panic!("unexpected fishing witness target {other}"),
     }
@@ -295,18 +296,21 @@ pub(crate) fn target_kinematics(
 ) -> Option<(Vec3, Vec3)> {
     match target {
         TrackedTarget::Falling(id) => game
+            .lv
             .entities
             .falling
             .iter()
             .find(|f| f.core.id == id)
             .map(|f| (f.core.position, f.core.velocity)),
         TrackedTarget::Stand(id) => game
+            .lv
             .entities
             .armor_stands
             .iter()
             .find(|a| a.core.id == id)
             .map(|a| (a.core.position, a.core.velocity)),
         TrackedTarget::Item(id) => game
+            .lv
             .entities
             .dropped
             .iter()

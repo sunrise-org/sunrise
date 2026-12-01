@@ -46,6 +46,7 @@ impl crate::game::ServerGame<'_> {
         let limit = i64::from(radius) * i64::from(radius);
         let mut found: Vec<Pos> = self
             .common
+            .lv
             .world
             .block_entities
             .iter()
@@ -152,7 +153,11 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn test_position_in_level(&mut self, (x, z): (i32, i32)) -> Pos {
         self.load_test_chunks(&BoundingBox::new([x, 0, z], [x, 0, z]));
         let facts = self.common.res.facts();
-        let surface = self.common.world.world_surface(x, z, |s| facts.is_air(s));
+        let surface = self
+            .common
+            .lv
+            .world
+            .world_surface(x, z, |s| facts.is_air(s));
         (x, surface, z + 3)
     }
 

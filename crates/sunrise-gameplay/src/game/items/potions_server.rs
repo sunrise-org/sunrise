@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
             let look = super::view_vector(self.common.yaw, self.common.pitch);
             // The player's draws come from the world's random.
             let velocities =
-                sunrise_sim::mobs::infested_silverfish(&mut self.common.world.random, look);
+                sunrise_sim::mobs::infested_silverfish(&mut self.common.lv.world.random, look);
             self.spawn_infested(at, velocities);
         }
     }
@@ -52,6 +52,7 @@ impl crate::game::ServerGame<'_> {
                 sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
             ) && let Some(m) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -162,13 +163,13 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(bx, by, bz));
+            .get(self.common.lv.world.block(bx, by, bz));
         let eye_in_water = f.fluid == sunrise_items::blocks::Fluid::Water && {
             let above = self
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(bx, by + 1, bz));
+                .get(self.common.lv.world.block(bx, by + 1, bz));
             let height = if above.fluid == sunrise_items::blocks::Fluid::Water {
                 1.0
             } else {
@@ -327,7 +328,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        let Some(kind) = self.common.entities.mobs.iter().find_map(|m| {
+        let Some(kind) = self.common.lv.entities.mobs.iter().find_map(|m| {
             (m.core.id == id && !m.removed && m.species() != sunrise_sim::mobs::Species::Wither)
                 .then(|| m.kind.id.clone())
         }) else {
@@ -349,6 +350,7 @@ impl crate::game::ServerGame<'_> {
         {
             let old = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -381,6 +383,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(sound) = sound_on_added(name)
                 && let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -503,7 +506,7 @@ impl crate::game::ServerGame<'_> {
                 });
                 mod_api::__private::ApplyEffectTickCall {
                     effect,
-                    dimension: self.common.dim.id(),
+                    dimension: self.common.lv.dim.id(),
                     entity,
                     amplifier,
                     holder,
@@ -565,7 +568,7 @@ impl crate::game::ServerGame<'_> {
             let mut kept = Vec::with_capacity(thrown.len());
             // ServerLevel.tick: only entities in entity-ticking chunks tick.
             let ticking = game.entity_ticking_area();
-            let below_world = game.common.world.below_world_y();
+            let below_world = game.common.lv.world.below_world_y();
             for mut t in thrown {
                 if !ticking(t.position.x.floor() as i32, t.position.z.floor() as i32) {
                     t.previous = t.position;
@@ -573,7 +576,7 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 }
                 crate::game::record_turn!(
-                    game.common.dim,
+                    game.common.lv.dim,
                     t.id,
                     crate::game::state_transcript::thrown_potion_type(&t.stack.item),
                     None
@@ -638,7 +641,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some((who, hit_at)) = entity_hit {
                     // Projectile.hitTargetOrDeflectSelf: Breeze deflects without splashing.
                     if let Who::Mob(id) = who
-                        && let Some(index) = game.common.entities.mobs.iter().position(|m| {
+                        && let Some(index) = game.common.lv.entities.mobs.iter().position(|m| {
                             m.core.id == id
                                 && m.alive()
                                 && m.species() == sunrise_sim::mobs::Species::Breeze
@@ -669,6 +672,7 @@ impl crate::game::ServerGame<'_> {
                         Who::Player => game.common.player.as_ref().map(|p| p.position),
                         Who::Mob(id) => game
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -738,7 +742,7 @@ impl crate::game::ServerGame<'_> {
                         game.native_potion_splash(&item, [hit_at.x, hit_at.y, hit_at.z]);
                     }
                     crate::game::record_departure!(
-                        game.common.dim,
+                        game.common.lv.dim,
                         t.id,
                         crate::game::state_transcript::thrown_potion_type(&item),
                         Some("discarded")
@@ -749,7 +753,7 @@ impl crate::game::ServerGame<'_> {
                     kept.push(t);
                 } else {
                     crate::game::record_departure!(
-                        game.common.dim,
+                        game.common.lv.dim,
                         t.id,
                         crate::game::state_transcript::thrown_potion_type(&t.stack.item),
                         Some("discarded")
@@ -792,7 +796,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(state) = transferred {
             self.adopt_transferred_entity_state(id, state);
         }
-        self.common.entities.breath_clouds.push(cloud);
+        self.common.lv.entities.breath_clouds.push(cloud);
         Some(id)
     }
     pub fn apply_effect_action(&mut self, action: EffectAction) {
@@ -822,7 +826,7 @@ impl crate::game::ServerGame<'_> {
             }
             action => action,
         };
-        let rules = self.common.world.health_rules;
+        let rules = self.common.lv.world.health_rules;
         // An instant effect can land in a lent attack (a cloud's or a splash
         // potion's indirectMagic): its attacker is the source's causing entity.
         let causing = self.server.combat.0.attack().attacker;
@@ -991,6 +995,7 @@ impl crate::game::ServerGame<'_> {
             Who::Mob(id) => {
                 let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -999,16 +1004,19 @@ impl crate::game::ServerGame<'_> {
                     return;
                 };
                 let inverted = self.items().entity_type_tags.has_bit(
-                    self.common.entities.mobs[i].kind.flags.entity_tag_slot,
+                    self.common.lv.entities.mobs[i].kind.flags.entity_tag_slot,
                     sunrise_items::items::EntityTypeTags::INVERTED_HEALING_AND_HARM,
                 );
                 for (effect, duration, amp) in effects {
                     // A mod's `onEffectAdded` may have changed the mobs.
-                    let Some(index) = self.common.mob_index.find(&self.common.entities.mobs, id)
+                    let Some(index) = self
+                        .common
+                        .mob_index
+                        .find(&self.common.lv.entities.mobs, id)
                     else {
                         return;
                     };
-                    let m = &mut self.common.entities.mobs[index];
+                    let m = &mut self.common.lv.entities.mobs[index];
                     match effect {
                         "instant_damage" | "instant_health" => {
                             // `LivingEntity.addEffect` refuses nothing here; the
@@ -1157,6 +1165,7 @@ impl crate::game::ServerGame<'_> {
             Victim::Mob(mob) => {
                 let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1166,13 +1175,14 @@ impl crate::game::ServerGame<'_> {
                 };
                 // Undead invert healing and harming.
                 let inverted = self.items().entity_type_tags.has_bit(
-                    self.common.entities.mobs[i].kind.flags.entity_tag_slot,
+                    self.common.lv.entities.mobs[i].kind.flags.entity_tag_slot,
                     sunrise_items::items::EntityTypeTags::INVERTED_HEALING_AND_HARM,
                 );
                 for effect in effects {
                     // A mod's effect hooks may have changed the mobs.
                     let Some(m) = self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -1204,12 +1214,14 @@ impl crate::game::ServerGame<'_> {
                                 let plan =
                                     self.prepare_knockback_credit(mob as i32, owner, &attack);
                                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                                let Some(index) =
-                                    self.common.mob_index.find(&self.common.entities.mobs, mob)
+                                let Some(index) = self
+                                    .common
+                                    .mob_index
+                                    .find(&self.common.lv.entities.mobs, mob)
                                 else {
                                     return;
                                 };
-                                self.common.entities.mobs[index].damage_by(
+                                self.common.lv.entities.mobs[index].damage_by(
                                     crate::game::server_side::entity_server::damage_level_of!(
                                         self,
                                         &attack,
@@ -1260,7 +1272,7 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(x, y, z),
             eye,
             &mut motion,
-            &self.common.world,
+            &self.common.lv.world,
             &self.common.res.motion().fluids,
             &self.common.loop_context,
         );
@@ -1301,6 +1313,7 @@ impl crate::game::ServerGame<'_> {
                 let near = bounds.inflate(Vec3::new(2.0, 2.0, 2.0));
                 let nearby = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1322,6 +1335,7 @@ impl crate::game::ServerGame<'_> {
                     sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                 ) && let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -1345,7 +1359,7 @@ impl crate::game::ServerGame<'_> {
         if effects.contains(&"wind_charged") {
             // A burst centred at half the height, radius 3 to 5.
             let center = [feet.x, feet.y + bounds.size().y / 2.0, feet.z];
-            let r = random.unwrap_or(&mut self.common.world.random);
+            let r = random.unwrap_or(&mut self.common.lv.world.random);
             let radius = 3.0 + r.next_float() * 2.0;
             // WindChargedMobEffect: the bearer bursts, a living source.
             let bearer = if player {
@@ -1510,21 +1524,21 @@ impl crate::game::ServerGame<'_> {
     ) {
         let r = random
             .as_deref_mut()
-            .unwrap_or(&mut self.common.world.random);
+            .unwrap_or(&mut self.common.lv.world.random);
         let wanted = 2 + r.next_int_bound(2).unwrap_or(0) as usize;
         let mut chosen: Vec<[i32; 3]> = Vec::new();
         for _ in 0..15 {
             let r = random
                 .as_deref_mut()
-                .unwrap_or(&mut self.common.world.random);
+                .unwrap_or(&mut self.common.lv.world.random);
             let at = [
                 pos[0] - 1 + r.next_int_bound(3).unwrap_or(0),
                 pos[1] - 1 + r.next_int_bound(3).unwrap_or(0),
                 pos[2] - 1 + r.next_int_bound(3).unwrap_or(0),
             ];
             let facts = self.common.res.facts();
-            let here = facts.get(self.common.world.block(at[0], at[1], at[2]));
-            let below = facts.get(self.common.world.block(at[0], at[1] - 1, at[2]));
+            let here = facts.get(self.common.lv.world.block(at[0], at[1], at[2]));
+            let below = facts.get(self.common.lv.world.block(at[0], at[1] - 1, at[2]));
             if !chosen.contains(&at)
                 && here.replaceable
                 && below.sturdy_full & (1 << Direction::Up as u8) != 0
@@ -1546,7 +1560,7 @@ impl crate::game::ServerGame<'_> {
     /// the creeper's effects at 0.25 of their remaining duration.
     pub fn spawn_creeper_cloud(&mut self, at: [f64; 3], effects: Vec<EffectInstance>) {
         let id = self.take_entity_id();
-        self.common.entities.breath_clouds.push(Breath {
+        self.common.lv.entities.breath_clouds.push(Breath {
             attachment_lifetime: Default::default(),
             join: Default::default(),
             id,
@@ -1594,7 +1608,7 @@ impl crate::game::ServerGame<'_> {
             if !silent {
                 self.server_level_event_at(1053, block, 0);
             }
-            let r = &mut self.common.world.random;
+            let r = &mut self.common.lv.world.random;
             let value = 3 + r.next_int_bound(5).unwrap_or(0) + r.next_int_bound(5).unwrap_or(0);
             // awardWithDirection: away from the face it hit, or back along
             // its own motion when it hit an entity (#11388).
@@ -1660,7 +1674,7 @@ impl crate::game::ServerGame<'_> {
             }
             cloud.owner = owner.who();
             cloud.guest = owner.guest;
-            self.common.entities.breath_clouds.push(Breath {
+            self.common.lv.entities.breath_clouds.push(Breath {
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
                 id,
@@ -1698,7 +1712,7 @@ impl crate::game::ServerGame<'_> {
         let undead = &self.items().entity_type_tags;
         let effect_source = self.potion_owner_entity(owner.who(), owner.guest);
         let mut hits = Vec::new();
-        for m in &self.common.entities.mobs {
+        for m in &self.common.lv.entities.mobs {
             if m.alive()
                 && let Some(d2) = splash_distance_sqr(at, age, m.bounds())
             {
@@ -1730,6 +1744,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1737,7 +1752,7 @@ impl crate::game::ServerGame<'_> {
                 else {
                     break;
                 };
-                let m = &mut self.common.entities.mobs[i];
+                let m = &mut self.common.lv.entities.mobs[i];
                 if harm && m.species() == sunrise_sim::mobs::Species::Enderman {
                     // `Enderman.hurtServer` for a thrown potion: only water hurts
                     // (`hurtWithCleanWater`), then `repeatedlyTryToTeleport`, which
@@ -1770,7 +1785,7 @@ impl crate::game::ServerGame<'_> {
                         self.server.combat.0.attack().enchantment_direct.clone();
                     let plan = self.prepare_knockback_credit(mob as i32, owner.who(), &attack);
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                    self.common.entities.mobs[i].damage_by(
+                    self.common.lv.entities.mobs[i].damage_by(
                         crate::game::server_side::entity_server::damage_level_of!(
                             self,
                             &attack,
@@ -1929,6 +1944,7 @@ impl crate::game::ServerGame<'_> {
         // the others neither become victims nor use up its radius.
         let candidates: Vec<(u32, String, f64, f64)> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -2003,6 +2019,7 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_potion_clouds(&mut self) {
         if self
             .common
+            .lv
             .entities
             .breath_clouds
             .iter()
@@ -2023,7 +2040,7 @@ impl crate::game::ServerGame<'_> {
                 let ticking = game.entity_ticking_area();
                 let mut expired: Vec<u32> = Vec::new();
                 #[cfg(feature = "state-digest")]
-                let dim = game.common.dim;
+                let dim = game.common.lv.dim;
                 clouds.retain_mut(|c| {
                     let keep = c.potion.is_none()
                         || !ticking(c.at[0].floor() as i32, c.at[2].floor() as i32)
@@ -2074,7 +2091,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(eye) = self.common.eye_position() else {
                     return Ok(true);
                 };
-                let pitch = 0.4 / (self.common.world.random.next_float() * 0.4 + 0.8);
+                let pitch = 0.4 / (self.common.lv.world.random.next_float() * 0.4 + 0.8);
                 let (sound, power) = match &*stack.item {
                     "minecraft:splash_potion" => ("minecraft:entity.splash_potion.throw", 0.5),
                     "minecraft:experience_bottle" => {
@@ -2124,7 +2141,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(player) = self.common.player.as_ref()
                     && let Some(cloud_at) = collect_dragon_breath(
                         player.bounds(),
-                        &mut self.common.entities.breath_clouds,
+                        &mut self.common.lv.entities.breath_clouds,
                     )
                 {
                     let player_pos = [player.position.x, player.position.y, player.position.z];
@@ -2153,7 +2170,11 @@ impl crate::game::ServerGame<'_> {
                 let Some(hit) = self.pick_fluid() else {
                     return Ok(false);
                 };
-                let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+                let state = self
+                    .common
+                    .lv
+                    .world
+                    .block(hit.pos[0], hit.pos[1], hit.pos[2]);
                 if self.common.res.facts().get(state).fluid != sunrise_items::blocks::Fluid::Water {
                     return Ok(false);
                 }
@@ -2204,14 +2225,14 @@ impl crate::game::ServerGame<'_> {
         // PotionItem.useOn: five ServerLevel.sendParticles(SPLASH). The level
         // random places each one (count 1, no spread, speed 1).
         for _ in 0..5 {
-            let r = &mut self.common.world.random;
+            let r = &mut self.common.lv.world.random;
             let at = [
                 f64::from(pos[0]) + r.next_double(),
                 f64::from(pos[1] + 1),
                 f64::from(pos[2]) + r.next_double(),
             ];
             self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-                dimension: self.common.dim.id(),
+                dimension: self.common.lv.dim.id(),
                 particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                     ParticleType::Splash,
                 ),

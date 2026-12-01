@@ -81,8 +81,9 @@ fn nested_consume_effects_follow_call_order_even_for_the_same_kind() {
             }
             game.server_items = Some(Arc::new(items));
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            fixture_resident_column(&mut game.world, (0, 0));
-            game.entities
+            fixture_resident_column(&mut game.lv.world, (0, 0));
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(21, kind, Vec3::new(0.0, 64.0, 0.0), 0.0));
             let living = game.living(game.entity(21).unwrap()).unwrap();
@@ -198,7 +199,7 @@ fn replacing_the_consumed_hand_keeps_the_new_item_and_emits_no_remainder() {
             game.finish_consuming(&info, &consumable, &stack);
             assert_eq!(game.held(), Some(&ItemStack::new("minecraft:stick", 1)));
             assert_eq!(game.inventory.iter().flatten().count(), 1);
-            assert!(game.entities.dropped.is_empty());
+            assert!(game.lv.entities.dropped.is_empty());
         });
     });
 }
@@ -397,7 +398,7 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                 .hub
                 .update_guest(13, |guest| guest.dimension = Dim::Nether.id().into())
                 .unwrap();
-            let outer_dim = game.dim;
+            let outer_dim = game.lv.dim;
             game.as_guest(12, |game| {
                 use sunrise_game_data::text::Text;
                 game.server.chat_capture = Some(vec![Text::literal("outer guest")]);
@@ -415,7 +416,7 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                 game.common.inventory[game.common.selected] = Some(stack.clone());
                 game.finish_consuming(&info, &consumable, &stack);
                 assert_eq!(game.server.lan_acting, Some(12));
-                assert_eq!(game.dim, outer_dim);
+                assert_eq!(game.lv.dim, outer_dim);
                 assert_eq!(
                     game.server.chat_capture.as_ref().unwrap()[0].plain(),
                     "outer guest"
@@ -433,7 +434,7 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                 assert!(other.effects.get("speed").is_some());
                 assert!(other.effects.get("water_breathing").is_none());
                 assert_eq!(other.dimension, Dim::Nether.id());
-                assert_eq!(game.dim, outer_dim);
+                assert_eq!(game.lv.dim, outer_dim);
                 game.server.chat_capture = None;
             })
             .unwrap();
@@ -448,8 +449,8 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
 
     mod_platform::testing::with_mods(Vec::<ModEntry>::new().into(), || {
         with_guests(|game| {
-            game.world.chunks.clear(); // No candidate has a loaded block to land on.
-            let mut level_random = game.world.random.clone();
+            game.lv.world.chunks.clear(); // No candidate has a loaded block to land on.
+            let mut level_random = game.lv.world.random.clone();
             let stack = ItemStack::new("minecraft:apple", 1);
             let info = game.items().get(&stack.item).unwrap().clone();
             let consumable = parse_consumable(&serde_json::json!({
@@ -493,7 +494,7 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
                 })
                 .unwrap();
             }
-            assert_eq!(game.world.random.next_long(), level_random.next_long());
+            assert_eq!(game.lv.world.random.next_long(), level_random.next_long());
         });
     });
 }
@@ -564,8 +565,8 @@ fn a_foxs_later_custom_effect_keeps_the_original_user_and_stack_after_discard() 
             let decision =
                 sunrise_sim::mobs::fox::decide_consumption(&fox, &game.mob_world_base(&[]))
                     .unwrap();
-            fixture_resident_column(&mut game.world, (0, 0));
-            game.entities.mobs.push(fox);
+            fixture_resident_column(&mut game.lv.world, (0, 0));
+            game.lv.entities.mobs.push(fox);
             let user = game.entity(21).unwrap();
             assert!(!game.apply_fox_consumption(&decision));
             assert!(game.entity(21).is_none());
@@ -779,7 +780,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                 .hub
                 .update_guest(13, |guest| guest.dimension = Dim::Nether.id().into())
                 .unwrap();
-            let outer_dim = game.dim;
+            let outer_dim = game.lv.dim;
             game.as_guest(12, |game| {
                 use sunrise_game_data::text::Text;
                 use sunrise_sim::{
@@ -819,7 +820,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                 );
                 assert_eq!(game.server.lan_acting, Some(12));
                 assert_eq!(game.server.lan_guest_swaps, [12]);
-                assert_eq!(game.dim, outer_dim);
+                assert_eq!(game.lv.dim, outer_dim);
                 assert_eq!(game.server.chat_capture.as_ref().unwrap().len(), 1);
                 assert_eq!(
                     game.server.chat_capture.as_ref().unwrap()[0].plain(),
@@ -829,7 +830,8 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                     game.for_player(
                         sunrise_gameplay_common::game::commands_common::Target::Guest(13),
                         |game| {
-                            game.entities
+                            game.lv
+                                .entities
                                 .projectiles
                                 .iter()
                                 .any(|projectile| projectile.guest == Some(13))
@@ -837,7 +839,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                     ),
                     Some(true)
                 );
-                assert_eq!(game.dim, outer_dim);
+                assert_eq!(game.lv.dim, outer_dim);
                 assert_eq!(game.server.lan_acting, Some(12));
                 assert_eq!(game.server.lan_guest_swaps, [12]);
                 game.server.chat_capture = None;

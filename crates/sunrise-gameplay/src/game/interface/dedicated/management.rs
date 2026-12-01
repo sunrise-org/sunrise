@@ -969,11 +969,12 @@ mod tests {
                         assert_eq!(persisted.view_distance, advertised);
 
                         game.update_dedicated_streaming();
-                        assert_eq!(game.server.streaming.radius, effective);
+                        assert_eq!(game.server.lv.streaming.radius, effective);
                         game.lan_update_streaming();
-                        assert!(!game.server.streaming.extra.is_empty());
+                        assert!(!game.server.lv.streaming.extra.is_empty());
                         assert!(
                             game.server
+                                .lv
                                 .streaming
                                 .extra
                                 .iter()

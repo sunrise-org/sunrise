@@ -33,7 +33,10 @@ impl SideOps for crate::game::server_side::ServerState {
             .parked
             .iter()
             .find(|(dim, _)| dim.key() == dimension)?;
-        Some((&parked.world, &self.levels.0.parked_anims(*dim)?.shulkers))
+        Some((
+            &parked.lv.world,
+            &self.levels.0.parked_anims(*dim)?.shulkers,
+        ))
     }
     fn side_parked_mob(
         &self,
@@ -47,9 +50,10 @@ impl SideOps for crate::game::server_side::ServerState {
             .iter()
             .find(|(dim, _)| dim.key() == dimension)?;
         let mob = parked
+            .lv
             .entities
             .mobs
-            .get(parked.entities.mobs.locate(join)?)?;
+            .get(parked.lv.entities.mobs.locate(join)?)?;
         Some((*dim, mob))
     }
     fn side_parked_target_visible(&self, dim: Dim, target: &Target) -> Option<bool> {

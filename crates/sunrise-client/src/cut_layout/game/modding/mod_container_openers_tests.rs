@@ -29,7 +29,8 @@ pub(crate) mod tests {
     ) {
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let state = game.pack.assets.registry.default_state(block).unwrap();
@@ -109,7 +110,7 @@ pub(crate) mod tests {
             let heard = heard.lock().unwrap();
             assert_eq!(heard.len(), 100);
             assert!(heard.iter().all(|kind| kind == "minecraft:generic_9x1"));
-            assert!(!game.server.lid_openers.contains_key(&POS));
+            assert!(!game.server.lv.lid_openers.contains_key(&POS));
         });
     }
 
@@ -150,7 +151,8 @@ pub(crate) mod tests {
             super::super::native_guest_turn_tests::with_guests(|game| {
                 let pos = (3, 64, 5);
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let state = game
@@ -159,8 +161,8 @@ pub(crate) mod tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-                game.world.block_entities.insert(
+                game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                game.lv.world.block_entities.insert(
                     pos,
                     BlockEntity::Mod(Box::new(ModBlockEntity::new(
                         "openers_test:box".into(),
@@ -170,7 +172,7 @@ pub(crate) mod tests {
                         },
                     ))),
                 );
-                game.world.block_entities.set_mod_containers(
+                game.lv.world.block_entities.set_mod_containers(
                     [(
                         state.0,
                         Arc::new(ModContainer {
@@ -182,10 +184,10 @@ pub(crate) mod tests {
                     .into_iter()
                     .collect(),
                 );
-                let start = game.world.game_time;
+                let start = game.lv.world.game_time;
                 for conn in [12, 13] {
                     game.server.lan.as_mut().unwrap().hub.open_container(
-                        &game.common.world,
+                        &game.common.lv.world,
                         conn,
                         "minecraft:generic_3x3",
                         Tag::String("box".into()),
@@ -215,10 +217,10 @@ pub(crate) mod tests {
                             g.menu = None;
                         }
                     });
-                game.world.game_time = start + 4;
+                game.lv.world.game_time = start + 4;
                 game.tick_mod_container_viewers();
                 assert_eq!(notices.lock().unwrap().len(), 3);
-                game.world.game_time = start + 5;
+                game.lv.world.game_time = start + 5;
                 game.tick_mod_container_viewers();
                 assert_eq!(notices.lock().unwrap().last(), Some(&(1, 0)));
                 assert_eq!(
@@ -231,7 +233,7 @@ pub(crate) mod tests {
                 let before = notices.lock().unwrap().len();
                 for (conn, slots) in [(13, Slots::Block(pos)), (12, Slots::Native)] {
                     game.server.lan.as_mut().unwrap().hub.open_container(
-                        &game.common.world,
+                        &game.common.lv.world,
                         conn,
                         "minecraft:generic_3x3",
                         Tag::String("box".into()),
@@ -242,7 +244,7 @@ pub(crate) mod tests {
                     );
                     game.player_menu_opening(conn);
                 }
-                game.world.game_time = start + 10;
+                game.lv.world.game_time = start + 10;
                 game.tick_mod_container_viewers();
                 game.guest_close_all(12);
                 assert_eq!(&notices.lock().unwrap()[before..], [(0, 1), (1, 1)]);
@@ -250,9 +252,9 @@ pub(crate) mod tests {
                 // A recheck for the old cabinet must not report on its same-type replacement.
                 let before_notices = notices.lock().unwrap().len();
                 let before_events = events.lock().unwrap().len();
-                let entity = game.world.block_entities.get(&pos).unwrap().clone();
-                game.world.block_entities.replace(pos, entity).unwrap();
-                game.world.game_time = start + 15;
+                let entity = game.lv.world.block_entities.get(&pos).unwrap().clone();
+                game.lv.world.block_entities.replace(pos, entity).unwrap();
+                game.lv.world.game_time = start + 15;
                 game.tick_mod_container_viewers();
                 game.guest_close_all(13);
                 assert_eq!(notices.lock().unwrap().len(), before_notices);
@@ -263,7 +265,7 @@ pub(crate) mod tests {
                 // cannot close it, count on a recheck, or appear in its viewer list.
                 let open = |game: &mut sunrise_gameplay::game::ServerGame<'_>, conn| {
                     game.server.lan.as_mut().unwrap().hub.open_container(
-                        &game.common.world,
+                        &game.common.lv.world,
                         conn,
                         "minecraft:generic_3x3",
                         Tag::String("box".into()),
@@ -278,12 +280,12 @@ pub(crate) mod tests {
                 let replacement_viewer = game.player(12).unwrap();
                 for recheck_first in [false, true] {
                     open(game, 13);
-                    let entity = game.world.block_entities.get(&pos).unwrap().clone();
-                    game.world.block_entities.replace(pos, entity).unwrap();
+                    let entity = game.lv.world.block_entities.get(&pos).unwrap().clone();
+                    game.lv.world.block_entities.replace(pos, entity).unwrap();
                     open(game, 12);
                     let replacement = game.block_entity(level, [pos.0, pos.1, pos.2]).unwrap();
                     if recheck_first {
-                        game.world.game_time += 5;
+                        game.lv.world.game_time += 5;
                         game.tick_mod_container_viewers();
                         assert_eq!(notices.lock().unwrap().last(), Some(&(1, 1)));
                         assert_eq!(replacement.viewers(game), Some(vec![replacement_viewer]));
@@ -312,12 +314,12 @@ pub(crate) mod tests {
 
                 // Combined menus count each block entity; an ordinary close retains its source.
                 let other = (4, 64, 5);
-                game.world.set(other.0, other.1, other.2, state).unwrap();
-                let entity = game.world.block_entities.get(&pos).unwrap().clone();
-                game.world.block_entities.insert(other, entity);
+                game.lv.world.set(other.0, other.1, other.2, state).unwrap();
+                let entity = game.lv.world.block_entities.get(&pos).unwrap().clone();
+                game.lv.world.block_entities.insert(other, entity);
                 let before = notices.lock().unwrap().len();
                 game.server.lan.as_mut().unwrap().hub.open_container(
-                    &game.common.world,
+                    &game.common.lv.world,
                     13,
                     "minecraft:generic_3x3",
                     Tag::String("box".into()),
@@ -398,7 +400,7 @@ pub(crate) mod tests {
                 vec![ModEntry::new("replace_shulker", Box::new(Replace))].into(),
                 || game.guest_close_all(12),
             );
-            assert_eq!(game.world.block(POS.0, POS.1, POS.2), barrel);
+            assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), barrel);
             let sounds = game
                 .server
                 .pending_sounds

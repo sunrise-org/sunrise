@@ -15,7 +15,7 @@ pub(crate) mod honey_overflow_tests {
     #[ignore = "daily"]
     fn a_honey_bottle_that_does_not_fit_is_thrown_ahead() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -24,7 +24,7 @@ pub(crate) mod honey_overflow_tests {
             let mut full = registry.state(hive).unwrap().clone();
             full.properties.insert("honey_level".into(), "5".into());
             let full = registry.id(&full).unwrap();
-            game.world.set(8, 64, 10, full).unwrap();
+            game.lv.world.set(8, 64, 10, full).unwrap();
             game.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(8.5, 64.0, 8.5),
@@ -38,11 +38,12 @@ pub(crate) mod honey_overflow_tests {
             game.selected = 0;
             let bottles = ItemStack::new("minecraft:glass_bottle", 2);
             game.inventory[0] = Some(bottles.clone());
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
 
             assert!(game.use_beehive([8, 64, 10], Some(&bottles)).unwrap());
             let eye = game.eye_position().unwrap();
             let honey: Vec<_> = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -77,7 +78,7 @@ pub(crate) mod stay_tests {
     fn every_ready_bee_of_a_hive_turn_gets_the_same_answer() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -88,7 +89,7 @@ pub(crate) mod stay_tests {
                 .default_state("minecraft:beehive")
                 .unwrap();
             let key = (8, 64, 8);
-            game.world.set(key.0, key.1, key.2, state).unwrap();
+            game.lv.world.set(key.0, key.1, key.2, state).unwrap();
             let bee = || {
                 let mut tag = Compound::new();
                 tag.insert("id".into(), Tag::String("minecraft:bee".into()));
@@ -102,10 +103,12 @@ pub(crate) mod stay_tests {
                 bees: vec![bee(), bee(), bee()],
                 flower: None,
             };
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(key, BlockEntity::Beehive(Box::new(hive)));
             let inside = |game: &sunrise_gameplay::game::ServerGame<'_>| match game
+                .lv
                 .world
                 .block_entities
                 .get(&key)
@@ -113,12 +116,12 @@ pub(crate) mod stay_tests {
                 Some(BlockEntity::Beehive(h)) => h.bees.len(),
                 _ => panic!("the hive is gone"),
             };
-            game.world.day_time = 13_000;
+            game.lv.world.day_time = 13_000;
             game.tick_beehive(key);
-            assert_eq!((inside(game), game.entities.mobs.len()), (3, 0), "night");
-            game.world.day_time = 1_000;
+            assert_eq!((inside(game), game.lv.entities.mobs.len()), (3, 0), "night");
+            game.lv.world.day_time = 1_000;
             game.tick_beehive(key);
-            assert_eq!((inside(game), game.entities.mobs.len()), (0, 3), "day");
+            assert_eq!((inside(game), game.lv.entities.mobs.len()), (0, 3), "day");
         });
     }
 }
@@ -145,8 +148,9 @@ pub(crate) mod changed_tests {
             .registry
             .default_state("minecraft:beehive")
             .unwrap();
-        game.world.set(key.0, key.1, key.2, state).unwrap();
-        game.world
+        game.lv.world.set(key.0, key.1, key.2, state).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(key, BlockEntity::Beehive(Box::new(hive)));
     }
@@ -173,18 +177,18 @@ pub(crate) mod changed_tests {
                 flower: None,
             },
         );
-        game.world.day_time = 1_000;
-        game.world.modified.clear();
+        game.lv.world.day_time = 1_000;
+        game.lv.world.modified.clear();
 
         game.tick_beehive(key);
 
-        let Some(BlockEntity::Beehive(h)) = game.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Beehive(h)) = game.lv.world.block_entities.get(&key) else {
             panic!("no hive");
         };
         assert!(h.bees.is_empty(), "the ready bee was let out");
-        assert_eq!(game.entities.mobs.len(), 1, "the bee reached the level");
+        assert_eq!(game.lv.entities.mobs.len(), 1, "the bee reached the level");
         assert!(
-            game.world.modified.contains(&(0, 0)),
+            game.lv.world.modified.contains(&(0, 0)),
             "a released bee left the chunk unmarked"
         );
     }
@@ -200,19 +204,20 @@ pub(crate) mod changed_tests {
         let key = (8, 64, 8);
         hive_at(game, key, Beehive::default());
         let kind = game.res.mob_types().get("minecraft:bee").unwrap().clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(42, kind, Vec3::new(8.0, 64.0, 8.0), 0.0));
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
 
         game.bee_enter_hive(42, [8, 64, 8]);
 
-        let Some(BlockEntity::Beehive(h)) = game.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Beehive(h)) = game.lv.world.block_entities.get(&key) else {
             panic!("no hive");
         };
         assert_eq!(h.bees.len(), 1, "the bee went in");
         assert!(
-            game.world.modified.contains(&(0, 0)),
+            game.lv.world.modified.contains(&(0, 0)),
             "a stored bee left the chunk unmarked"
         );
     }

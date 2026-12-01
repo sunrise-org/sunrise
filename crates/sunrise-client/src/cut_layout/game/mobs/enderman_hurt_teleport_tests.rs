@@ -45,10 +45,12 @@ fn floored_game<'a>(
     .unwrap();
     for cx in -2..=2 {
         for cz in -2..=2 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(cx, cz))
                 .unwrap();
         }
@@ -61,7 +63,7 @@ fn floored_game<'a>(
         .unwrap();
     for x in -32..48 {
         for z in -32..48 {
-            game.world.set(x, 3, z, stone).unwrap();
+            game.lv.world.set(x, 3, z, stone).unwrap();
         }
     }
     game
@@ -97,9 +99,15 @@ fn an_explosion_teleports_endermen_before_it_returns() {
             center.z + 2.5 * angle.sin(),
         );
         let mob = enderman(&game, 500 + k as u32, at, 900 + i64::from(k));
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
     }
-    let before: Vec<Vec3> = game.entities.mobs.iter().map(|m| m.core.position).collect();
+    let before: Vec<Vec3> = game
+        .lv
+        .entities
+        .mobs
+        .iter()
+        .map(|m| m.core.position)
+        .collect();
     game.server_explode(
         [center.x, center.y, center.z],
         4.0,
@@ -108,6 +116,7 @@ fn an_explosion_teleports_endermen_before_it_returns() {
     )
     .unwrap();
     let pending: Vec<u32> = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -119,6 +128,7 @@ fn an_explosion_teleports_endermen_before_it_returns() {
         "teleports left for the AI step: {pending:?}"
     );
     let moved = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -161,9 +171,10 @@ fn an_infested_endermans_silverfish_come_out_where_it_was_hurt() {
                     .any(|e| matches!(e, MobEvent::Infested { .. }))
         })
         .expect("no seed spawns silverfish and teleports");
-    game.entities.mobs.push(mob);
+    game.lv.entities.mobs.push(mob);
     game.settle_hurt_teleports().unwrap();
     let ender = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -174,6 +185,7 @@ fn an_infested_endermans_silverfish_come_out_where_it_was_hurt() {
         "the enderman did not teleport"
     );
     let silverfish: Vec<Vec3> = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -217,7 +229,7 @@ fn a_shulker_bullets_hit_teleports_an_open_shulker_before_it_returns() {
         let mut mob = shulker(&game, id, at, seed);
         // Open: hitByShulkerBullet is for an open shell only.
         mob.extra.counter = 100;
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
         let bullet = Projectile::new(
             ProjectileKind::ShulkerBullet {
                 target: None,
@@ -237,7 +249,13 @@ fn a_shulker_bullets_hit_teleports_an_open_shulker_before_it_returns() {
             },
         )
         .unwrap();
-        let m = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+        let m = game
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+            .unwrap();
         assert!(
             !m.extra.flag && !m.extra.flag2,
             "seed {seed}: a teleport left for the AI step"
@@ -249,7 +267,7 @@ fn a_shulker_bullets_hit_teleports_an_open_shulker_before_it_returns() {
         if m.core.position.distance(at) > 0.5 {
             moved += 1;
         }
-        game.entities.mobs.clear();
+        game.lv.entities.mobs.clear();
     }
     assert!(moved > 0, "no shulker teleported");
 }
@@ -270,7 +288,7 @@ fn a_teleporting_shulker_leaves_its_rider_behind() {
         let mut mob = shulker(&game, id, at, seed);
         // What `after_hurt` leaves after a low-health roll.
         mob.extra.flag = true;
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
         let mut zombie = enderman(&game, rider, at, 0);
         zombie.kind = game
             .res
@@ -278,11 +296,18 @@ fn a_teleporting_shulker_leaves_its_rider_behind() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.entities.mobs.push(zombie);
-        sunrise_sim::mobs::riders::link(&mut game.entities.mobs, rider, id);
+        game.lv.entities.mobs.push(zombie);
+        sunrise_sim::mobs::riders::link(&mut game.lv.entities.mobs, rider, id);
         game.settle_hurt_teleports().unwrap();
-        let s = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+        let s = game
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+            .unwrap();
         let z = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -304,7 +329,7 @@ fn a_teleporting_shulker_leaves_its_rider_behind() {
                 "seed {seed}: thrown off without a teleport"
             );
         }
-        game.entities.mobs.clear();
+        game.lv.entities.mobs.clear();
     }
     assert!(teleported > 0, "no shulker teleported");
 }
@@ -336,12 +361,13 @@ fn a_teleporting_shulker_posts_teleport_where_it_stood() {
         mob.extra.flag = true;
         let uuid = game.level.player_uuid;
         let others: Vec<_> = game
+            .lv
             .entities
             .mobs
             .iter()
             .map(|m| sunrise_gameplay_common::game::creatures::seen(m, uuid, game.items()))
             .collect();
-        let mut level_random = game.world.random.clone();
+        let mut level_random = game.lv.world.random.clone();
         let mut events = Vec::new();
         {
             let world = game.mob_world_base(&others);
@@ -385,7 +411,7 @@ fn a_teleporting_shulker_posts_teleport_where_it_stood() {
             sound < teleport && teleport < level,
             "seed {seed}: the game event is not between the sound and level event: {events:?}"
         );
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
         game.handle_mob_events(events).unwrap();

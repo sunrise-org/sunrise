@@ -20,10 +20,12 @@ fn with_tables(name: &str, tables: &[(&str, &str)], test: impl FnOnce(&mut Serve
         game.options.game_dir = Some(root.join("game"));
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         game.server.world_root = root.join("world");
@@ -101,12 +103,12 @@ fn match_block_reads_the_block_entitys_full_data() {
                 )]),
             ),
         ]);
-        game.world.with_chunk_extras((4, 100, 4), |extras| {
+        game.lv.world.with_chunk_extras((4, 100, 4), |extras| {
             extras.block_entity_sources.push(((4, 100, 4), stored))
         });
         let drops = |game: &mut ServerGame<'_>, x: i32| {
             let at = BlockPos::new(x, 100, 4);
-            let state = game.world.block(x, 100, 4);
+            let state = game.lv.world.block(x, 100, 4);
             game.with_level(|_, level, _| block_drops_of(level, at, state, None, None))
         };
         assert_eq!(
@@ -202,7 +204,7 @@ fn location_check_reads_the_offset_block_entitys_full_data() {
                     )]),
                 ),
             ]);
-            game.world.with_chunk_extras((4, 100, 4), |extras| {
+            game.lv.world.with_chunk_extras((4, 100, 4), |extras| {
                 extras.block_entity_sources.push(((4, 100, 4), stored))
             });
             let level = game.level("minecraft:overworld").unwrap();
@@ -310,7 +312,7 @@ fn weather_check_through_loot_place_at_picks_the_vanilla_drop() {
     mod_platform::__private::test_platform::install();
     let loot = weather_loot_data(TABLE);
     with_game(|game| {
-        game.world.weather.rain_level = (0.2_f32, 0.2_f32);
+        game.lv.world.weather.rain_level = (0.2_f32, 0.2_f32);
         let place = game.common.loot_place_at([2.5, 100.5, 2.5], None);
         assert_eq!(place.level.as_ref().map(|level| level.raining), Some(true));
         let mut random = sunrise_core::random::LegacyRandom::new(1);

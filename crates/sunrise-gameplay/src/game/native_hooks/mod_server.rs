@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::AnimalTame) {
             return false;
         }
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         let (entity, kind) = (m.core.id, mob_kind(m));
         let mut cancel = false;
         self.native_animal_tame(tamer, tamer_entity_id, entity, &kind, &mut cancel);
@@ -151,9 +151,9 @@ impl crate::game::ServerGame<'_> {
         } else if let Some(index) = self
             .common
             .mob_index
-            .find_ref(&self.common.entities.mobs, attacker as u32)
+            .find_ref(&self.common.lv.entities.mobs, attacker as u32)
         {
-            let mob = &self.common.entities.mobs[index];
+            let mob = &self.common.lv.entities.mobs[index];
             [main(mob.extra.main_hand_stack()), None]
         } else if let Some(guest) = self
             .server
@@ -214,6 +214,7 @@ impl crate::game::ServerGame<'_> {
         // Check removal before borrowing the victim and the lent attacker.
         let dragon_victim = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -221,6 +222,7 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|d| !self.target_removed(&crate::game::commands::Target::Dragon(d.id)));
         let victim_mob = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -230,6 +232,7 @@ impl crate::game::ServerGame<'_> {
         let lend_mob = original_lend
             .and_then(|id| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -244,14 +247,15 @@ impl crate::game::ServerGame<'_> {
             (Some(v), Some(l)) => {
                 let [v, l] = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .get_disjoint_mut([v, l])
                     .expect("two different mobs");
                 (Some(&*v), Some(l))
             }
-            (None, Some(l)) => (None, Some(&mut self.common.entities.mobs[l])),
-            (Some(v), None) => (Some(&self.common.entities.mobs[v]), None),
+            (None, Some(l)) => (None, Some(&mut self.common.lv.entities.mobs[l])),
+            (Some(v), None) => (Some(&self.common.lv.entities.mobs[v]), None),
             (None, None) => (None, None),
         };
         let player_victim = self
@@ -289,7 +293,7 @@ impl crate::game::ServerGame<'_> {
             };
             let victim = victim_mob.map(LivingBody::Mob).or_else(|| {
                 dragon_victim
-                    .then(|| self.common.entities.dragon.as_ref())
+                    .then(|| self.common.lv.entities.dragon.as_ref())
                     .flatten()
                     .map(sunrise_gameplay_common::game::native_living_body::dragon_body)
             });
@@ -322,9 +326,10 @@ impl crate::game::ServerGame<'_> {
         state: BlockStateId,
     ) -> sunrise_game_data::Result<()> {
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        let against = self.common.world.block(pos[0], pos[1] - 1, pos[2]);
+        let against = self.common.lv.world.block(pos[0], pos[1] - 1, pos[2]);
         let kind = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -335,7 +340,7 @@ impl crate::game::ServerGame<'_> {
         }
         let facts = self.common.res.facts();
         let from = facts
-            .get(self.common.world.block(pos[0], pos[1], pos[2]))
+            .get(self.common.lv.world.block(pos[0], pos[1], pos[2]))
             .name
             .clone();
         let to = facts.get(state).name.clone();
@@ -421,8 +426,8 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game) fn server_chunks_loaded(&mut self) {
         self.fire_pending_block_entity_data_loads();
-        let loaded = std::mem::take(&mut self.common.world.loaded_chunks);
-        let dimension = self.common.dim.id();
+        let loaded = std::mem::take(&mut self.common.lv.world.loaded_chunks);
+        let dimension = self.common.lv.dim.id();
         for (x, z, new) in loaded {
             self.native_chunk_load(dimension, [x, z], new);
         }
@@ -431,7 +436,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         unloaded: &[std::sync::Arc<sunrise_level::chunk::Chunk>],
     ) {
-        let dimension = self.common.dim.id();
+        let dimension = self.common.lv.dim.id();
         for chunk in unloaded {
             self.native_chunk_and_block_entities_unload(dimension, [chunk.x, chunk.z]);
         }
@@ -482,7 +487,7 @@ impl crate::game::ServerGame<'_> {
                 Pending::Landed(landed) => (landed.state, landed.position),
                 Pending::MinecartPass(pass) => (pass.state, pass.position),
             };
-            let Some(level) = self.level(self.common.dim.id()) else {
+            let Some(level) = self.level(self.common.lv.dim.id()) else {
                 continue;
             };
             if self.level_block_state(level, [pos.x, pos.y, pos.z]) != Some(state) {
@@ -509,8 +514,9 @@ impl crate::game::ServerGame<'_> {
     pub fn admit_new_mobs(&mut self, from: usize) {
         // Preserve saved or constructed UUIDs. Insertion paths without an
         // identity still need one before their join listeners run.
-        for mob in self.common.entities.mobs.iter().skip(from) {
+        for mob in self.common.lv.entities.mobs.iter().skip(from) {
             self.common
+                .lv
                 .persist
                 .uuids
                 .get_or_insert_with(mob.core.id, sunrise_sim::save::random_uuid);
@@ -581,7 +587,7 @@ impl crate::game::ServerGame<'_> {
         if veto {
             let against_pos = decision.placed_against_pos();
             let block = |game: &crate::game::ServerGame<'_>, pos: BlockPos| {
-                game.world.block(pos.x, pos.y, pos.z)
+                game.lv.world.block(pos.x, pos.y, pos.z)
             };
             let against = block(self, against_pos);
             let target_before = block(self, preview.pos);
@@ -603,15 +609,15 @@ impl crate::game::ServerGame<'_> {
             // The block revision and journal epoch cover supporting blocks and
             // block-entity shapes without tracing ordinary reads.
             let level = (
-                self.common.dim,
-                self.common.world.revision,
+                self.common.lv.dim,
+                self.common.lv.world.revision,
                 self.common.transactions.writes(),
             );
             if self.placement_canceled(placer, preview.pos, preview.state, against, extra)
                 || level
                     != (
-                        self.common.dim,
-                        self.common.world.revision,
+                        self.common.lv.dim,
+                        self.common.lv.world.revision,
                         self.common.transactions.writes(),
                     )
                 || block(self, preview.pos) != target_before
@@ -762,7 +768,7 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::item_listens(mod_api::HookId::HurtEnemy, &stack.item) {
             return;
         }
-        let mob = &self.common.entities.mobs[index];
+        let mob = &self.common.lv.entities.mobs[index];
         let entity = mob.core.id;
         // MobTypes retains the canonical registry id for vanilla and content types alike.
         let kind = mob.kind.clone();
@@ -811,7 +817,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `entity_tame` for the pet at `index`, just tamed by its owner.
     pub(in crate::game) fn pet_tamed(&mut self, index: usize) {
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         let (entity, kind) = (m.core.id, mob_kind(m));
         let owner = m.extra.owner.map(sunrise_sim::lan::playerdata::ints_uuid);
         self.native_entity_tame(entity, &kind, owner);
@@ -837,7 +843,7 @@ impl crate::game::ServerGame<'_> {
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ServerGame<'_> {
     pub fn test_save(&self) -> &std::sync::Arc<sunrise_sim::save::SaveDir> {
-        &self.server.save.0
+        &self.server.lv.save.0
     }
 }
 

@@ -46,10 +46,12 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                     game.options.dedicated = Some(Vec::new());
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(ChunkPos::new(0, 0))
                         .unwrap();
                     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
@@ -59,8 +61,8 @@ pub(crate) mod tests {
                     let place = |game: &mut sunrise_gameplay::game::ServerGame<'_>, name| {
                         let pos = (7, 64, 4);
                         let state = game.pack.assets.registry.default_state(name).unwrap();
-                        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-                        game.world.block_entities.insert(
+                        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                        game.lv.world.block_entities.insert(
                             pos,
                             BlockEntity::Mod(Box::new(ModBlockEntity::new(
                                 "test:counter".into(),
@@ -151,19 +153,21 @@ pub(crate) mod tests {
                     ));
                 }
                 game.server
+                    .lv
                     .save
                     .0
                     .save(&[Arc::new(chunk)], registry, game.res.biomes())
                     .unwrap();
                 let mut chunk = game
                     .server
+                    .lv
                     .save
                     .0
                     .load(0, 0, registry, game.res.biomes())
                     .unwrap();
-                game.world.install_chunk_block_entities(&mut chunk);
-                game.world.chunks.insert((0, 0), Arc::new(chunk));
-                assert!(game.server.streaming.set_forced(0, 0, true));
+                game.lv.world.install_chunk_block_entities(&mut chunk);
+                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+                assert!(game.server.lv.streaming.set_forced(0, 0, true));
                 game.update_chunk_tickets();
                 game.tick_block_entities().unwrap();
                 let stone = saved_stack("minecraft:stone");
@@ -176,13 +180,14 @@ pub(crate) mod tests {
                 for (x, items) in (1..=3).zip(&expected) {
                     assert!(
                         !game
+                            .lv
                             .world
                             .block_entities
                             .ticker_slots()
                             .iter()
                             .any(|(pos, _)| *pos == (x, 64, 1))
                     );
-                    let Some(BlockEntity::Mod(row)) = game.world.block_entities.get(&(x, 64, 1))
+                    let Some(BlockEntity::Mod(row)) = game.lv.world.block_entities.get(&(x, 64, 1))
                     else {
                         panic!("missing resident holder at {x}");
                     };
@@ -202,15 +207,17 @@ pub(crate) mod tests {
                     assert_eq!(captured.get("Items"), items.as_ref());
                 }
 
-                let capture = game.with_entities([&game.world.chunks[&(0, 0)]]);
+                let capture = game.with_entities([&game.lv.world.chunks[&(0, 0)]]);
                 game.server
+                    .lv
                     .save
                     .0
                     .save_later(&capture, registry, game.res.biomes())
                     .unwrap();
-                game.server.save.0.flush().unwrap();
+                game.server.lv.save.0.flush().unwrap();
                 let reloaded = game
                     .server
+                    .lv
                     .save
                     .0
                     .load(0, 0, registry, game.res.biomes())
@@ -253,7 +260,8 @@ pub(crate) mod tests {
                 .unwrap();
                 let scratch = tempfile::tempdir().unwrap();
                 game.server.world_root = scratch.path().to_path_buf();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let dirt = game
@@ -263,8 +271,8 @@ pub(crate) mod tests {
                     .default_state("minecraft:dirt")
                     .unwrap();
                 for (x, selector) in [(5, -2), (6, -3)] {
-                    game.world.set(x, 64, 1, dirt).unwrap();
-                    game.world.block_entities.insert(
+                    game.lv.world.set(x, 64, 1, dirt).unwrap();
+                    game.lv.world.block_entities.insert(
                         (x, 64, 1),
                         BlockEntity::Mod(Box::new(ModBlockEntity::new(
                             "test:counter".into(),

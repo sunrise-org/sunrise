@@ -39,7 +39,8 @@ impl Hooks for ProbeMod {
 }
 
 fn porkchops(game: &sunrise_gameplay::game::ServerGame<'_>) -> usize {
-    game.entities
+    game.lv
+        .entities
         .dropped
         .iter()
         .filter(|i| &*i.stack.item == "minecraft:porkchop")
@@ -67,10 +68,12 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
             game.build_registries();
             game.load_server_loot();
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
@@ -79,6 +82,7 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
             game.sculk_sync_index();
             assert!(game.run_command("summon pig 5.5 100 8.5 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b,UUID:[I;593,0,0,1]}"));
             let pig = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -93,6 +97,7 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
             assert_eq!(calls(&probe).len(), 1, "the veto is asked during /kill");
             assert_eq!(posted, [], "no event for a vetoed death");
             let m = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -107,7 +112,8 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
             let later = deaths(game, |g| g.tick_creature_entities().unwrap());
             assert_eq!((calls(&probe).len(), later), (0, vec![]), "nothing more");
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .any(|m| m.core.id == pig && m.alive())
@@ -127,6 +133,7 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
                 "a second kill and the next tick do not die again"
             );
             let m = game
+                .lv
                 .entities
                 .mobs
                 .iter()

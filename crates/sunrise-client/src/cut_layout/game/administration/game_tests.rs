@@ -95,7 +95,7 @@ pub(crate) mod tests {
             .begin_open(Some(mod_api::Authority::IntegratedServer));
         // Match the server fixture this replaces: commands can force this
         // resident column without starting terrain generation.
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -237,21 +237,23 @@ mod completed_test_coordinate_feedback_tests {
         assert_eq!(game.level.health, 20.0);
         for dimension in [Dim::Overworld, Dim::Nether] {
             game.enter_command_level(dimension);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::BlockPos::new(0, 0, 0).chunk())
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
             assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
             assert_eq!(
-                &*game.res.facts().get(game.world.block(8, 199, 8)).name,
+                &*game.res.facts().get(game.lv.world.block(8, 199, 8)).name,
                 "minecraft:stone"
             );
         }
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
-        assert_eq!(game.dim, Dim::Nether);
+        assert_eq!(game.lv.dim, Dim::Nether);
         let definition = game.test_def("minecraft:always_pass").unwrap();
         assert_eq!(definition.dimension, "minecraft:overworld");
         assert!(!definition.block_based);
@@ -309,7 +311,7 @@ mod completed_test_coordinate_feedback_tests {
             game.player.as_ref().unwrap().position,
             Vec3::new(8.5, 200.0, 8.5)
         );
-        assert_eq!(game.dim, Dim::Nether);
+        assert_eq!(game.lv.dim, Dim::Nether);
         assert!(
             debug.iter().any(|m| m.contains("test.player.coordinates"))
                 && debug.iter().any(|m| m.contains("test.run.coordinates")),
@@ -404,7 +406,8 @@ mod registered_game_test_tests {
     fn registered_game_tests_report_pass_failure_and_unknown_in_real_level() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let stone = game

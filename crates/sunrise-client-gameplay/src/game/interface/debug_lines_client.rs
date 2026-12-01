@@ -43,15 +43,15 @@ impl ClientGame<'_> {
         };
         offer(
             self.mob_hit()
-                .map(|(i, d, _)| (d, self.common.entities.mobs[i].kind.id.to_string())),
+                .map(|(i, d, _)| (d, self.common.lv.entities.mobs[i].kind.id.to_string())),
         );
         offer(
             self.boat_hit()
-                .map(|(i, d)| (d, self.common.entities.boats[i].entity_type())),
+                .map(|(i, d)| (d, self.common.lv.entities.boats[i].entity_type())),
         );
         offer(
             self.cart_hit()
-                .map(|(i, d)| (d, self.common.entities.carts[i].kind.id().to_owned())),
+                .map(|(i, d)| (d, self.common.lv.entities.carts[i].kind.id().to_owned())),
         );
         offer(
             self.armor_stand_hit()
@@ -59,7 +59,7 @@ impl ClientGame<'_> {
         );
         offer(
             self.frame_hit()
-                .map(|(i, d)| (d, self.common.entities.item_frames[i].kind().to_owned())),
+                .map(|(i, d)| (d, self.common.lv.entities.item_frames[i].kind().to_owned())),
         );
         offer(
             self.painting_hit()
@@ -77,10 +77,10 @@ impl ClientGame<'_> {
         let Some([x, y, z]) = self.debug_feet() else {
             return;
         };
-        if y < self.common.world.bottom_y() || y >= self.common.world.top_y() {
+        if y < self.common.lv.world.bottom_y() || y >= self.common.lv.world.top_y() {
             return;
         }
-        if let Some(chunk) = self.common.world.chunks.get(&(x >> 4, z >> 4))
+        if let Some(chunk) = self.common.lv.world.chunks.get(&(x >> 4, z >> 4))
             && let Some(biome) = self
                 .common
                 .res
@@ -106,7 +106,7 @@ impl ClientGame<'_> {
         };
         let distance = self.client.settings.render_distance;
         let side = (distance * 2 + 1) as usize;
-        let total = side * side * (self.common.world.layout().height() / 16) as usize;
+        let total = side * side * (self.common.lv.world.layout().height() / 16) as usize;
         d.line(format!(
             "C: {}/{total} (s) D: {distance}, pC: {:03}, aB: {:02}",
             r.drawn_sections,
@@ -132,7 +132,7 @@ impl ClientGame<'_> {
             .as_ref()
             .map_or(self.client.settings.render_distance, |r| r.view_distance);
         let side = (2 * (range.max(2) + 3) + 1) as usize;
-        let loaded = self.common.world.chunks.len();
+        let loaded = self.common.lv.world.chunks.len();
         d.line(format!(
             "Chunks[C] W: {}, {loaded} E: {},{},{loaded}",
             side * side,
@@ -186,7 +186,7 @@ impl ClientGame<'_> {
                 "chunk_source_stats" => self.debug_chunk_source_lines(d, server.as_ref()),
                 "day_count" => {
                     if self.common.player.is_some() {
-                        d.line(format!("Day #{}", self.world.day_time.div_euclid(24000)));
+                        d.line(format!("Day #{}", self.lv.world.day_time.div_euclid(24000)));
                     }
                 }
                 "entity_render_stats" => self.debug_entity_render_line(d),
@@ -204,7 +204,7 @@ impl ClientGame<'_> {
                 "heightmap" => self.debug_heightmap_lines(d, server.as_ref()),
                 "light_levels" => {
                     if let Some(feet) = self.debug_feet() {
-                        let light = self.common.world.light(feet[0], feet[1], feet[2]);
+                        let light = self.common.lv.world.light(feet[0], feet[1], feet[2]);
                         d.group("light", [overlay::light_line(light >> 4, light & 15)]);
                     }
                 }
@@ -246,7 +246,7 @@ impl ClientGame<'_> {
                             cam.camera.position,
                             cam.camera.y_rot,
                             cam.camera.x_rot,
-                            self.common.dim.id(),
+                            self.common.lv.dim.id(),
                             self.client.streaming.forced.len(),
                         );
                         let section = lines.pop().unwrap_or_default();
@@ -332,8 +332,8 @@ impl ClientGame<'_> {
                             .client
                             .integrated
                             .as_ref()
-                            .and_then(|server| server.terrain(self.common.dim.id()));
-                        let dim = self.common.dim.id();
+                            .and_then(|server| server.terrain(self.common.lv.dim.id()));
+                        let dim = self.common.lv.dim.id();
                         let mut cache = self.client.debug_density.borrow_mut();
                         let line = cache.line(
                             dim,
@@ -400,7 +400,7 @@ impl ClientGame<'_> {
         let Some([x, _, z]) = self.debug_feet() else {
             return;
         };
-        if !self.common.world.loaded(x, z) {
+        if !self.common.lv.world.loaded(x, z) {
             return;
         }
         let heights = server.and_then(|s| s.heights);
@@ -429,7 +429,7 @@ impl ClientGame<'_> {
         let Some(pos) = self.debug_block_hit() else {
             return Vec::new();
         };
-        let id = self.common.world.block(pos[0], pos[1], pos[2]);
+        let id = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let Some(s) = self.common.pack.assets.registry.state(id) else {
             return Vec::new();
         };
@@ -472,13 +472,13 @@ impl ClientGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(pos[0], pos[1], pos[2]));
+            .get(self.common.lv.world.block(pos[0], pos[1], pos[2]));
         let kind = match f.fluid {
             Fluid::None => return ("minecraft:empty".into(), Vec::new()),
             Fluid::Water => "water",
             Fluid::Lava => "lava",
             Fluid::Modded => {
-                let state = self.common.world.block(pos[0], pos[1], pos[2]);
+                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
                 let name = self.common.res.behaviours().fluid(state).kind().name();
                 return (
                     name.to_owned(),
@@ -506,7 +506,7 @@ impl ClientGame<'_> {
         let at = self
             .debug_feet()
             .filter(|_| wanted)
-            .map(|feet| (self.common.dim, feet));
+            .map(|feet| (self.common.lv.dim, feet));
         server.request_debug(at);
         at?;
         let (revision, sample) = server.debug();

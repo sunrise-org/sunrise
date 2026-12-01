@@ -117,7 +117,8 @@ pub(crate) fn on_a_client(
             |game| {
                 let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(pipe, "PlacePrediction").unwrap();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 game.set_local_mode(sunrise_command::args::GameMode::Survival);
@@ -157,7 +158,7 @@ fn client_placement_prediction_asks_placement_and_survival_parts() {
         {
             let x = i as i32 * 2;
             let below = game.pack.assets.registry.default_state(ground).unwrap();
-            game.world.set(x, 64, 0, below).unwrap();
+            game.lv.world.set(x, 64, 0, below).unwrap();
             let preview = game.remote_can_place(&top_of(x, 0), &ItemStack::new(held, 1));
             assert_eq!(
                 preview.map(|placed| placed.pos),
@@ -313,9 +314,9 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
             })
             .unwrap();
         let ground = registry.default_state("minecraft:stone").unwrap();
-        game.world.set(4, 64, 4, ground).unwrap();
-        game.world.set(5, 65, 4, state).unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.set(4, 64, 4, ground).unwrap();
+        game.lv.world.set(5, 65, 4, state).unwrap();
+        game.lv.world.block_entities.insert(
             (5, 65, 4),
             sunrise_level::containers::BlockEntity::Campfire(Box::default()),
         );
@@ -325,7 +326,8 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
         with_game_role(root, ExecutionRole::IntegratedServer, |game| {
             resolve_kinds();
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             game.sync_tick_chunks();
@@ -371,7 +373,7 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
             "z"
         );
         game.predict_blocks(&guess.changes, 7);
-        assert_eq!(game.world.block(4, 65, 4), guessed);
+        assert_eq!(game.lv.world.block(4, 65, 4), guessed);
         let server = server_state.get().unwrap();
         game.handle_packet(C::BlockUpdate(play::BlockUpdate {
             pos: TARGET,
@@ -380,7 +382,7 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
         .unwrap();
         game.handle_packet(C::BlockChangedAck(play::BlockChangedAck { sequence: 7 }))
             .unwrap();
-        assert_eq!(game.world.block(4, 65, 4), server);
+        assert_eq!(game.lv.world.block(4, 65, 4), server);
 
         // Keep the same campfire state but remove its block entity in the disposable level.
         let campfire = setup(game, true);
@@ -397,7 +399,7 @@ fn placement_and_prediction_choose_from_their_local_item_providers() {
             |view| assert_eq!(view.has_item_capability(PORT, None), Some(false)),
         );
         // A staged replacement also removes the previous provider through the placement view.
-        let air = game.world.air;
+        let air = game.lv.world.air;
         game.with_level(|_, level, ticks| {
             let changes =
                 sunrise_world::level::PreviewBlocks::from([(BlockPos::new(5, 65, 4), air)]);
@@ -466,15 +468,15 @@ fn predicts_the_selected_beds_component_adjusted_head() {
                 ("occupied".into(), Tag::String("not_a_boolean".into())),
             ]))),
         );
-        game.world.set(5, 64, 5, stone).unwrap();
-        game.world.set(6, 64, 5, stone).unwrap();
-        game.world.set(5, 65, 4, stone).unwrap(); // would block the default north head
+        game.lv.world.set(5, 64, 5, stone).unwrap();
+        game.lv.world.set(6, 64, 5, stone).unwrap();
+        game.lv.world.set(5, 65, 4, stone).unwrap(); // would block the default north head
         let placed = game
             .remote_can_place(&top_of(5, 5), &stack)
             .expect("east-facing bed");
         game.predict_place(&placed, &stack, 9);
-        let foot = registry.state(game.world.block(5, 65, 5)).unwrap();
-        let head = registry.state(game.world.block(6, 65, 5)).unwrap();
+        let foot = registry.state(game.lv.world.block(5, 65, 5)).unwrap();
+        let head = registry.state(game.lv.world.block(6, 65, 5)).unwrap();
         for part in [foot, head] {
             assert_eq!(part.name, "minecraft:red_bed");
             assert_eq!(part.properties["facing"], "east");
@@ -482,8 +484,8 @@ fn predicts_the_selected_beds_component_adjusted_head() {
         }
         assert_eq!(foot.properties["part"], "foot");
         assert_eq!(head.properties["part"], "head");
-        assert_eq!(game.world.block(5, 65, 4), stone);
-        assert_eq!(game.world.block(5, 65, 6), air);
+        assert_eq!(game.lv.world.block(5, 65, 4), stone);
+        assert_eq!(game.lv.world.block(5, 65, 6), air);
     });
 }
 
@@ -577,10 +579,10 @@ fn a_neighbour_s_survival_part_reads_the_prediction_s_blocks() {
         };
         for x in [0, 1] {
             let stone = state(game, "minecraft:stone");
-            game.world.set(x, 64, 0, stone).unwrap();
+            game.lv.world.set(x, 64, 0, stone).unwrap();
         }
         let dandelion = state(game, "minecraft:dandelion");
-        game.world.set(0, 65, 0, dandelion).unwrap();
+        game.lv.world.set(0, 65, 0, dandelion).unwrap();
         let placed = game
             .remote_can_place(&top_of(1, 0), &ItemStack::new("minecraft:cobblestone", 1))
             .expect("the cobblestone is placed");
@@ -622,11 +624,11 @@ fn a_predicted_break_reconciles_its_neighbour_s_shape_change() {
         let connected = fence("true");
         let disconnected = fence("false");
         let stone = registry.default_state("minecraft:stone").unwrap();
-        let air = game.world.air;
+        let air = game.lv.world.air;
         // A non-air neighbour shape change, which a client's own prediction does write: the
         // fence notices the stone gone from its east side and disconnects.
-        game.world.set(0, 65, 0, connected).unwrap();
-        game.world.set(1, 65, 0, stone).unwrap();
+        game.lv.world.set(0, 65, 0, connected).unwrap();
+        game.lv.world.set(1, 65, 0, stone).unwrap();
 
         game.predict_break([1, 65, 0], stone, 7);
         let air_state = Some(air.try_into_api().unwrap());
@@ -642,25 +644,25 @@ fn a_predicted_break_reconciles_its_neighbour_s_shape_change() {
         );
         game.server_block([1, 65, 0], stone.0 as i32, None);
         game.end_predictions(6).unwrap();
-        assert_eq!(game.world.block(1, 65, 0), air);
+        assert_eq!(game.lv.world.block(1, 65, 0), air);
         assert_eq!(
-            game.world.block(0, 65, 0),
+            game.lv.world.block(0, 65, 0),
             disconnected,
             "the fence's shape change is predicted"
         );
 
         game.end_predictions(7).unwrap();
-        assert_eq!(game.world.block(1, 65, 0), stone);
+        assert_eq!(game.lv.world.block(1, 65, 0), stone);
         assert_eq!(
-            game.world.block(0, 65, 0),
+            game.lv.world.block(0, 65, 0),
             connected,
             "the dependent write rolled back too"
         );
 
         game.server_block([1, 65, 0], air.0 as i32, None);
-        assert_eq!(game.world.block(1, 65, 0), air);
+        assert_eq!(game.lv.world.block(1, 65, 0), air);
         assert_eq!(
-            game.world.block(0, 65, 0),
+            game.lv.world.block(0, 65, 0),
             connected,
             "server updates skip local shape rules"
         );
@@ -739,7 +741,8 @@ fn a_denied_break_restores_wall_sign_text_and_synced_attachments() {
             sunrise_client::level_loading::Reason::Other,
         );
         game.client.remote.as_mut().unwrap().logged_in = true;
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
 
@@ -771,9 +774,9 @@ fn a_denied_break_restores_wall_sign_text_and_synced_attachments() {
                 .map(|row| row.with_value(scope, |value| *value).unwrap())
                 .collect::<Vec<_>>()
         };
-        game.world.set(1, 65, 0, support).unwrap();
+        game.lv.world.set(1, 65, 0, support).unwrap();
         game.server_block([0, 65, 0], oak.0 as i32, None);
-        let Some(BlockEntity::Sign(sign)) = game.world.block_entities.get_mut(&pos) else {
+        let Some(BlockEntity::Sign(sign)) = game.lv.world.block_entities.get_mut(&pos) else {
             panic!("wall sign was not created");
         };
         sign.front.lines[0] = "North entrance".into();
@@ -792,13 +795,13 @@ fn a_denied_break_restores_wall_sign_text_and_synced_attachments() {
         assert_eq!(attachment_values(game), [41]);
 
         game.predict_break([0, 65, 0], oak, 7);
-        assert_eq!(game.world.block(0, 65, 0), game.world.air);
-        assert!(game.world.block_entities.get(&pos).is_none());
+        assert_eq!(game.lv.world.block(0, 65, 0), game.lv.world.air);
+        assert!(game.lv.world.block_entities.get(&pos).is_none());
         assert!(attachment_values(game).is_empty());
         // A denied break need not come with block or block entity packets.
         game.end_predictions(7).unwrap();
-        assert_eq!(game.world.block(0, 65, 0), oak);
-        let Some(BlockEntity::Sign(restored)) = game.world.block_entities.get(&pos) else {
+        assert_eq!(game.lv.world.block(0, 65, 0), oak);
+        let Some(BlockEntity::Sign(restored)) = game.lv.world.block_entities.get(&pos) else {
             panic!("wall sign was not restored");
         };
         assert_eq!(restored, &original);
@@ -809,8 +812,8 @@ fn a_denied_break_restores_wall_sign_text_and_synced_attachments() {
         game.predict_break([0, 65, 0], oak, 8);
         game.server_block([0, 65, 0], spruce.0 as i32, None);
         game.end_predictions(8).unwrap();
-        assert_eq!(game.world.block(0, 65, 0), spruce);
-        let Some(BlockEntity::Sign(replacement)) = game.world.block_entities.get(&pos) else {
+        assert_eq!(game.lv.world.block(0, 65, 0), spruce);
+        let Some(BlockEntity::Sign(replacement)) = game.lv.world.block_entities.get(&pos) else {
             panic!("replacement wall sign was not created");
         };
         assert_eq!(replacement, &Default::default());
@@ -833,10 +836,10 @@ fn a_denied_break_restores_wall_sign_text_and_synced_attachments() {
             Some(ReceivedGroup(ConnectionCell::default())),
         );
         game.server_block(cell, spruce.0 as i32, None);
-        assert_eq!(game.world.connection_cell(0, 65, 0), published);
+        assert_eq!(game.lv.world.connection_cell(0, 65, 0), published);
         game.end_predictions(9).unwrap();
-        assert_eq!(game.world.block(0, 65, 0), spruce);
-        assert!(game.world.connection_cell(0, 65, 0).is_empty());
+        assert_eq!(game.lv.world.block(0, 65, 0), spruce);
+        assert!(game.lv.world.connection_cell(0, 65, 0).is_empty());
     });
 }
 
@@ -917,7 +920,7 @@ fn the_guide_s_look_asks_no_placement_or_survival_part_and_the_click_does() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(0, 64, 0, stone).unwrap();
+        game.lv.world.set(0, 64, 0, stone).unwrap();
         let dirt = ItemStack::new("minecraft:dirt", 1);
         GUIDE_ASKS.store(0, Ordering::Relaxed);
         assert!(game.remote_would_place(&top_of(0, 0), &dirt));
@@ -938,10 +941,11 @@ fn the_guide_s_look_asks_no_placement_or_survival_part_and_the_click_does() {
             })
             .unwrap();
         for x in [4, 5] {
-            game.world.set(x, 64, 0, stone).unwrap();
+            game.lv.world.set(x, 64, 0, stone).unwrap();
         }
-        game.world.set(4, 65, 0, lever).unwrap();
-        game.world
+        game.lv.world.set(4, 65, 0, lever).unwrap();
+        game.lv
+            .world
             .set(
                 5,
                 65,
@@ -965,9 +969,9 @@ fn the_guide_s_look_asks_no_placement_or_survival_part_and_the_click_does() {
 
         // Glass isn't a wall, but its Part lowers the predicted gate next to it.
         game.yaw = 0.0; // Face south, so the gate checks its west and east neighbours.
-        game.world.set(8, 64, 0, stone).unwrap();
+        game.lv.world.set(8, 64, 0, stone).unwrap();
         let glass = registry.default_state("minecraft:glass").unwrap();
-        game.world.set(9, 65, 0, glass).unwrap();
+        game.lv.world.set(9, 65, 0, glass).unwrap();
         let gate = ItemStack::new("minecraft:oak_fence_gate", 1);
         let hit = top_of(8, 0);
         GUIDE_ASKS.store(0, Ordering::Relaxed);
@@ -1041,8 +1045,9 @@ fn a_placement_part_reads_comparator_outputs_the_client_holds() {
             })
             .unwrap();
         let [x, y, z] = COMPARATOR;
-        game.world.set(x, y, z, comparator).unwrap();
-        game.world
+        game.lv.world.set(x, y, z, comparator).unwrap();
+        game.lv
+            .world
             .set(0, 64, 0, registry.default_state("minecraft:stone").unwrap())
             .unwrap();
         let cobblestone = ItemStack::new("minecraft:cobblestone", 1);
@@ -1057,7 +1062,8 @@ fn a_placement_part_reads_comparator_outputs_the_client_holds() {
             "{reads:?}"
         );
         for output in [0, 9] {
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .comparator_outputs
                 .insert(sunrise_core::position::BlockPos::new(x, y, z), output);
             let reads = read(game);
@@ -1086,12 +1092,12 @@ fn a_placement_view_hides_block_entity_data_at_replaced_positions() {
             .registry
             .default_state("minecraft:campfire")
             .unwrap();
-        game.world.set(1, 65, 1, campfire).unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.set(1, 65, 1, campfire).unwrap();
+        game.lv.world.block_entities.insert(
             (1, 65, 1),
             sunrise_level::containers::BlockEntity::Campfire(Box::default()),
         );
-        let air = game.world.air;
+        let air = game.lv.world.air;
         game.with_level(|_, live, ticks| {
             let view = live.view(ticks);
             let entity = view
@@ -1192,7 +1198,8 @@ fn blocks_answer_a_held_item_s_click_on_the_client_as_vanilla() {
             game.remote_block_reacts(&top_of(0, 0), Some(&held), true).0
         };
         // RedStoneOreBlock.useItemOn: SUCCESS, unless a block item would go on top (PASS).
-        game.world
+        game.lv
+            .world
             .set(
                 0,
                 64,
@@ -1203,13 +1210,15 @@ fn blocks_answer_a_held_item_s_click_on_the_client_as_vanilla() {
         assert!(click(game, "minecraft:stick").should_swing());
         assert!(!click(game, "minecraft:cobblestone").consumes_action());
         // PumpkinBlock.useItemOn: shears are SUCCESS; anything else goes on.
-        game.world
+        game.lv
+            .world
             .set(0, 64, 0, state("minecraft:pumpkin", &[]))
             .unwrap();
         assert!(click(game, "minecraft:shears").should_swing());
         assert!(!click(game, "minecraft:stick").consumes_action());
         // WeatheringCopperGolemStatueBlock.useItemOn: an axe on an unaffected statue is SUCCESS.
-        game.world
+        game.lv
+            .world
             .set(
                 0,
                 64,
@@ -1227,7 +1236,8 @@ fn blocks_answer_a_held_item_s_click_on_the_client_as_vanilla() {
         assert!(click(game, "minecraft:iron_axe").should_swing());
         // BeehiveBlock.useItemOn on a client level: a full hive takes a glass bottle; its
         // shears are the server's, so they go on.
-        game.world
+        game.lv
+            .world
             .set(
                 0,
                 64,

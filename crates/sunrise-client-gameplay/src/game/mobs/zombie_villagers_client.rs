@@ -6,6 +6,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn zombie_villager_cure_sound(&mut self, id: u32) {
         if let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()

@@ -83,7 +83,8 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
             game.server.world_root = root.path().to_owned();
             game.enter_level(dimension).unwrap();
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             assert!(
@@ -91,14 +92,18 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                 "fixture chunk is not entity-ticking"
             );
             if case == Case::UnloadedRow {
-                assert!(!game.world.loaded(33, 0), "fixture zombie is not unloaded");
+                assert!(
+                    !game.lv.world.loaded(33, 0),
+                    "fixture zombie is not unloaded"
+                );
             }
             let journal = Journal::default();
             let owner = Owner {
-                dimension: game.dim.key(),
+                dimension: game.lv.dim.key(),
                 kind: Kind::Mob,
             };
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .bind_residency(&journal, owner, |mob| (mob.core.id, mob.core.join));
             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
@@ -128,9 +133,10 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                     mob.health = 0.0;
                     game.server.died.insert(id);
                 }
-                game.entities.mobs.push(mob);
+                game.lv.entities.mobs.push(mob);
             }
             let joined: Vec<_> = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -142,22 +148,22 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                 _ => 0,
             });
             LEVEL_VALUE
-                .set(&mut game.world.attachments, Holder::Level, 42)
+                .set(&mut game.lv.world.attachments, Holder::Level, 42)
                 .unwrap();
-            game.world.attachment_syncs.insert(Holder::Level);
-            let expected_syncs = game.world.attachment_syncs.clone();
-            game.world.path_writes = Some(Vec::new());
+            game.lv.world.attachment_syncs.insert(Holder::Level);
+            let expected_syncs = game.lv.world.attachment_syncs.clone();
+            game.lv.world.path_writes = Some(Vec::new());
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(4, 80, 4, stone).unwrap();
-            assert_eq!(game.world.path_writes.as_ref().unwrap().len(), 1);
-            game.world.random =
+            game.lv.world.set(4, 80, 4, stone).unwrap();
+            assert_eq!(game.lv.world.path_writes.as_ref().unwrap().len(), 1);
+            game.lv.world.random =
                 sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(0x5eed));
-            let expected_draw = game.world.random.clone().next_long();
+            let expected_draw = game.lv.world.random.clone().next_long();
             game.tick_creature_entities().unwrap();
             let first_pass_calls = calls.load(Ordering::SeqCst);
             assert_eq!(first_pass_calls, at.unwrap_or(joined.len()));
@@ -174,7 +180,7 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                 assert!(reports.is_empty());
             }
             assert_eq!(
-                game.world.path_writes,
+                game.lv.world.path_writes,
                 Some(Vec::new()),
                 "the first pass did not consume collision writes"
             );
@@ -186,24 +192,24 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
             );
             assert_eq!(
                 LEVEL_VALUE
-                    .get_existing(&mut game.world.attachments, Holder::Level)
+                    .get_existing(&mut game.lv.world.attachments, Holder::Level)
                     .unwrap(),
                 Some(42)
             );
             assert_eq!(
-                game.world.attachment_syncs, expected_syncs,
+                game.lv.world.attachment_syncs, expected_syncs,
                 "pending attachment syncs were lost"
             );
             if case != Case::PendingDeath {
                 assert_eq!(
-                    game.world.random.clone().next_long(),
+                    game.lv.world.random.clone().next_long(),
                     expected_draw,
                     "lent world random was lost"
                 );
             }
             if case == Case::PendingDeath {
                 assert!(
-                    !game.entities.mobs[0].alive(),
+                    !game.lv.entities.mobs[0].alive(),
                     "real burning death was not reached"
                 );
                 assert!(
@@ -231,7 +237,8 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
             assert!(lifts > 0, "actual lifting boundary was not observed");
             assert_eq!(depth, 0, "mob listener abandoned the real lifted pass");
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .map(|mob| (mob.core.id, mob.core.join))
@@ -243,7 +250,7 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
             assert_resident_mobs(game, &mut table, &owner, expected);
             for &(id, _) in removed {
                 let found = table.entity_lookup(&owner.dimension, id, |at| {
-                    let mob = &game.entities.mobs[game.entities.mobs.locate(at.join)?];
+                    let mob = &game.lv.entities.mobs[game.lv.entities.mobs.locate(at.join)?];
                     Some(SourceEntity {
                         id: mob.core.id,
                         value: (mob.core.id, mob.core.join),
@@ -257,7 +264,8 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
             }
             assert!(take_hook_panics().is_empty());
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .map(|mob| (mob.core.id, mob.core.join))

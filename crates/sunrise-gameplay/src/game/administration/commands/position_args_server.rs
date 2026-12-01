@@ -16,17 +16,18 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .as_ref()
-            .map_or(self.common.dim, |s| s.dimension);
-        if dimension != self.common.dim
+            .map_or(self.common.lv.dim, |s| s.dimension);
+        if dimension != self.common.lv.dim
             || !self
                 .common
+                .lv
                 .world
                 .chunks
                 .contains_key(&(p[0] >> 4, p[2] >> 4))
         {
             return Err(err("argument.pos.unloaded", &[]));
         }
-        if p[1] < self.common.world.bottom_y() || p[1] >= self.common.world.top_y() {
+        if p[1] < self.common.lv.world.bottom_y() || p[1] >= self.common.lv.world.top_y() {
             return Err(err("argument.pos.outofworld", &[]));
         }
         Ok(p)

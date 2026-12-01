@@ -51,7 +51,7 @@ pub(in crate::game) mod connected_advancement_save_tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         game.server.world_root = dir.clone();
-        game.server.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
+        game.server.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
             dir.clone(),
             sunrise_sim::save::LevelShape::OVERWORLD,
             Some(Default::default()),
@@ -85,7 +85,7 @@ pub(in crate::game) mod connected_advancement_save_tests {
 
         assert!(host.owner.is_none());
         assert_ne!(game.level.player_uuid, Some([0, 0, 0, 1]));
-        let start_clock = game.world.game_time;
+        let start_clock = game.lv.world.game_time;
         let reload = command(game, "reload");
         assert!(
             reload
@@ -161,7 +161,7 @@ pub(in crate::game) mod connected_advancement_save_tests {
                 "actual save-success receipt"
             );
             assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].uuid, 1);
-            assert_eq!(game.world.game_time, start_clock);
+            assert_eq!(game.lv.world.game_time, start_clock);
             let raw = fs::read_to_string(&path).unwrap();
             println!("phase={phase} connected_uuid=1 command={save} file={raw}");
             let saved: serde_json::Value = serde_json::from_str(&raw).unwrap();
@@ -225,7 +225,7 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         game.server.world_root = dir.clone();
-        game.server.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
+        game.server.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
             dir.clone(),
             sunrise_sim::save::LevelShape::OVERWORLD,
             Some(Default::default()),

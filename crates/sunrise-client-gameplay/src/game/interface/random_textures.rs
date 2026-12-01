@@ -18,18 +18,18 @@ impl ClientGame<'_> {
         if textures.is_empty() {
             return;
         }
-        for i in 0..self.common.entities.mobs.len() {
-            let m = &mut self.common.entities.mobs[i];
+        for i in 0..self.common.lv.entities.mobs.len() {
+            let m = &mut self.common.lv.entities.mobs[i];
             let id = m.core.id;
             if !m.random_textures.due_generation(textures.generation(), id) {
                 continue;
             }
-            let m = &self.common.entities.mobs[i];
-            let seed = seed(m, self.common.persist.uuids.get(&id).copied());
+            let m = &self.common.lv.entities.mobs[i];
+            let seed = seed(m, self.common.lv.persist.uuids.get(&id).copied());
             let seen = (!m.random_textures.has_seen()).then(|| self.seen_at(m.core.position));
             let names = sunrise_client::mobs::render::drawn_textures(m, self);
             choose(
-                &mut self.common.entities.mobs[i],
+                &mut self.common.lv.entities.mobs[i],
                 &textures,
                 names,
                 seen,
@@ -51,7 +51,7 @@ impl ClientGame<'_> {
                 .pack
                 .assets
                 .registry
-                .state(self.common.world.block(x, y, z))?;
+                .state(self.common.lv.world.block(x, y, z))?;
             let properties = state
                 .properties
                 .iter()
@@ -59,13 +59,19 @@ impl ClientGame<'_> {
                 .collect();
             Some((state.name.clone(), properties))
         };
-        let weather = &self.common.world.weather;
+        let weather = &self.common.lv.world.weather;
         Seen {
             biome: self.biome_name_at(at),
             y,
             blocks: [block(y - 1), block(y)].into_iter().flatten().collect(),
-            moon_phase: self.common.world.day_time.div_euclid(24_000).rem_euclid(8) as i32,
-            day_time: self.common.world.day_time.rem_euclid(24_000) as i32,
+            moon_phase: self
+                .common
+                .lv
+                .world
+                .day_time
+                .div_euclid(24_000)
+                .rem_euclid(8) as i32,
+            day_time: self.common.lv.world.day_time.rem_euclid(24_000) as i32,
             weather: if weather.thundering {
                 Weather::Thunder
             } else if weather.raining {

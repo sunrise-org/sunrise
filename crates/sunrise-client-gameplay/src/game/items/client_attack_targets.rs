@@ -43,12 +43,14 @@ impl ClientGame<'_> {
             Target::Other(id) => self.client.interactions.contains_key(&(id as i32)),
             Target::Projectile(id) => self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
                 .any(|p| p.core.id == id && self.projectile_is_pickable(p)),
             Target::Trident(id) => self
                 .common
+                .lv
                 .entities
                 .tridents
                 .iter()

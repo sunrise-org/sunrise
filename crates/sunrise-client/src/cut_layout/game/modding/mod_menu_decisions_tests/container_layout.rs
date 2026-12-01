@@ -100,12 +100,13 @@ fn six_slot_menu_shift_click_uses_hotbar_zero_before_any_container_write() {
             || {
                 with_guests_at(root.prepared().to_owned(), |game| {
                     register_test_menu(game, MENU);
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     let state = game.pack.assets.registry.default_state(BLOCK).unwrap();
                     if from_save {
-                        game.world.set(POS.0, POS.1, POS.2, state).unwrap();
+                        game.lv.world.set(POS.0, POS.1, POS.2, state).unwrap();
                         let tag = Tag::compound([
                             ("id", Tag::String(BLOCK.into())),
                             ("x", Tag::Int(POS.0)),
@@ -121,7 +122,9 @@ fn six_slot_menu_shift_click_uses_hotbar_zero_before_any_container_write() {
                             ),
                         ]);
                         let entity = save::decode_block_entity_for_block(&tag, BLOCK).unwrap();
-                        game.world.load_chunk_block_entities((0, 0), vec![entity]);
+                        game.lv
+                            .world
+                            .load_chunk_block_entities((0, 0), vec![entity]);
                     } else {
                         assert!(game.set_block_live(
                             [POS.0, POS.1, POS.2],
@@ -131,7 +134,7 @@ fn six_slot_menu_shift_click_uses_hotbar_zero_before_any_container_write() {
                         ));
                     }
                     let tables = game.native_containers();
-                    game.world.block_entities.set_mod_containers(tables);
+                    game.lv.world.block_entities.set_mod_containers(tables);
 
                     let stack = ItemStack::new("minecraft:stone", 10);
                     let untouched = ItemStack::new("minecraft:oak_log", 3);
@@ -162,7 +165,7 @@ fn six_slot_menu_shift_click_uses_hotbar_zero_before_any_container_write() {
                     assert_eq!(inventory[0], None, "the clicked hotbar slot must empty");
                     assert_eq!(inventory[6].as_ref(), Some(&untouched));
                     let slots = sunrise_sim::lan::menu::Slots::Block(POS)
-                        .read(&game.world, guest)
+                        .read(&game.lv.world, guest)
                         .unwrap();
                     assert_eq!(
                         slots,

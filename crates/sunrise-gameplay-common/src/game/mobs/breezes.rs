@@ -16,7 +16,7 @@ impl crate::game::CommonGame<'_> {
             m.core.position.y.floor() as i32,
             m.core.position.z.floor() as i32,
         ];
-        let in_block = self.world.block(feet[0], feet[1], feet[2]);
+        let in_block = self.lv.world.block(feet[0], feet[1], feet[2]);
         if !self.res.facts().is_air(in_block) {
             return (feet, in_block);
         }
@@ -28,6 +28,6 @@ impl crate::game::CommonGame<'_> {
             ],
             |p| [p.x, p.y, p.z],
         );
-        (at, self.world.block(at[0], at[1], at[2]))
+        (at, self.lv.world.block(at[0], at[1], at[2]))
     }
 }

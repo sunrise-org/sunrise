@@ -48,7 +48,7 @@ impl crate::game::ClientGame<'_> {
             let mut step = self
                 .client
                 .streaming
-                .begin_plan_update(&mut self.common.world);
+                .begin_plan_update(&mut self.common.lv.world);
             loop {
                 match step {
                     sunrise_client_render::streaming::PlanStep::Ready(plan) => break plan,
@@ -57,7 +57,7 @@ impl crate::game::ClientGame<'_> {
                         step = self
                             .client
                             .streaming
-                            .resume_plan_update(&mut self.common.world, resume);
+                            .resume_plan_update(&mut self.common.lv.world, resume);
                     }
                 }
             }
@@ -65,12 +65,12 @@ impl crate::game::ClientGame<'_> {
         let (commit, protos) = self
             .client
             .streaming
-            .prepare_commit(&mut self.common.world, &mut plan);
+            .prepare_commit(&mut self.common.lv.world, &mut plan);
         self.client.streaming.submit_protos(protos);
         let (mut uploads, unloaded) = sunrise_level::spans::time("streaming", || {
             self.client
                 .streaming
-                .complete_commit(&mut self.common.world, commit)
+                .complete_commit(&mut self.common.lv.world, commit)
         });
         // Sections chosen to mesh wait for the mods' `section_visibility` (none without a mod).
         self.prepare_section_visibility();
@@ -92,20 +92,21 @@ impl crate::game::ClientGame<'_> {
             self.native_chunks_unloaded(&unloaded);
         });
         for chunk in &unloaded {
-            self.common.world.modified.unloaded(&(chunk.x, chunk.z));
+            self.common.lv.world.modified.unloaded(&(chunk.x, chunk.z));
         }
         for chunk in &unloaded {
-            self.common.world.modified.unloaded(&(chunk.x, chunk.z));
+            self.common.lv.world.modified.unloaded(&(chunk.x, chunk.z));
         }
         if !unloaded.is_empty() {
             let gone: sunrise_level::fast_hash::FxHashSet<(i32, i32)> =
                 unloaded.iter().map(|c| (c.x, c.z)).collect();
             sunrise_level::spans::time("unload_block_entities", || {
                 for &column in &gone {
-                    self.common.world.block_entities.unload_column(column);
+                    self.common.lv.world.block_entities.unload_column(column);
                 }
             });
             self.common
+                .lv
                 .world
                 .block_names
                 .retain(|p, _| !gone.contains(&(p.0 >> 4, p.2 >> 4)));
@@ -118,7 +119,7 @@ impl crate::game::ClientGame<'_> {
             None => self.client.streaming.radius,
         };
         let view = (self.client.streaming.center, radius);
-        let has = |column: (i32, i32)| self.common.world.chunks.contains_key(&column);
+        let has = |column: (i32, i32)| self.common.lv.world.chunks.contains_key(&column);
         let now = Instant::now();
         let arriving = {
             let _span = sunrise_level::spans::guard("view_arrival");
@@ -138,7 +139,7 @@ impl crate::game::ClientGame<'_> {
                         if self
                             .client
                             .streaming
-                            .can_publish_mesh(&self.common.world, upload)
+                            .can_publish_mesh(&self.common.lv.world, upload)
                         {
                             let bytes = renderer.mesh_upload_bytes(&upload.mesh);
                             renderer.upload(upload.key, &upload.mesh);
@@ -160,13 +161,14 @@ impl crate::game::ClientGame<'_> {
                     uploads.iter().map(|upload| upload.key).collect();
                 let current = |upload: &sunrise_client_render::streaming::MeshUpload| {
                     self.common
+                        .lv
                         .world
                         .chunks
                         .contains_key(&(upload.key.0, upload.key.2))
                         && self
                             .client
                             .streaming
-                            .can_publish_mesh(&self.common.world, upload)
+                            .can_publish_mesh(&self.common.lv.world, upload)
                 };
                 // Filtering leaves the surviving waiting run in the same order.
                 let mut spent: Vec<_> = pending
@@ -175,7 +177,7 @@ impl crate::game::ClientGame<'_> {
                 spent.extend(uploads.extract_if(.., |upload| !current(upload)));
                 let centre = self.client.streaming.center;
                 // Section keys count from the world's bottom (`origin`'s min_y + y * 16).
-                let bottom = f64::from(self.common.world.bottom_y());
+                let bottom = f64::from(self.common.lv.world.bottom_y());
                 let cam_y = camera_pos.map_or(4, |pos| ((pos[1] - bottom) / 16.0).floor() as i32);
                 let far = |k: &(i32, i32, i32)| section_distance_sq(*k, centre, cam_y);
                 let order = Some((centre, cam_y));

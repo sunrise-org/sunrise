@@ -93,7 +93,8 @@ pub(crate) mod tests {
                         |_| Some(()),
                     )
                     .unwrap();
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     let pos = (1, 64, 1);
@@ -112,8 +113,8 @@ pub(crate) mod tests {
                             .registry
                             .default_state("minecraft:dirt")
                             .unwrap();
-                        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-                        game.world.block_entities.insert(
+                        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                        game.lv.world.block_entities.insert(
                             pos,
                             BlockEntity::Mod(Box::new(ModBlockEntity::new(
                                 kind.into(),
@@ -143,7 +144,7 @@ pub(crate) mod tests {
                     );
                     assert_eq!(count.load(Ordering::Relaxed), 13);
 
-                    let detached = game.world.chunks.remove(&(0, 0)).unwrap();
+                    let detached = game.lv.world.chunks.remove(&(0, 0)).unwrap();
                     let capture = game.with_entities([&detached]);
                     let fields = |entity: &BlockEntity| {
                         let BlockEntity::Mod(entity) = entity else {
@@ -159,7 +160,7 @@ pub(crate) mod tests {
                         Some(Tag::Int(7))
                     );
                     assert_eq!(
-                        fields(game.world.block_entities.get(&pos).unwrap()),
+                        fields(game.lv.world.block_entities.get(&pos).unwrap()),
                         Some(Tag::Int(7))
                     );
                     assert_eq!(count.load(Ordering::Relaxed), 16);

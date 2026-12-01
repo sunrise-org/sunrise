@@ -201,7 +201,7 @@ fn engine_item(
 fn open_grindstone(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> i32 {
     // ContainerClick checks stillValid before routing to the workstation. Give the menu a
     // real block, as the other workstation fixtures do, so that check keeps it open.
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
     );
@@ -211,7 +211,7 @@ fn open_grindstone(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> i32 {
         .registry
         .default_state("minecraft:grindstone")
         .unwrap();
-    game.world.set(1, 64, 1, state).unwrap();
+    game.lv.world.set(1, 64, 1, state).unwrap();
     assert!(game.lan_open_station(12, &Station::new(StationKind::Grindstone, [1, 64, 1])));
     let host = game.server.lan.as_ref().unwrap();
     assert!(game.lan_station_valid(
@@ -257,7 +257,8 @@ fn inventory(game: &sunrise_gameplay::game::ServerGame<'_>, index: usize) -> u32
 }
 
 fn total_orb_xp(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
-    game.entities
+    game.lv
+        .entities
         .orbs
         .iter()
         .map(|orb| orb.value as u32 * orb.count)
@@ -411,13 +412,13 @@ fn negative_place_xp_falls_through_to_vanilla_award() {
             assert_eq!(DISPATCHES.get(), 3);
             assert_eq!(slot(game, 2), Some(ItemStack::new("minecraft:dirt", 1)));
 
-            let events = game.server.lan_events.len();
+            let events = game.server.lv.lan_events.len();
             script(Script::default());
             click(game, window, 2, 0);
             let resolved_xp = TAKE_XP.get().expect("take listener received resolved XP");
             assert!(resolved_xp > 0, "vanilla Sharpness III award is positive");
             assert_eq!(total_orb_xp(game), resolved_xp as u32);
-            assert_eq!(game.server.lan_events.len(), events + 1);
+            assert_eq!(game.server.lv.lan_events.len(), events + 1);
             assert_eq!(slot(game, 0), None);
             assert!(game.transactions.is_empty());
         });
@@ -541,7 +542,7 @@ fn a_cancelled_take_keeps_the_click_and_listener_writes() {
     with_mod(|| {
         with_guests(|game| {
             let (window, original) = placed(game);
-            let events = game.server.lan_events.len();
+            let events = game.server.lv.lan_events.len();
             script(Script {
                 take_write: true,
                 take_cancel: true,
@@ -559,8 +560,8 @@ fn a_cancelled_take_keeps_the_click_and_listener_writes() {
             );
             assert_eq!(slot(game, 0), Some(original));
             assert_eq!(inventory(game, 20), 2);
-            assert!(game.entities.orbs.is_empty());
-            assert_eq!(game.server.lan_events.len(), events);
+            assert!(game.lv.entities.orbs.is_empty());
+            assert_eq!(game.server.lv.lan_events.len(), events);
             assert!(PLACE_OBSERVED.with(|seen| seen.borrow().is_empty()));
             assert!(game.transactions.is_empty());
         });
@@ -574,7 +575,7 @@ fn non_positive_take_xp_awards_no_orbs_and_fires_sound() {
         with_mod(|| {
             with_guests(|game| {
                 let (window, _) = placed(game);
-                let events = game.server.lan_events.len();
+                let events = game.server.lv.lan_events.len();
                 script(Script {
                     take_xp: Some(xp),
                     take_new_top: Some(1),
@@ -585,8 +586,8 @@ fn non_positive_take_xp_awards_no_orbs_and_fires_sound() {
                     game.server.lan.as_ref().unwrap().hub.guests[0].carried,
                     Some(ItemStack::new("minecraft:dirt", 1))
                 );
-                assert!(game.entities.orbs.is_empty());
-                assert_eq!(game.server.lan_events.len(), events + 1);
+                assert!(game.lv.entities.orbs.is_empty());
+                assert_eq!(game.server.lv.lan_events.len(), events + 1);
                 assert_eq!(slot(game, 0), Some(ItemStack::new("minecraft:dirt", 1)));
                 assert_eq!(slot(game, 1), None);
                 assert!(game.transactions.is_empty());
@@ -613,7 +614,7 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
             let matching_id = 40 + expected_random.next_int_bound(40).unwrap() as u32;
             game.server.next_entity = matching_id - 1;
             game.add_orb([1.5, 64.5, 1.5], 3);
-            let orb = &mut game.entities.orbs[0];
+            let orb = &mut game.lv.entities.orbs[0];
             orb.core.position = Vec3::new(1.5, 64.5, 1.5);
             orb.age = 42;
             let join = orb.core.join;
@@ -621,11 +622,11 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.sender = PlayerSender::new(tx, Arc::default());
             });
-            let events = game.server.lan_events.len();
+            let events = game.server.lv.lan_events.len();
             script(Script::default());
 
             for commit in [false, true] {
-                *game.world.random = LegacyRandom::new(23);
+                *game.lv.world.random = LegacyRandom::new(23);
                 game.storage_scope(|game, _| {
                     click(game, window, 2, 0);
                     assert_eq!(slot(game, 0), None);
@@ -634,7 +635,7 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                         Some(ItemStack::new("minecraft:dirt", 1))
                     );
                     assert_eq!(
-                        game.entities.orbs[game.entities.orbs.locate(join).unwrap()].count,
+                        game.lv.entities.orbs[game.lv.entities.orbs.locate(join).unwrap()].count,
                         2
                     );
                     assert!(
@@ -642,7 +643,7 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                         "published station content before commit"
                     );
                     assert_eq!(
-                        game.server.lan_events.len(),
+                        game.server.lv.lan_events.len(),
                         events,
                         "published level event before commit"
                     );
@@ -655,16 +656,16 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                         game.server.lan.as_ref().unwrap().hub.guests[0].carried,
                         None
                     );
-                    assert_eq!(game.entities.orbs.len(), 1);
-                    let orb = &game.entities.orbs[game.entities.orbs.locate(join).unwrap()];
+                    assert_eq!(game.lv.entities.orbs.len(), 1);
+                    let orb = &game.lv.entities.orbs[game.lv.entities.orbs.locate(join).unwrap()];
                     assert_eq!((orb.count, orb.age), (1, 42));
                     assert_ne!(
-                        (*game.world.random).clone().next_int(),
+                        (*game.lv.world.random).clone().next_int(),
                         LegacyRandom::new(23).next_int()
                     );
                     assert!(rx.try_recv().is_err(), "published station content on abort");
                     assert_eq!(
-                        game.server.lan_events.len(),
+                        game.server.lv.lan_events.len(),
                         events,
                         "published level event on abort"
                     );
@@ -674,7 +675,7 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                         rx.try_recv().is_ok(),
                         "did not publish station content on commit"
                     );
-                    assert_eq!(game.server.lan_events.len(), events + 1);
+                    assert_eq!(game.server.lv.lan_events.len(), events + 1);
                 }
             }
         });
@@ -743,7 +744,7 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
             let output = Some(ItemStack::new("minecraft:dirt", 1));
             assert_eq!(slot(game, 2), output);
 
-            let events = game.server.lan_events.len();
+            let events = game.server.lv.lan_events.len();
             script(Script {
                 take_xp: Some(99),
                 take_new_top: Some(1),
@@ -760,7 +761,7 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
             assert_eq!(slot(game, 0), None);
             assert_eq!(slot(game, 1), None);
             assert_eq!(total_orb_xp(game), 5);
-            assert_eq!(game.server.lan_events.len(), events + 1);
+            assert_eq!(game.server.lv.lan_events.len(), events + 1);
             assert!(game.transactions.is_empty());
         });
     });
@@ -938,13 +939,13 @@ fn place_only_take_awards_xp_and_event_before_replacing_inputs() {
 
             // Taking the result without a GrindstoneTake listener must award XP before
             // clearing slot 0 and slot 1 and sending the final container notification.
-            let events = game.server.lan_events.len();
+            let events = game.server.lv.lan_events.len();
             click(game, window, 2, 0);
             assert_eq!(
                 *seen.lock().unwrap(),
                 vec![(None, Some(1), 7), (None, None, 7), (None, None, 7)]
             );
-            assert_eq!(game.server.lan_events.len(), events + 1);
+            assert_eq!(game.server.lv.lan_events.len(), events + 1);
             assert_eq!(total_orb_xp(game), 7);
         });
     });
@@ -957,7 +958,7 @@ fn grindstone_on_take_rebuilds_the_result_before_shift_click_or_throw_all_repeat
         with_mod(|| {
             with_guests(|game| {
                 let (window, _) = placed(game);
-                let events = game.server.lan_events.len();
+                let events = game.server.lv.lan_events.len();
                 script(Script {
                     place_output: Some(1),
                     place_xp: Some(7),
@@ -984,7 +985,7 @@ fn grindstone_on_take_rebuilds_the_result_before_shift_click_or_throw_all_repeat
                     ]
                 );
                 assert_eq!(
-                    game.server.lan_events[events..]
+                    game.server.lv.lan_events[events..]
                         .iter()
                         .map(|e| e.kind)
                         .collect::<Vec<_>>(),
@@ -1000,7 +1001,8 @@ fn grindstone_on_take_rebuilds_the_result_before_shift_click_or_throw_all_repeat
                     assert_eq!(inventory(game, 8), 2);
                 } else {
                     assert_eq!(
-                        game.entities
+                        game.lv
+                            .entities
                             .dropped
                             .iter()
                             .map(|drop| drop.stack.count)

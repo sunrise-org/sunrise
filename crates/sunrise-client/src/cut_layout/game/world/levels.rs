@@ -80,23 +80,23 @@ pub(crate) mod tests {
         let mut resources = None;
         let mut game = prepared_game(&mut resources);
         assert!(game.run_command("worldborder set 100 1000"));
-        assert_eq!(game.border.remaining_ticks(), 1000);
+        assert_eq!(game.lv.border.remaining_ticks(), 1000);
         // Part way through the change, where the size is between its ends.
         for _ in 0..100 {
-            game.border.tick().unwrap();
+            game.lv.border.tick().unwrap();
         }
-        assert_eq!(game.border.remaining_ticks(), 900);
-        let from = game.border.size();
+        assert_eq!(game.lv.border.remaining_ticks(), 900);
+        let from = game.lv.border.size();
         assert!(from < 59_999_968.0 && from > 100.0);
         // The new change starts from that size and lasts the ticks still
         // running plus the argument, not just the argument.
         assert!(game.run_command("worldborder add -50 5s"));
-        assert_eq!(game.border.target_size(), from - 50.0);
-        assert_eq!(game.border.remaining_ticks(), 1000);
+        assert_eq!(game.lv.border.target_size(), from - 50.0);
+        assert_eq!(game.lv.border.remaining_ticks(), 1000);
         // `set` starts over from the size the border has now.
         assert!(game.run_command("worldborder set 200 40"));
-        assert_eq!(game.border.target_size(), 200.0);
-        assert_eq!(game.border.remaining_ticks(), 40);
+        assert_eq!(game.lv.border.target_size(), 200.0);
+        assert_eq!(game.lv.border.remaining_ticks(), 40);
     }
     /// `ServerLevel.getWorldBorder`: `/worldborder` in one level leaves the others' alone.
     #[test]
@@ -106,8 +106,8 @@ pub(crate) mod tests {
         let mut game = prepared_game(&mut resources);
         assert!(game.run_command("worldborder set 1000"));
         assert!(game.run_command("execute in minecraft:the_nether run worldborder set 100"));
-        assert_eq!(game.dim, Dim::Overworld);
-        assert_eq!(game.border.size(), 1000.0);
+        assert_eq!(game.lv.dim, Dim::Overworld);
+        assert_eq!(game.lv.border.size(), 1000.0);
         let nether = game.server.levels.0.parked_border(Dim::Nether).unwrap();
         assert_eq!(nether.size(), 100.0);
     }
@@ -290,15 +290,19 @@ pub(crate) mod tests {
 
             // The streamer can send a late chunk straight to its writer, even
             // while its level is parked and the Overworld is in place.
-            game.server
-                .streaming
-                .save_finished(Chunk::with_layout(2, -3, game.world.layout()));
-            game.server.save.0.flush().unwrap();
+            game.server.lv.streaming.save_finished(Chunk::with_layout(
+                2,
+                -3,
+                game.lv.world.layout(),
+            ));
+            game.server.lv.save.0.flush().unwrap();
             let nether = &game.server.levels.0.parked[&Dim::Nether];
-            nether
-                .streaming
-                .save_finished(Chunk::with_layout(-4, 5, nether.world.layout()));
-            nether.save.flush().unwrap();
+            nether.server.streaming.save_finished(Chunk::with_layout(
+                -4,
+                5,
+                nether.lv.world.layout(),
+            ));
+            nether.server.save.0.flush().unwrap();
 
             assert_eq!(
                 seen.lock().unwrap().as_slice(),
@@ -411,6 +415,7 @@ pub(crate) mod tests {
             assert!(!saw_end.load(Ordering::Relaxed), "validation has not run");
             assert!(
                 game.server.levels.0.parked[&end]
+                    .server
                     .streaming
                     .commanded()
                     .is_empty()
@@ -423,10 +428,11 @@ pub(crate) mod tests {
                 saw_end.load(Ordering::Relaxed),
                 "Nether validator sees the End"
             );
-            assert_eq!(game.dim, Dim::Overworld);
+            assert_eq!(game.lv.dim, Dim::Overworld);
             let nether_level = &game.server.levels.0.parked[&nether];
             assert_eq!(
                 nether_level
+                    .server
                     .streaming
                     .mod_tickets()
                     .of_controller(controller_slot)
@@ -434,12 +440,18 @@ pub(crate) mod tests {
                 Some(&ticket)
             );
             let end_level = &game.server.levels.0.parked[&end];
-            assert!(end_level.streaming.commanded().contains(&commanded_chunk));
+            assert!(
+                end_level
+                    .server
+                    .streaming
+                    .commanded()
+                    .contains(&commanded_chunk)
+            );
             let ticking = |game: &sunrise_gameplay::game::ServerGame<'_>, dim, (x, z)| {
-                let world = if dim == game.dim {
-                    &game.world
+                let world = if dim == game.lv.dim {
+                    &game.lv.world
                 } else {
-                    &game.server.levels.0.parked[&dim].world
+                    &game.server.levels.0.parked[&dim].lv.world
                 };
                 sunrise_gameplay_common::game::ticking_chunk(world, x, z)
             };
@@ -498,7 +510,7 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             let mut resources = None;
             let game = open_game(&mut resources, &root, home.path(), &world);
-            assert_eq!(game.dim, Dim::Nether);
+            assert_eq!(game.lv.dim, Dim::Nether);
         });
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), BUILT_INS.len());
@@ -604,7 +616,7 @@ pub(crate) mod tests {
             game.options.dedicated = Some(Vec::new());
             game.server.settings.render_distance = 2;
             game.server.settings.simulation_distance = 2;
-            game.server.streaming.radius = -1;
+            game.server.lv.streaming.radius = -1;
             game.server.server_lists.0 = Some(Arc::new(Mutex::new(
                 sunrise_gameplay::game::dedicated::Lists {
                     ops: OpList::new(home.path().join("ops.json")),
@@ -694,10 +706,12 @@ pub(crate) mod tests {
                     .parked
                     .get(&Dim::Nether)
                     .is_some_and(|p| {
-                        p.world.chunks.contains_key(&(0, 0)) && p.world.entities_pending.is_empty()
+                        p.lv.world.chunks.contains_key(&(0, 0))
+                            && p.lv.world.entities_pending.is_empty()
                     });
                 let end_ready = game.server.levels.0.parked.get(&Dim::End).is_some_and(|p| {
-                    p.world.chunks.contains_key(&(0, 0)) && p.world.entities_pending.is_empty()
+                    p.lv.world.chunks.contains_key(&(0, 0))
+                        && p.lv.world.entities_pending.is_empty()
                 });
                 if nether_ready && end_ready {
                     loaded = true;
@@ -716,6 +730,7 @@ pub(crate) mod tests {
             }
             assert!(
                 game.server.levels.0.parked[&Dim::Nether]
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(0, 0)),
@@ -729,6 +744,7 @@ pub(crate) mod tests {
             }
             assert!(
                 game.server.levels.0.parked[&Dim::Nether]
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(0, 0)),
@@ -742,6 +758,7 @@ pub(crate) mod tests {
             assert!(game.server.levels.0.parked.contains_key(&Dim::End));
             assert!(
                 game.server.levels.0.parked[&Dim::Nether]
+                    .lv
                     .world
                     .chunks
                     .is_empty(),
@@ -820,16 +837,19 @@ pub(crate) mod tests {
         let mut resources = None;
         let mut game = open_game(&mut resources, &root, &home, &world);
         let mut failures = Vec::new();
-        if game.border.size() != 50.0 {
-            failures.push(format!("in place after the open: {}", game.border.size()));
+        if game.lv.border.size() != 50.0 {
+            failures.push(format!(
+                "in place after the open: {}",
+                game.lv.border.size()
+            ));
         }
         assert!(game.run_command("worldborder set 70"));
         game.tick_world(true).unwrap();
         assert!(game.run_command("execute in minecraft:the_nether run worldborder get"));
         assert!(game.run_command("execute in minecraft:the_end run worldborder get"));
-        assert_eq!(game.dim, Dim::Overworld);
+        assert_eq!(game.lv.dim, Dim::Overworld);
         let sizes = (
-            game.border.size(),
+            game.lv.border.size(),
             game.server
                 .levels
                 .0
@@ -863,8 +883,8 @@ pub(crate) mod tests {
             assert!(game.run_command("execute in minecraft:the_end run worldborder get"));
             let parked = |d| game.server.levels.0.parked_border(d).map(|b| b.size());
             let size = |d: Dim| {
-                if game.dim == d {
-                    Some(game.border.size())
+                if game.lv.dim == d {
+                    Some(game.lv.border.size())
                 } else {
                     parked(d)
                 }
@@ -877,8 +897,8 @@ pub(crate) mod tests {
             let mut resources = None;
             let mut game = open_game(&mut resources, &root, &home, &world);
             // A new world: every level at the default.
-            if game.border.size() != DEFAULT {
-                failures.push(format!("new world in place: {}", game.border.size()));
+            if game.lv.border.size() != DEFAULT {
+                failures.push(format!("new world in place: {}", game.lv.border.size()));
             }
             game.tick_world(true).unwrap();
             let got = sizes(&mut game);
@@ -893,12 +913,18 @@ pub(crate) mod tests {
             let mut resources = None;
             let mut game = open_game(&mut resources, &root, &home, &world);
             // Before the first tick: the read, then the set.
-            if game.border.size() != 50.0 {
-                failures.push(format!("first read before a tick: {}", game.border.size()));
+            if game.lv.border.size() != 50.0 {
+                failures.push(format!(
+                    "first read before a tick: {}",
+                    game.lv.border.size()
+                ));
             }
             assert!(game.run_command("worldborder set 70"));
-            if game.border.size() != 70.0 {
-                failures.push(format!("first set before a tick: {}", game.border.size()));
+            if game.lv.border.size() != 70.0 {
+                failures.push(format!(
+                    "first set before a tick: {}",
+                    game.lv.border.size()
+                ));
             }
             game.tick_world(true).unwrap();
             let got = sizes(&mut game);
@@ -1118,11 +1144,12 @@ pub(crate) mod tests {
             }
         }
         assert!(loaded, "the new chunk (13, 0) was not generated");
-        assert_eq!(game.dim, Dim::Overworld);
+        assert_eq!(game.lv.dim, Dim::Overworld);
         let mut want = vec![f32::MAX.to_bits(); 12];
         want.extend([70.0f32, 70.0, 69.0, 68.0].map(f32::to_bits));
         let edge = game
             .server
+            .lv
             .save
             .0
             .calculated_blending(12, 0)
@@ -1132,13 +1159,13 @@ pub(crate) mod tests {
         assert_eq!(heights.map(|h| h.map(f32::to_bits).to_vec()), Some(want));
         // (11, 0) borders no new chunk: the generation's calculation adds no height
         // to it (it may have an entry), so it packs without heights, as vanilla's.
-        let inner = game.server.save.0.calculated_blending(11, 0);
+        let inner = game.server.lv.save.0.calculated_blending(11, 0);
         assert!(
             inner.as_ref().is_none_or(|data| data.pack().2.is_none()),
             "{inner:?}"
         );
         // (0, 0) is far from the new chunks: nothing calculated it.
-        assert!(game.server.save.0.calculated_blending(0, 0).is_none());
+        assert!(game.server.lv.save.0.calculated_blending(0, 0).is_none());
     }
 }
 
@@ -1151,7 +1178,7 @@ mod request_save_tests {
     fn requested_save_waits_without_consuming_the_queue_while_lifted() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.server.levels.0.request_save(Dim::Overworld);
-            let pass = game.entities.dropped.lift();
+            let pass = game.lv.entities.dropped.lift();
             game.run_requested_saves();
             assert_eq!(game.server.levels.0.requested_saves, [Dim::Overworld]);
             drop(pass);

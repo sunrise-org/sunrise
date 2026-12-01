@@ -61,6 +61,7 @@ impl mod_api::Hooks for Players {
 /// cancel aimed at guest 12; returns their entity ids.
 fn far_chests(game: &mut crate::game::ServerGame<'_>, cancel: &Mutex<Option<u32>>) -> [u32; 2] {
     game.common
+        .lv
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -71,12 +72,13 @@ fn far_chests(game: &mut crate::game::ServerGame<'_>, cancel: &Mutex<Option<u32>
         let eye = eyes[gi];
         let far = (eye[0] as i32, eye[1] as i32, eye[2] as i32 + 20 + gi as i32);
         game.common
+            .lv
             .world
             .block_entities
             .insert(far, BlockEntity::Chest(vec![None; 27]));
         let host = game.server.lan.as_mut().unwrap();
         host.hub.open_container(
-            &game.common.world,
+            &game.common.lv.world,
             conn,
             "minecraft:generic_9x3",
             sunrise_core::nbt::Tag::String("test".into()),
@@ -176,7 +178,7 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
             pig.no_ai = true;
             pig.no_gravity = true;
             pig.ground.on_ground = true;
-            game.entities.mobs.push(pig);
+            game.lv.entities.mobs.push(pig);
             game.server
                 .lan
                 .as_mut()
@@ -213,7 +215,7 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
 
             *cancel.lock().unwrap() = None;
             heard.lock().unwrap().clear();
-            game.entities.mobs[0].core.position.x += 1.0;
+            game.lv.entities.mobs[0].core.position.x += 1.0;
             game.tick_guests();
             assert_eq!(
                 *heard.lock().unwrap(),

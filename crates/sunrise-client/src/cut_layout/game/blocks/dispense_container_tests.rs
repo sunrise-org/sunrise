@@ -356,7 +356,8 @@ fn with_dispenser_notices(
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.native_lifecycle
@@ -364,7 +365,7 @@ fn with_dispenser_notices(
             let stone = state(game, "minecraft:stone");
             for x in 0..16 {
                 for z in 0..16 {
-                    game.world.set(x, 63, z, stone).unwrap();
+                    game.lv.world.set(x, 63, z, stone).unwrap();
                 }
             }
             let level = game.level("minecraft:overworld").unwrap();
@@ -388,12 +389,15 @@ fn state(game: &sunrise_gameplay::game::ServerGame<'_>, name: &str) -> BlockStat
 }
 
 fn front(game: &sunrise_gameplay::game::ServerGame<'_>) -> BlockStateId {
-    game.world.block(FRONT[0], FRONT[1], FRONT[2])
+    game.lv.world.block(FRONT[0], FRONT[1], FRONT[2])
 }
 
 fn set_front(game: &mut sunrise_gameplay::game::ServerGame<'_>, name: &str) {
     let block = state(game, name);
-    game.world.set(FRONT[0], FRONT[1], FRONT[2], block).unwrap();
+    game.lv
+        .world
+        .set(FRONT[0], FRONT[1], FRONT[2], block)
+        .unwrap();
 }
 
 /// The dispenser dispenses `stack` from its slot: what the slot holds then.
@@ -412,7 +416,7 @@ fn dispense(
 fn dispense_part(game: &mut sunrise_gameplay::game::ServerGame<'_>, input: &str) -> Dispensed {
     let mut answer = None;
     game.native_dispense_item(
-        game.dim.id(),
+        game.lv.dim.id(),
         DISPENSER,
         Direction::East,
         &ItemStack::new(input, 1),
@@ -491,13 +495,14 @@ fn dispenser_writes_follow_the_parked_level_handle() {
             .unwrap()
             .unwrap();
         assert_eq!((left.item(), left.count()), (key, 1));
-        assert_eq!(game.dim, Dim::Nether);
-        assert!(game.entities.dropped.is_empty());
+        assert_eq!(game.lv.dim, Dim::Nether);
+        assert!(game.lv.entities.dropped.is_empty());
 
         game.enter_command_level(Dim::Overworld).unwrap();
-        assert_eq!(game.entities.dropped.len(), 1);
-        assert_eq!(&*game.entities.dropped[0].stack.item, "minecraft:bucket");
+        assert_eq!(game.lv.entities.dropped.len(), 1);
+        assert_eq!(&*game.lv.entities.dropped[0].stack.item, "minecraft:bucket");
         let dispenser = game
+            .lv
             .world
             .block_entities
             .get(&(DISPENSER[0], DISPENSER[1], DISPENSER[2]))
@@ -524,7 +529,7 @@ fn a_bucket_like_container_fills_from_a_source_and_empties_into_the_air() {
         let emptied = dispense(game, filled.unwrap());
         assert_eq!(item(&emptied), Some(("minecraft:bucket".into(), 1)));
         assert_eq!(front(game), state(game, "minecraft:water"));
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
     });
 }
 
@@ -538,7 +543,14 @@ fn a_stack_of_three_in_a_full_dispenser_drops_the_new_container_out_of_the_front
     }
     with_dispenser(|game, _| {
         let pos = (DISPENSER[0], DISPENSER[1], DISPENSER[2]);
-        for cell in game.world.block_entities.get_mut(&pos).unwrap().slots_mut() {
+        for cell in game
+            .lv
+            .world
+            .block_entities
+            .get_mut(&pos)
+            .unwrap()
+            .slots_mut()
+        {
             *cell = Some(ItemStack::new("minecraft:stone", 64));
         }
         set_front(game, "minecraft:water");
@@ -547,9 +559,9 @@ fn a_stack_of_three_in_a_full_dispenser_drops_the_new_container_out_of_the_front
         let lines = dispense_fixture::stop_recording();
         assert_eq!(item(&left), Some(("minecraft:bucket".into(), 2)));
         assert_eq!(front(game), state(game, "minecraft:air"));
-        assert_eq!(game.entities.dropped.len(), 1);
+        assert_eq!(game.lv.entities.dropped.len(), 1);
         assert_eq!(
-            &*game.entities.dropped[0].stack.item,
+            &*game.lv.entities.dropped[0].stack.item,
             "minecraft:water_bucket"
         );
         // The fluid's event, then the spill's click and smoke, then the dispense's own.
@@ -576,8 +588,8 @@ fn a_failed_transfer_dispenses_one_unchanged_container_and_changes_nothing() {
         let left = dispense(game, ItemStack::new("minecraft:bucket", 2));
         let lines = dispense_fixture::stop_recording();
         assert_eq!(item(&left), Some(("minecraft:bucket".into(), 1)));
-        assert_eq!(game.entities.dropped.len(), 1);
-        assert_eq!(&*game.entities.dropped[0].stack.item, "minecraft:bucket");
+        assert_eq!(game.lv.entities.dropped.len(), 1);
+        assert_eq!(&*game.lv.entities.dropped[0].stack.item, "minecraft:bucket");
         assert_eq!(front(game), state(game, "minecraft:stone"));
         assert!(
             !lines.iter().any(|line| line.starts_with("G ")),
@@ -594,7 +606,8 @@ fn oversized_dispenser_stacks_keep_their_count_until_the_slot_write() {
     }
     with_dispenser(|game, _| {
         let stack = ItemStack::new("minecraft:bucket", 20);
-        game.world
+        game.lv
+            .world
             .block_entities
             .get_mut(&SLOT_POS)
             .unwrap()
@@ -603,25 +616,26 @@ fn oversized_dispenser_stacks_keep_their_count_until_the_slot_write() {
         let left = dispense(game, stack);
         assert_eq!(left, Some(ItemStack::new("minecraft:bucket", 19)));
         assert_eq!(front(game), state(game, "minecraft:air"));
-        let slots = game.world.block_entities.get(&SLOT_POS).unwrap().slots();
+        let slots = game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots();
         assert_eq!(slots[1], Some(ItemStack::new("minecraft:water_bucket", 1)));
         assert!(
-            game.entities.dropped.is_empty(),
+            game.lv.entities.dropped.is_empty(),
             "no second behaviour may run"
         );
 
         // Now let dispenseFrom choose and install the active slot. Only that write
         // applies the empty bucket's resident maximum of 16.
-        game.world
+        game.lv
+            .world
             .block_entities
             .get_mut(&SLOT_POS)
             .unwrap()
             .slots_mut()[1] = None;
         set_front(game, "minecraft:water");
         let [x, y, z] = DISPENSER;
-        game.dispense_from(BlockPos::new(x, y, z), game.world.block(x, y, z))
+        game.dispense_from(BlockPos::new(x, y, z), game.lv.world.block(x, y, z))
             .unwrap();
-        let slots = game.world.block_entities.get(&SLOT_POS).unwrap().slots();
+        let slots = game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots();
         assert_eq!(slots[0], Some(ItemStack::new("minecraft:bucket", 16)));
         assert_eq!(slots[1], Some(ItemStack::new("minecraft:water_bucket", 1)));
     });
@@ -636,15 +650,16 @@ fn removed_max_stack_size_limits_dispenser_placement_and_scratch_insertion() {
         return;
     }
     with_dispenser(|game, _| {
-        game.world
+        game.lv
+            .world
             .block_entities
             .get_mut(&SLOT_POS)
             .unwrap()
             .slots_mut()[0] = Some(ItemStack::new("minecraft:stick", 1));
         let [x, y, z] = DISPENSER;
-        game.dispense_from(BlockPos::new(x, y, z), game.world.block(x, y, z))
+        game.dispense_from(BlockPos::new(x, y, z), game.lv.world.block(x, y, z))
             .unwrap();
-        let slot = &game.world.block_entities.get(&SLOT_POS).unwrap().slots()[0];
+        let slot = &game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots()[0];
         let placed = slot.as_ref().unwrap();
         assert_eq!((&*placed.item, placed.count), ("minecraft:stick", 1));
         assert!(
@@ -654,7 +669,7 @@ fn removed_max_stack_size_limits_dispenser_placement_and_scratch_insertion() {
                 .other("!minecraft:max_stack_size")
                 .is_some()
         );
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
 
         let stack = test_snapshot(placed);
         let resource = ItemResource::of(&stack);
@@ -683,9 +698,9 @@ fn oversized_failed_transfer_runs_the_helpers_default_dispense() {
         let lines = dispense_fixture::stop_recording();
         assert_eq!(left, Some(ItemStack::new("minecraft:glass_bottle", 79)));
         assert_eq!(front(game), state(game, "minecraft:stone"));
-        assert_eq!(game.entities.dropped.len(), 1);
+        assert_eq!(game.lv.entities.dropped.len(), 1);
         assert_eq!(
-            game.entities.dropped[0].stack,
+            game.lv.entities.dropped[0].stack,
             ItemStack::new("minecraft:glass_bottle", 1)
         );
         // The helper uses default execute (click); the vanilla glass bottle behaviour
@@ -702,7 +717,8 @@ fn dispenser_remainder_merges_without_contents_changed() {
     }
     with_dispenser_notices(Notices::default(), |game, _, notices| {
         let notices = &notices.contents;
-        game.world
+        game.lv
+            .world
             .block_entities
             .get_mut(&SLOT_POS)
             .unwrap()
@@ -714,7 +730,7 @@ fn dispenser_remainder_merges_without_contents_changed() {
                 .set_other("minecraft:max_stack_size", Some(Tag::Int(64)));
             game.add_to_inventory_or_dispense(SLOT_POS, Direction::East, offered);
             assert_eq!(
-                game.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
+                game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
                 Some(ItemStack::new("minecraft:stick", 12))
             );
         };
@@ -726,7 +742,7 @@ fn dispenser_remainder_merges_without_contents_changed() {
             Err(())
         );
         assert_eq!(
-            game.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
+            game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
             Some(ItemStack::new("minecraft:stick", 10))
         );
         game.storage_transaction(|game, _| {
@@ -734,7 +750,7 @@ fn dispenser_remainder_merges_without_contents_changed() {
             Ok::<_, ()>(())
         })
         .unwrap();
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         assert!(
             notices.lock().unwrap().is_empty(),
             "growing a stack is not setItem"
@@ -751,7 +767,8 @@ fn nested_dispense_settles_in_the_command_source_level() {
     with_dispenser_notices(Notices::default(), |game, _, notices| {
         let notices = &notices.contents;
         let marker = ItemStack::new("minecraft:stick", 10);
-        game.world
+        game.lv
+            .world
             .block_entities
             .get_mut(&SLOT_POS)
             .unwrap()
@@ -759,12 +776,14 @@ fn nested_dispense_settles_in_the_command_source_level() {
         let mut source = game.server_source();
         source.dimension = Dim::Nether;
         game.with_source(source.clone(), |game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level(Dim::Nether.id()).unwrap();
             place_dispenser(game, level);
             let slots = game
+                .lv
                 .world
                 .block_entities
                 .get_mut(&SLOT_POS)
@@ -797,10 +816,10 @@ fn nested_dispense_settles_in_the_command_source_level() {
                     .unwrap();
                 assert_eq!(left.unwrap().count(), 1);
                 assert_eq!(
-                    game.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
+                    game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
                     Some(stick)
                 );
-                assert!(game.entities.dropped.is_empty());
+                assert!(game.lv.entities.dropped.is_empty());
                 Ok::<_, ()>(())
             })
             .unwrap();
@@ -812,15 +831,15 @@ fn nested_dispense_settles_in_the_command_source_level() {
             let outcome = game.storage_transaction(|game, _| {
                 dispense(game);
                 assert!(notices.lock().unwrap().is_empty());
-                assert!(game.entities.dropped.is_empty());
+                assert!(game.lv.entities.dropped.is_empty());
                 Err::<(), _>(())
             });
             assert_eq!(outcome, Err(()));
             assert_eq!(
-                game.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
+                game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
                 None
             );
-            assert!(game.entities.dropped.is_empty());
+            assert!(game.lv.entities.dropped.is_empty());
         });
         assert!(dispense_fixture::stop_recording().is_empty());
 
@@ -829,7 +848,8 @@ fn nested_dispense_settles_in_the_command_source_level() {
         dispense_fixture::start_recording();
         let outcome = game.storage_transaction(|game, _| {
             game.journal_block_entity_slot(SLOT_POS, 0);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .get_mut(&SLOT_POS)
                 .unwrap()
@@ -843,18 +863,19 @@ fn nested_dispense_settles_in_the_command_source_level() {
         let lines = dispense_fixture::stop_recording();
         assert_eq!(lines, ["L 1000 5,64,5 0", "L 2000 5,64,5 5"]);
         assert_eq!(*notices.lock().unwrap(), [DimensionKey::NETHER]);
-        assert_eq!(game.dim, Dim::Overworld);
-        assert!(game.entities.dropped.is_empty());
+        assert_eq!(game.lv.dim, Dim::Overworld);
+        assert!(game.lv.entities.dropped.is_empty());
         assert_eq!(
-            game.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
+            game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
             Some(marker)
         );
         game.with_source(source, |game| {
             assert_eq!(
-                game.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
+                game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots()[0],
                 Some(ItemStack::new("minecraft:stick", 1))
             );
             let drops: Vec<_> = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -886,17 +907,19 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
         let [x, y, z] = FRONT;
         let pos = BlockPos::new(x, y, z);
         let water_tick = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .fluids
                 .has_scheduled(pos, TickTypeId(FluidKind::Water.tick_id()))
         };
         game.with_source(nether.clone(), |game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks.add_empty_chunk(pos.chunk()).unwrap();
+            game.lv.block_ticks.add_empty_chunk(pos.chunk()).unwrap();
             set_front(game, "minecraft:netherrack");
-            game.world.block_log = Some(Vec::new());
+            game.lv.world.block_log = Some(Vec::new());
         });
         let slab = state(game, "minecraft:stone_slab");
         let waterlogged = game.with_props(slab, &[("waterlogged", "true")]).unwrap();
@@ -949,9 +972,9 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                 false,
             ),
         ] {
-            game.world.set(x, y, z, before).unwrap();
-            game.world.block_log = Some(Vec::new());
-            game.block_ticks.add_empty_chunk(pos.chunk()).unwrap();
+            game.lv.world.set(x, y, z, before).unwrap();
+            game.lv.world.block_log = Some(Vec::new());
+            game.lv.block_ticks.add_empty_chunk(pos.chunk()).unwrap();
             game.with_source(nether.clone(), |game| {
                 for commit in [false, true] {
                     dispense_fixture::start_recording();
@@ -962,15 +985,15 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                                 let expected = test_snapshot(&ItemStack::new(output, 1));
                                 assert_eq!(left, Some(expected));
                                 assert_eq!(front(game), after, "{input} on {before:?}");
-                                assert!(game.world.block_log.as_ref().unwrap().is_empty());
+                                assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
                                 assert!(!water_tick(game));
-                                assert!(game.entities.dropped.is_empty());
+                                assert!(game.lv.entities.dropped.is_empty());
                                 assert!(notices.fluids.lock().unwrap().is_empty());
                                 commit.then_some(()).ok_or(())
                             });
                             assert_eq!(source, commit.then_some(()).ok_or(()));
                         });
-                        assert_eq!(game.dim, Dim::Nether);
+                        assert_eq!(game.lv.dim, Dim::Nether);
                         assert_eq!(notices.fluids.lock().unwrap().len(), usize::from(commit));
                         Err::<(), _>(())
                     });
@@ -983,14 +1006,14 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                         assert!(heard.is_empty(), "{heard:?}");
                         assert!(lines.is_empty(), "{lines:?}");
                     }
-                    assert_eq!(game.dim, Dim::Nether);
+                    assert_eq!(game.lv.dim, Dim::Nether);
                     assert_eq!(front(game), state(game, "minecraft:netherrack"));
-                    assert!(game.world.block_log.as_ref().unwrap().is_empty());
+                    assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
                     assert!(!water_tick(game));
-                    assert!(game.entities.dropped.is_empty());
+                    assert!(game.lv.entities.dropped.is_empty());
                     game.with_source(overworld.clone(), |game| {
                         assert_eq!(front(game), if commit { after } else { before });
-                        let log = game.world.block_log.as_ref().unwrap();
+                        let log = game.lv.world.block_log.as_ref().unwrap();
                         assert_eq!(
                             log.iter().filter(|p| **p == (x, y, z)).count(),
                             usize::from(commit)
@@ -999,6 +1022,7 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                             assert_eq!(water_tick(game), commit, "{input} on {before:?}");
                         }
                         let drops: Vec<_> = game
+                            .lv
                             .entities
                             .dropped
                             .iter()
@@ -1008,7 +1032,7 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                     });
                 }
             });
-            let _ = game.block_ticks.remove_chunk(pos.chunk());
+            let _ = game.lv.block_ticks.remove_chunk(pos.chunk());
         }
     });
 }
@@ -1040,7 +1064,11 @@ fn a_transaction_in_the_fluid_pickup_listener_does_not_delay_later_attachment_re
         let index = game.attachment_indexes[&Dim::Overworld].clone();
         VALUE
             .set(
-                game.world.block_entities.attachments_mut(SLOT_POS).unwrap(),
+                game.lv
+                    .world
+                    .block_entities
+                    .attachments_mut(SLOT_POS)
+                    .unwrap(),
                 Holder::BlockEntity(DISPENSER),
                 7,
             )
@@ -1061,7 +1089,7 @@ fn a_transaction_in_the_fluid_pickup_listener_does_not_delay_later_attachment_re
                 Ok::<_, ()>(())
             })
             .unwrap();
-            assert_eq!(game.dim, Dim::Nether);
+            assert_eq!(game.lv.dim, Dim::Nether);
         });
         assert_eq!(
             *notices.fluids.lock().unwrap(),
@@ -1085,7 +1113,7 @@ fn a_transaction_in_the_fluid_pickup_listener_does_not_delay_later_attachment_re
             game.level_set_block(level, DISPENSER, air, BlockUpdateFlags::NONE),
             Ok(true)
         );
-        assert!(game.world.block_entities.get(&SLOT_POS).is_none());
+        assert!(game.lv.world.block_entities.get(&SLOT_POS).is_none());
         assert!(rows().is_empty());
     });
 }
@@ -1100,7 +1128,8 @@ fn dispenser_replacement_during_transfer_does_not_receive_the_remainder() {
     run_dispenser_replacement(Replacement::DuringTransfer, |game, level| {
         assert!(level.block_tick(game, DISPENSER));
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .any(|item| item.stack.item.as_ref() == "minecraft:potion")
@@ -1120,7 +1149,7 @@ fn dispenser_replacement_before_notice_replay_does_not_receive_the_notice() {
         game.storage_transaction(|game, _| {
             assert!(level.block_tick(game, DISPENSER));
             assert_eq!(
-                game.world.block_entities.get(&SLOT_POS).unwrap().slots()[1],
+                game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots()[1],
                 Some(ItemStack::new("minecraft:potion", 1))
             );
             Ok::<_, ()>(())
@@ -1138,20 +1167,21 @@ fn run_dispenser_replacement(
         ..Notices::default()
     };
     with_dispenser_notices(notices, |game, level, notices| {
-        game.world
+        game.lv
+            .world
             .block_entities
             .get_mut(&SLOT_POS)
             .unwrap()
             .slots_mut()[0] = Some(ItemStack::new("minecraft:glass_bottle", 2));
-        let original = game.world.block_entities.identity(SLOT_POS).unwrap();
+        let original = game.lv.world.block_entities.identity(SLOT_POS).unwrap();
         set_front(game, "minecraft:water");
         tick(game, level);
         assert_eq!(front(game), state(game, "minecraft:air"));
         let [x, y, z] = DISPENSER;
-        assert_eq!(game.world.block(x, y, z), state(game, "minecraft:chest"));
-        let holder = game.world.block_entities.identity(SLOT_POS).unwrap();
+        assert_eq!(game.lv.world.block(x, y, z), state(game, "minecraft:chest"));
+        let holder = game.lv.world.block_entities.identity(SLOT_POS).unwrap();
         assert_ne!(holder, original);
-        let contents = game.world.block_entities.get(&SLOT_POS).unwrap().slots();
+        let contents = game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots();
         assert!(
             contents.iter().all(Option::is_none),
             "replacement contents: {contents:?}"
@@ -1178,6 +1208,7 @@ fn fluid_pickup_publishes_before_remainder_insertion_or_overflow_draws() {
     with_dispenser_notices(notices, |game, _, _| {
         for full in [false, true] {
             let slots = game
+                .lv
                 .world
                 .block_entities
                 .get_mut(&SLOT_POS)
@@ -1187,7 +1218,7 @@ fn fluid_pickup_publishes_before_remainder_insertion_or_overflow_draws() {
             slots[1..].fill(full.then(|| ItemStack::new("minecraft:stone", 64)));
             set_front(game, "minecraft:water");
             // Call the behaviour directly so the dispenser's slot-selection draw is not involved.
-            let next_random = game.world.random.clone().next_int();
+            let next_random = game.lv.world.random.clone().next_int();
             let left = dispense(game, ItemStack::new("minecraft:bucket", 2));
             assert_eq!(left, Some(ItemStack::new("minecraft:bucket", 1)));
             assert_eq!(
@@ -1198,15 +1229,15 @@ fn fluid_pickup_publishes_before_remainder_insertion_or_overflow_draws() {
                 }]
             );
             if full {
-                assert_eq!(game.entities.dropped.len(), 1);
+                assert_eq!(game.lv.entities.dropped.len(), 1);
                 assert_eq!(
-                    game.entities.dropped[0].stack,
+                    game.lv.entities.dropped[0].stack,
                     ItemStack::new("minecraft:water_bucket", 1)
                 );
             } else {
-                let slots = game.world.block_entities.get(&SLOT_POS).unwrap().slots();
+                let slots = game.lv.world.block_entities.get(&SLOT_POS).unwrap().slots();
                 assert_eq!(slots[1], Some(ItemStack::new("minecraft:water_bucket", 1)));
-                assert!(game.entities.dropped.is_empty());
+                assert!(game.lv.entities.dropped.is_empty());
             }
         }
     });
@@ -1298,7 +1329,7 @@ fn a_container_that_could_give_picks_up_first_and_its_event_comes_before_the_cli
             .map(|s| s.sound.clone())
             .collect();
         assert_eq!(sounds, ["minecraft:item.bucket.empty"]);
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         assert_eq!(game.live_scratch_count(), 0);
     });
 }
@@ -1317,6 +1348,7 @@ fn a_stack_of_custom_containers_gives_their_handler_one_at_a_time() {
         assert_eq!(front(game), state(game, "minecraft:air"));
         let pos = (DISPENSER[0], DISPENSER[1], DISPENSER[2]);
         let held: Vec<_> = game
+            .lv
             .world
             .block_entities
             .get(&pos)
@@ -1327,7 +1359,7 @@ fn a_stack_of_custom_containers_gives_their_handler_one_at_a_time() {
             .map(|stack| (stack.item.to_string(), stack.count))
             .collect();
         assert_eq!(held, [("minecraft:potion".to_owned(), 1)]);
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
     });
 }
 
@@ -1349,6 +1381,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
         assert_eq!(item(&left), Some(("minecraft:clay_ball".into(), 2)));
         assert_eq!(front(game), state(game, "minecraft:air"));
         let held: Vec<_> = game
+            .lv
             .world
             .block_entities
             .get(&pos)
@@ -1359,7 +1392,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
             .map(|stack| (stack.item.to_string(), stack.count))
             .collect();
         assert_eq!(held, [("minecraft:potion".to_owned(), 1)]);
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
 
         // 2. `(None, Some(changed))`: slot 0 emptied after slot 1 took the changed item returns
         //    the changed item directly into the dispenser's active slot without adding a second copy.
@@ -1368,6 +1401,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
         assert_eq!(item(&replaced), Some(("minecraft:potion".into(), 1)));
         assert_eq!(front(game), state(game, "minecraft:air"));
         let held: Vec<_> = game
+            .lv
             .world
             .block_entities
             .get(&pos)
@@ -1381,20 +1415,28 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
 
         // 3. Aborting an enclosing transaction around `fluid_util::dispense_container` rolls back
         //    both the world fluid pickup and the dispenser slot write (empty-slot remainder path).
-        for cell in game.world.block_entities.get_mut(&pos).unwrap().slots_mut() {
+        for cell in game
+            .lv
+            .world
+            .block_entities
+            .get_mut(&pos)
+            .unwrap()
+            .slots_mut()
+        {
             *cell = None;
         }
         set_front(game, "minecraft:water");
         dispense_fixture::start_recording();
         let aborted_slot = game.storage_transaction(|game, _| {
             let mut answer = None;
-            let dim = game.dim.id();
+            let dim = game.lv.dim.id();
             let stack = ItemStack::new("minecraft:bucket", 3);
             game.native_dispense_item(dim, DISPENSER, Direction::East, &stack, &mut answer);
             assert!(answer.is_some());
             // Tentatively visible inside the enclosing transaction.
             assert_eq!(front(game), state(game, "minecraft:air"));
             let tentative: Vec<_> = game
+                .lv
                 .world
                 .block_entities
                 .get(&pos)
@@ -1411,7 +1453,8 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
         assert_eq!(aborted_slot, Err(()));
         assert_eq!(front(game), state(game, "minecraft:water"));
         assert!(
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .get(&pos)
                 .unwrap()
@@ -1419,7 +1462,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
                 .iter()
                 .all(Option::is_none)
         );
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         assert!(
             lines.is_empty(),
             "aborted tx must publish no events: {lines:?}"
@@ -1428,7 +1471,14 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
         // 4. Exercise the full tick, including the behaviour reply's own click and smoke.
         //    Every slot holds empty buckets so the new filled one must be dropped regardless
         //    of which slot the dispenser draws.
-        for cell in game.world.block_entities.get_mut(&pos).unwrap().slots_mut() {
+        for cell in game
+            .lv
+            .world
+            .block_entities
+            .get_mut(&pos)
+            .unwrap()
+            .slots_mut()
+        {
             *cell = Some(ItemStack::new("minecraft:bucket", 3));
         }
         for commit in [false, true] {
@@ -1437,7 +1487,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
                 assert!(level.block_tick(game, DISPENSER));
                 assert_eq!(front(game), state(game, "minecraft:air"));
                 assert!(
-                    game.entities.dropped.is_empty(),
+                    game.lv.entities.dropped.is_empty(),
                     "drop must wait for root commit"
                 );
                 commit.then_some(()).ok_or(())
@@ -1446,9 +1496,9 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
             assert_eq!(outcome, commit.then_some(()).ok_or(()));
             if commit {
                 assert_eq!(front(game), state(game, "minecraft:air"));
-                assert_eq!(game.entities.dropped.len(), 1);
+                assert_eq!(game.lv.entities.dropped.len(), 1);
                 assert_eq!(
-                    &*game.entities.dropped[0].stack.item,
+                    &*game.lv.entities.dropped[0].stack.item,
                     "minecraft:water_bucket"
                 );
                 assert_eq!(
@@ -1463,10 +1513,11 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
                 );
             } else {
                 assert_eq!(front(game), state(game, "minecraft:water"));
-                assert!(game.entities.dropped.is_empty());
+                assert!(game.lv.entities.dropped.is_empty());
                 assert!(lines.is_empty(), "abort must be quiet: {lines:?}");
             }
             let count: u32 = game
+                .lv
                 .world
                 .block_entities
                 .get(&pos)

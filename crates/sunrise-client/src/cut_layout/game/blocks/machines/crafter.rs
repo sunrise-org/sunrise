@@ -53,12 +53,14 @@ pub(crate) mod part_remainder_tests {
                 for (slot, item) in crafter.items.iter_mut().zip(grid) {
                     *slot = Some(ItemStack::new(&format!("minecraft:{item}"), 1));
                 }
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert((0, 100, 0), BlockEntity::Crafter(crafter));
-                game.entities.dropped.clear();
+                game.lv.entities.dropped.clear();
                 game.crafter_dispense(pos, state).unwrap();
                 let output: Vec<_> = game
+                    .lv
                     .entities
                     .dropped
                     .iter()

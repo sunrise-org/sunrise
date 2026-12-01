@@ -341,18 +341,19 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
                     .registry
                     .default_state("minecraft:water")
                     .unwrap();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 for y in 64..=66 {
-                    game.world.set(2, y, 2, water).unwrap();
+                    game.lv.world.set(2, y, 2, water).unwrap();
                 }
                 let common = &mut game.common;
                 let player = common.player.as_mut().unwrap();
                 MotionWorld {
                     entities: &[],
                     player,
-                    scene: &mut common.world,
+                    scene: &mut common.lv.world,
                     assets: &common.pack.assets,
                     collision_binding: common.collision,
                     resources: common.motion,
@@ -1212,7 +1213,10 @@ fn hotbar_attack_indicator_progress_edits_only_stock_hotbar_paint() {
                 game.client.remote.as_mut().unwrap().level_load.finish();
                 enter_test_world(game);
                 let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                game.entities.mobs.push(Mob::new(31, cow, Vec3::ZERO, 0.0));
+                game.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(31, cow, Vec3::ZERO, 0.0));
                 game.remote_set_camera(31);
                 assert_eq!(
                     game.camera_player(),

@@ -124,19 +124,19 @@ mod tests {
                     .test_save()
                     .load(0, 0, registry, world_biomes!(game))
                     .unwrap();
-                game.world.install_chunk_block_entities(&mut chunk);
-                game.world.chunks.insert((0, 0), Arc::new(chunk));
-                assert!(game.server.streaming.set_forced(0, 0, true));
+                game.lv.world.install_chunk_block_entities(&mut chunk);
+                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+                assert!(game.server.lv.streaming.set_forced(0, 0, true));
                 game.update_chunk_tickets();
                 game.tick_block_entities().unwrap();
                 assert_eq!(*log.lock().unwrap(), [(2, 9), (1, 7), (2, -1), (1, -1)]);
                 log.lock().unwrap().clear();
                 game.fire_pending_block_entity_loads();
-                game.world.block_entities.insert((1, 64, 1), holder(11));
+                game.lv.world.block_entities.insert((1, 64, 1), holder(11));
                 game.fire_pending_block_entity_loads();
                 assert!(log.lock().unwrap().is_empty());
-                game.world.set(3, 64, 1, block).unwrap();
-                game.world.block_entities.insert((3, 64, 1), holder(0));
+                game.lv.world.set(3, 64, 1, block).unwrap();
+                game.lv.world.block_entities.insert((3, 64, 1), holder(0));
                 game.fire_pending_block_entity_loads();
                 game.fire_pending_block_entity_loads();
                 assert_eq!(*log.lock().unwrap(), [(3, 0)]);
@@ -144,15 +144,16 @@ mod tests {
                 game.fire_pending_block_entity_loads();
                 game.tick_mod_block_entity((3, 64, 1));
                 assert_eq!(*log.lock().unwrap(), [(3, 0), (3, -1), (3, -1)]);
-                game.world.block_entities.remove(&(3, 64, 1));
-                game.world.block_entities.insert((3, 64, 1), holder(12));
+                game.lv.world.block_entities.remove(&(3, 64, 1));
+                game.lv.world.block_entities.insert((3, 64, 1), holder(12));
                 // No pass-level drain: tick this new identity immediately.
                 game.tick_mod_block_entity((3, 64, 1));
                 assert_eq!(
                     *log.lock().unwrap(),
                     [(3, 0), (3, -1), (3, -1), (3, 12), (3, -1)]
                 );
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .load_chunk(vec![((1, 64, 1), holder(7))]);
                 game.fire_pending_block_entity_loads();
@@ -196,12 +197,13 @@ mod tests {
                     };
                     game.enter_remote_dimension(&spawn, RemoteDimensionEntry::Login, Reason::Other);
                     game.client.remote.as_mut().unwrap().logged_in = true;
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    game.world.block_entities.insert((1, 64, 1), holder(0));
+                    game.lv.world.block_entities.insert((1, 64, 1), holder(0));
                     let Some(BlockEntity::Mod(entity)) =
-                        game.world.block_entities.get_mut(&(1, 64, 1))
+                        game.lv.world.block_entities.get_mut(&(1, 64, 1))
                     else {
                         panic!()
                     };
@@ -227,16 +229,18 @@ mod tests {
     fn block_entity_on_load_without_listener_preserves_data_and_never_queues() {
         mod_platform::testing::with_mods(vec![].into(), || {
             with_game(|game| {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .load_chunk(vec![((1, 64, 1), holder(7)), ((2, 64, 1), holder(9))]);
-                assert_eq!(game.world.block_entities.pending_on_load_len(), 0);
+                assert_eq!(game.lv.world.block_entities.pending_on_load_len(), 0);
                 game.fire_pending_block_entity_loads();
-                assert_eq!(game.world.block_entities.next_on_load(), None);
-                let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&(1, 64, 1))
+                assert_eq!(game.lv.world.block_entities.next_on_load(), None);
+                let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&(1, 64, 1))
                 else {
                     panic!()
                 };

@@ -49,12 +49,16 @@ fn chunk_snapshot_shares_cow_sections_and_isolates_blocks_biomes_and_light() {
         }
         column.set_biome_cell(0, 16, 0, desert_idx); // quart (0, 0, 0) in section 4
 
-        game.common.world.chunks.insert((2, -3), Arc::new(column));
+        game.common
+            .lv
+            .world
+            .chunks
+            .insert((2, -3), Arc::new(column));
         let level = game.level("minecraft:overworld").unwrap();
         let chunk_ref = game.chunk(level, [2, -3]).unwrap();
 
         // Record live section Arc pointer before capture to prove zero-copy COW sharing.
-        let pre_sec4_ptr = Arc::as_ptr(&game.common.world.chunks[&(2, -3)].sections[4]);
+        let pre_sec4_ptr = Arc::as_ptr(&game.common.lv.world.chunks[&(2, -3)].sections[4]);
         let snap = chunk_ref.snapshot(game).expect("snapshot of loaded chunk");
         assert_eq!(snap.pos(), [2, -3]);
         assert_eq!(snap.min_y(), -64);
@@ -63,14 +67,14 @@ fn chunk_snapshot_shares_cow_sections_and_isolates_blocks_biomes_and_light() {
         assert!(snap.has_light());
         // Strong count of section 4 rose from 1 (live chunk) to 2 (live chunk + snapshot).
         assert_eq!(
-            Arc::strong_count(&game.common.world.chunks[&(2, -3)].sections[4]),
+            Arc::strong_count(&game.common.lv.world.chunks[&(2, -3)].sections[4]),
             2
         );
 
         // Mutate live chunk blocks, biomes, AND light after snapshot: Arc::make_mut splits
         // only section 4, leaving the snapshot completely unchanged.
         {
-            let live = Arc::make_mut(game.common.world.chunks.get_mut(&(2, -3)).unwrap());
+            let live = Arc::make_mut(game.common.lv.world.chunks.get_mut(&(2, -3)).unwrap());
             {
                 let sec = Arc::make_mut(&mut live.sections[4]);
                 sec.set(0, dirt_id);
@@ -78,7 +82,7 @@ fn chunk_snapshot_shares_cow_sections_and_isolates_blocks_biomes_and_light() {
             }
             live.set_biome_cell(0, 16, 0, plains_idx);
         }
-        let post_sec4_ptr = Arc::as_ptr(&game.common.world.chunks[&(2, -3)].sections[4]);
+        let post_sec4_ptr = Arc::as_ptr(&game.common.lv.world.chunks[&(2, -3)].sections[4]);
         assert_ne!(
             pre_sec4_ptr, post_sec4_ptr,
             "live edit to a shared section must copy-on-write"

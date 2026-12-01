@@ -22,7 +22,7 @@ pub(crate) mod tests {
             ),
         ] {
             let state = game.pack.assets.registry.default_state(block).unwrap();
-            game.world.set(8, 64, 8, state).unwrap();
+            game.lv.world.set(8, 64, 8, state).unwrap();
             game.server.pending_sounds.clear();
             game.container_edge_sound((8, 64, 8), true);
             game.container_edge_sound((8, 64, 8), false);
@@ -71,14 +71,17 @@ pub(crate) mod reach_tests {
         };
         let left = (8, 64, 8);
         let right = (9, 64, 8);
-        game.world
+        game.lv
+            .world
             .set(left.0, left.1, left.2, half("left"))
             .unwrap();
-        game.world
+        game.lv
+            .world
             .set(right.0, right.1, right.2, half("right"))
             .unwrap();
         for key in [left, right] {
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(key, BlockEntity::Chest(vec![None; 27]));
         }
@@ -128,15 +131,16 @@ pub(crate) mod lock_tests {
             .default_state("minecraft:chest")
             .unwrap();
         let key = (8, 64, 8);
-        game.world.set(key.0, key.1, key.2, state).unwrap();
-        game.world
+        game.lv.world.set(key.0, key.1, key.2, state).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(key, BlockEntity::Chest(vec![None; 27]));
         let lock = Tag::compound([(
             "lock",
             Tag::compound([("items", Tag::String("minecraft:gold_ingot".into()))]),
         )]);
-        game.world.set_block_lock(key, &lock);
+        game.lv.world.set_block_lock(key, &lock);
 
         // An empty hand does not match `lock:{items:"minecraft:gold_ingot"}`.
         game.server.guest_packets.clear();
@@ -187,14 +191,17 @@ pub(crate) mod lock_tests {
         };
         let left_key = (8, 64, 8);
         let right_key = (9, 64, 8);
-        game.world
+        game.lv
+            .world
             .set(left_key.0, left_key.1, left_key.2, half("left"))
             .unwrap();
-        game.world
+        game.lv
+            .world
             .set(right_key.0, right_key.1, right_key.2, half("right"))
             .unwrap();
         for key in [left_key, right_key] {
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(key, BlockEntity::Chest(vec![None; 27]));
         }
@@ -203,7 +210,7 @@ pub(crate) mod lock_tests {
             "lock",
             Tag::compound([("items", Tag::String("minecraft:gold_ingot".into()))]),
         )]);
-        game.world.set_block_lock(right_key, &lock);
+        game.lv.world.set_block_lock(right_key, &lock);
 
         game.server.guest_packets.clear();
         game.open_block_effect_menu([8, 64, 8]);

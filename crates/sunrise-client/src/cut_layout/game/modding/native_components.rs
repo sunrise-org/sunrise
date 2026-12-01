@@ -40,7 +40,7 @@ pub(crate) mod enchantment_conflict_tests {
             let resource = ItemResource::of(&test_snapshot(&stack));
             let pool = Identifier::parse("minecraft:in_enchanting_table").unwrap();
             let missing = Identifier::parse("fixture:missing").unwrap();
-            let mut expected_random = game.world.random.clone();
+            let mut expected_random = game.lv.world.random.clone();
 
             assert!(
                 resource
@@ -55,7 +55,7 @@ pub(crate) mod enchantment_conflict_tests {
                     .is_none()
             );
             assert_eq!(
-                game.world.random.clone().next_long(),
+                game.lv.world.random.clone().next_long(),
                 expected_random.clone().next_long()
             );
 
@@ -86,7 +86,10 @@ pub(crate) mod enchantment_conflict_tests {
                     .all_enchantments()
                     .is_empty()
             );
-            assert_eq!(game.world.random.next_long(), expected_random.next_long());
+            assert_eq!(
+                game.lv.world.random.next_long(),
+                expected_random.next_long()
+            );
         });
     }
 
@@ -103,14 +106,14 @@ pub(crate) mod enchantment_conflict_tests {
             let mut unbreaking = ItemStack::new("minecraft:diamond_pickaxe", 1);
             unbreaking.enchant("minecraft:unbreaking", 3);
             let unbreaking = ItemResource::of(&test_snapshot(&unbreaking));
-            let expected_random = game.world.random.clone();
+            let expected_random = game.lv.world.random.clone();
 
             assert_eq!(mending.durability_to_repair_from_xp(game, 7), 14);
             assert_eq!(mending.durability_to_repair_from_xp(game, 0), 0);
             // Vanilla starts from the points and lets the effects change them: none, none changed.
             assert_eq!(unbreaking.durability_to_repair_from_xp(game, 7), 7);
             assert_eq!(
-                game.world.random.clone().next_long(),
+                game.lv.world.random.clone().next_long(),
                 expected_random.clone().next_long()
             );
         });
@@ -678,11 +681,12 @@ pub(crate) mod combat_query_tests {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(sunrise_sim::mobs::Mob::new(id, kind, Vec3::ZERO, 0.0));
         game.entity(id).unwrap()
@@ -692,7 +696,8 @@ pub(crate) mod combat_query_tests {
         game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
         id: u32,
     ) -> &'a mut sunrise_sim::mobs::Mob {
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter_mut()
             .find(|m| m.core.id == id)
@@ -899,7 +904,7 @@ pub(crate) mod combat_query_tests {
                         let mut expected = LegacyRandom::new(seed);
                         let removed = (0..3).filter(|_| expected.next_float() < 0.5).count();
                         let mut victim_before = knockback_mob(game, 5000).random.clone();
-                        let mut level_before = game.world.random.clone();
+                        let mut level_before = game.lv.world.random.clone();
                         let first = random.modify_knockback(game, victim, hit, o, p, 3.0);
                         assert_eq!(first, Some(3.0 - removed as f32), "seed {seed}");
                         assert_eq!(
@@ -907,7 +912,7 @@ pub(crate) mod combat_query_tests {
                             first,
                             "a repeat reads the same"
                         );
-                        assert_eq!(game.world.random.next_float(), level_before.next_float());
+                        assert_eq!(game.lv.world.random.next_float(), level_before.next_float());
                         let mut victim_after = knockback_mob(game, 5000).random.clone();
                         assert_eq!(victim_after.next_long(), victim_before.next_long());
                     }
@@ -960,12 +965,12 @@ pub(crate) mod combat_query_tests {
             let mut weapon = sword.clone();
             weapon.enchant("minecraft:sharpness", 3);
             let enchanted = resource(&weapon);
-            let mut random = game.world.random.clone();
+            let mut random = game.lv.world.random.clone();
             assert_eq!(
                 enchanted.attack_damage_bonus(game, attacker, target, 7.0),
                 Some(2.0)
             );
-            assert_eq!(game.world.random.next_float(), random.next_float());
+            assert_eq!(game.lv.world.random.next_float(), random.next_float());
             assert_eq!(
                 game.held().unwrap().enchantments().len(),
                 0,
@@ -1065,11 +1070,12 @@ pub(crate) mod combat_query_tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(sunrise_sim::mobs::Mob::new(21, kind, Vec3::ZERO, 0.0));
             let zombie = mod_api::LivingRef::new(game.entity(21).unwrap());

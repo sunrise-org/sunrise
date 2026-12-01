@@ -80,10 +80,12 @@ fn row(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.build_registries();
     game.set_allow_commands(true);
     game.options.dedicated = Some(Vec::new());
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     for (x, block) in [
@@ -102,7 +104,7 @@ fn row(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .registry
         .default_state("test:blastproof")
         .unwrap();
-    game.world.set(8, 80, 1, content).unwrap();
+    game.lv.world.set(8, 80, 1, content).unwrap();
     assert!(game.run_command("fill 1 80 2 4 80 2 minecraft:oak_planks"));
 }
 
@@ -232,9 +234,10 @@ fn a_cell_reads_what_a_blast_meets_there() {
         );
         // A chunk that isn't loaded is never loaded for a read.
         assert_eq!(read(game, [100, 80, 100], None), Some(Unavailable));
-        assert!(!game.world.chunks.contains_key(&(6, 6)));
+        assert!(!game.lv.world.chunks.contains_key(&(6, 6)));
         // A state the game doesn't know.
-        game.world
+        game.lv
+            .world
             .set(9, 80, 1, sunrise_world::registry::BlockStateId(u32::MAX))
             .unwrap();
         assert_eq!(read(game, at(9), None), Some(Unavailable));
@@ -284,7 +287,7 @@ fn a_batched_read_answers_each_cell_in_order() {
                 Resists(3_600_000.0)
             ]
         );
-        assert!(!game.world.chunks.contains_key(&(6, 6)));
+        assert!(!game.lv.world.chunks.contains_key(&(6, 6)));
         let past_old_cap = ResistanceCells::Box {
             min: [0, 0, 0],
             max: [63, 63, 64],
@@ -349,14 +352,14 @@ fn read_and_blast(
     kept: [bool; 2],
 ) {
     let level = game.level("minecraft:overworld").unwrap();
-    let block = game.world.block(at[0], at[1], at[2]);
+    let block = game.lv.world.block(at[0], at[1], at[2]);
     let center = [
         f64::from(at[0]) + 0.5,
         f64::from(at[1]) + 0.5,
         f64::from(at[2]) + 1.5,
     ];
     for (i, source) in [source, None].into_iter().enumerate() {
-        game.world.set(at[0], at[1], at[2], block).unwrap();
+        game.lv.world.set(at[0], at[1], at[2], block).unwrap();
         assert_eq!(
             level.explosion_resistance(
                 game,
@@ -383,7 +386,7 @@ fn read_and_blast(
             ),
             Ok(())
         );
-        let survived = game.world.block(at[0], at[1], at[2]) == block;
+        let survived = game.lv.world.block(at[0], at[1], at[2]) == block;
         assert_eq!(survived, kept[i], "{source:?}: the rays did as read");
     }
 }
@@ -396,6 +399,7 @@ fn a_reads_calculator_is_the_one_the_blasts_rays_use() {
         // obsidian resists 1200 and stays.
         assert!(game.run_command("summon minecraft:wither_skull 1.5 90 14.5 {dangerous:1b}"));
         let skull = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -415,7 +419,7 @@ fn a_reads_calculator_is_the_one_the_blasts_rays_use() {
         // A primed TNT minecart's blast neither resists on nor breaks a rail; without it the
         // rail resists 0.7 and breaks.
         assert!(game.run_command("summon minecraft:tnt_minecart 2.5 80 12.5 {fuse:80s}"));
-        let cart = game.entities.carts.iter().next().unwrap().core.id;
+        let cart = game.lv.entities.carts.iter().next().unwrap().core.id;
         let cart = game.entity(cart);
         assert!(game.run_command("setblock 12 80 4 minecraft:stone"));
         assert!(game.run_command("setblock 12 81 4 minecraft:rail"));

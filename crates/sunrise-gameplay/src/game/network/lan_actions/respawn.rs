@@ -10,7 +10,7 @@ impl crate::game::ServerGame<'_> {
         blow: Option<(String, Option<u32>)>,
     ) {
         const TRIGGER: &str = "minecraft:entity_killed_player";
-        let now = self.common.world.game_time;
+        let now = self.common.lv.world.game_time;
         let Some(id) = self
             .guest_combat_record(conn)
             .and_then(|c| c.kill_credit(now))

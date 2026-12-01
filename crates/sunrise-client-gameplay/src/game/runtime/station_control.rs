@@ -130,11 +130,13 @@ impl crate::game::ClientGame<'_> {
                 }
                 if let Some(entity) = sunrise_level::containers::BlockEntity::for_block(&name) {
                     self.common
+                        .lv
                         .world
                         .block_entities
                         .insert((pos[0], pos[1], pos[2]), entity);
                 }
                 self.common
+                    .lv
                     .world
                     .modified
                     .insert((pos[0] >> 4, pos[2] >> 4));
@@ -260,13 +262,15 @@ impl crate::game::ClientGame<'_> {
             )),
             "mount-menu" => {
                 let eye = self.common.eye_position().ok_or("no player")?;
-                let index = (0..self.common.entities.mobs.len())
+                let index = (0..self.common.lv.entities.mobs.len())
                     .filter(|&i| {
-                        sunrise_sim::mobs::equine::is_equine(self.common.entities.mobs[i].species())
+                        sunrise_sim::mobs::equine::is_equine(
+                            self.common.lv.entities.mobs[i].species(),
+                        )
                     })
                     .min_by(|&a, &b| {
                         let d = |i: usize| {
-                            let c = self.common.entities.mobs[i].center();
+                            let c = self.common.lv.entities.mobs[i].center();
                             (c[0] - eye[0]).powi(2)
                                 + (c[1] - eye[1]).powi(2)
                                 + (c[2] - eye[2]).powi(2)
@@ -275,10 +279,10 @@ impl crate::game::ClientGame<'_> {
                     })
                     .ok_or("no horse around")?;
                 if flag("tame") {
-                    self.common.entities.mobs[index].extra.tame = true;
+                    self.common.lv.entities.mobs[index].extra.tame = true;
                 }
                 if flag("chest") {
-                    self.common.entities.mobs[index].extra.chested = true;
+                    self.common.lv.entities.mobs[index].extra.chested = true;
                 }
                 self.open_mount_menu(index);
                 ok()

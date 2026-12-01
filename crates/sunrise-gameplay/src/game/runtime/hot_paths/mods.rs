@@ -27,9 +27,10 @@ impl crate::game::ServerGame<'_> {
         if recorder.wants(hook) {
             self.hot_level(5, 2)?;
             self.hot_mobs(128, 2)?;
-            let dimension = self.common.dim.id().to_owned();
+            let dimension = self.common.lv.dim.id().to_owned();
             let entities: Vec<u32> = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -58,6 +59,7 @@ impl crate::game::ServerGame<'_> {
             self.hot_mobs(128, 2)?;
             let holders: Vec<_> = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()

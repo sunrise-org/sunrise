@@ -6,7 +6,8 @@ use sunrise_gameplay::game::game_tests::tests::server_game;
 /// A pig summoned at a known place takes the rotation `rotate` gives it.
 fn summoned_pig(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> u32 {
     assert!(game.run_command("summon minecraft:pig 0.5 100 0.5"));
-    game.entities
+    game.lv
+        .entities
         .mobs
         .last()
         .expect("the pig is in the level")
@@ -49,6 +50,7 @@ fn facing_wraps_and_uses_mth_atan2() {
             "{target}"
         );
         let mob = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -76,10 +78,10 @@ fn over_world_surface_skips_cave_air_and_void_air() {
     // Stone at y=60, then cave air, void air or nothing up to y=70: the
     // `world_surface` height is 61 in all three columns.
     for (x, above) in [(0, Some(cave_air)), (1, Some(void_air)), (2, None)] {
-        game.world.set(x, 60, 0, stone).unwrap();
+        game.lv.world.set(x, 60, 0, stone).unwrap();
         if let Some(state) = above {
             for y in 61..=70 {
-                game.world.set(x, y, 0, state).unwrap();
+                game.lv.world.set(x, y, 0, state).unwrap();
             }
         }
     }
@@ -92,6 +94,7 @@ fn over_world_surface_skips_cave_air_and_void_air() {
         );
     }
     let heights: Vec<f64> = game
+        .lv
         .entities
         .mobs
         .iter()

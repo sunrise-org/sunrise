@@ -18,11 +18,12 @@ impl crate::game::ServerGame<'_> {
         if !self.common.pack.chunk_context.light.any_dynamic() {
             return;
         }
-        for i in first..self.common.world.loaded_chunks.len() {
-            let (x, z, _) = self.common.world.loaded_chunks[i];
+        for i in first..self.common.lv.world.loaded_chunks.len() {
+            let (x, z, _) = self.common.lv.world.loaded_chunks[i];
             let key = (x, z);
             if self
                 .common
+                .lv
                 .world
                 .chunks
                 .get(&key)
@@ -43,7 +44,7 @@ impl crate::game::ServerGame<'_> {
         if count == 0 || !self.common.pack.chunk_context.light.any_dynamic() {
             return;
         }
-        let dimension = if dim == self.common.dim {
+        let dimension = if dim == self.common.lv.dim {
             self.current_light_emission_dimension()
         } else {
             dim.level()
@@ -68,10 +69,14 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn light_edit_world(&mut self, dim: Dim) -> Option<&mut World> {
-        if dim == self.common.dim {
-            Some(&mut self.common.world)
+        if dim == self.common.lv.dim {
+            Some(&mut self.common.lv.world)
         } else {
-            self.server.levels.0.parked_mut(dim).map(|p| &mut p.world)
+            self.server
+                .levels
+                .0
+                .parked_mut(dim)
+                .map(|p| &mut p.lv.world)
         }
     }
 
@@ -83,7 +88,7 @@ impl crate::game::ServerGame<'_> {
         key: (i32, i32),
     ) {
         let world = match parked {
-            None => &self.common.world,
+            None => &self.common.lv.world,
             Some(id) => match self.server.levels.0.parked_world_of(id) {
                 Some(world) => world,
                 None => return,
@@ -109,7 +114,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let world = match parked {
-            None => &mut self.common.world,
+            None => &mut self.common.lv.world,
             Some(id) => match self.server.levels.0.parked_world_mut_of(id) {
                 Some(world) => world,
                 None => return,

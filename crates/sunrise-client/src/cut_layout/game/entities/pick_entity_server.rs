@@ -24,11 +24,12 @@ pub(crate) mod tests {
                         game, 20, 123,
                     );
                     // The summoned entities resolve in a loaded chunk.
-                    game.world.chunks.insert(
+                    game.lv.world.chunks.insert(
                         (0, 0),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                         .unwrap();
                     let mut summon = |kind: &str, nbt: &str| match game

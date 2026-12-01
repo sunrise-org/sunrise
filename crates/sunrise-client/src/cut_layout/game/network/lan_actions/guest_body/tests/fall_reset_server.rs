@@ -41,8 +41,10 @@ pub(crate) fn scene<'a>(
             chunk.set(x, 99, z, stone.unwrap().0);
         }
     }
-    g.world.chunks.insert((0, 0), Arc::new(chunk));
-    g.block_ticks.add_empty_chunk(ChunkPos::new(0, 0)).unwrap();
+    g.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+    g.lv.block_ticks
+        .add_empty_chunk(ChunkPos::new(0, 0))
+        .unwrap();
     assert!(g.run_command("forceload add 0 0"));
     assert!(g.run_command("tick freeze"));
     g.lan_host(

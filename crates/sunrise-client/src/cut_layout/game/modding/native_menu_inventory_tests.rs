@@ -314,7 +314,7 @@ mod owner {
     fn a_hook_in_another_level_leaves_the_owners_inventory_and_drops_alone() {
         with_guests(|game| {
             game.level.player_uuid = Some(playerdata::uuid_ints(12));
-            assert_ne!(game.dim.id(), "minecraft:the_nether");
+            assert_ne!(game.lv.dim.id(), "minecraft:the_nether");
             // The `Game`'s own player, living and with room: not the owner's, who is a guest.
             game.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
@@ -356,7 +356,7 @@ mod owner {
                 player: 13,
                 slot: 0,
             };
-            let dropped = game.entities.dropped.len();
+            let dropped = game.lv.entities.dropped.len();
             let moved: Result<(), TransactionError<()>> = (game as &mut dyn ServerHost)
                 .transaction(|host, tx| {
                     let taken = source.extract(host, tx, &diamond, 1).unwrap();
@@ -373,7 +373,7 @@ mod owner {
                 s.as_ref()
                     .is_some_and(|s| s.count == 64 && &*s.item == "minecraft:stone")
             }));
-            assert_eq!(game.entities.dropped.len(), dropped);
+            assert_eq!(game.lv.entities.dropped.len(), dropped);
         });
     }
 
@@ -394,7 +394,7 @@ mod owner {
         }
         with_guests(|game| {
             game.level.player_uuid = Some(playerdata::uuid_ints(12));
-            assert_ne!(game.dim.id(), "minecraft:the_nether");
+            assert_ne!(game.lv.dim.id(), "minecraft:the_nether");
             // A level is open while a player is in it.
             game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
@@ -444,14 +444,14 @@ mod owner {
                         .fill(Some(ItemStack::new("minecraft:stone", 64)));
                 })
                 .unwrap();
-            let dropped = game.entities.dropped.len();
+            let dropped = game.lv.entities.dropped.len();
             let given = (game as &mut dyn ServerHost)
                 .transaction(|host, _| Ok::<_, ()>(player.give_stack(host, diamond)));
             assert_eq!(given, Ok(Ok(None)));
-            assert_eq!(game.entities.dropped.len(), dropped);
+            assert_eq!(game.lv.entities.dropped.len(), dropped);
             game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
-            let [overflow] = game.entities.dropped.as_ref() else {
+            let [overflow] = game.lv.entities.dropped.as_ref() else {
                 panic!("the full guest's level should have one overflow drop");
             };
             assert_eq!(overflow.stack, ItemStack::new("minecraft:diamond", 1));

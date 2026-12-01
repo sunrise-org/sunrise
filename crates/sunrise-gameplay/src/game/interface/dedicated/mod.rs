@@ -1089,7 +1089,7 @@ impl crate::game::ServerGame<'_> {
         self.server.settings.render_distance = effective_view_distance(props.view_distance);
         self.server.settings.simulation_distance = props.simulation_distance.clamp(2, 32);
         // Nothing is kept around the spawn while nobody is on.
-        self.server.streaming.radius = -1;
+        self.server.lv.streaming.radius = -1;
         self.prepare_levels()?;
         let level_load_time = level_load_started.elapsed();
         let gate_lists = lists.clone();
@@ -1213,7 +1213,7 @@ impl crate::game::ServerGame<'_> {
             hardcore: self.common.level.hardcore,
             view_distance: props.view_distance,
             simulation_distance: props.simulation_distance.clamp(2, 32),
-            dimension: self.common.dim.id().to_owned(),
+            dimension: self.common.lv.dim.id().to_owned(),
             levels: self.server.level_shapes.clone(),
             level_seeds: self.server.levels.0.runtime.seeds(),
             seed: self.common.level.seed,
@@ -1582,23 +1582,23 @@ impl crate::game::ServerGame<'_> {
         // The live setter and startup put the effective ChunkMap radius in settings;
         // the PlayerList keeps the raw value separately for its packets.
         if self.common.is_dedicated_server()
-            || self.common.dim != super::Dim::Overworld
+            || self.common.lv.dim != super::Dim::Overworld
             || guest.is_some()
         {
-            self.server.streaming.radius = if guest.is_some() {
+            self.server.lv.streaming.radius = if guest.is_some() {
                 self.server.settings.render_distance
             } else {
                 -1
             };
         } else if self.server.serving.is_some() {
-            self.server.streaming.radius = self.server.settings.render_distance;
+            self.server.lv.streaming.radius = self.server.settings.render_distance;
         }
         let spawn = self
             .common
             .spawn
             .map(|s| ((s.x.floor() as i32) >> 4, (s.z.floor() as i32) >> 4));
         if let Some(c) = guest.or(spawn) {
-            self.server.streaming.center = c;
+            self.server.lv.streaming.center = c;
         }
     }
 
@@ -1798,7 +1798,7 @@ impl crate::game::ServerGame<'_> {
     /// the nether). Its commands run there and the level in place is put back
     /// afterwards.
     pub fn as_console_in_spawn_level<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let back = console_level(self.common.dim, self.world_spawn_level())
+        let back = console_level(self.common.lv.dim, self.world_spawn_level())
             .and_then(|dim| self.enter_command_level(dim));
         let source = super::commands::execute::Source {
             silent: false,
@@ -2429,7 +2429,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn stop_dedicated(&mut self, crashed: bool) -> Result<()> {
-        self.server.streaming.abort_generation();
+        self.server.lv.streaming.abort_generation();
         self.server.levels.0.abort_parked_generation();
         // The close request starts before player and world saves.
         self.common.native_lifecycle.begin_close();
@@ -2481,9 +2481,9 @@ fn console_level(active: super::Dim, spawn: super::Dim) -> Option<super::Dim> {
 impl crate::game::ServerGame<'_> {
     /// The count is diagnostic; only hard failures stop the lifecycle.
     pub fn save_dedicated_checkpoint(&mut self, phase: &str) -> Result<u64> {
-        let before = self.server.save.0.record_save_failures();
+        let before = self.server.lv.save.0.record_save_failures();
         self.save_game()?;
-        let failed = self.server.save.0.record_save_failures() - before;
+        let failed = self.server.lv.save.0.record_save_failures() - before;
         if failed != 0 {
             log::warn!("Partial save during {phase}: {failed} chunk records could not be saved");
         }

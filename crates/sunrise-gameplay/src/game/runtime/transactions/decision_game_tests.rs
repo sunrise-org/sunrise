@@ -10,8 +10,9 @@ use sunrise_gameplay_common::game::transactions::decision::{
 use sunrise_sim::entities::ArmorStand;
 
 fn identity(game: &mut crate::game::ServerGame<'_>) -> Identity {
-    fixture_resident_column(&mut game.common.world, (0, 0));
+    fixture_resident_column(&mut game.common.lv.world, (0, 0));
     game.common
+        .lv
         .entities
         .armor_stands
         .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
@@ -35,8 +36,8 @@ fn cancel_action_undoes_real_game_listener_block_and_deferred_drop() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        let before = game.world.block(0, 64, 0);
-        let drops = game.entities.dropped.len();
+        let before = game.lv.world.block(0, 64, 0);
+        let drops = game.lv.entities.dropped.len();
         let menu = Menu::new(tests::state());
         game.storage_scope(|game, _| {
             let mut host = GameHost::new(game, identity);
@@ -58,11 +59,11 @@ fn cancel_action_undoes_real_game_listener_block_and_deferred_drop() {
                 Ok(Outcome::Canceled)
             );
             assert_eq!(menu.read(Clone::clone), tests::state());
-            assert_eq!(host.game.world.block(0, 64, 0), before);
-            assert_eq!(host.game.entities.dropped.len(), drops);
+            assert_eq!(host.game.lv.world.block(0, 64, 0), before);
+            assert_eq!(host.game.lv.entities.dropped.len(), drops);
             ((), true)
         });
-        assert_eq!(game.entities.dropped.len(), drops);
+        assert_eq!(game.lv.entities.dropped.len(), drops);
         assert!(game.transactions.is_empty());
     });
 }
@@ -78,7 +79,7 @@ fn nested_real_game_commit_then_trap_rolls_back_next_placement_succeeds() {
             .registry
             .default_state("minecraft:dirt")
             .unwrap();
-        let before = game.world.block(0, 64, 0);
+        let before = game.lv.world.block(0, 64, 0);
         let menu = Menu::new(tests::state());
         game.storage_scope(|game, _| {
             let mut host = GameHost::new(game, identity);
@@ -102,7 +103,7 @@ fn nested_real_game_commit_then_trap_rolls_back_next_placement_succeeds() {
                 ),
                 Ok(Outcome::ListenerFailed)
             );
-            assert_eq!(host.game.world.block(0, 64, 0), before);
+            assert_eq!(host.game.lv.world.block(0, 64, 0), before);
             assert_eq!(menu.read(Clone::clone), tests::state());
             assert_eq!(host.game.transactions.len(), 1);
             assert!(!host.menu_busy(menu.id));
@@ -134,8 +135,8 @@ fn outer_real_game_abort_undoes_applied_menu_block_cost_rng_and_drops() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        let before = game.world.block(0, 64, 0);
-        let drops = game.entities.dropped.len();
+        let before = game.lv.world.block(0, 64, 0);
+        let drops = game.lv.entities.dropped.len();
         let menu = Menu::new(tests::state());
         game.storage_scope(|game, _| {
             let mut host = GameHost::new(game, identity);
@@ -161,12 +162,12 @@ fn outer_real_game_abort_undoes_applied_menu_block_cost_rng_and_drops() {
                 Ok(Outcome::Applied)
             );
             assert_eq!(menu.read(|s| (s.cost, s.rng)), (2, 102));
-            assert_eq!(host.game.entities.dropped.len(), drops);
+            assert_eq!(host.game.lv.entities.dropped.len(), drops);
             ((), false)
         });
         assert_eq!(menu.read(Clone::clone), tests::state());
-        assert_eq!(game.world.block(0, 64, 0), before);
-        assert_eq!(game.entities.dropped.len(), drops);
+        assert_eq!(game.lv.world.block(0, 64, 0), before);
+        assert_eq!(game.lv.entities.dropped.len(), drops);
         assert!(game.transactions.is_empty());
     });
 }
@@ -210,7 +211,7 @@ fn only_root_commit_publishes_real_listener_and_plan_drops_in_order() {
     with_game(|game| {
         let identity = identity(game);
         let menu = Menu::new(tests::state());
-        let initial = game.entities.dropped.len();
+        let initial = game.lv.entities.dropped.len();
         game.storage_scope(|game, _| {
             let mut host = GameHost::new(game, identity);
             assert_eq!(
@@ -239,16 +240,17 @@ fn only_root_commit_publishes_real_listener_and_plan_drops_in_order() {
                             ));
                             ((), true)
                         });
-                        assert_eq!(host.game.entities.dropped.len(), initial);
+                        assert_eq!(host.game.lv.entities.dropped.len(), initial);
                         Reply::Allow
                     }
                 ),
                 Ok(Outcome::Applied)
             );
-            assert_eq!(host.game.entities.dropped.len(), initial);
+            assert_eq!(host.game.lv.entities.dropped.len(), initial);
             ((), true)
         });
         let stacks: Vec<_> = game
+            .lv
             .entities
             .dropped
             .iter()
@@ -277,7 +279,7 @@ fn abandoned_token_releases_real_save_gate_and_publishes_nothing() {
     with_game(|game| {
         let identity = identity(game);
         let menu = Menu::new(tests::state());
-        let drops = game.entities.dropped.len();
+        let drops = game.lv.entities.dropped.len();
         assert!(sunrise_gameplay_common::game::CommonGame::admit_entity_save().is_ok());
         game.storage_scope(|game, _| {
             let mut host = GameHost::new(game, identity);
@@ -303,7 +305,7 @@ fn abandoned_token_releases_real_save_gate_and_publishes_nothing() {
             assert_eq!(menu.read(Clone::clone), tests::state());
             ((), true)
         });
-        assert_eq!(game.entities.dropped.len(), drops);
+        assert_eq!(game.lv.entities.dropped.len(), drops);
         assert!(game.transactions.is_empty());
     });
 }

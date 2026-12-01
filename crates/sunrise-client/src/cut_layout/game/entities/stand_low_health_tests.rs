@@ -98,11 +98,11 @@ pub(crate) fn run_a_stand_breaks_on_low_health_only_through_damage_and_a_dead_on
                 assert_eq!(rows[end].nbt, nbt, "case {case} changed summon NBT");
                 end += 1;
             }
-            game.entities.armor_stands.clear();
-            game.entities.dropped.clear();
+            game.lv.entities.armor_stands.clear();
+            game.lv.entities.dropped.clear();
             game.summon_with_nbt("minecraft:armor_stand", [0.5, 64.0, 0.5], nbt)
                 .unwrap();
-            let id = game.entities.armor_stands[0].core.id;
+            let id = game.lv.entities.armor_stands[0].core.id;
             let mut elapsed_ticks = 0u32;
             for row in &rows[i..end] {
                 if let Some(tick) = row.step.strip_prefix("tick:") {
@@ -117,7 +117,12 @@ pub(crate) fn run_a_stand_breaks_on_low_health_only_through_damage_and_a_dead_on
                 } else {
                     panic!("unknown witness step {} in {case}", row.step);
                 }
-                let stand = game.entities.armor_stands.iter().find(|a| a.core.id == id);
+                let stand = game
+                    .lv
+                    .entities
+                    .armor_stands
+                    .iter()
+                    .find(|a| a.core.id == id);
                 assert_eq!(
                     stand.is_some(),
                     row.alive,
@@ -161,13 +166,17 @@ pub(crate) fn run_a_stand_breaks_on_low_health_only_through_damage_and_a_dead_on
                     assert_eq!(row.death_time, None, "{case} at {}", row.step);
                 }
                 assert_eq!(
-                    game.entities.dropped.len(),
+                    game.lv.entities.dropped.len(),
                     row.drop_count,
                     "vanilla 26.3 {case} at {}: drop count mismatch",
                     row.step
                 );
                 assert_eq!(
-                    game.entities.dropped.first().map(|item| &*item.stack.item),
+                    game.lv
+                        .entities
+                        .dropped
+                        .first()
+                        .map(|item| &*item.stack.item),
                     row.drop_item,
                     "vanilla 26.3 {case} at {}: drop item mismatch",
                     row.step

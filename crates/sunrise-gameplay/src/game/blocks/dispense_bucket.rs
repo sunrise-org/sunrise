@@ -28,7 +28,7 @@ impl ServerGame<'_> {
     ) -> Result<Dispensed> {
         let target = offset(pos, facing);
         let slots = |game: &Self| {
-            let entity = game.world.block_entities.get(&pos);
+            let entity = game.lv.world.block_entities.get(&pos);
             entity.map(|entity| entity.slots().to_vec())
         };
         let answer = match self.empty_contents_listens(&stack.item) {

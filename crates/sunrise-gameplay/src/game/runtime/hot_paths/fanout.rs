@@ -70,9 +70,10 @@ impl crate::game::ServerGame<'_> {
         if recorder.wants(&entity_tick) {
             self.hot_level(5, 2)?;
             self.hot_mobs(128, 2)?;
-            let dimension = self.common.dim.id().to_owned();
+            let dimension = self.common.lv.dim.id().to_owned();
             let entities: Vec<_> = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()

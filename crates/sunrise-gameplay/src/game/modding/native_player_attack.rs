@@ -193,17 +193,22 @@ pub(in crate::game) mod tests {
             .unwrap()
             .clone();
         let [x, y, z] = at;
-        game.common.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-            id,
-            kind,
-            sunrise_core::geometry::Vec3::new(x, y, z),
-            0.0,
-        ));
+        game.common
+            .lv
+            .entities
+            .mobs
+            .push(sunrise_sim::mobs::Mob::new(
+                id,
+                kind,
+                sunrise_core::geometry::Vec3::new(x, y, z),
+                0.0,
+            ));
         EntityRef::new(game.common.native_lifecycle.epoch().unwrap(), id)
     }
 
     fn mob<'a>(game: &'a ServerGame<'_>, id: u32) -> &'a sunrise_sim::mobs::Mob {
         game.common
+            .lv
             .entities
             .mobs
             .iter()

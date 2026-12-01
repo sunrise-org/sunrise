@@ -84,8 +84,8 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
             ));
             // The chunks `EnderDragonFight.isArenaLoaded` waits for.
             {
-                let streaming = &mut game.server.streaming;
-                let world = &mut game.common.world;
+                let streaming = &mut game.server.lv.streaming;
+                let world = &mut game.common.lv.world;
                 for z in -2..=1 {
                     for x in -2..=1 {
                         streaming.insert_remote(world, Chunk::empty(x, z));
@@ -100,7 +100,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
             }
             assert_eq!(log.lock().unwrap().ticks, 20);
             assert!(
-                game.common.entities.dragon.is_none(),
+                game.common.lv.entities.dragon.is_none(),
                 "a canceled fight makes no dragon"
             );
             // `updatePlayers` every 20 ticks, then `findOrCreateDragon`.
@@ -109,7 +109,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                 game.tick_fight();
             }
             assert!(
-                game.common.entities.dragon.is_some(),
+                game.common.lv.entities.dragon.is_some(),
                 "the fight made its dragon"
             );
             let fight = level.dragon_fight(game).unwrap();
@@ -163,7 +163,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                     f64::from(origin[1] + 1),
                     f64::from(origin[2] + dz * 3) + 0.5,
                 );
-                game.common.entities.crystals.push(Crystal::new(
+                game.common.lv.entities.crystals.push(Crystal::new(
                     game.server.next_entity,
                     at,
                     false,
@@ -194,7 +194,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
             assert!(level.dragon_fight(game).is_some(), "read while parked");
             game.server.next_entity += 1;
             let stray = game.server.next_entity;
-            game.common.entities.crystals.push(Crystal::new(
+            game.common.lv.entities.crystals.push(Crystal::new(
                 stray,
                 Vec3::new(0.5, 64.0, 0.5),
                 false,

@@ -266,7 +266,10 @@ fn thorns_name_the_wearer_not_the_incoming_attacker() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.entities.mobs.push(Mob::new(42, kind, Vec3::ZERO, 0.0));
+        game.lv
+            .entities
+            .mobs
+            .push(Mob::new(42, kind, Vec3::ZERO, 0.0));
         // The mob's own hit on the player is in progress: its attack names it.
         let incoming = game.attack_of(42);
         game.with_attack(incoming, |game| {
@@ -293,7 +296,7 @@ fn zombie_at(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, at: Vec
         .get("minecraft:zombie")
         .unwrap()
         .clone();
-    game.entities.mobs.push(Mob::new(id, kind, at, 0.0));
+    game.lv.entities.mobs.push(Mob::new(id, kind, at, 0.0));
 }
 
 /// A player's melee hit goes `attack_mob` → `hurt_by_player` → `Mob::damage` → the hook:
@@ -506,7 +509,8 @@ fn a_mobs_fireball_on_the_player_names_the_shooter_and_its_bow() {
         player_with_sword(game);
         game.set_game_mode(sunrise_command::args::GameMode::Survival);
         zombie_at(game, 42, Vec3::new(0.0, 0.0, 6.0));
-        game.entities
+        game.lv
+            .entities
             .mobs
             .last_mut()
             .unwrap()
@@ -630,7 +634,7 @@ fn a_sweep_launches_a_loaded_sulfur_cube_with_off_center_aim_without_the_living_
             .clone();
         let mut mob = Mob::new(42, kind, Vec3::new(0.0, 0.0, 2.0), 0.0);
         mob.extra.set_body(Some("minecraft:tnt".into()));
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
         let area =
             sunrise_core::geometry::Aabb::new(Vec3::new(-1.0, -1.0, 1.0), Vec3::new(1.0, 2.0, 3.0));
         game.sweep_damage(
@@ -638,7 +642,7 @@ fn a_sweep_launches_a_loaded_sulfur_cube_with_off_center_aim_without_the_living_
             sunrise_gameplay::game::server_side::mace::Spared::Nothing,
             1.0,
         );
-        let mob = &game.entities.mobs[0];
+        let mob = &game.lv.entities.mobs[0];
         let expected = [
             -0.347_157_826_914_143_65,
             0.144_000_005_722_045_88,
@@ -705,33 +709,34 @@ fn callable_knockback_respects_the_hook_and_resistance_without_dealing_damage() 
     }
     let heard = heard(|game, log| {
         // A mod reaches an entity only in an accessible section.
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         zombie_at(game, 42, Vec3::ZERO);
         let living = game.living(game.entity(42).unwrap()).unwrap();
-        game.entities.mobs[0].attrs.knockback_resistance = 0.5;
-        game.entities.mobs[0].core.velocity = Vec3::new(2.0, 0.25, 2.0);
-        game.entities.mobs[0].ground.on_ground = true;
-        let health = game.entities.mobs[0].health;
+        game.lv.entities.mobs[0].attrs.knockback_resistance = 0.5;
+        game.lv.entities.mobs[0].core.velocity = Vec3::new(2.0, 0.25, 2.0);
+        game.lv.entities.mobs[0].ground.on_ground = true;
+        let health = game.lv.entities.mobs[0].health;
         log.lock().unwrap().set_strength = Some(1.0);
 
         // The listener flips X and sets strength to 1. Resistance halves it to 0.5.
         assert!(living.knockback(game, 0.25, [1.0, 0.0]));
         let after = Vec3::new(1.5, 0.4, 1.0);
-        assert_eq!(game.entities.mobs[0].core.velocity, after);
+        assert_eq!(game.lv.entities.mobs[0].core.velocity, after);
 
         log.lock().unwrap().cancel = true;
         assert!(!living.knockback(game, 0.25, [0.0, 1.0]));
-        assert_eq!(game.entities.mobs[0].core.velocity, after);
+        assert_eq!(game.lv.entities.mobs[0].core.velocity, after);
 
         log.lock().unwrap().cancel = false;
-        game.entities.mobs[0].attrs.knockback_resistance = 1.0;
+        game.lv.entities.mobs[0].attrs.knockback_resistance = 1.0;
         assert!(!living.knockback(game, 0.25, [0.0, 1.0]));
-        assert_eq!(game.entities.mobs[0].core.velocity, after);
+        assert_eq!(game.lv.entities.mobs[0].core.velocity, after);
         assert!(!living.knockback(game, f64::NAN, [1.0, 0.0]));
-        assert_eq!(game.entities.mobs[0].core.velocity, after);
-        assert_eq!(game.entities.mobs[0].health, health);
+        assert_eq!(game.lv.entities.mobs[0].core.velocity, after);
+        assert_eq!(game.lv.entities.mobs[0].health, health);
     });
     assert_eq!(heard.knocks, vec![(0, None, None); 3]);
     assert_eq!(heard.credits, vec![(0, None); 3]);
@@ -758,12 +763,13 @@ fn callable_knockback_reads_resistance_written_this_tick() {
     use sunrise_items::equipment::CHEST;
     heard(|game, _| {
         // A mod reaches an entity only in an accessible section.
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         zombie_at(game, 42, Vec3::ZERO);
-        game.entities.mobs[0].ground.on_ground = true;
-        game.entities.mobs[0].set_equipment_stack(
+        game.lv.entities.mobs[0].ground.on_ground = true;
+        game.lv.entities.mobs[0].set_equipment_stack(
             CHEST,
             Some(ItemStack::new("minecraft:netherite_chestplate", 1)),
         );
@@ -778,16 +784,18 @@ fn callable_knockback_reads_resistance_written_this_tick() {
             Some(true)
         );
         assert!(!living.knockback(game, 0.5, [1.0, 0.0]));
-        assert_eq!(game.entities.mobs[0].core.velocity, Vec3::ZERO);
+        assert_eq!(game.lv.entities.mobs[0].core.velocity, Vec3::ZERO);
     });
 }
 
 pub(crate) fn credit_pig(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
-    game.world
+    game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     game.server
+        .lv
         .chunk_ticking
         .tickets
         .update(Some(sunrise_sim::ticket_levels::Sources {
@@ -805,7 +813,7 @@ pub(crate) fn credit_pig(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     let mut pig = Mob::new(100, kind, Vec3::ZERO, 0.0);
     pig.no_ai = true;
     pig.no_gravity = true;
-    game.entities.mobs.push(pig);
+    game.lv.entities.mobs.push(pig);
 }
 
 #[cfg(any())]
@@ -947,18 +955,18 @@ fn queued_player_hurts_select_the_current_source_not_an_older_hit_of_the_same_ty
     use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
 
     let heard = heard(|game, _| {
-        fixture_resident_column(&mut game.world, (0, 0));
-        fixture_resident_column(&mut game.world, (-1, 0));
+        fixture_resident_column(&mut game.lv.world, (0, 0));
+        fixture_resident_column(&mut game.lv.world, (-1, 0));
         player_with_sword(game);
         super::native_entity_refs::tests::bind_local_player(game, 7, 777);
         game.set_game_mode(sunrise_command::args::GameMode::Creative);
         game.set_game_mode(sunrise_command::args::GameMode::Survival);
         zombie_at(game, 42, Vec3::new(1.0, 0.0, 0.0));
         zombie_at(game, 43, Vec3::new(-1.0, 0.0, 0.0));
-        game.entities.mobs[0]
+        game.lv.entities.mobs[0]
             .extra
             .set_main_hand_stack(Some(ItemStack::new("minecraft:bone", 1)));
-        game.entities.mobs[1]
+        game.lv.entities.mobs[1]
             .extra
             .set_main_hand_stack(Some(ItemStack::new("minecraft:iron_axe", 1)));
         assert!(game.mob_hits_player_from(1.0, [1.0, 0.0, 0.0], "minecraft:mob_attack", false));
@@ -986,13 +994,13 @@ fn queued_player_hurts_select_the_current_source_not_an_older_hit_of_the_same_ty
 fn borrowed_rider_environmental_damage_never_dispatches_a_living_push() {
     let heard = heard(|game, _| {
         credit_pig(game);
-        game.entities.mobs[0].fire_ticks = 40;
-        let health = game.entities.mobs[0].health;
+        game.lv.entities.mobs[0].fire_ticks = 40;
+        let health = game.lv.entities.mobs[0].health;
         for _ in 0..20 {
             game.tick_creature_entities().unwrap();
         }
         assert!(
-            game.entities.mobs[0].health < health,
+            game.lv.entities.mobs[0].health < health,
             "the borrowed damage path was not exercised"
         );
     });
@@ -1014,7 +1022,7 @@ pub(crate) fn sword_evoker(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     evoker
         .extra
         .set_main_hand_stack(Some(ItemStack::new("minecraft:iron_sword", 1)));
-    game.entities.mobs.push(evoker);
+    game.lv.entities.mobs.push(evoker);
 }
 
 /// The listener heard the evoker and its sword as the credit, and its halving reached the

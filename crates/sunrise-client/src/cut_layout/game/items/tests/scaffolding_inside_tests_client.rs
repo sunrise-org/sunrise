@@ -30,7 +30,8 @@ fn a_click_from_inside_a_scaffolding_block_places_on_the_opposite_face() {
     let supported = game
         .with_props(scaffolding, &[("distance", "0")])
         .expect("scaffolding has a distance property");
-    game.world
+    game.lv
+        .world
         .set(COLUMN[0], COLUMN[1], COLUMN[2], supported)
         .unwrap();
     game.player = Some(PlayerMotion::new(

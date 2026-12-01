@@ -29,7 +29,10 @@ pub mod fake_action_tests {
         for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
             let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
             chunk.lit = true;
-            game.world.chunks.insert((x, z), std::sync::Arc::new(chunk));
+            game.lv
+                .world
+                .chunks
+                .insert((x, z), std::sync::Arc::new(chunk));
         }
         let stone = game
             .pack
@@ -39,10 +42,10 @@ pub mod fake_action_tests {
             .unwrap();
         for x in -3..=3 {
             for z in -3..=3 {
-                game.world.set(x, 63, z, stone).unwrap();
+                game.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let player = game.fake_player(level, 2, "fake").unwrap();
         let host = game.server.lan.as_mut().unwrap();
         let conn = |uuid| {
@@ -76,7 +79,7 @@ pub mod fake_action_tests {
             properties,
         };
         let id = game.pack.assets.registry.resolve(&state).unwrap();
-        game.world.set(pos[0], pos[1], pos[2], id).unwrap();
+        game.lv.world.set(pos[0], pos[1], pos[2], id).unwrap();
     }
     pub fn held(game: &crate::game::ServerGame<'_>, uuid: u128) -> Option<ItemStack> {
         let host = game.server.lan.as_ref().unwrap();
@@ -96,7 +99,7 @@ pub mod fake_action_tests {
             .unwrap()
             .clone();
         let [x, y, z] = at;
-        game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+        game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
             id,
             kind,
             sunrise_core::geometry::Vec3::new(x, y, z),
@@ -116,7 +119,7 @@ pub mod fake_action_tests {
                 game.player_perform_action(player, on_top([1, 63, 0])),
                 Ok(ActionOutcome::Consumed)
             );
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let log = game.level_block_property(level, [1, 64, 0], "axis");
             assert_eq!(log, Some("y"), "placed on a top face, standing");
             assert_eq!(held(game, 2), None);
@@ -143,7 +146,7 @@ pub mod fake_action_tests {
                 game.player_perform_action(player, water),
                 Ok(ActionOutcome::Consumed)
             );
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert_eq!(
                 game.level_block(level, [0, 64, 0])
                     .and_then(mod_api::__private::block_key_id),
@@ -178,7 +181,7 @@ pub mod fake_action_tests {
             .unwrap()
             .clone();
         let [x, y, z] = at;
-        game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+        game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
             id,
             kind,
             sunrise_core::geometry::Vec3::new(x, y, z),
@@ -188,7 +191,8 @@ pub mod fake_action_tests {
     }
     #[cfg(test)]
     pub(in crate::game) fn health(game: &crate::game::ServerGame<'_>, id: u32) -> f32 {
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter()
             .find(|m| m.core.id == id)
@@ -264,7 +268,7 @@ pub mod fake_action_tests {
     fn a_fake_breaks_blocks_at_once_by_the_game_modes_rules() {
         use crate::game::native_entity_refs::tests::with_game;
         let level_block = |game: &mut crate::game::ServerGame<'_>, pos| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             game.level_block(level, pos)
         };
         // Survival, bare-handed: stone breaks at once, with no digging time.
@@ -388,7 +392,7 @@ pub mod fake_action_tests {
                 game.player_perform_action(player, on_top([1, 63, 0])),
                 Ok(ActionOutcome::EffectBlocked(FakeEffect::Menu))
             );
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert_eq!(
                 game.level_block(level, [1, 64, 0])
                     .and_then(mod_api::__private::block_key_id),

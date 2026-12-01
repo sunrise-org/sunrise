@@ -27,7 +27,7 @@ impl crate::game::ServerGame<'_> {
         index: usize,
         damage_type: &str,
     ) -> Vec<ItemStack> {
-        let Some(entry) = self.common.entities.dropped.get_mut(index) else {
+        let Some(entry) = self.common.lv.entities.dropped.get_mut(index) else {
             return Vec::new();
         };
         let items = self.common.res.clone();
@@ -40,6 +40,7 @@ impl crate::game::ServerGame<'_> {
         let Some(handle) = self.entity(id).and_then(|entity| self.item_entity(entity)) else {
             if let Some(entry) = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .get_mut(index)
@@ -76,6 +77,7 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(entry) = self
             .common
+            .lv
             .entities
             .dropped
             .iter_mut()

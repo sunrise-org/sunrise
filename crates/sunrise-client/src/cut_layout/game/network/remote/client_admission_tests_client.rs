@@ -37,6 +37,7 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
             deliver(game, C::SetCamera(play::SetCamera { camera_id: id }));
             assert_eq!(game.live_remote_camera_id(), Some(id as u32));
             let cart = game
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -64,7 +65,8 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
                 Some(("minecraft:minecart", cart_at))
             );
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .carts
                     .iter()
                     .find(|cart| cart.core.id == id as u32)
@@ -99,7 +101,8 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
             assert_eq!(game.live_remote_camera_id(), None);
             assert_eq!(game.remote_camera_id(), Some(id as u32));
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .carts
                     .iter()
                     .all(|cart| cart.core.id != id as u32)

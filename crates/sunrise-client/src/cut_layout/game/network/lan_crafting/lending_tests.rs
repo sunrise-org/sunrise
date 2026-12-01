@@ -56,10 +56,12 @@ fn lending(sources: Vec<[i32; 3]>, calls: Arc<AtomicUsize>, run: impl FnOnce()) 
 
 fn setup(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> &'static ModMenuType {
     game.build_registries();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((2, 0), Arc::new(sunrise_level::chunk::Chunk::empty(2, 0)));
     game.lan_host(
@@ -110,7 +112,7 @@ fn setup(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> &'static ModMenuT
         }),
     });
     let t = &*MENU_TYPE;
-    game.world.block_entities.insert(
+    game.lv.world.block_entities.insert(
         STATION,
         BlockEntity::Mod(Box::new(ModBlockEntity::new(
             "test:lending".into(),
@@ -120,7 +122,7 @@ fn setup(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> &'static ModMenuT
             },
         ))),
     );
-    game.world.block_entities.insert(
+    game.lv.world.block_entities.insert(
         CHEST,
         BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:oak_planks", 3))]),
     );
@@ -165,7 +167,7 @@ fn setup(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> &'static ModMenuT
         asks_still_valid: false,
         opening_item: None,
         block_openers: sunrise_sim::lan::menu::Slots::Block(STATION)
-            .block_openers(&game.world, Some(STATION)),
+            .block_openers(&game.lv.world, Some(STATION)),
         opener_block: None,
         removed: false,
         slot_changed_seen: None,
@@ -193,7 +195,7 @@ fn lent_chest_supplies_transfer_and_placement_and_is_written_back() {
                     .result
                     .is_ok()
             );
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
             assert_eq!(
                 game.lan_apply_recipe(0, WINDOW, |menu, env| menu.place_recipe(
                     env,
@@ -204,15 +206,17 @@ fn lent_chest_supplies_transfer_and_placement_and_is_written_back() {
                 )),
                 Some(PostPlace::Nothing)
             );
-            let BlockEntity::Chest(items) = game.world.block_entities.get(&CHEST).unwrap() else {
+            let BlockEntity::Chest(items) = game.lv.world.block_entities.get(&CHEST).unwrap()
+            else {
                 panic!("chest removed")
             };
             assert_eq!(items[0], Some(ItemStack::new("minecraft:oak_planks", 1)));
             assert!(
-                game.world.modified.contains(&(2, 0)),
+                game.lv.world.modified.contains(&(2, 0)),
                 "lent chest never received container_changed"
             );
-            let BlockEntity::Mod(station) = game.world.block_entities.get(&STATION).unwrap() else {
+            let BlockEntity::Mod(station) = game.lv.world.block_entities.get(&STATION).unwrap()
+            else {
                 panic!("station removed")
             };
             let grid: Vec<_> = station.items[1..10].iter().flatten().collect();
@@ -232,12 +236,13 @@ fn recipe_checks_and_placement_use_late_sources_and_skip_invalid_answers() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         let t = setup(game);
         // Keep self lendable so removing only the self-position exclusion fails.
-        let station = game.world.block_entities.get(&STATION).unwrap().clone();
-        game.world
+        let station = game.lv.world.block_entities.get(&STATION).unwrap().clone();
+        game.lv
+            .world
             .block_entities
             .insert(STATION, BlockEntity::Chest(vec![None; 27]));
         let invalid = (6, 200, 4);
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             invalid,
             BlockEntity::Mod(Box::new(ModBlockEntity::new(
                 String::new(),
@@ -247,7 +252,8 @@ fn recipe_checks_and_placement_use_late_sources_and_skip_invalid_answers() {
         let positions: Vec<_> = (0..70).map(|i| [100 + i, 200, 4]).collect();
         for &[x, y, z] in &positions {
             let stack = (x == 169).then(|| ItemStack::new("minecraft:oak_planks", 3));
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert((x, y, z), BlockEntity::Chest(vec![stack]));
         }
@@ -268,7 +274,7 @@ fn recipe_checks_and_placement_use_late_sources_and_skip_invalid_answers() {
                     .collect::<Vec<_>>(),
                 positions
             );
-            game.world.block_entities.insert(STATION, station);
+            game.lv.world.block_entities.insert(STATION, station);
             assert_eq!(
                 game.lan_check_recipe(0, WINDOW, "minecraft:stick")
                     .unwrap()
@@ -285,7 +291,7 @@ fn recipe_checks_and_placement_use_late_sources_and_skip_invalid_answers() {
                 )),
                 Some(PostPlace::Nothing)
             );
-            let container = game.world.block_entities.get(&(169, 200, 4)).unwrap();
+            let container = game.lv.world.block_entities.get(&(169, 200, 4)).unwrap();
             assert_eq!(
                 container.slots(),
                 &[Some(ItemStack::new("minecraft:oak_planks", 1))]
@@ -372,7 +378,7 @@ fn menu_links_skip_a_furnace_the_mod_names() {
         // `linkable_container` answers None for it, not only for a mod block
         // entity with an empty id.
         let furnace = (33, 200, 4);
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             furnace,
             BlockEntity::Furnace(Furnace {
                 kind: FurnaceKind::Furnace,
@@ -430,7 +436,7 @@ fn menu_links_keep_past_sixty_four_and_preserve_order_without_duplicates_or_self
                 }),
             });
         // Keep the opening container itself lendable so failing to skip `pos` shows up in `links`.
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             STATION,
             BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:bedrock", 1)); 80]),
         );
@@ -447,7 +453,7 @@ fn menu_links_keep_past_sixty_four_and_preserve_order_without_duplicates_or_self
                 menu.mod_type = Some(&*LONG_MENU_TYPE);
             });
         let furnace = (99, 200, 4);
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             furnace,
             BlockEntity::Furnace(Furnace {
                 kind: FurnaceKind::Furnace,
@@ -468,7 +474,7 @@ fn menu_links_keep_past_sixty_four_and_preserve_order_without_duplicates_or_self
                 65 => "minecraft:emerald",
                 _ => "minecraft:stone",
             };
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 (at[0], at[1], at[2]),
                 BlockEntity::Chest(vec![Some(ItemStack::new(item, 1))]),
             );

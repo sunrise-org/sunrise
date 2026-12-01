@@ -274,8 +274,8 @@ impl crate::game::ServerGame<'_> {
         };
         let g = &host.hub.guests[gi];
         g.tracks_chunk(&g.dimension, chunk)
-            && g.dimension == self.common.dim.id()
-            && self.common.world.chunks.contains_key(&chunk)
+            && g.dimension == self.common.lv.dim.id()
+            && self.common.lv.world.chunks.contains_key(&chunk)
     }
 }
 

@@ -14,7 +14,8 @@ fn effect_id(name: &str) -> Option<&'static str> {
 impl ServerGame<'_> {
     /// `BeaconBlockEntity.tick` of the beacon at `key`.
     pub(in crate::game) fn tick_beacon_at(&mut self, key: (i32, i32, i32)) {
-        let Some((lease, BlockEntity::Beacon(mut b))) = self.common.world.block_entities.take(&key)
+        let Some((lease, BlockEntity::Beacon(mut b))) =
+            self.common.lv.world.block_entities.take(&key)
         else {
             return;
         };
@@ -22,12 +23,13 @@ impl ServerGame<'_> {
         self.server_tick_beacon(key, &mut b);
         let current = b.levels;
         self.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::Beacon(b));
         if (previous == 0) != (current == 0) {
             self.native_beacon_state_change(
-                self.common.dim.id(),
+                self.common.lv.dim.id(),
                 [key.0, key.1, key.2],
                 current > 0,
             );
@@ -102,7 +104,7 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let height = f64::from(self.common.world.top_y() - self.common.world.bottom_y());
+        let height = f64::from(self.common.lv.world.top_y() - self.common.lv.world.bottom_y());
         let bounds = pl.bounds(pp);
         if !effect_box_hits(
             p,

@@ -15,10 +15,11 @@ use sunrise_sim::{
 impl LevelId {
     #[inline(always)]
     pub(super) fn loaded(game: &ServerGame<'_>, dim: Dim) -> Option<Self> {
-        game.server
-            .levels
-            .0
-            .locate_open(dim, game.common.native_lifecycle.epoch(), game.common.dim)
+        game.server.levels.0.locate_open(
+            dim,
+            game.common.native_lifecycle.epoch(),
+            game.common.lv.dim,
+        )
     }
 
     #[inline(always)]
@@ -26,7 +27,7 @@ impl LevelId {
         game.server.levels.0.locate_exact(
             self,
             game.common.native_lifecycle.epoch(),
-            game.common.dim,
+            game.common.lv.dim,
         )
     }
 
@@ -225,8 +226,8 @@ impl<'a> LevelView<'a> {
     #[inline(always)]
     pub(super) fn active(game: &'a ServerGame<'_>) -> Self {
         Self {
-            world: &game.common.world,
-            border: &game.common.border,
+            world: &game.common.lv.world,
+            border: &game.common.lv.border,
         }
     }
 
@@ -261,7 +262,7 @@ impl<'a> LevelWrite<'a> {
     #[inline(always)]
     pub(super) fn resolve(game: &'a mut ServerGame<'_>, level: LevelId) -> Option<Self> {
         let tickets = match level.residence(game)? {
-            LevelResidence::Installed => &mut game.server.chunk_ticking.tickets,
+            LevelResidence::Installed => &mut game.server.lv.chunk_ticking.tickets,
             LevelResidence::Parked(dim) => {
                 &mut game
                     .server
@@ -269,6 +270,7 @@ impl<'a> LevelWrite<'a> {
                     .0
                     .parked
                     .get_mut(&dim)?
+                    .server
                     .chunk_ticking
                     .tickets
             }
@@ -290,8 +292,10 @@ impl<'a> EntitiesWrite<'a> {
     #[inline(always)]
     pub(super) fn resolve(game: &'a mut ServerGame<'_>, level: LevelId) -> Option<Self> {
         let entities = match level.residence(game)? {
-            LevelResidence::Installed => &mut game.common.entities,
-            LevelResidence::Parked(dim) => &mut game.server.levels.0.parked.get_mut(&dim)?.entities,
+            LevelResidence::Installed => &mut game.common.lv.entities,
+            LevelResidence::Parked(dim) => {
+                &mut game.server.levels.0.parked.get_mut(&dim)?.lv.entities
+            }
         };
         Some(Self { entities })
     }

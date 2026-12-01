@@ -16,8 +16,8 @@ pub(crate) mod tests {
         use sunrise_sim::lan::entity::{EntityState, States};
         with_game(|game| {
             for elsewhere in [false, true] {
-                game.persist.force_meta(12, 8);
-                let mut parked = elsewhere.then(|| std::mem::take(&mut game.persist));
+                game.lv.persist.force_meta(12, 8);
+                let mut parked = elsewhere.then(|| std::mem::take(&mut game.lv.persist));
                 let mut placement = States::default();
                 placement.push(EntityState {
                     id: 12,
@@ -25,9 +25,12 @@ pub(crate) mod tests {
                 });
                 game.lan_entity_uuids(&mut placement);
                 if let Some(ref mut saved) = parked {
-                    std::mem::swap(&mut game.persist, saved);
+                    std::mem::swap(&mut game.lv.persist, saved);
                 }
-                assert_eq!(game.persist.forced_meta.get(&12), Some(&[1 << 8, 0, 0, 0]));
+                assert_eq!(
+                    game.lv.persist.forced_meta.get(&12),
+                    Some(&[1 << 8, 0, 0, 0])
+                );
                 let mut snapshot = States::default();
                 snapshot.push(EntityState {
                     id: 12,
@@ -36,7 +39,7 @@ pub(crate) mod tests {
                 game.lan_entity_uuids(&mut snapshot);
                 assert_eq!(snapshot.as_slice()[0].forced_meta, [1 << 8, 0, 0, 0]);
                 game.spend_forced_meta();
-                assert!(game.persist.forced_meta.is_empty());
+                assert!(game.lv.persist.forced_meta.is_empty());
             }
         });
     }
@@ -92,10 +95,10 @@ pub(crate) mod wolf_live_anger_tests {
         )
         .unwrap();
         game.build_registries();
-        game.world.game_time = 12_345;
+        game.lv.world.game_time = 12_345;
         // Bee's independently modeled end is the first control, before the Wolf regression.
         for (kind, health, number) in [("bee", 10.0_f32, 1), ("wolf", 8.0, 2)] {
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             let tag = Tag::Compound(
                 [
                     (
@@ -123,15 +126,16 @@ pub(crate) mod wolf_live_anger_tests {
             );
             let id = game.load_mob(tag, None).unwrap();
             let i = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == id)
                 .unwrap();
-            game.entities.mobs[i].invulnerable = 17;
-            game.entities.mobs[i].last_hurt = 2.0;
-            game.entities.mobs[i].age = 6;
-            game.entities.mobs[i].in_powder_snow = true;
+            game.lv.entities.mobs[i].invulnerable = 17;
+            game.lv.entities.mobs[i].last_hurt = 2.0;
+            game.lv.entities.mobs[i].age = 6;
+            game.lv.entities.mobs[i].in_powder_snow = true;
             for end in [12_395, 12_395, 12_420, -1] {
                 let mut tag = game.mob_tree_nbt(i);
                 let Tag::Compound(fields) = &mut tag else {
@@ -145,19 +149,19 @@ pub(crate) mod wolf_live_anger_tests {
                     Some(&Tag::Long(end)),
                     "{kind} end={end}"
                 );
-                assert_eq!(game.world.game_time, 12_345);
-                assert_eq!(game.persist.uuids.get(&id), Some(&[316, 1, 0, number]));
-                assert_eq!(game.entities.mobs[i].health, health);
-                assert!(game.entities.mobs[i].no_ai);
+                assert_eq!(game.lv.world.game_time, 12_345);
+                assert_eq!(game.lv.persist.uuids.get(&id), Some(&[316, 1, 0, number]));
+                assert_eq!(game.lv.entities.mobs[i].health, health);
+                assert!(game.lv.entities.mobs[i].no_ai);
                 assert_eq!(
                     (
-                        game.entities.mobs[i].invulnerable,
-                        game.entities.mobs[i].last_hurt,
-                        game.entities.mobs[i].age
+                        game.lv.entities.mobs[i].invulnerable,
+                        game.lv.entities.mobs[i].last_hurt,
+                        game.lv.entities.mobs[i].age
                     ),
                     (17, 2.0, 6)
                 );
-                assert!(game.entities.mobs[i].in_powder_snow, "{kind} end={end}");
+                assert!(game.lv.entities.mobs[i].in_powder_snow, "{kind} end={end}");
             }
         }
     }
@@ -174,21 +178,22 @@ pub(crate) mod boat_passenger_tree_tests {
             game.build_registries();
             game.set_allow_commands(true);
             // Supply the synthetic chunk before forceload's synchronous load barrier.
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             assert!(game.run_command("forceload add 0 0 15 15"));
-            assert!(game.world.loaded(8, 8));
+            assert!(game.lv.world.loaded(8, 8));
             assert!(game.run_command("setblock 8 199 8 stone"));
             assert!(game.run_command("summon oak_boat 8.5 200 8.5 {UUID:[I;7,151,1,1],NoGravity:1b,Silent:1b,CustomName:\"Hull\"}"));
             let bi = game
+                .lv
                 .entities
                 .boats
                 .iter()
                 .position(|b| b.core.position.x == 8.5)
                 .unwrap();
-            let bid = game.entities.boats[bi].core.id;
+            let bid = game.lv.entities.boats[bi].core.id;
             let child = game
                 .spawn_mob(
                     "minecraft:cow",
@@ -198,40 +203,41 @@ pub(crate) mod boat_passenger_tree_tests {
                 )
                 .unwrap();
             let ci = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == child)
                 .unwrap();
-            game.entities.mobs[ci].no_ai = true;
-            game.entities.mobs[ci].no_gravity = true;
+            game.lv.entities.mobs[ci].no_ai = true;
+            game.lv.entities.mobs[ci].no_gravity = true;
             assert!(
-                !game.persist.raw.contains_key(&child),
+                !game.lv.persist.raw.contains_key(&child),
                 "fresh actual runtime child has no raw NBT"
             );
             assert_eq!(
-                game.entities.mobs[ci].extra.anger_end, 0,
+                game.lv.entities.mobs[ci].extra.anger_end, 0,
                 "unprimed constructor state"
             );
             game.ride_mount(Target::Mob(child), Target::Boat(bid))
                 .unwrap();
-            assert_eq!(game.entities.mobs[ci].extra.mount, Some(bid));
-            let clock = game.world.game_time;
-            let chunks = game.world.chunks.len();
-            let raw = game.persist.raw.get(&bid).cloned();
+            assert_eq!(game.lv.entities.mobs[ci].extra.mount, Some(bid));
+            let clock = game.lv.world.game_time;
+            let chunks = game.lv.world.chunks.len();
+            let raw = game.lv.persist.raw.get(&bid).cloned();
             assert!(raw.as_ref().unwrap().get("Passengers").is_none());
             let before = (
-                game.persist.uuids.len(),
-                game.persist.uuid_of(child),
-                game.entities.mobs[ci].extra.anger_end,
-                game.entities.mobs[ci].extra.angry_at,
+                game.lv.persist.uuids.len(),
+                game.lv.persist.uuid_of(child),
+                game.lv.entities.mobs[ci].extra.anger_end,
+                game.lv.entities.mobs[ci].extra.angry_at,
             );
             let first = game.command_target_nbt(Target::Boat(bid)).unwrap();
             let after = (
-                game.persist.uuids.len(),
-                game.persist.uuid_of(child),
-                game.entities.mobs[ci].extra.anger_end,
-                game.entities.mobs[ci].extra.angry_at,
+                game.lv.persist.uuids.len(),
+                game.lv.persist.uuid_of(child),
+                game.lv.entities.mobs[ci].extra.anger_end,
+                game.lv.entities.mobs[ci].extra.angry_at,
             );
             println!("parent-first bookkeeping before={before:?} after={after:?}");
             let mut failures = Vec::new();
@@ -250,25 +256,26 @@ pub(crate) mod boat_passenger_tree_tests {
                 )
                 .unwrap();
             let di = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == control)
                 .unwrap();
-            game.entities.mobs[di].no_ai = true;
-            game.entities.mobs[di].no_gravity = true;
-            assert!(!game.persist.raw.contains_key(&control));
-            assert_eq!(game.entities.mobs[di].extra.anger_end, 0);
+            game.lv.entities.mobs[di].no_ai = true;
+            game.lv.entities.mobs[di].no_gravity = true;
+            assert!(!game.lv.persist.raw.contains_key(&control));
+            assert_eq!(game.lv.entities.mobs[di].extra.anger_end, 0);
             let direct_before = (
-                game.persist.uuids.len(),
-                game.persist.uuid_of(control),
-                game.entities.mobs[di].extra.anger_end,
+                game.lv.persist.uuids.len(),
+                game.lv.persist.uuid_of(control),
+                game.lv.entities.mobs[di].extra.anger_end,
             );
             let direct_control = game.command_target_nbt(Target::Mob(control)).unwrap();
             let direct_after = (
-                game.persist.uuids.len(),
-                game.persist.uuid_of(control),
-                game.entities.mobs[di].extra.anger_end,
+                game.lv.persist.uuids.len(),
+                game.lv.persist.uuid_of(control),
+                game.lv.entities.mobs[di].extra.anger_end,
             );
             println!(
                 "existing child-getter bookkeeping before={direct_before:?} after={direct_after:?}"
@@ -291,15 +298,15 @@ pub(crate) mod boat_passenger_tree_tests {
             if saved_child(&first).as_ref() != Some(&direct_child) {
                 failures.push("first parent typed child must equal actual child getter".into());
             }
-            let stable = game.persist.uuids.len();
+            let stable = game.lv.persist.uuids.len();
             for _ in 0..2 {
                 let again = game.command_target_nbt(Target::Boat(bid)).unwrap();
                 if saved_child(&again).as_ref() != Some(&direct_child) {
                     failures.push("repeated parent must keep exactly one actual child".into());
                 }
-                assert_eq!(game.persist.uuids.len(), stable);
-                assert_eq!(game.entities.mobs[ci].extra.anger_end, -1);
-                assert_eq!(game.entities.mobs[ci].extra.mount, Some(bid));
+                assert_eq!(game.lv.persist.uuids.len(), stable);
+                assert_eq!(game.lv.entities.mobs[ci].extra.anger_end, -1);
+                assert_eq!(game.lv.entities.mobs[ci].extra.mount, Some(bid));
             }
             assert!(game.run_command("scoreboard objectives add h151 dummy"));
             assert!(game.run_command("scoreboard players set #r h151 91"));
@@ -309,7 +316,7 @@ pub(crate) mod boat_passenger_tree_tests {
             if (accepted, score("#r"), score("#s")) != (true, 4, 1) {
                 failures.push("registered data command must reach live tree".into());
             }
-            game.entities.boats.update(bi, |boat| {
+            game.lv.entities.boats.update(bi, |boat| {
                 boat.leash = Some(sunrise_sim::mobs::leash::Holder::Mob(control))
             });
             let leashed = game.command_target_nbt(Target::Boat(bid)).unwrap();
@@ -335,12 +342,12 @@ pub(crate) mod boat_passenger_tree_tests {
                 failures.push("actual remount tree".into());
             }
             assert_eq!(
-                game.persist.raw.get(&bid),
+                game.lv.persist.raw.get(&bid),
                 raw.as_ref(),
                 "getter must not replay/mutate raw passenger input"
             );
-            assert_eq!(game.world.chunks.len(), chunks, "no chunk loading");
-            assert_eq!(game.world.game_time, clock, "no scene ticks");
+            assert_eq!(game.lv.world.chunks.len(), chunks, "no chunk loading");
+            assert_eq!(game.lv.world.game_time, clock, "no scene ticks");
             assert!(
                 failures.is_empty(),
                 "actual boat passenger getter mismatches: {failures:?}"
@@ -369,7 +376,7 @@ pub(crate) mod loot_table_tests {
         game: &sunrise_gameplay::game::ServerGame<'_>,
         pos: (i32, i32, i32),
     ) -> (Tag, Vec<Option<ItemStack>>) {
-        let live = game.world.chunks.get(&(0, 0)).unwrap().clone();
+        let live = game.lv.world.chunks.get(&(0, 0)).unwrap().clone();
         let chunk = game.with_entities([&live]).remove(0);
         let registry = game.pack.assets.registry;
         let encoded = save::encode(&chunk, registry, game.res.biomes(), &Default::default());
@@ -451,12 +458,13 @@ pub(crate) mod loot_table_tests {
                     seed: Some(Tag::Long(42)),
                 },
             );
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(pos, BlockEntity::Chest(slots));
         }
         chunk.saved = Some(Arc::new(extras));
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
 
         for field in ["LootTable", "LootTableSeed"] {
             assert!(game.run_command(&format!("data get block 2 64 2 {field}")));
@@ -465,7 +473,8 @@ pub(crate) mod loot_table_tests {
         assert_eq!(raw.get("LootTable"), Some(&Tag::String(TABLE.into())));
         assert_eq!(raw.get("LootTableSeed"), Some(&Tag::Long(42)));
         assert!(
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .get(&merged)
                 .unwrap()
@@ -584,7 +593,7 @@ pub(crate) mod arrow_owner_tests {
         ]);
         game.load_mob(mob, None).unwrap();
         assert!(game.mob_by_uuid(mob_uuid).is_some());
-        let time = game.world.game_time;
+        let time = game.lv.world.game_time;
         for (index, owner) in [Some(mob_uuid), Some([213, 91, 92, 93]), None]
             .into_iter()
             .enumerate()
@@ -602,13 +611,13 @@ pub(crate) mod arrow_owner_tests {
                 fields.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
             }
             game.load_arrow(tag, Some(uuid), None);
-            let p = game.entities.projectiles.last().unwrap();
+            let p = game.lv.entities.projectiles.last().unwrap();
             // Prove actual loader adoption before reading any saved NBT.
             assert_eq!(p.owner_uuid, owner);
             let id = p.core.id;
-            assert_eq!(game.persist.uuids.get(&id), Some(&uuid));
+            assert_eq!(game.lv.persist.uuids.get(&id), Some(&uuid));
             let expected = owner.map(|u| Tag::IntArray(u.to_vec()));
-            let loaded_raw = game.persist.raw.get(&id).cloned();
+            let loaded_raw = game.lv.persist.raw.get(&id).cloned();
             let mut stale = loaded_raw.clone().unwrap();
             if let Tag::Compound(fields) = &mut stale {
                 fields.insert("Owner".into(), Tag::IntArray(vec![99; 4]));
@@ -621,9 +630,9 @@ pub(crate) mod arrow_owner_tests {
             }
             for raw in raw_cases {
                 if let Some(raw) = &raw {
-                    game.persist.raw.insert(id, raw.clone());
+                    game.lv.persist.raw.insert(id, raw.clone());
                 } else {
-                    game.persist.raw.remove(&id);
+                    game.lv.persist.raw.remove(&id);
                 }
                 let saved = game.command_target_nbt(Target::Projectile(id)).unwrap();
                 assert_eq!(saved.get("Owner"), expected.as_ref());
@@ -632,9 +641,12 @@ pub(crate) mod arrow_owner_tests {
                     assert_eq!(saved.get("CustomName"), raw.get("CustomName"));
                     assert_eq!(saved.get("Tags"), raw.get("Tags"));
                 }
-                assert_eq!(game.entities.projectiles.last().unwrap().owner_uuid, owner);
-                assert_eq!(game.persist.raw.get(&id), raw.as_ref());
-                assert_eq!(game.world.game_time, time);
+                assert_eq!(
+                    game.lv.entities.projectiles.last().unwrap().owner_uuid,
+                    owner
+                );
+                assert_eq!(game.lv.persist.raw.get(&id), raw.as_ref());
+                assert_eq!(game.lv.world.game_time, time);
             }
         }
     }
@@ -705,13 +717,13 @@ pub(crate) mod arrow_owner_tests {
             ("ExplosionPower", Tag::Byte(3)),
         ]);
         game.load_fireball(tag, Some(uuid), None);
-        let p = game.entities.projectiles.last().unwrap();
+        let p = game.lv.entities.projectiles.last().unwrap();
         // Prove the loader retained the non-player reference.
         assert_eq!(p.owner_uuid, Some(owner));
         let id = p.core.id;
-        assert_eq!(game.persist.uuids.get(&id), Some(&uuid));
+        assert_eq!(game.lv.persist.uuids.get(&id), Some(&uuid));
         // Without the raw compound, only the retained reference can supply Owner.
-        game.persist.raw.remove(&id);
+        game.lv.persist.raw.remove(&id);
 
         // Vanilla 26.3 prints a `data get` field with `NbtUtils.toPrettyComponent`:
         // `<name> has the following entity data: [I; 213, 91, 92, 93]`. Before the
@@ -753,10 +765,12 @@ pub(crate) mod bell_command_identity_tests {
             game.build_registries();
             game.set_allow_commands(true);
 
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
@@ -772,9 +786,9 @@ pub(crate) mod bell_command_identity_tests {
     #[ignore = "daily"]
     fn placed_bell_is_a_real_stored_entity_with_command_metadata() {
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             assert!(game.run_command("setblock 8 200 4 chest[facing=north] strict"));
-            assert!(game.world.block_entities.contains_key(&(8, 200, 4)));
+            assert!(game.lv.world.block_entities.contains_key(&(8, 200, 4)));
             assert!(game.run_command("setblock 10 200 4 stone strict"));
             assert!(game.block_entity_nbt([10, 200, 4]).is_none());
             assert!(game.run_command(
@@ -783,8 +797,9 @@ pub(crate) mod bell_command_identity_tests {
             assert!(game.run_command(
                 "execute if block 4 200 4 bell[facing=north,attachment=floor,powered=false]"
             ));
-            assert!(game.world.chunks.contains_key(&(0, 0)));
+            assert!(game.lv.world.chunks.contains_key(&(0, 0)));
             let entity = game
+                .lv
                 .world
                 .block_entities
                 .get(&(4, 200, 4))
@@ -825,20 +840,20 @@ pub(crate) mod bell_command_identity_tests {
                 "setblock 4 200 4 bell[facing=east,attachment=floor,powered=false] strict"
             ));
             assert_eq!(
-                game.world.block_entities.get(&(4, 200, 4)).unwrap().id(),
+                game.lv.world.block_entities.get(&(4, 200, 4)).unwrap().id(),
                 "minecraft:bell"
             );
             assert!(game.run_command("setblock 4 200 4 air strict"));
-            assert!(!game.world.block_entities.contains_key(&(4, 200, 4)));
-            assert!(game.world.block_entities.contains_key(&(8, 200, 4)));
+            assert!(!game.lv.world.block_entities.contains_key(&(4, 200, 4)));
+            assert!(game.lv.world.block_entities.contains_key(&(8, 200, 4)));
             assert!(game.run_command(
                 "setblock 4 200 4 bell[facing=south,attachment=floor,powered=false] strict"
             ));
             assert_eq!(
-                game.world.block_entities.get(&(4, 200, 4)).unwrap().id(),
+                game.lv.world.block_entities.get(&(4, 200, 4)).unwrap().id(),
                 "minecraft:bell"
             );
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
 }
@@ -889,14 +904,16 @@ pub(crate) mod falling_live_adoption_tests {
         game.build_registries();
         game.set_allow_commands(true);
 
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("difficulty normal"));
-        if !game.server.streaming.forced.contains(&(0, 0)) {
+        if !game.server.lv.streaming.forced.contains(&(0, 0)) {
             assert!(game.run_command("forceload add 0 0"));
         }
         test(&mut game);
@@ -1004,7 +1021,7 @@ pub(crate) mod vehicle_container_tests {
                     "",
                 ),
             ];
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let mut differences = Vec::new();
             for (i, (name, kind, fields, expected_items, pending, table_text)) in
                 cases.iter().enumerate()
@@ -1020,7 +1037,7 @@ pub(crate) mod vehicle_container_tests {
                 let (tag, _) = parse_snbt(&source).unwrap();
                 let target = if kind.contains("boat") {
                     game.load_boat(tag, Some(uuid), kind);
-                    let b = game.entities.boats.last().unwrap();
+                    let b = game.lv.entities.boats.last().unwrap();
                     assert_eq!(
                         b.items
                             .first()
@@ -1032,7 +1049,7 @@ pub(crate) mod vehicle_container_tests {
                     Target::Boat(b.core.id)
                 } else {
                     game.load_cart(tag, Some(uuid), kind);
-                    let c = game.entities.carts.last().unwrap();
+                    let c = game.lv.entities.carts.last().unwrap();
                     assert_eq!(
                         c.items
                             .first()
@@ -1081,17 +1098,19 @@ pub(crate) mod vehicle_container_tests {
                     match target {
                         Target::Boat(_) => {
                             game.common
+                                .lv
                                 .entities
                                 .boats
-                                .update(game.common.entities.boats.len() - 1, |boat| {
+                                .update(game.common.lv.entities.boats.len() - 1, |boat| {
                                     boat.items[0].as_mut().unwrap().count = 4
                                 });
                         }
                         Target::Cart(_) => {
                             game.common
+                                .lv
                                 .entities
                                 .carts
-                                .update(game.common.entities.carts.len() - 1, |cart| {
+                                .update(game.common.lv.entities.carts.len() - 1, |cart| {
                                     cart.items[0].as_mut().unwrap().count = 4
                                 });
                         }
@@ -1101,7 +1120,7 @@ pub(crate) mod vehicle_container_tests {
                 // A normal model can save without any raw input. Boat pending tables
                 // already live in the retained source; no replacement pending state is invented.
                 if !pending {
-                    game.persist.raw.remove(&id);
+                    game.lv.persist.raw.remove(&id);
                     let saved = game.command_target_nbt(target).unwrap();
                     let expected = if *expected_items == Some(1) { 4 } else { 0 };
                     let count = match saved.get("Items") {
@@ -1128,12 +1147,12 @@ pub(crate) mod vehicle_container_tests {
                 let (tag, _) = parse_snbt(source).unwrap();
                 let count = if kind.contains("boat") {
                     game.load_boat(tag, Some([52, 1, 0, 1]), kind);
-                    game.entities.boats.last().unwrap().items[0]
+                    game.lv.entities.boats.last().unwrap().items[0]
                         .as_ref()
                         .map_or(0, |s| s.count)
                 } else {
                     game.load_cart(tag, Some([52, 1, 0, 2]), kind);
-                    game.entities.carts.last().unwrap().items[0]
+                    game.lv.entities.carts.last().unwrap().items[0]
                         .as_ref()
                         .map_or(0, |s| s.count)
                 };
@@ -1141,7 +1160,7 @@ pub(crate) mod vehicle_container_tests {
                     "separate loader diagnostic {kind}: supplied table+Items retains modeled count {count}"
                 );
             }
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
             assert!(
                 differences.is_empty(),
                 "class-owned save differences:\n{}",

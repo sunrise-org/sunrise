@@ -134,7 +134,7 @@ fn two_guests(
         hardcore: false,
         view_distance: 2,
         simulation_distance: 2,
-        dimension: game.dim.id().to_owned(),
+        dimension: game.lv.dim.id().to_owned(),
         allow_flight: true,
         seed: 0,
         max_players: 3,
@@ -283,10 +283,12 @@ fn say_and_me_are_asked_per_receiver_and_a_whisper_is_not() {
 
 fn place_say_block(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> BlockPos {
     game.build_registries();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.as_console(|game| game.run_command(
@@ -308,7 +310,7 @@ fn console_and_command_block_say_can_be_hidden_per_receiver() {
         with_game(|game| {
             let (first, second) = two_guests(game);
             let block = place_say_block(game);
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             game.fake_player(level, 14, "robot").unwrap();
             lines(&first);
             lines(&second);
@@ -451,7 +453,7 @@ fn listener_commands_do_not_count_as_command_block_successes() {
                     "both listener queries ran"
                 );
                 let sunrise_level::containers::BlockEntity::CommandBlock(block) =
-                    &game.world.block_entities[&(pos.x, pos.y, pos.z)]
+                    &game.lv.world.block_entities[&(pos.x, pos.y, pos.z)]
                 else {
                     panic!("expected the command block");
                 };

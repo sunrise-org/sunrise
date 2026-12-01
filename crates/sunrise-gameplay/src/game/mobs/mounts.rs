@@ -84,8 +84,8 @@ impl ServerGame<'_> {
         let Some(i) = self.common.mount_index() else {
             return false;
         };
-        if self.common.entities.mobs[i].species() != species
-            || !equine::boost(&mut self.common.entities.mobs[i])
+        if self.common.lv.entities.mobs[i].species() != species
+            || !equine::boost(&mut self.common.lv.entities.mobs[i])
         {
             return false;
         }
@@ -119,7 +119,7 @@ impl ServerGame<'_> {
     /// `AbstractHorse.mobInteract`. Returns whether the click was used.
     pub fn interact_mount(&mut self, index: usize, item: &str) -> bool {
         let held = self.common.held().cloned();
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         let species = m.species();
         // Pigs and striders check occupancy only for boarding, not for saddling.
         if matches!(species, Species::Pig | Species::Strider) {
@@ -148,6 +148,7 @@ impl ServerGame<'_> {
         if !matches!(species, Species::Camel | Species::CamelHusk)
             && self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -168,7 +169,7 @@ impl ServerGame<'_> {
             .any(|s| &*s.item == "minecraft:golden_dandelion");
         let mut events = Vec::new();
         match equine::held_item(
-            &mut self.common.entities.mobs[index],
+            &mut self.common.lv.entities.mobs[index],
             item,
             sneaking,
             dandelion,
@@ -181,7 +182,7 @@ impl ServerGame<'_> {
             }
             None => {}
         }
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         // AbstractHorse.mobInteract: shift + use opens a tamed adult's inventory.
         if !m.is_baby() && m.extra.tame && sneaking {
             self.server_request_mount_menu(index);
@@ -198,7 +199,7 @@ impl ServerGame<'_> {
                 sunrise_sim::mobs::species::vanilla_id(species),
             )
         });
-        let m = &mut self.common.entities.mobs[index];
+        let m = &mut self.common.lv.entities.mobs[index];
         if m.is_baby() {
             return false;
         }
@@ -233,7 +234,7 @@ impl ServerGame<'_> {
         };
         if let Some(sound) = sound {
             let chest = item == "minecraft:chest";
-            let m = &mut self.common.entities.mobs[index];
+            let m = &mut self.common.lv.entities.mobs[index];
             let silent = m.silent;
             // `LivingEntity.onEquipItem`: a saddle's or armour's equip sound plays
             // at the mount's feet at pitch `1.0F`, seeded with the mount's own
@@ -259,11 +260,12 @@ impl ServerGame<'_> {
             }
             self.consume_held();
             if !chest {
-                let id = self.common.entities.mobs[index].core.id;
-                let pos = self.common.entities.mobs[index].core.position;
+                let id = self.common.lv.entities.mobs[index].core.id;
+                let pos = self.common.lv.entities.mobs[index].core.position;
                 self.mob_equip_event(id, [pos.x, pos.y, pos.z], true);
             }
             self.common
+                .lv
                 .world
                 .modified
                 .insert((at[0].floor() as i32 >> 4, at[2].floor() as i32 >> 4));
@@ -271,11 +273,11 @@ impl ServerGame<'_> {
         }
         // doPlayerRide: `AbstractHorse.doPlayerRide` turns the rider to the
         // horse's yaw before it seats them.
-        let id = self.common.entities.mobs[index].core.id;
+        let id = self.common.lv.entities.mobs[index].core.id;
         if !self.native_may_board(id) {
             return true;
         }
-        let m = &mut self.common.entities.mobs[index];
+        let m = &mut self.common.lv.entities.mobs[index];
         m.extra.flag = false;
         m.extra.counter = 0;
         self.common.yaw = m.yaw;
@@ -292,7 +294,7 @@ impl ServerGame<'_> {
     ) -> bool {
         let held = self.common.inventory[self.common.selected].clone();
         let sneaking = self.server_acting_sneak();
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         if m.is_baby() || !m.alive() || Some(m.core.id) == self.common.riding {
             return false;
         }
@@ -303,13 +305,15 @@ impl ServerGame<'_> {
             } else {
                 "minecraft:entity.pig.saddle"
             };
-            self.common.entities.mobs[index].set_saddle(held.map(|s| ItemStack { count: 1, ..s }));
+            self.common.lv.entities.mobs[index]
+                .set_saddle(held.map(|s| ItemStack { count: 1, ..s }));
             self.server_play_sound(sound, at, 1.0, 1.0);
             self.consume_held();
-            let id = self.common.entities.mobs[index].core.id;
-            let pos = self.common.entities.mobs[index].core.position;
+            let id = self.common.lv.entities.mobs[index].core.id;
+            let pos = self.common.lv.entities.mobs[index].core.position;
             self.mob_equip_event(id, [pos.x, pos.y, pos.z], true);
             self.common
+                .lv
                 .world
                 .modified
                 .insert((at[0].floor() as i32 >> 4, at[2].floor() as i32 >> 4));
@@ -337,7 +341,7 @@ impl ServerGame<'_> {
     /// before its mobInteract can ride it, with the saddle's shearing sound.
     /// An occupied mount is not sheared: its mobInteract runs instead.
     pub(in crate::game) fn shear_saddle(&mut self, index: usize) -> Option<bool> {
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         // EntityTypeTags.CAN_EQUIP_SADDLE.
         let saddleable = matches!(
             m.species(),
@@ -366,6 +370,7 @@ impl ServerGame<'_> {
             || equine::is_vehicle(m)
             || self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -399,12 +404,12 @@ impl ServerGame<'_> {
         let at = m.core.position;
         let offset = sunrise_sim::mobs::riders::passenger_attachment(m)[1];
         self.damage_held_tool();
-        self.common.entities.mobs[index].set_saddle(None);
+        self.common.lv.entities.mobs[index].set_saddle(None);
         let context = self.who_context(Some(Who::Player), None);
         self.post_game_event("minecraft:shear", [at.x, at.y, at.z], context);
         self.mob_equip_event(id, [at.x, at.y, at.z], false);
         self.spawn_at_location(at, offset, saddle.clone());
-        let target = self.mob_entity(&self.common.entities.mobs[index]);
+        let target = self.mob_entity(&self.common.lv.entities.mobs[index]);
         self.trigger_item_entity("minecraft:player_sheared_equipment", &saddle, &target);
         // attemptToShearEquipment: playSound(equippable.shearingSound()).
         if !silent {
@@ -420,11 +425,11 @@ impl ServerGame<'_> {
     /// `AbstractHorse.handleEating`.
     pub(in crate::game::server_side) fn feed_mount(&mut self, index: usize, item: &str) -> bool {
         let Some((heal, age_up, temper, love)) =
-            eating(self.common.entities.mobs[index].species(), item)
+            eating(self.common.lv.entities.mobs[index].species(), item)
         else {
             return false;
         };
-        let m = &mut self.common.entities.mobs[index];
+        let m = &mut self.common.lv.entities.mobs[index];
         let mut used = false;
         let mut loved = false;
         if love && m.extra.tame && m.extra.age == 0 && m.extra.in_love <= 0 {
@@ -496,7 +501,7 @@ impl ServerGame<'_> {
         // Animal.setInLove: entity event 18.
         if loved {
             self.server.love_cause.insert(id, self.server.lan_acting);
-            let kind = self.common.entities.mobs[index].kind.id.clone();
+            let kind = self.common.lv.entities.mobs[index].kind.id.clone();
             self.native_entity_enter_love_mode(id, &kind, self.server.lan_acting_uuid);
             self.mob_event_particles(id, 18);
         }
@@ -514,7 +519,7 @@ impl ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(bx, by, bz))
+            .get(self.common.lv.world.block(bx, by, bz))
             .name
             == "minecraft:bubble_column"
         {
@@ -534,17 +539,17 @@ impl ServerGame<'_> {
         // of the `dismounts_underwater` tag (a server's player too: the put-back at the end of `guest_turn` tells their
         // client). When `entity_mount` keeps it on, the mount still reads this tick's input.
         let i = if keys.shift
-            || !self.common.entities.mobs[i].alive()
+            || !self.common.lv.entities.mobs[i].alive()
             || (dismounts_underwater(
                 &self.items().entity_type_tags,
-                &self.common.entities.mobs[i],
+                &self.common.lv.entities.mobs[i],
             ) && self.rider_eyes_in_water())
         {
             self.dismount_mount();
             let Some(i) = self
                 .common
                 .mount_index()
-                .filter(|&i| self.common.entities.mobs[i].alive())
+                .filter(|&i| self.common.lv.entities.mobs[i].alive())
             else {
                 return true;
             };
@@ -556,12 +561,12 @@ impl ServerGame<'_> {
         let forward = f32::from(u8::from(keys.forward)) - f32::from(u8::from(keys.backward));
         // LocalPlayer.aiStep: the riding jump charges while space is held.
         let steer = steering_item(
-            self.common.entities.mobs[i].species(),
+            self.common.lv.entities.mobs[i].species(),
             self.common.held().map(|s| s.item.as_ref()),
             self.common.offhand.as_ref().map(|s| s.item.as_ref()),
         );
         let jump = self.common.charge_mount_jump(i, keys);
-        let m = &mut self.common.entities.mobs[i];
+        let m = &mut self.common.lv.entities.mobs[i];
         if jump > 0.0 {
             // AbstractHorse.onPlayerJump: slide on the keys and rear (horses,
             // donkeys and mules).
@@ -577,7 +582,7 @@ impl ServerGame<'_> {
             }
         }
         let sprint = keys.sprint || self.server_acting_sprint();
-        let m = &mut self.common.entities.mobs[i];
+        let m = &mut self.common.lv.entities.mobs[i];
         let pending = m.rider.map_or(0.0, |r| r.jump);
         m.rider = Some(equine::Rider {
             strafe,
@@ -602,6 +607,7 @@ impl ServerGame<'_> {
         let tags = &self.items().entity_type_tags;
         let swimmers: Vec<u32> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -610,6 +616,7 @@ impl ServerGame<'_> {
                 let mount = m.extra.mount?;
                 let under = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -644,6 +651,7 @@ impl ServerGame<'_> {
         self.common.riding = None;
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -715,6 +723,7 @@ impl ServerGame<'_> {
     ) -> Option<Vec3> {
         if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -724,6 +733,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -733,6 +743,7 @@ impl ServerGame<'_> {
         }
         let mount = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -750,6 +761,7 @@ impl ServerGame<'_> {
         // instead. Inside a guest's turn the acting ids are the guest's.
         let index = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -757,7 +769,7 @@ impl ServerGame<'_> {
         if let Some(index) = index {
             let (tamer, tamer_entity_id) = (self.native_acting_id(), self.own_entity_id());
             if self.animal_tame_cancelled(index, tamer, tamer_entity_id) {
-                let m = &mut self.common.entities.mobs[index];
+                let m = &mut self.common.lv.entities.mobs[index];
                 let mut events = Vec::new();
                 sunrise_sim::mobs::equine::refuse_rider(m, &mut events);
                 if let Err(e) = self.handle_mob_events(events) {
@@ -769,6 +781,7 @@ impl ServerGame<'_> {
         let owner = self.acting_player_uuid();
         if let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -783,6 +796,7 @@ impl ServerGame<'_> {
         }
         if let Some(view) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -793,6 +807,7 @@ impl ServerGame<'_> {
         }
         if let Some(kind) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -845,6 +860,7 @@ impl ServerGame<'_> {
             MobEvent::EjectPassengers { mob, from } => {
                 let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -853,11 +869,11 @@ impl ServerGame<'_> {
                     return;
                 };
                 let moved = (
-                    self.common.entities.mobs[i].core.position,
-                    self.common.entities.mobs[i].previous,
+                    self.common.lv.entities.mobs[i].core.position,
+                    self.common.lv.entities.mobs[i].previous,
                 );
-                self.common.entities.mobs[i].core.position = from;
-                self.common.entities.mobs[i].previous = from;
+                self.common.lv.entities.mobs[i].core.position = from;
+                self.common.lv.entities.mobs[i].previous = from;
                 if self.common.riding == Some(mob) {
                     self.stop_riding();
                 }
@@ -874,6 +890,7 @@ impl ServerGame<'_> {
                 }
                 let riders: Vec<u32> = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -885,6 +902,7 @@ impl ServerGame<'_> {
                 }
                 if let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -934,15 +952,23 @@ impl ServerGame<'_> {
                 }
                 continue;
             }
-            let Some(i) = self.common.mob_index.find(&self.common.entities.mobs, id) else {
+            let Some(i) = self
+                .common
+                .mob_index
+                .find(&self.common.lv.entities.mobs, id)
+            else {
                 continue;
             };
-            let join = self.common.entities.mobs[i].core.join;
+            let join = self.common.lv.entities.mobs[i].core.join;
             let fall = sunrise_sim::mobs::living::PassengerFall { distance, modifier };
             let mut resume = None;
             let mut events = Vec::new();
-            while let Some(i) = self.common.mob_index.find(&self.common.entities.mobs, id) {
-                let rider = &mut self.common.entities.mobs[i];
+            while let Some(i) = self
+                .common
+                .mob_index
+                .find(&self.common.lv.entities.mobs, id)
+            {
+                let rider = &mut self.common.lv.entities.mobs[i];
                 if rider.core.join != join
                     || rider.removed
                     || (resume.is_none() && rider.extra.mount != Some(mob))
@@ -991,7 +1017,7 @@ impl ServerGame<'_> {
             side: &side,
             entities: &[],
             player,
-            scene: &mut self.common.world,
+            scene: &mut self.common.lv.world,
             assets: &self.common.pack.assets,
             collision_binding: self.common.collision,
             resources: self.common.motion,
@@ -1071,7 +1097,7 @@ pub(in crate::game) struct GameDismountWorld<'a, 'g>(
 impl DismountWorld for GameDismountWorld<'_, '_> {
     fn lava(&self, p: [i32; 3]) -> bool {
         let g = self.0;
-        g.res.facts().get(g.world.block(p[0], p[1], p[2])).fluid == Fluid::Lava
+        g.res.facts().get(g.lv.world.block(p[0], p[1], p[2])).fluid == Fluid::Lava
     }
     fn floor_height(&self, p: [i32; 3]) -> f64 {
         let shape = self.0.block_collision_shape(p);
@@ -1679,8 +1705,8 @@ pub mod tests {
         m.extra.tame = true;
         m.health = m.attrs.max_health;
         m.random = sunrise_core::random::LegacyRandom::new(seed);
-        game.entities.mobs.clear();
-        game.entities.mobs.push(m);
+        game.lv.entities.mobs.clear();
+        game.lv.entities.mobs.push(m);
     }
 
     /// Equips `item` on mob 0 and collects the sounds and the `minecraft:equip`

@@ -96,7 +96,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game) fn invalidate_active_player_breaks(&mut self, pos: [i32; 3]) {
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         for active in &mut self.server.active_player_breaks {
             if active.dim == dim && active.pos == pos {
                 active.removed_by_nested = true;
@@ -121,7 +121,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
     ) -> Result<Option<(BlockStateId, Option<u32>)>> {
         self.with_hand(Hand::Main, |game| {
-            let state = game.common.world.block(pos[0], pos[1], pos[2]);
+            let state = game.common.lv.world.block(pos[0], pos[1], pos[2]);
             let mut canceled = game.break_block_precanceled(pos, state)?;
             let mut exp_to_drop = None;
             if game.native_authoritative()
@@ -146,16 +146,16 @@ impl crate::game::ServerGame<'_> {
         collect: Option<&mut Vec<ItemStack>>,
     ) -> Result<bool> {
         let [x, y, z] = pos;
-        if !self.common.world.is_loaded_at(x, y, z)
+        if !self.common.lv.world.is_loaded_at(x, y, z)
             && !(self.native_authoritative()
                 && self.load_full_chunk(None, (x >> 4, z >> 4)).is_ok())
         {
             return Ok(false);
         }
-        let state = self.common.world.block(x, y, z);
+        let state = self.common.lv.world.block(x, y, z);
         let mut canceled = self.break_block_precanceled(pos, state)?;
         let mut exp_to_drop = None;
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         let outstanding = self
             .server
             .active_player_breaks
@@ -187,7 +187,7 @@ impl crate::game::ServerGame<'_> {
                 .common
                 .res
                 .behaviours()
-                .is_air(self.common.world.block(x, y, z))
+                .is_air(self.common.lv.world.block(x, y, z))
         {
             return Ok(false);
         }
@@ -208,9 +208,9 @@ impl crate::game::ServerGame<'_> {
         // Mod data is encoded only if the removed block goes on to roll loot.
         let mod_source = match &live {
             Some((BlockEntity::Mod(_), _)) => Some((
-                self.common.world.block_entities.generation(&key),
-                self.common.world.block_names.get(&key).cloned(),
-                self.common.world.block_lock(key).cloned(),
+                self.common.lv.world.block_entities.generation(&key),
+                self.common.lv.world.block_names.get(&key).cloned(),
+                self.common.lv.world.block_lock(key).cloned(),
             )),
             Some((entity, _)) => {
                 let saved = sunrise_sim::save::block_entity_encode::encode(
@@ -221,12 +221,12 @@ impl crate::game::ServerGame<'_> {
                 );
                 self.common
                     .pending
-                    .record_from(&self.common.world, pos, saved);
+                    .record_from(&self.common.lv.world, pos, saved);
                 None
             }
             None => {
                 if !self.common.creative
-                    && let Some(tag) = spill_common::saved_entity(&self.common.world, pos)
+                    && let Some(tag) = spill_common::saved_entity(&self.common.lv.world, pos)
                 {
                     self.common.pending.record_saved(pos, &tag);
                     // Pots and other saved-only entities have no resident object, but
@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
                 None
             }
         };
-        let hive = match self.common.world.block_entities.get(&key) {
+        let hive = match self.common.lv.world.block_entities.get(&key) {
             Some(BlockEntity::Beehive(h)) => {
                 self.common.hive_state(pos).map(|s| ((**h).clone(), s))
             }
@@ -379,7 +379,7 @@ impl crate::game::ServerGame<'_> {
     pub fn clear_entities(&mut self) {
         self.common.clear_shared_entities();
         self.clear_pending_mob_actions();
-        self.server.others.0.clear();
+        self.server.lv.others.0.clear();
         self.clear_entities_server_missing_professions();
         self.server.levels.0.clear();
     }
@@ -450,7 +450,11 @@ impl crate::game::ServerGame<'_> {
                 );
                 self.container_edge_sound(key, false);
             }
-            self.common.world.modified.insert((key.0 >> 4, key.2 >> 4));
+            self.common
+                .lv
+                .world
+                .modified
+                .insert((key.0 >> 4, key.2 >> 4));
         }
         self.close_ender_chest();
     }
@@ -529,7 +533,7 @@ impl crate::game::ServerGame<'_> {
         // ServerLevel.getWorldBorder: the level in place reads its own saved
         // border when it is made, before any command (the parked levels read
         // theirs in `open_level`).
-        self.common.border = self.load_border(dim);
+        self.common.lv.border = self.load_border(dim);
         self.set_mode_id(level.mode());
         self.common.previous_mode = level
             .previous_game_mode
@@ -568,14 +572,14 @@ impl crate::game::ServerGame<'_> {
         self.common.selected = level.selected_slot.clamp(0, 8) as usize;
         self.bind_chunk_disk_worker(&save, dim);
         self.install_save_codec_context(&save);
-        self.server.streaming = streaming;
-        self.server.chunk_spawn_enemies = true;
-        self.common.world = world;
+        self.server.lv.streaming = streaming;
+        self.server.lv.chunk_spawn_enemies = true;
+        self.common.lv.world = world;
         self.common.inventory = inventory;
-        self.server.save.0 = self.with_profession_save_snapshot(save);
+        self.server.lv.save.0 = self.with_profession_save_snapshot(save);
         // MinecraftServer.prepareLevels restores the saved tickets after the
         // built-in levels have been published.
-        self.server.chunk_ticking.tickets = Default::default();
+        self.server.lv.chunk_ticking.tickets = Default::default();
         self.server.startup_ticket_restore_pending =
             self.common.options.execution_role.is_logical_server();
         // The ride the player's file names, once the vehicle is in the world.
@@ -587,7 +591,7 @@ impl crate::game::ServerGame<'_> {
             self.common
                 .options
                 .save_failure_diagnostics
-                .register(self.server.save.0.save_failure_reporter());
+                .register(self.server.lv.save.0.save_failure_reporter());
         }
         // ServerRecipeBook.loadUntrusted: recipes the manager does not have are dropped.
         let index = &server_world_stations!(self).recipe_index;
@@ -599,8 +603,8 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|w| w.preset == sunrise_sim::save::WorldPreset::Flat);
         self.server.world_debug = sunrise_sim::save::WorldGen::read(&save_root)
             .is_some_and(|w| w.preset == sunrise_sim::save::WorldPreset::Debug);
-        self.common.block_ticks = Ticks::new(self.common.level.seed as i32);
-        self.server.tick_chunks.clear();
+        self.common.lv.block_ticks = Ticks::new(self.common.level.seed as i32);
+        self.server.lv.tick_chunks.clear();
         self.clear_entities();
         self.common.player = None;
         self.common.sleeping = None;
@@ -637,13 +641,13 @@ impl crate::game::ServerGame<'_> {
             sunrise_level::block_entity_ticks::BlockEntityLevelTicks::default();
         self.common.carried = None;
         self.common.using = None;
-        self.server.streaming.radius =
+        self.server.lv.streaming.radius =
             sunrise_gameplay_common::game::streaming_radius::streaming_radius_for(
                 self.server.settings.render_distance,
                 None,
             );
         let facts = self.common.dimension_type_of(dim);
-        self.server.streaming.sky_light = facts.height.has_skylight;
+        self.server.lv.streaming.sky_light = facts.height.has_skylight;
         self.load_world_state()?;
         self.load_scoreboard();
         self.open_configured_levels(&configured_levels)?;
@@ -654,17 +658,17 @@ impl crate::game::ServerGame<'_> {
     /// `block_contact::fall` as a player's and a mob's landing. An item takes no fall damage.
     /// Nothing is lent or built unless a Part of that block listens.
     pub fn item_fall_on(&mut self, id: u32, on: sunrise_core::position::BlockPos, distance: f64) {
-        let state = self.common.world.block(on.x, on.y, on.z);
+        let state = self.common.lv.world.block(on.x, on.y, on.z);
         if !sunrise_sim::block_contact::fall_listens(state) {
             return;
         }
-        let mut lent = sunrise_sim::health::LentLevel::take(&mut self.common.world);
+        let mut lent = sunrise_sim::health::LentLevel::take(&mut self.common.lv.world);
         // A native fall_on Part can unwind. Keep the persistent level carrier
         // outside the callback's temporary views, and return its progressed state
         // before propagating the original panic. This does not restore the item batch.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut level = sunrise_sim::health::DamageLevel::lent(
-                &self.common.world,
+                &self.common.lv.world,
                 self.common.pack.assets.registry,
                 &mut lent,
                 Some(server_world_items!(self)),
@@ -680,7 +684,7 @@ impl crate::game::ServerGame<'_> {
             };
             let _ = sunrise_sim::block_contact::fall(&mut level, contact, distance, 0.0);
         }));
-        lent.give_back(&mut self.common.world);
+        lent.give_back(&mut self.common.lv.world);
         if let Err(payload) = result {
             std::panic::resume_unwind(payload);
         }
@@ -770,7 +774,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(pos[0], pos[1], pos[2]))
+            .get(self.common.lv.world.block(pos[0], pos[1], pos[2]))
             .name
             .clone();
         let key = (pos[0], pos[1], pos[2]);
@@ -803,7 +807,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         // SignBlock.useWithoutItem: the text editor, not a container.
-        let block = self.common.world.block(pos[0], pos[1], pos[2]);
+        let block = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if self.common.res.facts().get(block).sign_form().is_some() {
             self.use_sign_empty_hand(pos);
             return;
@@ -832,6 +836,7 @@ impl crate::game::ServerGame<'_> {
         {
             // Station menus whose block has a block entity, not a container.
             self.common
+                .lv
                 .world
                 .block_entities
                 .get_or_insert_with(key, || {
@@ -843,6 +848,7 @@ impl crate::game::ServerGame<'_> {
             // ShulkerBoxBlock.canOpen: the lid has no room; nothing opens.
         } else if let Some(entity) = BlockEntity::for_block(&name) {
             self.common
+                .lv
                 .world
                 .block_entities
                 .get_or_insert_with(key, || entity);
@@ -972,8 +978,8 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let id = self.take_entity_id();
-        let slot = entity::EntityHandle::Falling(self.common.entities.falling.len());
-        self.common.entities.falling.push(FallingBlock {
+        let slot = entity::EntityHandle::Falling(self.common.lv.entities.falling.len());
+        self.common.lv.entities.falling.push(FallingBlock {
             size_answer: None,
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
@@ -998,7 +1004,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn server_process_level_events(&mut self) -> Result<()> {
-        let mut events = std::mem::take(&mut self.common.level_events);
+        let mut events = std::mem::take(&mut self.common.lv.level_events);
         if mod_api::__private::listened(mod_api::HookId::ServerLevelEvent)
             && !crate::game::native_hooks::server_level_event::LevelEventsAsked::marked()
         {
@@ -1016,10 +1022,14 @@ impl crate::game::ServerGame<'_> {
                 LevelEvent::LevelEvent { .. } => {}
                 LevelEvent::ContainerLootTable { pos, tag } => {
                     let key = (pos.x, pos.y, pos.z);
-                    if let Some(mut entity) = self.common.world.block_entities.remove(&key) {
+                    if let Some(mut entity) = self.common.lv.world.block_entities.remove(&key) {
                         self.take_loot_table(key, &tag, &mut entity);
-                        self.common.world.block_entities.insert(key, entity);
-                        self.common.world.modified.insert((pos.x >> 4, pos.z >> 4));
+                        self.common.lv.world.block_entities.insert(key, entity);
+                        self.common
+                            .lv
+                            .world
+                            .modified
+                            .insert((pos.x >> 4, pos.z >> 4));
                     }
                 }
                 // A prime the mods refused is silent: no fuse sound, no game event.
@@ -1166,10 +1176,10 @@ impl crate::game::ServerGame<'_> {
                         f64::from(pos.z) + 0.5,
                     ];
                     self.server_play_sound("minecraft:block.frogspawn.hatch", at, 1.0, 1.0);
-                    let count = 2 + self.common.world.random.next_int_bound(4).unwrap_or(0);
+                    let count = 2 + self.common.lv.world.random.next_int_bound(4).unwrap_or(0);
                     for _ in 0..count {
                         // getRandomTadpolePositionOffset: 0.2..0.8 inside the block.
-                        let r = &mut self.common.world.random;
+                        let r = &mut self.common.lv.world.random;
                         let off = |r: &mut sunrise_core::random::LegacyRandom| {
                             f64::from(r.next_float()) * 0.6 + 0.2
                         };
@@ -1227,6 +1237,7 @@ impl crate::game::ServerGame<'_> {
                 } => {
                     if let Some(BlockEntity::Skull(skull)) = self
                         .common
+                        .lv
                         .world
                         .block_entities
                         .get(&(pos.x, pos.y + 1, pos.z))
@@ -1249,7 +1260,7 @@ impl crate::game::ServerGame<'_> {
                     self.push_entities_up(
                         pos,
                         state,
-                        self.common.world.block(pos.x, pos.y, pos.z),
+                        self.common.lv.world.block(pos.x, pos.y, pos.z),
                         |_| true,
                     );
                 }
@@ -1297,7 +1308,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .map(|(chunk, _)| chunk)
                     .collect(),
-                forced: self.server.streaming.forced.iter().copied().collect(),
+                forced: self.server.lv.streaming.forced.iter().copied().collect(),
                 // Filled from the `PORTAL` tickets by `update`.
                 portal: Vec::new(),
                 spawn: Vec::new(),
@@ -1309,8 +1320,8 @@ impl crate::game::ServerGame<'_> {
                 .then_some((0, 0)),
                 viewed: {
                     let mut viewed = self.viewed_tickets();
-                    if self.server.streaming.has_async_requests() {
-                        viewed.extend(self.server.streaming.async_requests().map(|center| {
+                    if self.server.lv.streaming.has_async_requests() {
+                        viewed.extend(self.server.lv.streaming.async_requests().map(|center| {
                             sunrise_sim::ticket_levels::ViewedTicket {
                                 center,
                                 radius: 0,
@@ -1328,12 +1339,12 @@ impl crate::game::ServerGame<'_> {
         });
         // The levels' changes are kept only for a listener, so that a tick
         // with none looks at no chunk.
-        self.server.chunk_ticking.tickets.record_changes(
+        self.server.lv.chunk_ticking.tickets.record_changes(
             notify
                 && self.common.is_logical_server()
                 && mod_api::__private::listened(mod_api::HookId::ChunkTicketLevelUpdated),
         );
-        self.server.chunk_ticking.tickets.update(sources);
+        self.server.lv.chunk_ticking.tickets.update(sources);
         if notify {
             self.run_chunk_ticket_level_updates();
         }
@@ -1343,17 +1354,18 @@ impl crate::game::ServerGame<'_> {
     /// (block ticking, with its neighbours loaded). Chunks become ticking
     /// between ticks in vanilla: before this tick's clock advanced.
     pub fn start_ticking_chunks(&mut self) {
-        let levels = self.server.chunk_ticking.tickets.levels();
-        let world = &self.common.world;
+        let levels = self.server.lv.chunk_ticking.tickets.levels();
+        let world = &self.common.lv.world;
         let started = self
             .server
+            .lv
             .tick_chunks
             .start_ticking(|(x, z)| levels.loaded_ticking(x, z) && ticking_chunk(world, x, z));
-        let time = self.common.world.game_time - 1;
+        let time = self.common.lv.world.game_time - 1;
         for (x, z) in started {
             let pos = sunrise_core::position::ChunkPos::new(x, z);
-            self.common.block_ticks.blocks.unpack_chunk(pos, time);
-            self.common.block_ticks.fluids.unpack_chunk(pos, time);
+            self.common.lv.block_ticks.blocks.unpack_chunk(pos, time);
+            self.common.lv.block_ticks.fluids.unpack_chunk(pos, time);
         }
     }
     /// Copy the live player and world state into the `Level` that gets saved.
@@ -1364,11 +1376,11 @@ impl crate::game::ServerGame<'_> {
         self.common.level.difficulty = sunrise_sim::world_options::DIFFICULTIES
             [usize::from(self.common.ui.difficulty) & 3]
             .into();
-        self.common.level.time = self.common.world.game_time;
-        self.common.level.weather = self.common.world.weather;
+        self.common.level.time = self.common.lv.world.game_time;
+        self.common.level.weather = self.common.lv.world.weather;
         // level.dat holds the Overworld clock's total, whichever level is in place.
         self.common.level.day_time = self.common.command_clock_time("minecraft:overworld");
-        self.common.level.end_clock = Some(self.common.world.end_clock);
+        self.common.level.end_clock = Some(self.common.lv.world.end_clock);
     }
 
     pub fn sync_level(&mut self) {
@@ -1395,7 +1407,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .lan
             .as_ref()
-            .map(|h| self.ridden_by_others(&h.hub.guests, self.common.dim.id(), None, false))
+            .map(|h| self.ridden_by_others(&h.hub.guests, self.common.lv.dim.id(), None, false))
             .unwrap_or_default();
         let vehicle = self.parent_vehicle_tag(self.common.riding, &others);
         // In-frame singleplayer is gone; server players save through guest records.
@@ -1511,10 +1523,10 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        level.dimension = self.common.dim.id().to_owned();
+        level.dimension = self.common.lv.dim.id().to_owned();
         // An open ender chest holds the live copy.
         if let Some(key) = self.server.ender_open
-            && let Some(BlockEntity::Chest(items)) = self.common.world.block_entities.get(&key)
+            && let Some(BlockEntity::Chest(items)) = self.common.lv.world.block_entities.get(&key)
         {
             self.server.ender_items = items.clone();
         }
@@ -1580,7 +1592,11 @@ impl crate::game::ServerGame<'_> {
                 ticks: 0,
             });
         }
-        let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let state = self
+            .common
+            .lv
+            .world
+            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let progress = self.destroy_progress(hit.pos);
         if progress == 0.0 && self.common.res.facts().get(state).hardness < 0.0 {
             // The server still counts its destroy ticks on an unbreakable block.
@@ -1615,7 +1631,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(head) = self.common.sleeping {
             // LivingEntity.tick's checkBedExists: a sleeper whose bed is
             // gone gets up.
-            let bed = self.common.world.block(head[0], head[1], head[2]);
+            let bed = self.common.lv.world.block(head[0], head[1], head[2]);
             let bed_gone = !self.common.res.facts().get(bed).name.ends_with("_bed");
             // Vanilla has no Shift wake-up: the chat screen's capitals must
             // not get the sleeper up.
@@ -1662,10 +1678,10 @@ impl crate::game::ServerGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_WEATHER)
                 && self.weather_levels(1.0).0 > 0.2
             {
-                self.common.world.weather.raining = false;
-                self.common.world.weather.thundering = false;
-                self.common.world.weather.rain_time = 0;
-                self.common.world.weather.thunder_time = 0;
+                self.common.lv.world.weather.raining = false;
+                self.common.lv.world.weather.thundering = false;
+                self.common.lv.world.weather.rain_time = 0;
+                self.common.lv.world.weather.thunder_time = 0;
             }
             if self.common.sleeping.is_some() {
                 self.wake_up(false, false);
@@ -1685,7 +1701,7 @@ impl crate::game::ServerGame<'_> {
         let Some((position, yaw)) = self.common.player.as_ref().map(|p| (p.position, p.yaw)) else {
             return;
         };
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let props = self
             .common
             .pack
@@ -1704,7 +1720,7 @@ impl crate::game::ServerGame<'_> {
         // AbstractBedBlock.useWithoutItem: in an occupied bed a villager
         // asleep there is woken (kickVillagerOutOfBed), else someone else
         // sleeps in it; the player stays up either way.
-        let head_state = self.common.world.block(head[0], head[1], head[2]);
+        let head_state = self.common.lv.world.block(head[0], head[1], head[2]);
         let occupied = self
             .common
             .pack
@@ -1734,7 +1750,7 @@ impl crate::game::ServerGame<'_> {
         // blocks above the head and the foot, as `in_wall` reads suffocating.
         let blocked = problem.is_none()
             && [head, foot].iter().any(|bed| {
-                let f = self.common.res.facts().get(self.common.world.block(
+                let f = self.common.res.facts().get(self.common.lv.world.block(
                     bed[0],
                     bed[1] + 1,
                     bed[2],
@@ -1750,7 +1766,8 @@ impl crate::game::ServerGame<'_> {
         // and finds where to stand up (findRespawnAndUseSpawnBlock).
         // Straw beds never set it (`straw_bed_rule`).
         if problem.is_none() && self.bed_sets_spawn(state) {
-            let config = respawn_anchor::RespawnConfig::wrapped(self.common.dim, head, yaw, false);
+            let config =
+                respawn_anchor::RespawnConfig::wrapped(self.common.lv.dim, head, yaw, false);
             // ServerPlayer.setRespawnPosition: the chat message only when the
             // point moved (`isSamePosition`).
             let moved = self
@@ -1759,7 +1776,7 @@ impl crate::game::ServerGame<'_> {
                 .is_none_or(|c| (c.dim, c.pos) != (config.dim, config.pos));
             // `canSetSpawn` calls the setter every time, the same bed too (it
             // refreshes the angle).
-            let cancel = self.spawn_point_change(self.common.dim, Some(head), false);
+            let cancel = self.spawn_point_change(self.common.lv.dim, Some(head), false);
             if !cancel {
                 self.server.respawn_config = Some(config);
                 if moved {
@@ -1786,7 +1803,7 @@ impl crate::game::ServerGame<'_> {
         // Creative players skip the monster check (`!this.isCreative()`).
         if problem.is_none()
             && !self.common.creative
-            && self.common.entities.mobs.iter().any(|m| {
+            && self.common.lv.entities.mobs.iter().any(|m| {
                 // `Monster.class` entities that `isPreventingPlayerRest`: a
                 // zombified piglin only while it is angry.
                 sunrise_sim::mobs::ai::is_monster(m.species())
@@ -1861,7 +1878,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if self.lie_in_bed(head) {
-            let bed = self.common.world.block(head[0], head[1], head[2]);
+            let bed = self.common.lv.world.block(head[0], head[1], head[2]);
             self.award_custom_stat(self.slept_in_bed_stat(bed), 1);
             self.trigger_player("minecraft:slept_in_bed");
             self.common
@@ -1872,10 +1889,10 @@ impl crate::game::ServerGame<'_> {
     pub fn use_block_transformer(&mut self, stack: &ItemStack, hit: &Hit) -> Result<bool> {
         let pos = hit.pos;
         let face = hit.face;
-        let mut random = self.common.world.random.clone();
+        let mut random = self.common.lv.world.random.clone();
         let candidate =
             self.block_transform_with_random(stack, hit, self.server_acting_sneak(), &mut random);
-        self.common.world.random = random;
+        self.common.lv.world.random = random;
         let Some((new, sound, loot, damage, particle, kind)) = candidate else {
             return Ok(false);
         };
@@ -1889,7 +1906,7 @@ impl crate::game::ServerGame<'_> {
         // BlockTransformer.transformBlock: ITEM_USED_ON_BLOCK before the swap.
         self.trigger_block("minecraft:item_used_on_block", pos, stack);
         if let Some(table) = loot {
-            let state = self.common.world.block(pos[0], pos[1], pos[2]);
+            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             let actor = self.interacting_loot_entity();
             for drop in self.interact_loot_at(&table, pos, state, Some(actor), Some(stack)) {
                 if kind.drop_strategy == "clicked_face" {
@@ -1921,7 +1938,7 @@ impl crate::game::ServerGame<'_> {
             };
             self.damage_held_in_slot(damage, break_slot);
         }
-        let old = self.common.world.block(pos[0], pos[1], pos[2]);
+        let old = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.level_set(pos, new)?;
         // BlockTransformer.TransformParticle.send.
         self.transform_particle(&particle, pos);
@@ -2028,7 +2045,11 @@ impl crate::game::ServerGame<'_> {
         let Some(hit) = hit else {
             return Ok(UseResult::Pass);
         };
-        let clicked = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let clicked = self
+            .common
+            .lv
+            .world
+            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         if let Some((content, sound, mob)) = bucket {
             if self.bucket_use_refused(hit.pos) {
                 return Ok(UseResult::Fail);
@@ -2109,7 +2130,7 @@ impl crate::game::ServerGame<'_> {
                 // A double chest's other half: its game event and particles, and
                 // a second sound from the clicked block.
                 if let Some(other) = other {
-                    let now = self.common.world.block(other[0], other[1], other[2]);
+                    let now = self.common.lv.world.block(other[0], other[1], other[2]);
                     self.post_block_game_event(
                         "minecraft:block_change",
                         other,
@@ -2139,7 +2160,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let pitch = sunrise_items::items::fire_starter_pitch(
                     item == "fire_charge",
-                    &mut self.common.world.random,
+                    &mut self.common.lv.world.random,
                 );
                 self.play_block_use_sound(sound, at(hit.pos), pitch);
                 // FlintAndSteelItem / FireChargeItem.useOn: BLOCK_CHANGE at the lit block,
@@ -2173,7 +2194,7 @@ impl crate::game::ServerGame<'_> {
                 let sound = sunrise_items::items::fire_starter_sound(item == "fire_charge");
                 let pitch = sunrise_items::items::fire_starter_pitch(
                     item == "fire_charge",
-                    &mut self.common.world.random,
+                    &mut self.common.lv.world.random,
                 );
                 self.play_block_use_sound(sound, at(target), pitch);
                 // BLOCK_PLACE: flint and steel names the clicked block, a fire charge the
@@ -2269,14 +2290,25 @@ impl crate::game::ServerGame<'_> {
         let live_factory = matches!(creation, Live);
         let [x, y, z] = pos;
         let at = BlockPos::new(x, y, z);
-        let previous = self.common.world.block(x, y, z);
+        let previous = self.common.lv.world.block(x, y, z);
         let b = self.common.res.behaviours();
         let server_removal = flags & level_flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0
             && b.block(previous) != b.block(state)
             && !b.keeps_block_entity(previous, state)
             && (self.common.res.facts().get(previous).block_entity
-                || self.common.world.block_entities.stateful_entity(previous.0)
-                || self.common.world.block_entities.get(&(x, y, z)).is_some());
+                || self
+                    .common
+                    .lv
+                    .world
+                    .block_entities
+                    .stateful_entity(previous.0)
+                || self
+                    .common
+                    .lv
+                    .world
+                    .block_entities
+                    .get(&(x, y, z))
+                    .is_some());
         if !server_removal && live_factory {
             return self.with_level(|b, level, ticks| {
                 let changed = b.set_block(level, ticks, at, state, flags);
@@ -2381,6 +2413,7 @@ impl crate::game::ServerGame<'_> {
             });
             let cart_boxes = self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -2394,6 +2427,7 @@ impl crate::game::ServerGame<'_> {
                 .collect();
             let arrow_boxes = self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -2401,6 +2435,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|p| p.core.position)
                 .chain(
                     self.common
+                        .lv
                         .entities
                         .tridents
                         .iter()
@@ -2416,7 +2451,7 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .lan_acting
                 .is_some()
-                .then(|| self.server.lan_building_boxes.0.boxes(self.common.dim));
+                .then(|| self.server.lan_building_boxes.0.boxes(self.common.lv.dim));
             let fire_players: Vec<[f64; 3]> = self
                 .common
                 .player
@@ -2441,6 +2476,7 @@ impl crate::game::ServerGame<'_> {
             // EntityType.LIGHTNING_BOLT: 0 x 0.
             let trigger_extras: Vec<Aabb> = self
                 .common
+                .lv
                 .entities
                 .bolts
                 .iter()
@@ -2479,7 +2515,7 @@ impl crate::game::ServerGame<'_> {
             }
             // CopperGolem.hasContainerOpen: the chest a golem opened, and its other half.
             let mut golem_chests: Vec<(i32, i32, i32)> = Vec::new();
-            for &key in self.common.world.chest_openers.keys() {
+            for &key in self.common.lv.world.chest_openers.keys() {
                 golem_chests.push(key);
                 golem_chests.extend(self.common.chest_other_half(key));
             }
@@ -2497,14 +2533,14 @@ impl crate::game::ServerGame<'_> {
                 golem_chests,
             )
         };
-        let dimension = self.common.dim.level();
+        let dimension = self.common.lv.dim.level();
         let rules = self.common.level_rules();
         let native_authoritative = self.native_authoritative();
         let liquid_transaction_open = self.has_level_transaction();
         let environment = Self::level_environment(
             None,
             &self.common.res,
-            self.common.dim.id(),
+            self.common.lv.dim.id(),
             &self.dimension_type().id,
         );
         let other_entities = entity::entity_lists_of!(self.common, without_carts);
@@ -2518,19 +2554,19 @@ impl crate::game::ServerGame<'_> {
             cake_requested: std::cell::Cell::new(false),
             cake_answer: None,
             api_level: if native_authoritative {
-                self.level(self.common.dim.id())
+                self.level(self.common.lv.dim.id())
             } else {
                 self.native_client_level()
             },
-            part_state_index: self.common.attachment_indexes.get(&self.common.dim),
+            part_state_index: self.common.attachment_indexes.get(&self.common.lv.dim),
             attachment_query_scopes: &self.common.transactions.attachment_query_scopes,
             attachment_decode_context: self.attachment_codec_context(),
             command_block_transition: None,
             positions: piston_carry_common::PositionState {
                 gateways: &mut self.server.be_anims.level.gateway_servers,
-                hoppers: &mut self.server.hoppers,
+                hoppers: &mut self.server.lv.hoppers,
             },
-            border: self.common.border.geometry(),
+            border: self.common.lv.border.geometry(),
             redstone_experiments: self
                 .common
                 .level
@@ -2538,14 +2574,14 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .any(|feature| feature == "minecraft:redstone_experiments"),
             cart_boxes,
-            item_frames: &self.common.entities.item_frames,
-            carts: &mut self.common.entities.carts,
+            item_frames: &self.common.lv.entities.item_frames,
+            carts: &mut self.common.lv.entities.carts,
             arrow_boxes,
             other_entities,
-            crystals: &self.common.entities.crystals,
+            crystals: &self.common.lv.entities.crystals,
             trigger_hooks,
             trigger_extras,
-            world: &mut self.common.world,
+            world: &mut self.common.lv.world,
             facts: self.common.res.facts(),
             tables: native_block_tables::BlockTables::new(&self.common.res, &self.common.pack)
                 .with_side_tables(
@@ -2557,7 +2593,7 @@ impl crate::game::ServerGame<'_> {
                 )
                 .with_tag_items(tag_items),
             collision: self.common.collision,
-            events: &mut self.common.level_events,
+            events: &mut self.common.lv.level_events,
             dimension,
             darken,
             environment,
@@ -2578,7 +2614,7 @@ impl crate::game::ServerGame<'_> {
                         .map(|t| &*t.data_maps.biome_keys)
                 })
                 .flatten(),
-            biome_zoom: self.server.streaming.biome_zoom,
+            biome_zoom: self.server.lv.streaming.biome_zoom,
             seed: self.common.level.seed,
             behaviours: self.common.res.behaviours(),
             items,
@@ -2594,9 +2630,9 @@ impl crate::game::ServerGame<'_> {
             rand_sequences: &mut self.server.rand_sequences,
             pending: &mut self.common.pending,
             spill: &mut self.server.spill.0,
-            tickets: self.server.chunk_ticking.tickets.levels(),
-            random_tick_sections: &mut self.server.chunk_ticking.random_tick_sections,
-            lid_openers: &mut self.server.lid_openers,
+            tickets: self.server.lv.chunk_ticking.tickets.levels(),
+            random_tick_sections: &mut self.server.lv.chunk_ticking.random_tick_sections,
+            lid_openers: &mut self.server.lv.lid_openers,
             open_containers: &open_containers,
             golem_chests: &golem_chests,
             client_side: false,
@@ -2615,7 +2651,7 @@ impl crate::game::ServerGame<'_> {
             interacting: None,
             interacting_tool: None,
             location: location_world::LocationRefs {
-                dimension: self.common.dim.id(),
+                dimension: self.common.lv.dim.id(),
                 end: &self.common.end,
                 tags: advancements_common::TagSources {
                     pack_tags: self.server.world_tables.0.as_ref().map(|t| &*t.pack_tags),
@@ -2631,7 +2667,7 @@ impl crate::game::ServerGame<'_> {
         f(
             self.common.res.behaviours(),
             &mut level,
-            &mut self.common.block_ticks,
+            &mut self.common.lv.block_ticks,
         )
     }
 }

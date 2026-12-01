@@ -136,7 +136,7 @@ impl crate::game::ServerGame<'_> {
             respawn_point: self
                 .server
                 .respawn_config
-                .filter(|c| self.anchor_works() && c.dim == self.common.dim)
+                .filter(|c| self.anchor_works() && c.dim == self.common.lv.dim)
                 .map(|c| BlockPos::new(c.pos[0], c.pos[1], c.pos[2])),
         }
     }
@@ -235,7 +235,7 @@ impl crate::game::ServerGame<'_> {
         self.player(uuid)
     }
     pub(in crate::game) fn server_current_level_ref(&self) -> Option<mod_api::LevelRef> {
-        self.level(self.common.dim.id())
+        self.level(self.common.lv.dim.id())
     }
 }
 

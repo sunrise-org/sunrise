@@ -65,7 +65,8 @@ impl crate::game::ServerGame<'_> {
         } else {
             let amount = take.vanilla_amount(&self.menu_env());
             self.journal_level_random();
-            sunrise_sim::stations::grindstone_xp_roll(amount, &mut self.common.world.random) as i32
+            sunrise_sim::stations::grindstone_xp_roll(amount, &mut self.common.lv.world.random)
+                as i32
         };
         let Ok([top, bottom]) = [take.top.as_ref(), take.bottom.as_ref()].try_into_api() else {
             return sunrise_sim::menu::GrindstoneTakeEdits::initial(initial_xp);

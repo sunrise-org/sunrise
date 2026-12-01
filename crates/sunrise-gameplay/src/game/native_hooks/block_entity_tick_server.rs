@@ -249,10 +249,10 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         let Some(subject) = self.subject else { return };
         let target = subject.fields();
         let [x, y, z] = target.position;
-        if !self.game.level_in_place(target.level) || !self.game.world.loaded(x, z) {
+        if !self.game.level_in_place(target.level) || !self.game.lv.world.loaded(x, z) {
             return;
         }
-        let live_state = self.game.world.block(x, y, z);
+        let live_state = self.game.lv.world.block(x, y, z);
         if matches!(self.loan, Loan::Menu(admitted) if admitted != live_state) {
             return;
         }
@@ -261,6 +261,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         };
         let slot_count = self
             .game
+            .lv
             .world
             .block_entities
             .mod_container(live_state.0)
@@ -268,6 +269,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         let pos = (x, y, z);
         let common = &mut self.game.common;
         let Some(loan) = common
+            .lv
             .world
             .block_entities
             .loan_mod_entity(pos, target.generation)
@@ -283,17 +285,17 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
             *checked = Some(live_state);
         }
         let mut data = ServerBlockEntityData {
-            dim: common.dim,
+            dim: common.lv.dim,
             pos,
             loan,
             slot_count,
             items: common.res.items(),
             journal: &mut common.transactions,
-            chunks: &common.world.chunks,
-            names: &common.world.block_names,
-            hoppers: &self.game.server.hoppers,
+            chunks: &common.lv.world.chunks,
+            names: &common.lv.world.block_names,
+            hoppers: &self.game.server.lv.hoppers,
             menu: matches!(self.loan, Loan::Menu(_))
-                .then_some((&mut common.world.modified, &mut self.items_changed)),
+                .then_some((&mut common.lv.world.modified, &mut self.items_changed)),
             dirty: false,
         };
         call(BlockEntityView::new(subject, state, &mut data));
@@ -340,13 +342,13 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
 impl crate::game::ServerGame<'_> {
     /// The resident mod block entity and admitted block state behind a menu callback.
     pub fn resident_block_entity_target(&self, pos: Pos) -> Option<(BlockEntityRef, BlockStateId)> {
-        let level = self.level(self.common.dim.id())?;
+        let level = self.level(self.common.lv.dim.id())?;
         let handle = self.block_entity(level, [pos.0, pos.1, pos.2])?;
         matches!(
-            self.world.block_entities.get(&pos),
+            self.lv.world.block_entities.get(&pos),
             Some(BlockEntity::Mod(_))
         )
-        .then(|| (handle, self.common.world.block(pos.0, pos.1, pos.2)))
+        .then(|| (handle, self.common.lv.world.block(pos.0, pos.1, pos.2)))
     }
     /// `LevelChunk.BoundTickingBlockEntity.tick` for a resident mod block entity.
     /// Returns whether a ticker ran, so skipped rows have no after-slot: one whose only ticker a
@@ -354,23 +356,24 @@ impl crate::game::ServerGame<'_> {
     pub(crate) fn tick_mod_block_entity_loaded(&mut self, pos: Pos) -> bool {
         use sunrise_level::block_entities::Ticking;
 
-        if !self.common.world.block_entities.has_states() {
+        if !self.common.lv.world.block_entities.has_states() {
             self.bind_server_ticking_states();
         }
-        let Some(BlockEntity::Mod(entity)) = self.common.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos) else {
             return false;
         };
         let Some(kind) = entity.tick_kind() else {
             return false;
         };
-        let Some(generation) = self.common.world.block_entities.generation(&pos) else {
+        let Some(generation) = self.common.lv.world.block_entities.generation(&pos) else {
             return false;
         };
-        let live_state = self.common.world.block(pos.0, pos.1, pos.2);
+        let live_state = self.common.lv.world.block(pos.0, pos.1, pos.2);
         // A typed ticker is only bound to a registered type with a numeric id.
         let numeric = entity.numeric_id().expect("registered ticker type");
         match self
             .common
+            .lv
             .world
             .block_entities
             .mod_ticking(live_state.0, numeric)
@@ -380,6 +383,7 @@ impl crate::game::ServerGame<'_> {
             Ticking::No => {
                 if let Some(id) = self
                     .common
+                    .lv
                     .world
                     .block_entities
                     .record_invalid_mod_tick(pos, generation)
@@ -394,7 +398,7 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::block_entity_ticker_runs(kind) {
             return false;
         }
-        let Some(level) = self.level(self.common.dim.id()) else {
+        let Some(level) = self.level(self.common.lv.dim.id()) else {
             return false;
         };
         let subject =
@@ -403,6 +407,7 @@ impl crate::game::ServerGame<'_> {
             ResidentBlockEntityAccess::new(self, Some(subject), Loan::Tick(Some(live_state)));
         native_block_entity_tick(kind, BlockEntityScope::new(&mut access));
         self.common
+            .lv
             .world
             .block_entities
             .clear_ticker_warning(pos, generation);

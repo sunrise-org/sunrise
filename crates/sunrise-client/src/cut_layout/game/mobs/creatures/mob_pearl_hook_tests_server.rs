@@ -42,14 +42,17 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
                 at: pearl.core.position,
                 face: [0, 1, 0],
             };
-            let mut expected_random = game.world.random.clone();
+            let mut expected_random = game.lv.world.random.clone();
             let health = game.player.as_ref().unwrap().health.health();
             game.projectile_hit(&pearl, hit()).unwrap();
             assert_eq!(game.player.as_ref().unwrap().position, from);
             assert_eq!(game.player.as_ref().unwrap().health.health(), health);
-            assert_eq!(game.world.random.next_long(), expected_random.next_long());
+            assert_eq!(
+                game.lv.world.random.next_long(),
+                expected_random.next_long()
+            );
             mode.store(1, Ordering::SeqCst);
-            expected_random = game.world.random.clone();
+            expected_random = game.lv.world.random.clone();
             expected_random.next_float();
             game.projectile_hit(&pearl, hit()).unwrap();
             let player = game.player.as_ref().unwrap();
@@ -60,9 +63,12 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
                 "listener suppressed player fall damage"
             );
             assert_eq!(player.fall_distance, 0.0);
-            assert_eq!(game.world.random.next_long(), expected_random.next_long());
+            assert_eq!(
+                game.lv.world.random.next_long(),
+                expected_random.next_long()
+            );
             mode.store(2, Ordering::SeqCst);
-            expected_random = game.world.random.clone();
+            expected_random = game.lv.world.random.clone();
             game.projectile_hit(&pearl, hit()).unwrap();
             let player = game.player.as_ref().unwrap();
             assert_eq!(
@@ -72,7 +78,7 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
             );
             assert_eq!(player.health.health(), health);
             assert_eq!(
-                game.world.random.next_long(),
+                game.lv.world.random.next_long(),
                 expected_random.next_long(),
                 "a stale player move makes no endermite draw"
             );

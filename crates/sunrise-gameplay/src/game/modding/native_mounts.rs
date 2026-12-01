@@ -11,6 +11,7 @@ impl crate::game::ServerGame<'_> {
             Target::Boat(id) => {
                 if let Some(boat) = self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -22,6 +23,7 @@ impl crate::game::ServerGame<'_> {
             Target::Cart(id) => {
                 if let Some(cart) = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -44,6 +46,7 @@ impl crate::game::ServerGame<'_> {
         if self.target_removed(&target)
             || !self
                 .common
+                .lv
                 .persist
                 .preparing_vehicle_removals
                 .insert(target)
@@ -52,6 +55,7 @@ impl crate::game::ServerGame<'_> {
         }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| effects(self)));
         self.common
+            .lv
             .persist
             .preparing_vehicle_removals
             .remove(&target);
@@ -82,21 +86,22 @@ impl crate::game::ServerGame<'_> {
         let y = self.target_position(target)?[1];
         if self
             .common
+            .lv
             .persist
             .preparing_vehicle_removals
             .contains(&target)
-            || !self.common.persist.destroying_vehicles.insert(target)
+            || !self.common.lv.persist.destroying_vehicles.insert(target)
         {
             return None;
         }
         self.retire_vehicle_registration(target);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if !self.common.persist.notified_vehicle_removals.remove(&id) {
+            if !self.common.lv.persist.notified_vehicle_removals.remove(&id) {
                 self.dismount_removed_passengers(id, y);
             }
             action(self)
         }));
-        self.common.persist.destroying_vehicles.remove(&target);
+        self.common.lv.persist.destroying_vehicles.remove(&target);
         match result {
             Ok(value) => Some(value),
             Err(payload) => std::panic::resume_unwind(payload),
@@ -127,23 +132,24 @@ impl crate::game::ServerGame<'_> {
             b.entity_type()
         } else if let Some(c) = self.cart_object(id) {
             c.kind.id().into()
-        } else if let Some(vehicle) = self.common.persist.removed_vehicles.get(&id) {
+        } else if let Some(vehicle) = self.common.lv.persist.removed_vehicles.get(&id) {
             vehicle.kind()
-        } else if self.common.entities.cushions.iter().any(|c| c.id == id) {
+        } else if self.common.lv.entities.cushions.iter().any(|c| c.id == id) {
             "minecraft:cushion".into()
         } else if let Some(m) = self.common.mob_object(id) {
             mob_kind(m)
-        } else if self.common.entities.tnts.iter().any(|t| t.core.id == id) {
+        } else if self.common.lv.entities.tnts.iter().any(|t| t.core.id == id) {
             "minecraft:tnt".into()
         } else if self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
             .any(|a| a.core.id == id)
         {
             self.target_type(Target::Stand(id))
-        } else if self.server.others.0.iter().any(|o| o.id == id) {
+        } else if self.server.lv.others.0.iter().any(|o| o.id == id) {
             self.target_type(Target::Other(id))
         } else if let Some(row) = self.common.general_object(id) {
             super::general::general_type_catalog()
@@ -168,7 +174,13 @@ impl crate::game::ServerGame<'_> {
         let notification = (entity, vehicle, mounting);
         // A callback can discard the vehicle before this edge is unlinked.
         // Its cleanup must not dispatch the identical in-flight request again.
-        if !self.common.persist.mount_notifications.insert(notification) {
+        if !self
+            .common
+            .lv
+            .persist
+            .mount_notifications
+            .insert(notification)
+        {
             return false;
         }
         let kind = match rider {
@@ -189,7 +201,7 @@ impl crate::game::ServerGame<'_> {
         let vehicle_kind = self.native_vehicle_kind(vehicle);
         let mut canceled = false;
         self.native_entity_mount(mod_api::__private::EntityMountCall {
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             entity,
             kind: &kind,
             vehicle,
@@ -198,6 +210,7 @@ impl crate::game::ServerGame<'_> {
             canceled: &mut canceled,
         });
         self.common
+            .lv
             .persist
             .mount_notifications
             .remove(&notification);

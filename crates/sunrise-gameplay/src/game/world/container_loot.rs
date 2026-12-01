@@ -10,6 +10,7 @@ use sunrise_sim::save::PendingContainerLoot;
 impl ServerGame<'_> {
     pub fn block_loot_pending(&self, key: (i32, i32, i32)) -> bool {
         self.common
+            .lv
             .world
             .chunks
             .get(&(key.0 >> 4, key.2 >> 4))
@@ -24,6 +25,7 @@ impl ServerGame<'_> {
     ) -> Option<sunrise_items::items::ItemStack> {
         self.unpack_loot(LootTarget::Block(key), None);
         self.common
+            .lv
             .world
             .block_entities
             .get(&key)?
@@ -42,6 +44,7 @@ impl ServerGame<'_> {
         }
         let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -49,7 +52,7 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        self.common.entities.carts.update(i, |owner| {
+        self.common.lv.entities.carts.update(i, |owner| {
             owner.loot = cart.loot.take();
             owner.items.clone_from(&cart.items);
             owner.core.position = cart.core.position;
@@ -57,6 +60,7 @@ impl ServerGame<'_> {
         self.unpack_loot(LootTarget::Cart(cart.core.id), None);
         let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -64,7 +68,7 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        self.common.entities.carts.update(i, |owner| {
+        self.common.lv.entities.carts.update(i, |owner| {
             cart.loot = owner.loot.take();
             cart.items.clone_from(&owner.items);
         });
@@ -75,10 +79,10 @@ impl ServerGame<'_> {
     pub fn unpack_loot(&mut self, target: LootTarget, player: Option<mod_api::PlayerRef>) {
         let (pending, pos) = match target {
             LootTarget::Block(key) => {
-                let Some(pending) = take_block_pending(&mut self.common.world, key) else {
+                let Some(pending) = take_block_pending(&mut self.common.lv.world, key) else {
                     return;
                 };
-                if mixed_state_dropped(&self.common.world.block_entities[&key]) {
+                if mixed_state_dropped(&self.common.lv.world.block_entities[&key]) {
                     return;
                 }
                 (pending, key)
@@ -86,6 +90,7 @@ impl ServerGame<'_> {
             LootTarget::Cart(id) => {
                 let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -93,7 +98,8 @@ impl ServerGame<'_> {
                 else {
                     return;
                 };
-                let Some(pending) = self.common.entities.carts.update(i, |c| c.loot.take()) else {
+                let Some(pending) = self.common.lv.entities.carts.update(i, |c| c.loot.take())
+                else {
                     return;
                 };
                 self.common.store_cart_items((
@@ -101,7 +107,7 @@ impl ServerGame<'_> {
                     super::minecarts::CART_KEY_Y,
                     id as i32,
                 ));
-                let c = &self.common.entities.carts[i];
+                let c = &self.common.lv.entities.carts[i];
                 (
                     pending,
                     (
@@ -114,6 +120,7 @@ impl ServerGame<'_> {
             LootTarget::Boat(id) => {
                 let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -123,6 +130,7 @@ impl ServerGame<'_> {
                 };
                 let Some(pending) = self
                     .common
+                    .lv
                     .persist
                     .raw
                     .get(&id)
@@ -130,7 +138,7 @@ impl ServerGame<'_> {
                 else {
                     return;
                 };
-                if let Some(Tag::Compound(map)) = self.common.persist.raw.get_mut(&id) {
+                if let Some(Tag::Compound(map)) = self.common.lv.persist.raw.get_mut(&id) {
                     map.remove(&"LootTable".into());
                     map.remove(&"LootTableSeed".into());
                 }
@@ -139,7 +147,7 @@ impl ServerGame<'_> {
                     super::minecarts::CART_KEY_Y,
                     id as i32,
                 ));
-                let b = &self.common.entities.boats[i];
+                let b = &self.common.lv.entities.boats[i];
                 (
                     pending,
                     (
@@ -181,7 +189,7 @@ impl ServerGame<'_> {
         };
         let Some(mut slots) = (match target {
             LootTarget::Block(key) => {
-                let world = &self.common.world;
+                let world = &self.common.lv.world;
                 world.block_entities.get(&key).map(|entity| {
                     let slots = entity.slots();
                     if !matches!(entity, BlockEntity::Mod(_)) {
@@ -200,6 +208,7 @@ impl ServerGame<'_> {
             }
             LootTarget::Cart(id) => self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -207,6 +216,7 @@ impl ServerGame<'_> {
                 .map(|c| c.items.clone()),
             LootTarget::Boat(id) => self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -220,6 +230,7 @@ impl ServerGame<'_> {
             LootTarget::Cart(id) => {
                 let p = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -232,6 +243,7 @@ impl ServerGame<'_> {
             LootTarget::Boat(id) => {
                 let p = self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -242,7 +254,7 @@ impl ServerGame<'_> {
                 [p.x, p.y, p.z]
             }
         };
-        let mut random = self.common.world.random.clone();
+        let mut random = self.common.lv.world.random.clone();
         let mut sequences = std::mem::take(&mut self.server.rand_sequences);
         let rolled = {
             let level = crate::game::advancements::View(&*self);
@@ -276,11 +288,11 @@ impl ServerGame<'_> {
                 self.common.level.seed,
             );
         }
-        self.common.world.random = random;
+        self.common.lv.world.random = random;
         self.server.rand_sequences = sequences;
         match target {
             LootTarget::Block(key) => {
-                if let Some(e) = self.common.world.block_entities.get_mut(&key) {
+                if let Some(e) = self.common.lv.world.block_entities.get_mut(&key) {
                     // `replace_slots` writes the declared slots only; rows past
                     // a mod container's inventory stay where they were.
                     e.replace_slots(&slots);
@@ -289,23 +301,25 @@ impl ServerGame<'_> {
             LootTarget::Cart(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
                     .position(|c| c.core.id == id)
                 {
-                    self.common.entities.carts.update(i, |c| c.items = slots);
+                    self.common.lv.entities.carts.update(i, |c| c.items = slots);
                 }
             }
             LootTarget::Boat(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
                     .position(|b| b.core.id == id)
                 {
-                    self.common.entities.boats.update(i, |b| b.items = slots);
+                    self.common.lv.entities.boats.update(i, |b| b.items = slots);
                 }
             }
         }
@@ -317,6 +331,7 @@ impl ServerGame<'_> {
             let items = match target {
                 LootTarget::Cart(_) => self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -324,6 +339,7 @@ impl ServerGame<'_> {
                     .map(|c| c.items.clone()),
                 _ => self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -332,7 +348,7 @@ impl ServerGame<'_> {
             };
             if let (Some(items), Some(BlockEntity::Chest(open))) = (
                 items,
-                self.common.world.block_entities.get_mut(&(
+                self.common.lv.world.block_entities.get_mut(&(
                     i32::MAX - 15,
                     super::minecarts::CART_KEY_Y,
                     id as i32,

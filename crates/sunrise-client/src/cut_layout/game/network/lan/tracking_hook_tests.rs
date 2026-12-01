@@ -135,7 +135,8 @@ pub(crate) fn with_two_items(
             transport.accept(&[]).unwrap();
             transport.finish_configuration().unwrap();
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let mut readers = Vec::new();
@@ -157,7 +158,7 @@ pub(crate) fn with_two_items(
                     [0.0; 3],
                     32767,
                 );
-                items[i] = game.entities.dropped.last().unwrap().core.id;
+                items[i] = game.lv.entities.dropped.last().unwrap().core.id;
             }
             let (a, b) = (&readers[0], &readers[1]);
             run(
@@ -273,12 +274,13 @@ fn starts_and_stops_are_heard_at_their_packets() {
             .guests
             .update(0, |g| g.position = [4000.5, 64.0, 8.5]);
         let index = game
+            .lv
             .entities
             .dropped
             .iter()
             .position(|d| d.core.id == near)
             .unwrap();
-        let _ = game.entities.dropped.remove(index);
+        let _ = game.lv.entities.dropped.remove(index);
         assert_eq!(
             sorted(tick_until_heard(game, heard)),
             [

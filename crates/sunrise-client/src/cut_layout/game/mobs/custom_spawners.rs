@@ -85,7 +85,7 @@ mod tests {
                 game.server.cat.next_tick, 4,
                 "no listener: vanilla's cat spawner ticks"
             );
-            let builtins: Vec<_> = game.creatures.custom_spawners[&game.dim]
+            let builtins: Vec<_> = game.creatures.custom_spawners[&game.lv.dim]
                 .builtins()
                 .collect();
             assert_eq!(
@@ -224,14 +224,14 @@ mod tests {
                 // Re-opening an already open level must not fire again.
                 game.native_level_opened(Dim::Overworld);
 
-                game.dim = Dim::Overworld;
+                game.lv.dim = Dim::Overworld;
                 game.tick_custom_spawners();
                 game.tick_custom_spawners();
-                game.dim = Dim::Nether;
+                game.lv.dim = Dim::Nether;
                 game.tick_custom_spawners();
 
                 // Closing the Nether drops its spawner immediately without touching Overworld.
-                game.dim = Dim::Overworld;
+                game.lv.dim = Dim::Overworld;
                 game.native_level_closed(Dim::Nether);
                 assert_eq!(nether_drops.load(Ordering::Relaxed), 1);
                 assert_eq!(overworld_drops.load(Ordering::Relaxed), 0);
@@ -395,8 +395,8 @@ mod tests {
         ];
         mod_platform::testing::with_mods(mods.into(), || {
             with_game(|game| {
-                game.init_custom_spawners(game.dim);
-                let list = &game.creatures.custom_spawners[&game.dim];
+                game.init_custom_spawners(game.lv.dim);
+                let list = &game.creatures.custom_spawners[&game.lv.dim];
                 assert_eq!(
                     list.len(),
                     6,
@@ -478,7 +478,7 @@ mod tests {
             mod_platform::testing::with_mods(mods.into(), || {
                 with_game(|game| {
                     add_real_and_fake(game);
-                    game.world.day_time = 18000;
+                    game.lv.world.day_time = 18000;
                     game.stats.set_phantom_tick(0);
                     if !remove_phantom {
                         game.set_difficulty_forced(2);

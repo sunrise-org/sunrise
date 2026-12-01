@@ -13,15 +13,16 @@ fn run(distance: f64, expected: usize) {
         with_game(|game| {
             open_to_lan(game);
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(1, 63, 1, stone).unwrap();
+            game.lv.world.set(1, 63, 1, stone).unwrap();
             let mut landing = guest(1);
             landing.position = [1.5, 64.0, 1.5];
             landing.loaded = true;

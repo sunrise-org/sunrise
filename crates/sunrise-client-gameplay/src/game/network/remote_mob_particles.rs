@@ -18,6 +18,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn fox_eat_particles(&mut self, id: u32) {
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -63,6 +64,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn witch_magic_particles(&mut self, id: u32) {
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -94,6 +96,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn remote_ravager_roar(&mut self, id: i32) {
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()

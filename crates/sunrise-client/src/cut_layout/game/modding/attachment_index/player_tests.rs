@@ -36,7 +36,7 @@ fn snapshot(
 #[ignore = "daily"]
 fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
     with_guests(|game| {
-        game.server.world_root = game.server.save.0.root.clone();
+        game.server.world_root = game.server.lv.save.0.root.clone();
         game.options.dedicated = Some(Vec::new());
         game.native_level_opened(Dim::Overworld);
         let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;

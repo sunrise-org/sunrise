@@ -29,7 +29,7 @@ pub(crate) mod tnt_impact_tests {
     fn runs_into_the_wall(rails: bool, at: Vec3, velocity: Vec3) -> bool {
         let mut result = false;
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -43,16 +43,16 @@ pub(crate) mod tnt_impact_tests {
             let rail = registry.id(&east_west).unwrap();
             for x in 0..16 {
                 for z in 0..16 {
-                    game.world.set(x, 63, z, stone).unwrap();
+                    game.lv.world.set(x, 63, z, stone).unwrap();
                 }
             }
             for z in 0..16 {
-                game.world.set(9, 64, z, stone).unwrap();
-                game.world.set(9, 65, z, stone).unwrap();
+                game.lv.world.set(9, 64, z, stone).unwrap();
+                game.lv.world.set(9, 65, z, stone).unwrap();
             }
             if rails {
                 for x in 1..9 {
-                    game.world.set(x, 64, 8, rail).unwrap();
+                    game.lv.world.set(x, 64, 8, rail).unwrap();
                 }
             }
             let mut cart = Minecart::new(1, CartKind::Tnt, at);
@@ -85,14 +85,14 @@ pub(crate) mod tnt_impact_tests {
         state.properties.insert("shape".into(), "east_west".into());
         state.properties.insert("powered".into(), "true".into());
         let rail = registry.id(&state).unwrap();
-        game.world.set(5, 64, 8, rail).unwrap();
+        game.lv.world.set(5, 64, 8, rail).unwrap();
         for (block, pushed) in [
             ("minecraft:soul_sand", true),
             ("minecraft:stone", true),
             ("minecraft:oak_slab", false),
         ] {
             let id = registry.default_state(block).unwrap();
-            game.world.set(4, 64, 8, id).unwrap();
+            game.lv.world.set(4, 64, 8, id).unwrap();
             let push = game.redstone_direction(
                 [5, 64, 8],
                 sunrise_gameplay_common::game::minecarts::Shape::EastWest,
@@ -148,15 +148,15 @@ pub(crate) mod tnt_impact_tests {
         let rail = registry.id(&slope).unwrap();
         for x in 0..16 {
             for z in 0..16 {
-                game.world.set(x, 63, z, stone).unwrap();
+                game.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
-        game.world.set(5, 64, 8, rail).unwrap();
-        game.world.set(6, 64, 8, stone).unwrap();
-        game.world.set(6, 65, 8, plate).unwrap();
+        game.lv.world.set(5, 64, 8, rail).unwrap();
+        game.lv.world.set(6, 64, 8, stone).unwrap();
+        game.lv.world.set(6, 65, 8, plate).unwrap();
         let mut cart = Minecart::new(1, CartKind::Rideable, Vec3::new(5.5, 64.5, 8.5));
         cart.core.velocity = Vec3::new(0.4, 0.0, 0.0);
-        game.entities.carts.push(cart.clone());
+        game.lv.entities.carts.push(cart.clone());
         assert!(game.tick_cart(
             &mut cart,
             [0.0; 2],
@@ -164,7 +164,7 @@ pub(crate) mod tnt_impact_tests {
             &mut sunrise_gameplay::game::server_side::minecarts_server::CartIndex::default()
         ));
         let powered = registry
-            .state(game.world.block(6, 65, 8))
+            .state(game.lv.world.block(6, 65, 8))
             .unwrap()
             .properties
             .get("powered")
@@ -173,7 +173,7 @@ pub(crate) mod tnt_impact_tests {
             powered.as_deref(),
             Some("true"),
             "{:?}",
-            registry.state(game.world.block(6, 65, 8))
+            registry.state(game.lv.world.block(6, 65, 8))
         );
     }
 
@@ -200,16 +200,16 @@ pub(crate) mod tnt_impact_tests {
         let slope = registry.id(&slope).unwrap();
         for x in 0..16 {
             for z in 0..16 {
-                game.world.set(x, 62, z, stone).unwrap();
+                game.lv.world.set(x, 62, z, stone).unwrap();
             }
         }
-        game.world.set(0, 64, 8, fence).unwrap();
-        game.world.set(0, 65, 8, plate).unwrap();
-        game.world.set(1, 63, 8, stone).unwrap();
-        game.world.set(1, 64, 8, slope).unwrap();
-        game.world.set(2, 64, 8, stone).unwrap();
-        game.world.set(2, 65, 8, rail).unwrap();
-        game.entities.carts.push(Minecart::new(
+        game.lv.world.set(0, 64, 8, fence).unwrap();
+        game.lv.world.set(0, 65, 8, plate).unwrap();
+        game.lv.world.set(1, 63, 8, stone).unwrap();
+        game.lv.world.set(1, 64, 8, slope).unwrap();
+        game.lv.world.set(2, 64, 8, stone).unwrap();
+        game.lv.world.set(2, 65, 8, rail).unwrap();
+        game.lv.entities.carts.push(Minecart::new(
             1,
             CartKind::Rideable,
             Vec3::new(1.9, 64.9, 8.5),
@@ -227,29 +227,32 @@ pub(crate) mod tnt_impact_tests {
                 if (cx, cz) != (0, 0) {
                     let mut chunk = sunrise_level::chunk::Chunk::empty(cx, cz);
                     chunk.lit = true;
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((cx, cz), std::sync::Arc::new(chunk));
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(sunrise_core::position::ChunkPos::new(cx, cz))
                         .unwrap();
                 }
             }
         }
-        let mut center = (**game.world.chunks.get(&(0, 0)).unwrap()).clone();
+        let mut center = (**game.lv.world.chunks.get(&(0, 0)).unwrap()).clone();
         center.lit = true;
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), std::sync::Arc::new(center));
         game.update_chunk_tickets();
         let mut edges = 0;
         let mut last = false;
         for _ in 0..200 {
-            game.world.game_time += 1;
+            game.lv.world.game_time += 1;
             game.tick_carts_now();
             game.tick_blocks().unwrap();
             let on = registry
-                .state(game.world.block(0, 65, 8))
+                .state(game.lv.world.block(0, 65, 8))
                 .unwrap()
                 .properties
                 .get("powered")
@@ -281,7 +284,7 @@ pub(crate) mod cart_push_tests {
     fn a_pushed_chest_cart_keeps_its_pending_loot() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -293,7 +296,7 @@ pub(crate) mod cart_push_tests {
                 .unwrap();
             for x in 4..13 {
                 for z in 4..13 {
-                    game.world.set(x, 63, z, stone).unwrap();
+                    game.lv.world.set(x, 63, z, stone).unwrap();
                 }
             }
             let items = vec![Some(ItemStack::new("minecraft:rail", 12)); 27];
@@ -306,16 +309,19 @@ pub(crate) mod cart_push_tests {
             let mut rolled = Minecart::new(1, CartKind::Chest, Vec3::new(8.3, 64.0, 8.5));
             rolled.items = items;
             rolled.loot = Some(loot.clone());
-            game.entities.carts.push(rolled);
+            game.lv.entities.carts.push(rolled);
             // Facing along X (yaw 0) and 0.4 apart on X: the old behaviour pushes.
-            game.entities
-                .carts
-                .push(Minecart::new(2, CartKind::Chest, Vec3::new(8.7, 64.0, 8.5)));
+            game.lv.entities.carts.push(Minecart::new(
+                2,
+                CartKind::Chest,
+                Vec3::new(8.7, 64.0, 8.5),
+            ));
             for _ in 0..5 {
                 game.tick_carts();
             }
             let cart = |id| {
-                game.entities
+                game.lv
+                    .entities
                     .carts
                     .iter()
                     .find(|c| c.core.id == id)
@@ -361,28 +367,30 @@ pub(crate) mod cart_push_tests {
             target: usize,
             velocity: Vec3,
         ) -> Vec3 {
-            game.entities
+            game.lv
+                .entities
                 .carts
                 .update(target, |cart| cart.core.velocity = Vec3::ZERO);
-            game.entities
+            game.lv
+                .entities
                 .carts
                 .update(pusher, |cart| cart.core.velocity = velocity);
             let mut index =
                 sunrise_gameplay::game::server_side::minecarts_server::CartIndex::default();
             game.push_from_cart(pusher, &mut index);
-            game.entities.carts[target].core.velocity
+            game.lv.entities.carts[target].core.velocity
         }
 
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
         let game = fixture.game_mut();
         // Cart 2 moves east, into cart 1's box; yaw 0 faces east, along the push.
-        game.entities.carts.push(Minecart::new(
+        game.lv.entities.carts.push(Minecart::new(
             1,
             CartKind::Rideable,
             Vec3::new(8.5, 64.0, 8.5),
         ));
-        game.entities.carts.push(Minecart::new(
+        game.lv.entities.carts.push(Minecart::new(
             2,
             CartKind::Rideable,
             Vec3::new(8.1, 64.0, 8.5),
@@ -442,33 +450,34 @@ pub(crate) mod cart_push_tests {
         let kind = game.res.mob_types().get("minecraft:cow").cloned().unwrap();
         let mut cart = Minecart::new(2, CartKind::Rideable, Vec3::new(8.5, 64.0, 8.5));
         cart.core.velocity = Vec3::new(0.2, 0.0, 0.0);
-        game.entities.carts.push(cart);
+        game.lv.entities.carts.push(cart);
         let at = Vec3::new(8.5, 64.0, 8.5);
-        game.entities.mobs.push(Mob::new(7, kind, at, 0.0));
+        game.lv.entities.mobs.push(Mob::new(7, kind, at, 0.0));
         let mut index = sunrise_gameplay::game::server_side::minecarts_server::CartIndex::default();
         game.push_from_cart(0, &mut index);
         assert_eq!(
-            game.entities.mobs[0].extra.mount,
+            game.lv.entities.mobs[0].extra.mount,
             Some(2),
             "the cow boards the empty moving cart"
         );
-        game.entities.mobs[0].extra.mount = None;
-        game.entities.mobs[0].core.velocity = Vec3::ZERO;
+        game.lv.entities.mobs[0].extra.mount = None;
+        game.lv.entities.mobs[0].core.velocity = Vec3::ZERO;
         // The cart's own `never` rule: no boarding and no push.
         let name = game.holder_name(Target::Cart(2)).expect("a cart's UUID");
         game.score.board.add_team("cart-2").collision_rule = CollisionRule::Never;
         game.score.board.add_to_team(&name, "cart-2");
-        game.entities
+        game.lv
+            .entities
             .carts
             .update(0, |cart| cart.core.velocity = Vec3::new(0.2, 0.0, 0.0));
         let mut index = sunrise_gameplay::game::server_side::minecarts_server::CartIndex::default();
         game.push_from_cart(0, &mut index);
         assert_eq!(
-            game.entities.mobs[0].extra.mount, None,
+            game.lv.entities.mobs[0].extra.mount, None,
             "the cart's collisionRule never keeps the cow off"
         );
         assert_eq!(
-            game.entities.mobs[0].core.velocity,
+            game.lv.entities.mobs[0].core.velocity,
             Vec3::ZERO,
             "and the cow is not pushed either"
         );
@@ -532,30 +541,30 @@ pub(crate) mod container_drop_tests {
                     let mut b = Boat::new(1, Arc::from("oak"), at, 0.0);
                     b.chest = true;
                     b.items = slots.clone();
-                    game.entities.boats.push(b);
+                    game.lv.entities.boats.push(b);
                 } else {
                     let mut c = Minecart::new(1, CartKind::Chest, at);
                     c.items = slots.clone();
-                    game.entities.carts.push(c);
+                    game.lv.entities.carts.push(c);
                 }
-                game.world.random.set_seed(1234);
+                game.lv.world.random.set_seed(1234);
                 if boat {
                     assert_eq!(game.hurt_boat_result(0, 100.0, false), Some(true));
-                    assert!(game.entities.boats.is_empty());
+                    assert!(game.lv.entities.boats.is_empty());
                 } else {
                     assert!(game.hurt_cart_result(0, 100.0, false, false, CartHit::default()));
-                    assert!(game.entities.carts.is_empty());
+                    assert!(game.lv.entities.carts.is_empty());
                 }
                 let mut expected = LegacyRandom::new(1234);
                 vanilla_spill_draws(&mut expected, &counts);
                 vanilla_spill_draws(&mut expected, &[0; 27]);
                 assert_eq!(
-                    game.world.random.next_long(),
+                    game.lv.world.random.next_long(),
                     expected.next_long(),
                     "boat: {boat}"
                 );
                 // The two piles and the hull item.
-                assert_eq!(game.entities.dropped.len(), 3, "boat: {boat}");
+                assert_eq!(game.lv.entities.dropped.len(), 3, "boat: {boat}");
             });
         }
     }
@@ -592,12 +601,12 @@ pub(crate) mod rejected_passenger_tests {
     #[ignore = "daily"]
     fn rejected_cart_passenger_occupies_capacity_physics_pickup_and_interaction() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             let cart = 5000;
-            game.entities.carts.push(Minecart::new(
+            game.lv.entities.carts.push(Minecart::new(
                 cart,
                 CartKind::Rideable,
                 Vec3::new(8.0, 64.0, 8.0),
@@ -606,10 +615,10 @@ pub(crate) mod rejected_passenger_tests {
             let ghost = game
                 .load_mob(pig(1, vec![pig(2, vec![])]), Some(cart))
                 .unwrap();
-            assert!(game.persist.off_level.contains_key(&ghost));
+            assert!(game.lv.persist.off_level.contains_key(&ghost));
             let candidate = game.load_mob(pig(3, vec![]), None).unwrap();
             assert!(game.has_seated_passengers(cart));
-            let mut copy = game.entities.carts[0].clone();
+            let mut copy = game.lv.entities.carts[0].clone();
             copy.core.velocity = Vec3::new(1.0, 0.0, 0.0);
             assert_eq!(
                 game.natural_slowdown(&mut copy, game.has_seated_passengers(cart), 0.96)
@@ -617,7 +626,8 @@ pub(crate) mod rejected_passenger_tests {
                 0.997
             );
             assert!(!game.start_riding_target(Target::Mob(candidate), Target::Cart(cart), false));
-            game.entities
+            game.lv
+                .entities
                 .carts
                 .update(0, |c| c.core.velocity = Vec3::new(0.2, 0.0, 0.0));
             game.pickup_from_cart(
@@ -640,7 +650,7 @@ pub(crate) mod rejected_passenger_tests {
             game.load_mob(pig(1, vec![]), Some(camel)).unwrap();
             assert_eq!(game.seated_passengers(camel).len(), 3);
             assert!(!game.start_riding_target(Target::Mob(candidate), Target::Mob(camel), false));
-            let mut active = game.entities.carts[0].clone();
+            let mut active = game.lv.entities.carts[0].clone();
             active.core.position = Vec3::new(40.0, 70.0, 40.0);
             active.yaw = 90.0;
             active.flipped = true;
@@ -653,7 +663,7 @@ pub(crate) mod rejected_passenger_tests {
             assert_eq!(game.mob_object(leaf).unwrap().core.position.x, 40.0);
             assert!(game.mob_object(leaf).unwrap().core.position.y >= 70.0);
             assert_eq!(
-                game.entities.carts[0].core.position,
+                game.lv.entities.carts[0].core.position,
                 Vec3::new(8.0, 64.0, 8.0)
             );
         });
@@ -663,11 +673,11 @@ pub(crate) mod rejected_passenger_tests {
     #[ignore = "daily"]
     fn cart_destruction_ejects_rejected_rider_and_snaps_frozen_descendant() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.entities.carts.push(Minecart::new(
+            game.lv.entities.carts.push(Minecart::new(
                 5000,
                 CartKind::Rideable,
                 Vec3::new(8.0, 70.0, 8.0),
@@ -741,7 +751,8 @@ pub(crate) mod hook_mutation_regressions {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.entities
+                game.lv
+                    .entities
                     .carts
                     .push(Minecart::new(71, CartKind::Rideable, Vec3::ZERO));
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
@@ -749,9 +760,9 @@ pub(crate) mod hook_mutation_regressions {
                     let mut mob = Mob::new(id, kind.clone(), Vec3::ZERO, 0.0);
                     mob.extra.mount = (id != 74).then_some(71);
                     mob.extra.vehicle_order = i64::from(id);
-                    game.entities.mobs.push(mob);
+                    game.lv.entities.mobs.push(mob);
                 }
-                let mut active = game.entities.carts[0].clone();
+                let mut active = game.lv.entities.carts[0].clone();
                 game.activate_cart(&mut active, true);
                 assert_eq!(game.mob_object(73).unwrap().extra.mount, Some(74));
                 assert_eq!(
@@ -781,18 +792,19 @@ pub(crate) mod hook_mutation_regressions {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.entities
+                game.lv
+                    .entities
                     .carts
                     .push(Minecart::new(71, CartKind::Rideable, Vec3::ZERO));
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let original = Vec3::new(2.0, 60.0, 3.0);
                 let mut rider = Mob::new(72, kind.clone(), original, 0.0);
                 rider.extra.mount = Some(71);
-                game.entities.mobs.push(rider);
+                game.lv.entities.mobs.push(rider);
                 let mut child = Mob::new(73, kind, original, 0.0);
                 child.extra.mount = Some(72);
-                game.entities.mobs.push(child);
-                let mut active = game.entities.carts[0].clone();
+                game.lv.entities.mobs.push(child);
+                let mut active = game.lv.entities.carts[0].clone();
                 active.core.position = Vec3::new(40.0, 70.0, 40.0);
                 game.activate_cart(&mut active, true);
                 assert!(game.mob_object(72).unwrap().removed);
@@ -838,9 +850,11 @@ pub(crate) mod hook_mutation_regressions {
                         sunrise_game_data::gamerules::Value::Bool(true),
                     );
                     if cart {
-                        game.entities
-                            .carts
-                            .push(Minecart::new(71, CartKind::Rideable, Vec3::ZERO));
+                        game.lv.entities.carts.push(Minecart::new(
+                            71,
+                            CartKind::Rideable,
+                            Vec3::ZERO,
+                        ));
                         game.hurt_cart(
                             0,
                             5.0,
@@ -850,7 +864,7 @@ pub(crate) mod hook_mutation_regressions {
                             ),
                         );
                     } else {
-                        game.entities.boats.push(
+                        game.lv.entities.boats.push(
                             sunrise_gameplay_common::game::boats_common::Boat::new(
                                 71,
                                 "oak".into(),
@@ -862,12 +876,12 @@ pub(crate) mod hook_mutation_regressions {
                     }
                     assert_eq!(*destroyed.lock().unwrap(), 0);
                     assert!(
-                        game.entities.dropped.is_empty(),
+                        game.lv.entities.dropped.is_empty(),
                         "discard must not create the vehicle item"
                     );
                     game.native_removals_flush();
                     assert_eq!(*destroyed.lock().unwrap(), 0);
-                    assert!(game.entities.dropped.is_empty());
+                    assert!(game.lv.entities.dropped.is_empty());
                     assert!(game.entity(71).is_none());
                 });
             });
@@ -912,10 +926,12 @@ pub(crate) mod cart_cost_bench {
                 if (cx, cz) != (0, 0) {
                     let mut chunk = sunrise_level::chunk::Chunk::empty(cx, cz);
                     chunk.lit = true;
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((cx, cz), std::sync::Arc::new(chunk));
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(sunrise_core::position::ChunkPos::new(cx, cz))
                         .unwrap();
                 }
@@ -940,8 +956,8 @@ pub(crate) mod cart_cost_bench {
         );
         for x in -30..46 {
             for z in -30..46 {
-                game.world.set(x, 63, z, stone).unwrap();
-                game.world.set(x, 69, z, stone).unwrap();
+                game.lv.world.set(x, 63, z, stone).unwrap();
+                game.lv.world.set(x, 69, z, stone).unwrap();
             }
         }
         let mut id = 1;
@@ -950,9 +966,10 @@ pub(crate) mod cart_cost_bench {
                 if id as usize > parked {
                     break 'park;
                 }
-                game.world.set(x, 64, z, rail_ns).unwrap();
+                game.lv.world.set(x, 64, z, rail_ns).unwrap();
                 let at = Vec3::new(f64::from(x) + 0.5, 64.0, f64::from(z) + 0.5);
-                game.entities
+                game.lv
+                    .entities
                     .carts
                     .push(Minecart::new(id, CartKind::Rideable, at));
                 id += 1;
@@ -961,7 +978,7 @@ pub(crate) mod cart_cost_bench {
         for lane in 0..10 {
             let z = -28 + lane * 6;
             for x in -30..46 {
-                game.world.set(x, 70, z, rail_ew).unwrap();
+                game.lv.world.set(x, 70, z, rail_ew).unwrap();
             }
             for k in 0..moving.div_ceil(10) {
                 if id as usize > parked + moving {
@@ -970,7 +987,7 @@ pub(crate) mod cart_cost_bench {
                 let at = Vec3::new(-29.5 + f64::from(k as i32) * 3.0, 70.0, f64::from(z) + 0.5);
                 let mut c = Minecart::new(id, CartKind::Rideable, at);
                 c.core.velocity = Vec3::new(0.3, 0.0, 0.0);
-                game.entities.carts.push(c);
+                game.lv.entities.carts.push(c);
                 id += 1;
             }
         }
@@ -985,21 +1002,21 @@ pub(crate) mod cart_cost_bench {
                 -30.0 + (k % 76) as f64 + 0.5,
                 -30.0 + ((k / 76) % 76) as f64 + 0.5,
             );
-            game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
                 1000 + k as u32,
                 chicken.clone(),
                 Vec3::new(x, 75.0, z),
                 0.0,
             ));
         }
-        let total = game.entities.carts.len();
+        let total = game.lv.entities.carts.len();
         let (warm, ticks) = (5, n("TICKS", 40));
         let mut spent = std::time::Duration::ZERO;
         for t in 0..warm + ticks {
-            game.world.game_time += 1;
+            game.lv.world.game_time += 1;
             // Mobs move every tick on a live server: the list is written.
-            if !game.entities.mobs.is_empty() {
-                let _ = &mut game.entities.mobs[0];
+            if !game.lv.entities.mobs.is_empty() {
+                let _ = &mut game.lv.entities.mobs[0];
             }
             let start = std::time::Instant::now();
             game.tick_carts();

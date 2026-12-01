@@ -41,7 +41,7 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    let clock = game.world.game_time;
+    let clock = game.lv.world.game_time;
     let mut differences = Vec::new();
     for (index, kind) in [
         "oak_chest_boat",
@@ -59,12 +59,12 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
         let boat = kind.contains("boat") || kind.contains("raft");
         let (id, mut slots) = if boat {
             game.load_boat(tag, Some(uuid), &format!("minecraft:{kind}"));
-            let b = game.entities.boats.last().unwrap();
+            let b = game.lv.entities.boats.last().unwrap();
             assert_eq!(b.core.position, Vec3::new(5.25, 200.0, 4.75));
             (b.core.id, b.items.clone())
         } else {
             game.load_cart(tag, Some(uuid), &format!("minecraft:{kind}"));
-            let c = game.entities.carts.last().unwrap();
+            let c = game.lv.entities.carts.last().unwrap();
             (c.core.id, c.items.clone())
         };
         let container = index < 4;
@@ -89,22 +89,23 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
         );
         if container {
             slots[0].as_mut().unwrap().count = 4;
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(key, BlockEntity::Chest(slots.clone()));
             game.container = Some(key);
         }
-        let old_len = game.entities.dropped.len();
+        let old_len = game.lv.entities.dropped.len();
         let actor = format!("00000033-0000-0000-0000-{:012x}", index + 1);
         assert!(
             game.run_command(&format!("kill {actor}")),
             "{kind}: actual command admitted"
         );
-        assert!(!game.entities.boats.iter().any(|b| b.core.id == id));
-        assert!(!game.entities.carts.iter().any(|c| c.core.id == id));
-        assert!(!game.world.block_entities.contains_key(&key));
+        assert!(!game.lv.entities.boats.iter().any(|b| b.core.id == id));
+        assert!(!game.lv.entities.carts.iter().any(|c| c.core.id == id));
+        assert!(!game.lv.world.block_entities.contains_key(&key));
         assert_ne!(game.container, Some(key));
-        let dropped = &game.entities.dropped[old_len..];
+        let dropped = &game.lv.entities.dropped[old_len..];
         let expected: Vec<_> = slots.into_iter().flatten().collect();
         if dropped.len() != expected.len()
             || expected
@@ -117,7 +118,7 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
             ));
         }
     }
-    assert_eq!(game.world.game_time, clock);
+    assert_eq!(game.lv.world.game_time, clock);
     assert!(
         differences.is_empty(),
         "kill must spill authoritative explicit contents: {differences:#?}"

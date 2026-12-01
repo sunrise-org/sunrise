@@ -32,7 +32,7 @@ pub trait OnChunkUnloadedGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         }
         // Keep the outgoing set and original generations across callbacks. The loans give the
         // mutable side Host no alias to these rows, and hand them back for normal column cleanup.
-        let block_entities = &mut self.world.block_entities;
+        let block_entities = &mut self.lv.world.block_entities;
         let positions: Vec<_> = block_entities.mods_in(chunk).copied().collect();
         let unloading: Vec<_> = positions
             .into_iter()
@@ -49,7 +49,7 @@ pub trait OnChunkUnloadedGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 let data = ResidentReadBlockEntity::stored(entity);
                 self.native_on_chunk_unloaded(pos, handle, BlockEntityDataView::new(&data));
             }
-            self.world.block_entities.put(lease, row);
+            self.lv.world.block_entities.put(lease, row);
         }
     }
 }

@@ -31,7 +31,7 @@ fn add(
 impl ClientGame<'_> {
     fn particle_fixture_tick(&mut self) {
         let level = ParticleLevel {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             facts: self.common.res.facts(),
             collision: self.common.collision,
             player: None,
@@ -358,10 +358,11 @@ mod tests {
                     let stone_api = stone.try_into_api().unwrap();
                     let dirt_api = dirt.try_into_api().unwrap();
                     let [x, y, z] = BLOCK;
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    game.world.set(x, y, z, stone).unwrap();
+                    game.lv.world.set(x, y, z, stone).unwrap();
 
                     let provider = Provider::default();
                     let mods = vec![ModEntry::new("fixture", Box::new(provider.clone()))];
@@ -388,7 +389,7 @@ mod tests {
                         assert!(host.add_particle(&options, at, velocity));
 
                         // The next construction must see this change through the same level loan path, even though the options arrived via a server packet this time.
-                        game.world.set(x, y, z, dirt).unwrap();
+                        game.lv.world.set(x, y, z, dirt).unwrap();
                         let packet = LevelParticles {
                             particle: Particle {
                                 id: MOD_PARTICLE_ID,
@@ -503,7 +504,8 @@ mod tests {
                         Some(mod_api::__private::ParticleKind::Custom)
                     );
                     let mut engine = fixture_engine(&game.pack.source);
-                    let level = ParticleLevel::new(&game.world, game.res.facts(), game.collision);
+                    let level =
+                        ParticleLevel::new(&game.lv.world, game.res.facts(), game.collision);
                     let options = provider.ty.get().unwrap().options(7);
                     let options = ParticleOptions::typed(options.typed().unwrap().clone()).unwrap();
                     engine.create_with_level(Some(&level), &options, [0.0; 3], [0.0; 3]);
@@ -557,7 +559,7 @@ mod tests {
                         keep: 0,
                     }))
                     .unwrap();
-                    assert_eq!(game.dim.id(), "minecraft:the_nether");
+                    assert_eq!(game.lv.dim.id(), "minecraft:the_nether");
                     game.client.particles.0.camera = at;
                     game.client.particles.0.particle_level = 0;
                     game.particle_fixture_tick();

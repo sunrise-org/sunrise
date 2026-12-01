@@ -45,7 +45,7 @@ fn light(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, x: i32, light
 }
 
 fn column(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, x: i32, light: LightData) {
-    let air = game.world.air.0 as i32;
+    let air = game.lv.world.air.0 as i32;
     let stone = game
         .pack
         .assets
@@ -53,7 +53,7 @@ fn column(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, x: i32, ligh
         .default_state("minecraft:stone")
         .unwrap()
         .0 as i32;
-    let mut sections: Vec<_> = (0..game.world.layout().sections())
+    let mut sections: Vec<_> = (0..game.lv.world.layout().sections())
         .map(|_| Section {
             states: Paletted::from_values(&[air; 4096], Strategy::Blocks, 16),
             biomes: Paletted::from_values(&[0; 64], Strategy::Biomes, 2),
@@ -124,8 +124,8 @@ fn standalone_light_survives_missing_columns_and_rebuilds_on_equal_resends() {
                 );
                 game.apply_packet(C::SetChunkCacheRadius(Distance { distance: 2 }))
                     .unwrap();
-                let y = game.world.layout().min_y();
-                let count = game.world.layout().sections();
+                let y = game.lv.world.layout().min_y();
+                let count = game.lv.world.layout().sections();
                 let top = count + 1;
                 let top_y = y + count as i32 * 16;
                 let origin = (0, 0);
@@ -141,9 +141,9 @@ fn standalone_light_survives_missing_columns_and_rebuilds_on_equal_resends() {
                         .columns
                         .contains_key(&origin)
                 );
-                assert!(game.world.dirty_sections.is_empty());
+                assert!(game.lv.world.dirty_sections.is_empty());
                 game.poll_remote_light();
-                assert!(!game.world.loaded(0, 0));
+                assert!(!game.lv.world.loaded(0, 0));
                 let layers = game.client.remote.as_ref().unwrap().chunk_light.columns[&origin]
                     .as_ref()
                     .unwrap();
@@ -151,58 +151,66 @@ fn standalone_light_survives_missing_columns_and_rebuilds_on_equal_resends() {
                 assert_eq!(layers[0].1.as_ref().unwrap()[0], 0x22);
                 assert_eq!(layers[1].1.as_ref().unwrap()[0], 0x44);
                 assert_eq!(layers[top].1.as_ref().unwrap()[0], 0x66);
-                assert!(game.world.dirty_sections.contains(&(-1, 0, 1)));
+                assert!(game.lv.world.dirty_sections.contains(&(-1, 0, 1)));
                 assert!(
-                    game.world
+                    game.lv
+                        .world
                         .dirty_sections
                         .contains(&(1, count as i32 - 1, -1))
                 );
 
-                game.world.dirty_sections.clear();
+                game.lv.world.dirty_sections.clear();
                 light(game, 0, data(&[], &[(1, 9)], &[]));
                 light(game, 0, data(&[], &[], &[1]));
                 column(game, 0, data(&[], &[(0, 3)], &[]));
-                assert!(game.world.loaded(0, 0));
-                assert_eq!(game.world.dirty_sections.len(), count);
+                assert!(game.lv.world.loaded(0, 0));
+                assert_eq!(game.lv.world.dirty_sections.len(), count);
                 game.poll_remote_light();
-                assert_eq!(game.world.light(1, y + 1, 1), 0x09);
-                assert_eq!(game.world.light(0, y - 1, 0) & 15, 3);
-                assert_eq!(game.world.light(0, top_y, 0) & 15, 6);
+                assert_eq!(game.lv.world.light(1, y + 1, 1), 0x09);
+                assert_eq!(game.lv.world.light(0, y - 1, 0) & 15, 3);
+                assert_eq!(game.lv.world.light(0, top_y, 0) & 15, 6);
                 assert_eq!(
-                    game.world.chunks[&origin].stored_light_layers(1),
+                    game.lv.world.chunks[&origin].stored_light_layers(1),
                     Some([true, true])
                 );
                 assert!(
                     game.client.remote.as_ref().unwrap().chunk_light.columns[&origin].is_none()
                 );
 
-                let first = game.world.chunks[&origin].sections[0].clone();
+                let first = game.lv.world.chunks[&origin].sections[0].clone();
                 for _ in 0..2 {
-                    game.world.dirty_sections.clear();
+                    game.lv.world.dirty_sections.clear();
                     light(game, 0, data(&[], &[(0, 3), (1, 9), (top, 6)], &[1]));
-                    assert!(game.world.dirty_sections.is_empty());
+                    assert!(game.lv.world.dirty_sections.is_empty());
                     game.poll_remote_light();
-                    assert_eq!(game.world.dirty_sections.len(), 27);
-                    assert!(game.world.dirty_sections.contains(&(-1, 1, -1)));
+                    assert_eq!(game.lv.world.dirty_sections.len(), 27);
+                    assert!(game.lv.world.dirty_sections.contains(&(-1, 1, -1)));
                     assert!(
-                        game.world
+                        game.lv
+                            .world
                             .dirty_sections
                             .contains(&(1, count as i32 - 1, 1))
                     );
-                    assert!(Arc::ptr_eq(&first, &game.world.chunks[&origin].sections[0]));
+                    assert!(Arc::ptr_eq(
+                        &first,
+                        &game.lv.world.chunks[&origin].sections[0]
+                    ));
                 }
                 // An explicitly empty layer with no parallel named mask still requests a rebuild.
-                game.world.dirty_sections.clear();
+                game.lv.world.dirty_sections.clear();
                 light(game, 0, data(&[], &[], &[1]));
                 game.poll_remote_light();
-                assert_eq!(game.world.dirty_sections.len(), 18);
-                assert!(Arc::ptr_eq(&first, &game.world.chunks[&origin].sections[0]));
+                assert_eq!(game.lv.world.dirty_sections.len(), 18);
+                assert!(Arc::ptr_eq(
+                    &first,
+                    &game.lv.world.chunks[&origin].sections[0]
+                ));
 
                 column(game, 0, data(&[], &[], &[]));
                 game.poll_remote_light();
-                assert_eq!(game.world.light(1, y + 1, 1), 0x09);
-                assert_eq!(game.world.light(0, y - 1, 0) & 15, 3);
-                assert_eq!(game.world.light(0, top_y, 0) & 15, 6);
+                assert_eq!(game.lv.world.light(1, y + 1, 1), 0x09);
+                assert_eq!(game.lv.world.light(0, y - 1, 0) & 15, 3);
+                assert_eq!(game.lv.world.light(0, top_y, 0) & 15, 6);
 
                 let far = (50, 0);
                 light(game, far.0, data(&[], &[], &[]));
@@ -210,7 +218,7 @@ fn standalone_light_survives_missing_columns_and_rebuilds_on_equal_resends() {
                 assert!(game.client.remote.as_ref().unwrap().chunk_light.columns[&far].is_none());
                 column(game, far.0, data(&[], &[(1, 7)], &[]));
                 game.poll_remote_light();
-                assert!(!game.world.loaded(far.0 * 16, 0));
+                assert!(!game.lv.world.loaded(far.0 * 16, 0));
                 let layers = game.client.remote.as_ref().unwrap().chunk_light.columns[&far]
                     .as_ref()
                     .unwrap();

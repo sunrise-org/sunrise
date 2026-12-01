@@ -150,7 +150,7 @@ fn removing_a_fake_player_drops_its_menu_owners() {
         let _serving =
             sunrise_gameplay::game::server_side::integrated::tests::install_serving(game, false);
         game.server.next_entity = 100;
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let fake = game.fake_player(level, 1234, "machine").unwrap();
         let conn = game
             .server

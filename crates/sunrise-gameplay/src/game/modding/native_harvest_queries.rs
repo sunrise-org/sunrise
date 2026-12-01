@@ -13,7 +13,8 @@ impl ServerGame<'_> {
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Option<f32> {
-        if self.native_level_world(level).is_none() || level.dimension() != self.common.dim.key() {
+        if self.native_level_world(level).is_none() || level.dimension() != self.common.lv.dim.key()
+        {
             return None;
         }
         let mut answer = None;
@@ -30,7 +31,8 @@ impl ServerGame<'_> {
         pos: [i32; 3],
         state: BlockStateId,
     ) -> Option<bool> {
-        if self.native_level_world(level).is_none() || level.dimension() != self.common.dim.key() {
+        if self.native_level_world(level).is_none() || level.dimension() != self.common.lv.dim.key()
+        {
             return None;
         }
         let mut answer = None;

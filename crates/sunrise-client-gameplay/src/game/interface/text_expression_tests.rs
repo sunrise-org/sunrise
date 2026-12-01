@@ -83,7 +83,7 @@ fn a_packs_text_draws_its_expression_uniforms() {
             return the_loading_screen_draws_zeros(game);
         }
         // A text display in front of the camera, as a server's would arrive.
-        let sy = game.world.shape.column().section_index(65).unwrap() as i32;
+        let sy = game.lv.world.shape.column().section_index(65).unwrap() as i32;
         game.client.settings.chunk_fade = 0.0;
         game.client
             .renderer

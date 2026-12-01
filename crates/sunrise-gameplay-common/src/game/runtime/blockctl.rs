@@ -54,12 +54,16 @@ impl crate::game::CommonGame<'_> {
 
 pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn put_block(&mut self, pos: [i32; 3], state: BlockStateId) -> Result<()> {
-        self.world.block_entities.remove(&(pos[0], pos[1], pos[2]));
+        self.lv
+            .world
+            .block_entities
+            .remove(&(pos[0], pos[1], pos[2]));
         self.level_set(pos, state)?;
-        if !self.world.block_entities.stateful_entity(state.0)
+        if !self.lv.world.block_entities.stateful_entity(state.0)
             && let Some(entity) = self.new_block_entity_for_state(state)
         {
-            self.world
+            self.lv
+                .world
                 .block_entities
                 .insert((pos[0], pos[1], pos[2]), entity);
         }
@@ -85,7 +89,7 @@ pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .resolve(&parse_state(words.get(4).ok_or("missing block")?)?)?;
                 self.put_block(pos, state)?;
                 Ok(Some(
-                    json!({ "ok": true, "block": self.state_text(self.world.block(pos[0], pos[1], pos[2])) }),
+                    json!({ "ok": true, "block": self.state_text(self.lv.world.block(pos[0], pos[1], pos[2])) }),
                 ))
             }
             "fill" => {
@@ -109,7 +113,7 @@ pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             "getblock" => {
                 let pos = [int(1)?, int(2)?, int(3)?];
                 Ok(Some(
-                    json!({ "block": self.state_text(self.world.block(pos[0], pos[1], pos[2])) }),
+                    json!({ "block": self.state_text(self.lv.world.block(pos[0], pos[1], pos[2])) }),
                 ))
             }
             "container" => {
@@ -122,6 +126,7 @@ pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     };
                     let count: u32 = words.get(5).map_or(Ok(1), |c| c.parse())?;
                     let entity = self
+                        .lv
                         .world
                         .block_entities
                         .get_mut(&key)
@@ -139,6 +144,7 @@ pub trait BlockctlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     });
                 }
                 let entity = self
+                    .lv
                     .world
                     .block_entities
                     .get(&key)

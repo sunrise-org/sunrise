@@ -111,8 +111,8 @@ fn hanging(id: u32) -> Painting {
 
 /// The vertices one frame of paintings draws for a single entity.
 fn painting_frame(game: &mut crate::game::ClientGame<'_>, id: u32) -> Vec<Vertex> {
-    game.common.entities.paintings.clear();
-    game.common.entities.paintings.push(hanging(id));
+    game.common.lv.entities.paintings.clear();
+    game.common.lv.entities.paintings.push(hanging(id));
     let mut out = Vec::new();
     game.painting_geometry(CAMERA, ALPHA, &mut out);
     out
@@ -155,7 +155,7 @@ fn expected_quads(
         f64::from(p.height) / 2.0,
         1.0 / 32.0,
     );
-    let light = game.common.world.light(p.pos[0], p.pos[1], p.pos[2]);
+    let light = game.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
     let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
     let faces_camera = |corners: &[glam::DVec3; 4], normal: glam::DVec3| {
         let centre = (corners[0] + corners[1] + corners[2] + corners[3]) / 4.0;
@@ -379,8 +379,8 @@ fn a_registered_painting_draws_its_renderer_in_place_of_the_quads() {
             // A lived-ticks counter and a non-zero partial so age is ticks + partial, not 0.
             let mut painting = hanging(91);
             painting.ticks = 6;
-            game.entities.paintings.clear();
-            game.entities.paintings.push(painting);
+            game.lv.entities.paintings.clear();
+            game.lv.entities.paintings.push(painting);
             let mut drawn = Vec::new();
             game.painting_geometry(CAMERA, ALPHA, &mut drawn);
             assert_eq!(drawn.len(), 4, "one quad and no painting: {drawn:?}");

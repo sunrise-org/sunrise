@@ -44,7 +44,7 @@ fn requirements_draw_the_level_random_before_each_effect() {
         let mut both = false;
         let mut neither = false;
         for seed in 0..32_i64 {
-            let mut level = game.world.random.clone();
+            let mut level = game.lv.world.random.clone();
             // LootItemRandomChanceCondition: nextFloat() < chance.
             let flipped = level.next_float() < 0.5;
             let mut own = LegacyRandom::new(seed);
@@ -64,6 +64,7 @@ fn requirements_draw_the_level_random_before_each_effect() {
             let id = game.spawn_projectile(shot, &stack).unwrap();
             assert_eq!(played(game), expected, "seed {seed}");
             let p = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -72,7 +73,7 @@ fn requirements_draw_the_level_random_before_each_effect() {
             assert_eq!(p.random.0.clone().next_long(), after, "seed {seed}");
             // The entity_properties requirement draws nothing and fails.
             assert_eq!(p.fire_ticks, 0);
-            assert_eq!(game.world.random.next_long(), level.next_long());
+            assert_eq!(game.lv.world.random.next_long(), level.next_long());
             (both, neither) = (both || flipped, neither || !flipped);
         }
         assert!(both && neither, "the coin landed both ways");
@@ -148,6 +149,7 @@ fn stack_then_weapon_in_component_order() {
         let id = game.spawn_projectile(arrow(&bow), &ammo).unwrap();
         assert_eq!(names(played(game)), order);
         let p = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -159,6 +161,7 @@ fn stack_then_weapon_in_component_order() {
         let id = game.spawn_projectile(arrow(&ammo), &ammo).unwrap();
         assert_eq!(names(played(game)).len(), 2);
         let p = game
+            .lv
             .entities
             .projectiles
             .iter()

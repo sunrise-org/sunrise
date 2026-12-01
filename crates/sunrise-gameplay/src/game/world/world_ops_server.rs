@@ -9,7 +9,7 @@ impl crate::game::ServerGame<'_> {
         &self,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = self.common.dim.key();
+            let key = self.common.lv.dim.key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,
@@ -154,7 +154,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.transactions.is_empty() {
             return;
         }
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         let Some(slots) = self.edit_entity_slots(id, |slots, _| slots.to_vec()) else {
             return;
         };
@@ -167,7 +167,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         epoch: mod_api::WorldEpoch,
     ) -> Option<mod_api::LevelRef> {
-        Some(self.level_ref(epoch, self.common.dim.key()))
+        Some(self.level_ref(epoch, self.common.lv.dim.key()))
     }
 
     pub(in crate::game) fn server_recipes(&self) -> &Recipes {
@@ -193,13 +193,13 @@ impl crate::game::ServerGame<'_> {
         block: &str,
     ) -> Option<sunrise_core::nbt::Tag> {
         let key = (pos[0], pos[1], pos[2]);
-        match self.common.world.block_entities.get(&key) {
+        match self.common.lv.world.block_entities.get(&key) {
             Some(entity) => {
                 let items = self.common.res.items();
                 let current = self.encode_live_block_entity(key, entity, block, items);
                 Some(
                     sunrise_gameplay_common::game::spill_common::live_full_metadata(
-                        &self.common.world,
+                        &self.common.lv.world,
                         key,
                         entity,
                         block,
@@ -208,9 +208,10 @@ impl crate::game::ServerGame<'_> {
                     ),
                 )
             }
-            None => {
-                sunrise_gameplay_common::game::spill_common::saved_entity(&self.common.world, pos)
-            }
+            None => sunrise_gameplay_common::game::spill_common::saved_entity(
+                &self.common.lv.world,
+                pos,
+            ),
         }
     }
 
@@ -309,8 +310,8 @@ impl crate::game::ServerGame<'_> {
     ) -> Vec<Arc<sunrise_level::chunk::Chunk>> {
         sunrise_sim::save::chunks_with_block_entities(
             chunks,
-            &self.common.world.block_entities,
-            &self.common.world.block_names,
+            &self.common.lv.world.block_entities,
+            &self.common.lv.world.block_names,
         )
         .into_iter()
         .map(|mut c| {
@@ -324,7 +325,7 @@ impl crate::game::ServerGame<'_> {
                             return None;
                         };
                         if !matches!(
-                            self.world.block_entities.get(pos),
+                            self.lv.world.block_entities.get(pos),
                             Some(BlockEntity::Mod(_))
                         ) {
                             return None;
@@ -390,6 +391,7 @@ impl crate::game::ServerGame<'_> {
         let neighbour = [pos[0] + dx, pos[1], pos[2] + dz];
         let state = self
             .common
+            .lv
             .world
             .block(neighbour[0], neighbour[1], neighbour[2]);
         self.side_post_block_game_event(
@@ -432,17 +434,39 @@ impl crate::game::ServerGame<'_> {
     /// `Player.getVehicle().getBoundingBox()` for the local player's vehicle (`riding`).
     pub(in crate::game) fn riding_box(&self) -> Option<Aabb> {
         let id = self.common.riding?;
-        if let Some(m) = self.common.entities.mobs.iter().find(|m| m.core.id == id) {
+        if let Some(m) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        {
             return Some(m.bounds());
         }
-        if let Some(b) = self.common.entities.boats.iter().find(|b| b.core.id == id) {
+        if let Some(b) = self
+            .common
+            .lv
+            .entities
+            .boats
+            .iter()
+            .find(|b| b.core.id == id)
+        {
             return Some(b.bounds());
         }
-        if let Some(c) = self.common.entities.carts.iter().find(|c| c.core.id == id) {
+        if let Some(c) = self
+            .common
+            .lv
+            .entities
+            .carts
+            .iter()
+            .find(|c| c.core.id == id)
+        {
             return Some(c.bounds());
         }
         if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -450,31 +474,53 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(a.bounds());
         }
-        if let Some(c) = self.common.entities.cushions.iter().find(|c| c.id == id) {
+        if let Some(c) = self.common.lv.entities.cushions.iter().find(|c| c.id == id) {
             return Some(Aabb::new(
                 Vec3::new(c.position.x - 0.5, c.position.y, c.position.z - 0.5),
                 Vec3::new(c.position.x + 0.5, c.position.y + 0.25, c.position.z + 0.5),
             ));
         }
-        if let Some(f) = self.common.entities.item_frames.iter().find(|f| f.id == id) {
+        if let Some(f) = self
+            .common
+            .lv
+            .entities
+            .item_frames
+            .iter()
+            .find(|f| f.id == id)
+        {
             let (lo, hi) = f.bounds();
             return Some(Aabb::new(
                 Vec3::new(lo[0], lo[1], lo[2]),
                 Vec3::new(hi[0], hi[1], hi[2]),
             ));
         }
-        if let Some(p) = self.common.entities.paintings.iter().find(|p| p.id == id) {
+        if let Some(p) = self
+            .common
+            .lv
+            .entities
+            .paintings
+            .iter()
+            .find(|p| p.id == id)
+        {
             let (lo, hi) = p.bounds();
             return Some(Aabb::new(
                 Vec3::new(lo[0], lo[1], lo[2]),
                 Vec3::new(hi[0], hi[1], hi[2]),
             ));
         }
-        if let Some(t) = self.common.entities.tnts.iter().find(|t| t.core.id == id) {
+        if let Some(t) = self
+            .common
+            .lv
+            .entities
+            .tnts
+            .iter()
+            .find(|t| t.core.id == id)
+        {
             return Some(t.bounds());
         }
         if let Some(f) = self
             .common
+            .lv
             .entities
             .falling
             .iter()
@@ -482,7 +528,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(f.bounds());
         }
-        if let Some(row) = self.common.entities.general.row(id) {
+        if let Some(row) = self.common.lv.entities.general.row(id) {
             return Some(entity::Entity::bounds(row));
         }
         self.tracked_special_box(id as i32)

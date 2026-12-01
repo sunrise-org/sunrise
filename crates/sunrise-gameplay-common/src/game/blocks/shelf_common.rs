@@ -13,12 +13,12 @@ impl crate::game::CommonGame<'_> {
     pub fn shelf_hit(&self, hit: &Hit) -> Option<(usize, Direction, bool)> {
         let p = hit.pos;
         if !matches!(
-            self.world.block_entities.get(&(p[0], p[1], p[2])),
+            self.lv.world.block_entities.get(&(p[0], p[1], p[2])),
             Some(BlockEntity::Shelf(_))
         ) {
             return None;
         }
-        let state = self.world.block(p[0], p[1], p[2]);
+        let state = self.lv.world.block(p[0], p[1], p[2]);
         let data = self.pack.assets.registry.state(state)?;
         let facing = data
             .properties

@@ -40,7 +40,8 @@ pub(crate) mod tests {
         ];
         let chunks = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
             for x in 0..=1 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
             }
@@ -238,7 +239,8 @@ pub(crate) mod tests {
             remote.logged_in = true;
             remote.entity_id = 7;
             for x in -1..=4 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
             }

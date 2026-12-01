@@ -15,9 +15,10 @@ use sunrise_sim::motion::PlayerMotion;
 fn leftover_sleep_countdown_waits_at_the_unloaded_edge_then_resumes() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         with_game(|game| {
-            game.server.world_root = game.server.save.0.root.clone();
+            game.server.world_root = game.server.lv.save.0.root.clone();
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let mut loaded = placed(1, 8.5, SPECTATOR);
@@ -45,7 +46,8 @@ fn leftover_sleep_countdown_waits_at_the_unloaded_edge_then_resumes() {
                     .collect()
             };
             assert_eq!(timers(game), [106, 105]);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
             game.tick_guests();
@@ -75,19 +77,20 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
         vec![mod_api::ModEntry::new("move", Box::new(Move))].into(),
         || {
             with_game(|game| {
-                game.server.world_root = game.server.save.0.root.clone();
+                game.server.world_root = game.server.lv.save.0.root.clone();
                 open_to_lan(game);
                 // The teleport's target is lit land (an in-level `tp` to land not lit yet holds the
                 // player and skips its body, #15727), yet chunk 1 is not loaded for the edge test.
                 for x in -2..=2 {
                     for z in -2..=2 {
                         game.server
+                            .lv
                             .streaming
-                            .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                            .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
                     }
                 }
-                game.world.chunks.remove(&(1, 0));
-                assert!(!game.world.chunks.contains_key(&(1, 0)));
+                game.lv.world.chunks.remove(&(1, 0));
+                assert!(!game.lv.world.chunks.contains_key(&(1, 0)));
                 let mut watcher = placed(1, 8.5, SPECTATOR);
                 let mut motion = PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5));
                 motion.spectator = true;

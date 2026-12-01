@@ -18,25 +18,35 @@ impl ClientGame<'_> {
         let uid = id as u32;
         if self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
             .any(|p| p.core.id == uid)
             || self
                 .common
+                .lv
                 .entities
                 .tridents
                 .iter()
                 .any(|t| t.core.id == uid)
             || self
                 .common
+                .lv
                 .entities
                 .rockets
                 .iter()
                 .any(|r| r.core.id == uid)
-            || self.common.entities.tnts.iter().any(|t| t.core.id == uid)
             || self
                 .common
+                .lv
+                .entities
+                .tnts
+                .iter()
+                .any(|t| t.core.id == uid)
+            || self
+                .common
+                .lv
                 .entities
                 .falling
                 .iter()
@@ -49,6 +59,7 @@ impl ClientGame<'_> {
                 .is_some_and(|r| r.general.rows.contains_key(&id))
             || self
                 .common
+                .lv
                 .entities
                 .general
                 .rows
@@ -103,6 +114,7 @@ impl ClientGame<'_> {
             pos: BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]),
             state: self
                 .common
+                .lv
                 .world
                 .block(hit.pos[0], hit.pos[1], hit.pos[2])
                 .try_into_api()
@@ -274,7 +286,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn crosshair_entity_uuid(&self) -> Option<String> {
         self.crosshair_entity_hit()
             .filter(|hit| hit.suggest_uuid)
-            .and_then(|hit| self.common.persist.uuids.get(&(hit.id as u32)).copied())
+            .and_then(|hit| self.common.lv.persist.uuids.get(&(hit.id as u32)).copied())
             .map(uuid_text)
     }
 }

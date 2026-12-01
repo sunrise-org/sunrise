@@ -53,7 +53,7 @@ impl crate::game::ServerGame<'_> {
                             .roll_prepared_inline_loot_table_for_command(
                                 &prepared,
                                 held.as_ref(),
-                                &mut self.common.world.random,
+                                &mut self.common.lv.world.random,
                                 keep_empty,
                             ),
                     };
@@ -83,7 +83,7 @@ impl crate::game::ServerGame<'_> {
                             &table,
                             false,
                             held.as_ref(),
-                            &mut self.common.world.random,
+                            &mut self.common.lv.world.random,
                             keep_empty,
                         ),
                     };
@@ -142,7 +142,7 @@ impl crate::game::ServerGame<'_> {
             _ => {
                 // loot mine
                 let p = self.block_pos_arg(ctx, "pos")?;
-                let state = self.common.world.block(p[0], p[1], p[2]);
+                let state = self.common.lv.world.block(p[0], p[1], p[2]);
                 let name = self.common.data_block_name(p);
                 let Some(table) =
                     world_items!(self).block_loot_table(self.common.pack.assets.registry, state)
@@ -152,7 +152,7 @@ impl crate::game::ServerGame<'_> {
                 let tool = self.tool_stack(ctx)?;
                 let mut pending = sunrise_gameplay_common::game::spill_common::Pending::default();
                 let key = (p[0], p[1], p[2]);
-                if !self.common.world.block_entities.contains_key(&key)
+                if !self.common.lv.world.block_entities.contains_key(&key)
                     && let Some(saved) = self.block_entity_nbt(p)
                 {
                     pending.record_saved(p, &saved);
@@ -214,7 +214,7 @@ impl crate::game::ServerGame<'_> {
                 .position_arg(ctx, "targetPos")
                 .unwrap_or_else(|| self.source_position());
             for d in &drops {
-                let r = &mut self.common.world.random;
+                let r = &mut self.common.lv.world.random;
                 let v = [
                     r.next_double() * 0.2 - 0.1,
                     0.2,

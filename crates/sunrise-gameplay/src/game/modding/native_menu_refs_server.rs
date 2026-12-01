@@ -75,7 +75,7 @@ impl crate::game::ServerGame<'_> {
         let host = self.server.lan.as_ref()?;
         (host
             .hub
-            .holder_guest(guest.uuid, self.common.dim.id())?
+            .holder_guest(guest.uuid, self.common.lv.dim.id())?
             .conn
             == guest.conn)
             .then_some(())?;
@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn menu_still_valid(&self, menu: MenuRef) -> Option<bool> {
         let guest = self.native_menu_guest(menu)?;
-        if guest.dimension != self.common.dim.id()
+        if guest.dimension != self.common.lv.dim.id()
             || guest.menu.as_ref().is_some_and(|open| open.removed)
         {
             return None;
@@ -580,7 +580,7 @@ impl crate::game::ServerGame<'_> {
                         .menu
                         .as_ref()?
                         .slots
-                        .held_block_slot(&self.common.world, guest, slot)
+                        .held_block_slot(&self.common.lv.world, guest, slot)
                 }) else {
                     return false;
                 };
@@ -600,6 +600,7 @@ impl crate::game::ServerGame<'_> {
                 self.journal_block_entity_slot(pos, index);
                 let Some(held) = self
                     .common
+                    .lv
                     .world
                     .block_entities
                     .get_mut(&pos)

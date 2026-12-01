@@ -57,7 +57,8 @@ pub(crate) fn game(
     game.build_registries();
     game.set_allow_commands(true);
     for x in 0..2 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
     }
@@ -210,7 +211,7 @@ fn test_pos_refuses_other_sources_and_restores_the_views() {
     );
     let g = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
     assert_eq!((g.position, g.pitch), ([22.5, 101.0, 9.5], -90.0));
-    assert_eq!(game.dim, Dim::Overworld);
+    assert_eq!(game.lv.dim, Dim::Overworld);
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

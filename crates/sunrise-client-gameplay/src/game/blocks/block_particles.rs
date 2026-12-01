@@ -12,7 +12,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Vec<[f64; 6]> {
         let mut boxes = Vec::new();
         let _ = self.visit_state_shape(
-            &self.common.world,
+            &self.common.lv.world,
             &self.client.be_anims.shulkers,
             state,
             pos,

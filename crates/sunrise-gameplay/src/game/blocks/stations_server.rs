@@ -94,18 +94,18 @@ impl ServerGame<'_> {
     /// (`AnvilBlock.damage`) to wear the anvil a stage, or break a damaged one
     /// (level event 1029); otherwise level event 1030. True when it broke.
     pub fn anvil_used(&mut self, pos: [i32; 3], creative: bool) -> bool {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let name = self.common.res.facts().get(state).name.clone();
         let anvil = matches!(
             &*name,
             "minecraft:anvil" | "minecraft:chipped_anvil" | "minecraft:damaged_anvil"
         );
-        if !creative && anvil && self.common.world.random.next_float() < 0.12 {
+        if !creative && anvil && self.common.lv.world.random.next_float() < 0.12 {
             match &*name {
                 "minecraft:anvil" => {
                     let _ = self.set_state_named(pos, "minecraft:chipped_anvil", &["facing"]);
                     self.native_anvil_damaged(
-                        self.common.dim.id(),
+                        self.common.lv.dim.id(),
                         pos,
                         &name,
                         "minecraft:chipped_anvil",
@@ -114,22 +114,24 @@ impl ServerGame<'_> {
                 "minecraft:chipped_anvil" => {
                     let _ = self.set_state_named(pos, "minecraft:damaged_anvil", &["facing"]);
                     self.native_anvil_damaged(
-                        self.common.dim.id(),
+                        self.common.lv.dim.id(),
                         pos,
                         &name,
                         "minecraft:damaged_anvil",
                     );
                 }
                 _ => {
-                    let _ = self
-                        .common
-                        .world
-                        .set(pos[0], pos[1], pos[2], self.common.world.air);
+                    let _ =
+                        self.common
+                            .lv
+                            .world
+                            .set(pos[0], pos[1], pos[2], self.common.lv.world.air);
                     self.common
+                        .lv
                         .world
                         .modified
                         .insert((pos[0] >> 4, pos[2] >> 4));
-                    self.native_anvil_damaged(self.common.dim.id(), pos, &name, "minecraft:air");
+                    self.native_anvil_damaged(self.common.lv.dim.id(), pos, &name, "minecraft:air");
                     self.server_level_event_at(1029, pos, 0);
                     return true;
                 }
@@ -144,7 +146,7 @@ impl ServerGame<'_> {
     /// (`ExperienceOrb.award`), then level event 1042, the grindstone's sound
     /// for everyone around.
     pub(in crate::game) fn grindstone_taken(&mut self, pos: [i32; 3], amount: i32) {
-        let xp = stations::grindstone_xp_roll(amount, &mut self.common.world.random);
+        let xp = stations::grindstone_xp_roll(amount, &mut self.common.lv.world.random);
         self.grindstone_award(pos, xp);
     }
 
@@ -291,7 +293,7 @@ impl ServerGame<'_> {
                 .server
                 .lan_acting
                 .and_then(|conn| host.hub.guest(conn))
-                .map_or(self.common.dim, |guest| {
+                .map_or(self.common.lv.dim, |guest| {
                     sunrise_gameplay_common::game::Dim::from_id(&guest.dimension)
                 });
             let sound = sunrise_gameplay_common::game::level_sounds_common::LevelSound::new(
@@ -308,7 +310,8 @@ impl ServerGame<'_> {
     /// its place among the level's block entity tickers.
     pub fn tick_brewing_stand(&mut self, pos: (i32, i32, i32)) -> sunrise_game_data::Result<()> {
         let fuel = self.brewing_fuel_remainder(pos);
-        let Some(BlockEntity::Brewing(b)) = self.common.world.block_entities.get_mut(&pos) else {
+        let Some(BlockEntity::Brewing(b)) = self.common.lv.world.block_entities.get_mut(&pos)
+        else {
             return Ok(());
         };
         let was_idle = b.brew_time <= 0;
@@ -335,7 +338,7 @@ impl ServerGame<'_> {
                 self.native_potion_brew_pre(at, &mut stacks, &mut cancel);
                 cancel.then_some(stacks)
             });
-            let Some(BlockEntity::Brewing(b)) = self.common.world.block_entities.get_mut(&pos)
+            let Some(BlockEntity::Brewing(b)) = self.common.lv.world.block_entities.get_mut(&pos)
             else {
                 return Ok(());
             };
@@ -355,7 +358,7 @@ impl ServerGame<'_> {
                 let mut stacks = b.items.clone();
                 self.native_potion_brew_post(at, &mut stacks);
                 if let Some(BlockEntity::Brewing(b)) =
-                    self.common.world.block_entities.get_mut(&pos)
+                    self.common.lv.world.block_entities.get_mut(&pos)
                 {
                     b.items = stacks;
                 }
@@ -363,12 +366,16 @@ impl ServerGame<'_> {
             if let Some(ingredient) = ingredient {
                 let rest = self.crafting_remainder(&ingredient);
                 if let Some(BlockEntity::Brewing(b)) =
-                    self.common.world.block_entities.get_mut(&pos)
+                    self.common.lv.world.block_entities.get_mut(&pos)
                 {
                     b.finish_brew(ingredient, rest, &mut out);
                 }
             }
-            self.common.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
+            self.common
+                .lv
+                .world
+                .modified
+                .insert((pos.0 >> 4, pos.2 >> 4));
         }
         if out.fuel_taken
             && let Some(item) = fuel_item
@@ -391,14 +398,15 @@ impl ServerGame<'_> {
         if out.brewed {
             self.play_at("minecraft:block.brewing_stand.brew", at, 1.0, 1.0);
         }
-        let Some(BlockEntity::Brewing(b)) = self.common.world.block_entities.get_mut(&pos) else {
+        let Some(BlockEntity::Brewing(b)) = self.common.lv.world.block_entities.get_mut(&pos)
+        else {
             return Ok(());
         };
         b.sync_bottles(&mut out);
         if out != brewing::BrewTick::default() {
-            self.common.world.modified.insert((x >> 4, z >> 4));
+            self.common.lv.world.modified.insert((x >> 4, z >> 4));
             if let Some(bottles) = out.bottles {
-                let state = self.common.world.block(x, y, z);
+                let state = self.common.lv.world.block(x, y, z);
                 if let Some(mut s) = self.common.pack.assets.registry.state(state).cloned()
                     && AsRef::<str>::as_ref(&s.name) == "minecraft:brewing_stand"
                 {
@@ -416,9 +424,9 @@ impl ServerGame<'_> {
                 }
             }
         }
-        if matches!(self.world.block_entities.get(&pos), Some(BlockEntity::Brewing(b)) if b.idle())
+        if matches!(self.lv.world.block_entities.get(&pos), Some(BlockEntity::Brewing(b)) if b.idle())
         {
-            self.common.world.block_entities.sleep(pos);
+            self.common.lv.world.block_entities.sleep(pos);
         }
         Ok(())
     }

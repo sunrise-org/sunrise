@@ -11,7 +11,7 @@ impl crate::game::ClientGame<'_> {
                 && crack.pos == pos
                 && crack.stage == stage
             {
-                crack.updated_at = self.common.world.game_time;
+                crack.updated_at = self.common.lv.world.game_time;
                 return;
             }
             // Publish the stage before dispatch: a same-stage client setter
@@ -21,7 +21,7 @@ impl crate::game::ClientGame<'_> {
                 crate::game::client_cracks::ClientCrack {
                     pos,
                     stage,
-                    updated_at: self.common.world.game_time,
+                    updated_at: self.common.lv.world.game_time,
                     positions: Vec::new(),
                 },
             );

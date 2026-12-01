@@ -109,8 +109,8 @@ impl SavedChunkReaderBackend for EngineSavedChunkReader {
 
 impl ServerGame<'_> {
     fn level_save_dir(&self, dim: Dim) -> Option<&Arc<SaveDir>> {
-        let save = if dim == self.common.dim {
-            &self.server.save.0
+        let save = if dim == self.common.lv.dim {
+            &self.server.lv.save.0
         } else {
             self.server.levels.0.parked_save_dir(dim)?
         };
@@ -214,7 +214,7 @@ mod tests {
                 LevelShape::OVERWORLD,
                 Some(game.common.res.shared_items()),
             ));
-            game.server.save.0 = save.clone();
+            game.server.lv.save.0 = save.clone();
 
             let stone_key = mod_api::__private::block_key("minecraft:stone").unwrap();
             let dirt_key = mod_api::__private::block_key("minecraft:dirt").unwrap();
@@ -240,7 +240,7 @@ mod tests {
                 &biomes,
             )
             .expect("save unloaded chunk");
-            assert!(!game.common.world.chunks.contains_key(&(4, -2)));
+            assert!(!game.common.lv.world.chunks.contains_key(&(4, -2)));
 
             // Save chunk (1, 1) to disk as stone, then load it into game.common.world and dirty it
             // to dirt WITHOUT saving: SavedChunkReader must see stone (last saved),
@@ -255,7 +255,11 @@ mod tests {
             )
             .expect("save chunk (1, 1)");
             Arc::make_mut(&mut dirty_col.sections[4]).set(0, dirt_id);
-            game.common.world.chunks.insert((1, 1), Arc::new(dirty_col));
+            game.common
+                .lv
+                .world
+                .chunks
+                .insert((1, 1), Arc::new(dirty_col));
 
             let level = game.level("minecraft:overworld").unwrap();
             let reader = level
@@ -301,14 +305,14 @@ mod tests {
             worker.join().expect("background reader succeeded");
 
             // Unloaded chunk (4, -2) was never loaded into game.common.world.
-            assert!(!game.common.world.chunks.contains_key(&(4, -2)));
+            assert!(!game.common.lv.world.chunks.contains_key(&(4, -2)));
 
             // Live ChunkRef::snapshot sees the unsaved dirty edit (dirt).
             let live_11 = game.chunk(level, [1, 1]).unwrap().snapshot(game).unwrap();
             assert_eq!(live_11.block_state(0, 0, 0).unwrap().block(), dirt_key);
 
             // Closing the level immediately invalidates the reader without retaining SaveDir.
-            let dim = game.common.dim;
+            let dim = game.common.lv.dim;
             game.close_saved_chunk_readers_for_dim(dim);
             assert_eq!(
                 reader.read([4, -2]).err(),
@@ -336,7 +340,7 @@ mod tests {
                 LevelShape::OVERWORLD,
                 Some(game.common.res.shared_items()),
             ));
-            game.server.save.0 = save.clone();
+            game.server.lv.save.0 = save.clone();
 
             let stone_key = mod_api::__private::block_key("minecraft:stone").unwrap();
             let dirt_key = mod_api::__private::block_key("minecraft:dirt").unwrap();
@@ -459,7 +463,7 @@ mod tests {
                 .join()
                 .expect("concurrent writer/reader thread succeeded");
 
-            let dim = game.common.dim;
+            let dim = game.common.lv.dim;
             game.close_saved_chunk_readers_for_dim(dim);
             drop(save);
             let _ = std::fs::remove_dir_all(&world_root);
@@ -478,9 +482,9 @@ mod tests {
                 LevelShape::NETHER,
                 Some(game.common.res.shared_items()),
             ));
-            let back = game.common.dim;
+            let back = game.common.lv.dim;
             game.enter_level(Dim::Nether).unwrap();
-            game.server.save.0 = save.clone();
+            game.server.lv.save.0 = save.clone();
 
             let netherrack_key = mod_api::__private::block_key("minecraft:netherrack").unwrap();
             let netherrack_id = api_values::default_state(netherrack_key).unwrap().0;

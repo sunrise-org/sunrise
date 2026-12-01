@@ -59,7 +59,8 @@ impl crate::game::ServerGame<'_> {
     /// is `LecternBlock.signalPageChange` (the 2-tick pulse, level event
     /// 1043), a book gone `onBookItemRemove` (`resetBookState`).
     pub(in crate::game) fn lectern_menu_done(&mut self, key: (i32, i32, i32), menu: &Menu) {
-        let Some(BlockEntity::Lectern(l)) = self.common.world.block_entities.get_mut(&key) else {
+        let Some(BlockEntity::Lectern(l)) = self.common.lv.world.block_entities.get_mut(&key)
+        else {
             return;
         };
         let (taken_book, before) = (l.book.clone(), l.page);
@@ -82,7 +83,7 @@ impl crate::game::ServerGame<'_> {
             }
         } else if menu.data[0] != before {
             self.set_lectern_powered(key, true);
-            self.server.lectern_pulses.push((key, 2));
+            self.server.lv.lectern_pulses.push((key, 2));
             self.server_level_event_at(1043, [key.0, key.1, key.2], 0);
             self.container_changed(key);
             if let (Some(player), Some(name)) = (
@@ -101,13 +102,13 @@ impl crate::game::ServerGame<'_> {
     /// The 2-tick pulses of turned lecterns.
     pub(in crate::game) fn tick_lecterns(&mut self) {
         let mut done = Vec::new();
-        for (key, left) in &mut self.server.lectern_pulses {
+        for (key, left) in &mut self.server.lv.lectern_pulses {
             *left -= 1;
             if *left <= 0 {
                 done.push(*key);
             }
         }
-        self.server.lectern_pulses.retain(|(_, left)| *left > 0);
+        self.server.lv.lectern_pulses.retain(|(_, left)| *left > 0);
         for key in done {
             self.set_lectern_powered(key, false);
         }
@@ -150,13 +151,13 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(pos[0], pos[1], pos[2]))
+            .get(self.common.lv.world.block(pos[0], pos[1], pos[2]))
             .name
             != "minecraft:lectern"
         {
             return false;
         }
-        let has_book = matches!(self.world.block_entities.get(&key), Some(BlockEntity::Lectern(l)) if l.book.is_some());
+        let has_book = matches!(self.lv.world.block_entities.get(&key), Some(BlockEntity::Lectern(l)) if l.book.is_some());
         // `LecternBlock.useItemOn`: `ItemTags.LECTERN_BOOKS`, which a data
         // pack can add its own books to, not only the two vanilla items.
         let Some(book) = held.filter(|h| {
@@ -172,7 +173,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut one = book.clone();
         one.count = 1;
-        self.common.world.block_entities.insert(
+        self.common.lv.world.block_entities.insert(
             key,
             BlockEntity::Lectern(Lectern {
                 book: Some(one),
@@ -266,7 +267,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.set_lectern_property(key, "powered", powered);
         let p = BlockPos::new(key.0, key.1, key.2);
-        let state = self.common.world.block(key.0, key.1, key.2);
+        let state = self.common.lv.world.block(key.0, key.1, key.2);
         self.with_level(|b, level, ticks| {
             b.lectern_update_below(level, ticks, p, state);
         });
@@ -275,7 +276,7 @@ impl crate::game::ServerGame<'_> {
     /// `LecternBlock.resetBookState`: the property with the block change event.
     pub fn set_lectern_has_book(&mut self, key: (i32, i32, i32), has_book: bool, who: Option<Who>) {
         self.set_lectern_property(key, "has_book", has_book);
-        let after = self.common.world.block(key.0, key.1, key.2);
+        let after = self.common.lv.world.block(key.0, key.1, key.2);
         self.post_block_game_event(
             "minecraft:block_change",
             [key.0, key.1, key.2],
@@ -285,7 +286,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn set_lectern_property(&mut self, key: (i32, i32, i32), name: &str, value: bool) {
-        let state = self.common.world.block(key.0, key.1, key.2);
+        let state = self.common.lv.world.block(key.0, key.1, key.2);
         let registry = self.common.pack.assets.registry;
         let Some(mut s) = registry.state(state).cloned() else {
             return;
@@ -304,7 +305,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `LecternMenu` over the lectern at `key`: its book and page.
     pub(in crate::game) fn lectern_menu(&self, key: (i32, i32, i32)) -> Option<Menu> {
-        let Some(BlockEntity::Lectern(l)) = self.common.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Lectern(l)) = self.common.lv.world.block_entities.get(&key) else {
             return None;
         };
         let mut menu = Menu::new(Kind::Lectern);

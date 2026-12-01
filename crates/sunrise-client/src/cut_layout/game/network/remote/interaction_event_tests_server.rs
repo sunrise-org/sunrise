@@ -120,13 +120,13 @@ fn powder_snow_placement_uses_the_bucket_event_and_contextual_levels() {
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let powder = registry.default_state("minecraft:powder_snow").unwrap();
-                game.world.set(0, 64, 0, stone).unwrap();
+                game.lv.world.set(0, 64, 0, stone).unwrap();
                 game.set_test_forced_hit(Some(hit()));
                 let selected = game.selected;
                 game.inventory[selected] = Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
                 game.start_audio_capture();
                 assert!(use_block(game));
-                assert_eq!(game.world.block(0, 65, 0), powder);
+                assert_eq!(game.lv.world.block(0, 65, 0), powder);
                 let [sound] = game.server.pending_sounds.as_slice() else {
                     panic!("expected one placement sound, client=false")
                 };
@@ -168,13 +168,13 @@ fn powder_snow_placement_uses_the_bucket_event_and_contextual_levels() {
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let powder = registry.default_state("minecraft:powder_snow").unwrap();
-                game.world.set(0, 64, 0, stone).unwrap();
+                game.lv.world.set(0, 64, 0, stone).unwrap();
                 game.set_test_forced_hit(Some(hit()));
                 let selected = game.selected;
                 game.inventory[selected] = Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
                 game.client.audio.0.capture = Some(Vec::new());
                 assert!(use_block(game));
-                assert_eq!(game.world.block(0, 65, 0), powder);
+                assert_eq!(game.lv.world.block(0, 65, 0), powder);
                 let captured = game.client.audio.0.capture.as_ref().unwrap();
                 let [sound] = captured.as_slice() else {
                     panic!("expected one placement sound, client=true")
@@ -213,7 +213,7 @@ fn a_successful_block_part_runs_once_per_click_on_both_sides() {
             .registry
             .default_state("minecraft:lever")
             .unwrap();
-        game.world.set(0, 64, 0, lever).unwrap();
+        game.lv.world.set(0, 64, 0, lever).unwrap();
         game.set_test_forced_hit(Some(hit()));
         game.offhand = Some(ItemStack::new("minecraft:stick", 1));
         *observer.0.lock().unwrap() = Controls {
@@ -240,7 +240,7 @@ fn a_successful_block_part_runs_once_per_click_on_both_sides() {
         assert_eq!(state.use_item_on_packets, usize::from(client));
         assert_eq!(state.use_item_packets, 0);
         assert_eq!(game.swings_started - before, 1);
-        assert_eq!(game.world.block(0, 64, 0), lever);
+        assert_eq!(game.lv.world.block(0, 64, 0), lever);
     }
 
     let observer = Observer::default();
@@ -276,7 +276,7 @@ fn a_placed_powder_snow_bucket_leaves_a_bucket_in_hand_on_both_sides() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(0, 64, 0, stone).unwrap();
+        game.lv.world.set(0, 64, 0, stone).unwrap();
         game.set_test_forced_hit(Some(hit()));
         let common = game.common_mut();
         common.inventory[common.selected] = Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
@@ -318,7 +318,7 @@ fn a_spectator_fires_right_click_block_on_the_client_and_its_cancel_answers() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             // Nobody answers: the event fired, and the spectator's click ends there, no swing.
             *observer.0.lock().unwrap() = Controls::default();
@@ -372,7 +372,7 @@ fn a_spectators_passing_block_click_skips_item_use_for_both_hands() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             *observer.0.lock().unwrap() = Controls {
                 click_answer: Some(Answer::Pass),
@@ -472,7 +472,7 @@ fn air_event_skips_the_item_and_consuming_results_end_the_click() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             // A passing target permits the same hand's Item.use hook.
             assert!(
@@ -491,7 +491,7 @@ fn air_event_skips_the_item_and_consuming_results_end_the_click() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
                 42,
                 kind,
                 Vec3::new(0.5, 64.0, 5.5),
@@ -559,7 +559,7 @@ fn air_event_skips_the_item_and_consuming_results_end_the_click() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             // A passing target permits the same hand's Item.use hook.
             assert!(
@@ -645,8 +645,8 @@ fn an_item_used_from_the_off_hand_reaches_the_use_hooks_on_the_server() {
             // for the local player and for a guest's use-on-block packet.
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(0, 63, 0, stone).unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 63, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             for guest in [
                 None,
@@ -690,7 +690,7 @@ fn before_block_cancellation_pass_continues_but_fail_and_consuming_results_stop(
                 &[("face", "floor")],
             )
             .unwrap();
-        game.world.set(0, 63, 0, stone).unwrap();
+        game.lv.world.set(0, 63, 0, stone).unwrap();
         game.set_test_forced_hit(Some(hit()));
         // Reference rules: PASS reaches the block; FAIL and each
         // consuming result stop before it. Expected values are literal,
@@ -703,7 +703,7 @@ fn before_block_cancellation_pass_continues_but_fail_and_consuming_results_stop(
             (Answer::SuccessServer, false, u32::from(!client)),
             (Answer::Consume, false, 0),
         ] {
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             *observer.0.lock().unwrap() = Controls {
                 record_first: true,
                 first_answer: Some(answer),
@@ -718,7 +718,7 @@ fn before_block_cancellation_pass_continues_but_fail_and_consuming_results_stop(
                 "{side:?}: {answer:?}"
             );
             assert_eq!(game.swings_started - before, swings);
-            assert_eq!(game.world.block(0, 64, 0) != lever, reaches_block);
+            assert_eq!(game.lv.world.block(0, 64, 0) != lever, reaches_block);
             let mut expected = vec![Step::Phase(UsePhase::ItemBeforeBlock, side)];
             if reaches_block {
                 expected.push(Step::Phase(UsePhase::Block, side));
@@ -727,7 +727,7 @@ fn before_block_cancellation_pass_continues_but_fail_and_consuming_results_stop(
             assert_eq!(observer.0.lock().unwrap().steps, expected);
         }
         // A block that passes also reaches the after-block item phase.
-        game.world.set(0, 64, 0, stone).unwrap();
+        game.lv.world.set(0, 64, 0, stone).unwrap();
         *observer.0.lock().unwrap() = Controls {
             record_first: true,
             first_answer: Some(Answer::Pass),
@@ -736,7 +736,7 @@ fn before_block_cancellation_pass_continues_but_fail_and_consuming_results_stop(
             ..Controls::default()
         };
         assert!(use_block(game));
-        assert_eq!(game.world.block(0, 64, 0), stone);
+        assert_eq!(game.lv.world.block(0, 64, 0), stone);
         let expected = vec![
             Step::Phase(UsePhase::ItemBeforeBlock, side),
             Step::Phase(UsePhase::Block, side),
@@ -776,7 +776,7 @@ fn canceled_item_results_keep_the_stack_wrappers_side_effects() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(0, 64, 0, stone).unwrap();
+        game.lv.world.set(0, 64, 0, stone).unwrap();
         game.set_test_forced_hit(Some(hit()));
         for answer in [
             Answer::Success,
@@ -891,9 +891,9 @@ fn item_use_overlap_matrix_on_the_server() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
-            Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
+            Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
             item_used_on_block_tests::install_criteria(game, &[0], "minecraft:air");
             for hand in [Hand::Main, Hand::Off] {
                 for held in [false, true] {
@@ -998,8 +998,8 @@ fn on_item_use_first_runs_before_the_block_and_ends_the_click() {
                 &[("face", "floor")],
             )
             .unwrap();
-        game.world.set(0, 63, 0, stone).unwrap();
-        game.world.set(0, 64, 0, lever).unwrap();
+        game.lv.world.set(0, 63, 0, stone).unwrap();
+        game.lv.world.set(0, 64, 0, lever).unwrap();
         game.set_test_forced_hit(Some(hit()));
 
         // Every non-PASS Part answer stops before the block, including TRY.
@@ -1018,7 +1018,7 @@ fn on_item_use_first_runs_before_the_block_and_ends_the_click() {
             let before = game.swings_started;
             assert_eq!(use_block(game), used);
             assert_eq!(game.swings_started - before, swings);
-            assert_eq!(game.world.block(0, 64, 0), lever);
+            assert_eq!(game.lv.world.block(0, 64, 0), lever);
             let first = Step::Phase(UsePhase::ItemBeforeBlock, side);
             let seen = observer.0.lock().unwrap();
             assert_eq!(seen.steps, [first, Step::FirstPart]);
@@ -1033,7 +1033,7 @@ fn on_item_use_first_runs_before_the_block_and_ends_the_click() {
             ..Controls::default()
         };
         assert!(use_block(game));
-        assert_eq!(game.world.block(0, 64, 0), lever);
+        assert_eq!(game.lv.world.block(0, 64, 0), lever);
         assert_eq!(
             observer.0.lock().unwrap().steps,
             [Step::Phase(UsePhase::ItemBeforeBlock, side)]
@@ -1046,7 +1046,7 @@ fn on_item_use_first_runs_before_the_block_and_ends_the_click() {
             ..Controls::default()
         };
         assert!(use_block(game));
-        assert_ne!(game.world.block(0, 64, 0), lever);
+        assert_ne!(game.lv.world.block(0, 64, 0), lever);
         assert_eq!(
             observer.0.lock().unwrap().steps[..3],
             [
@@ -1085,24 +1085,24 @@ fn phase_events_replace_the_behaviour_before_its_part_on_both_sides() {
                 &[("face", "floor")],
             )
             .unwrap();
-        game.world.set(0, 63, 0, stone).unwrap();
-        game.world.set(0, 64, 0, lever).unwrap();
+        game.lv.world.set(0, 63, 0, stone).unwrap();
+        game.lv.world.set(0, 64, 0, lever).unwrap();
         game.set_test_forced_hit(Some(hit()));
         *observer.0.lock().unwrap() = Controls::default();
         assert!(use_block(game));
-        assert_ne!(game.world.block(0, 64, 0), lever);
+        assert_ne!(game.lv.world.block(0, 64, 0), lever);
         let expected = vec![Step::Phase(UsePhase::Block, side), Step::BlockPart];
         assert_eq!(observer.0.lock().unwrap().steps, expected);
 
         for answer in [Answer::Success, Answer::SuccessServer, Answer::Consume] {
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             *observer.0.lock().unwrap() = Controls {
                 block_answer: Some(answer),
                 ..Controls::default()
             };
             let swings = game.swings_started;
             assert!(use_block(game));
-            assert_eq!(game.world.block(0, 64, 0), lever);
+            assert_eq!(game.lv.world.block(0, 64, 0), lever);
             assert_eq!(
                 observer.0.lock().unwrap().steps,
                 [Step::Phase(UsePhase::Block, side)]
@@ -1123,21 +1123,21 @@ fn phase_events_replace_the_behaviour_before_its_part_on_both_sides() {
             ..Controls::default()
         };
         assert!(use_block(game));
-        assert_ne!(game.world.block(0, 64, 0), lever);
+        assert_ne!(game.lv.world.block(0, 64, 0), lever);
         assert_eq!(
             observer.0.lock().unwrap().steps,
             [Step::Phase(UsePhase::Block, side)]
         );
 
         for answer in [Answer::Pass, Answer::Fail] {
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             *observer.0.lock().unwrap() = Controls {
                 block_answer: Some(answer),
                 item_on_answer: Some(Answer::Consume),
                 ..Controls::default()
             };
             assert!(use_block(game));
-            assert_eq!(game.world.block(0, 64, 0), lever);
+            assert_eq!(game.lv.world.block(0, 64, 0), lever);
             assert_eq!(
                 observer.0.lock().unwrap().steps,
                 [
@@ -1148,7 +1148,7 @@ fn phase_events_replace_the_behaviour_before_its_part_on_both_sides() {
         }
 
         // A passing block gets the item phase, before the item Part.
-        game.world.set(0, 64, 0, stone).unwrap();
+        game.lv.world.set(0, 64, 0, stone).unwrap();
         *observer.0.lock().unwrap() = Controls::default();
         let _ = use_block(game);
         let mut expected = vec![
@@ -1235,7 +1235,7 @@ fn phase_events_replace_the_behaviour_before_its_part_on_both_sides() {
         // In 26.3 dousing is CampfireBlock.useItemOn, not Item.useOn:
         // a canceled BLOCK cannot predict it or reach ITEM_AFTER_BLOCK.
         let campfire = registry.default_state("minecraft:campfire").unwrap();
-        game.world.set(0, 64, 0, campfire).unwrap();
+        game.lv.world.set(0, 64, 0, campfire).unwrap();
         let common = game.common_mut();
         common.inventory[common.selected] = Some(ItemStack::new("minecraft:iron_shovel", 1));
         *observer.0.lock().unwrap() = Controls {
@@ -1243,14 +1243,14 @@ fn phase_events_replace_the_behaviour_before_its_part_on_both_sides() {
             ..Controls::default()
         };
         assert!(use_block(game));
-        assert_eq!(game.world.block(0, 64, 0), campfire);
+        assert_eq!(game.lv.world.block(0, 64, 0), campfire);
         assert_eq!(
             observer.0.lock().unwrap().steps,
             [Step::Phase(UsePhase::Block, side)]
         );
         *observer.0.lock().unwrap() = Controls::default();
         assert!(use_block(game));
-        assert_ne!(game.world.block(0, 64, 0), campfire);
+        assert_ne!(game.lv.world.block(0, 64, 0), campfire);
         let expected = vec![Step::Phase(UsePhase::Block, side), Step::BlockPart];
         assert_eq!(observer.0.lock().unwrap().steps, expected);
 
@@ -1295,7 +1295,7 @@ fn resource_gated_unknown_held_item_forced_use_predicts_pass_without_a_swing() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(0, 64, 0, stone).unwrap();
+        game.lv.world.set(0, 64, 0, stone).unwrap();
         game.set_test_forced_hit(Some(hit()));
         // Keep the API key resolvable so RightClickBlock really runs,
         // but remove its gameplay data to exercise the unknown-item
@@ -1327,7 +1327,7 @@ fn resource_gated_unknown_held_item_forced_use_predicts_pass_without_a_swing() {
         assert!(!use_block(game), "client={client}: PASS");
         assert_eq!(game.swings_started - swings, 0, "client={client}");
         assert_eq!(game.held(), Some(&stack));
-        assert_eq!(game.world.block(0, 64, 0), stone);
+        assert_eq!(game.lv.world.block(0, 64, 0), stone);
         assert!(game.using.is_none());
         let state = observer.0.lock().unwrap();
         assert_eq!(state.clicks, 1, "the forcing listener must have run");
@@ -1367,7 +1367,7 @@ fn right_click_block_explicit_allow_overrides_sneak_skip_on_both_sides() {
                 &[("face", "floor")],
             )
             .unwrap();
-        game.world.set(0, 63, 0, stone).unwrap();
+        game.lv.world.set(0, 63, 0, stone).unwrap();
         game.set_test_forced_hit(Some(hit()));
         S::interaction_set_sneak(game, true);
         // Either hand being full activates the vanilla secondary-use
@@ -1382,14 +1382,14 @@ fn right_click_block_explicit_allow_overrides_sneak_skip_on_both_sides() {
                 (TriState::Default, false),
                 (TriState::False, false),
             ] {
-                game.world.set(0, 64, 0, lever).unwrap();
+                game.lv.world.set(0, 64, 0, lever).unwrap();
                 *observer.0.lock().unwrap() = Controls {
                     use_block: switch,
                     use_item: TriState::False,
                     ..Controls::default()
                 };
                 assert_eq!(use_block(game), used);
-                assert_eq!(game.world.block(0, 64, 0) != lever, used);
+                assert_eq!(game.lv.world.block(0, 64, 0) != lever, used);
                 let expected = if used {
                     vec![Step::Phase(UsePhase::Block, side), Step::BlockPart]
                 } else {
@@ -1505,7 +1505,7 @@ pub(crate) fn setup_interaction_guest(
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.dim.id().to_owned(),
+            dimension: game.lv.dim.id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 2,

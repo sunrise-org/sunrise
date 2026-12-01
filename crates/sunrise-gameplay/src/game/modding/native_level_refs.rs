@@ -45,8 +45,8 @@ impl<'g> ServerGame<'g> {
         self.native_level_world(level)?;
         let owner = mod_api::content::crash::current_native_mod()
             .and_then(|id| mod_api::__private::mod_index(id).map(|index| (id, index)));
-        let world = if level.dimension() == self.common.dim.key() {
-            &mut self.common.world
+        let world = if level.dimension() == self.common.lv.dim.key() {
+            &mut self.common.lv.world
         } else {
             self.server
                 .levels
@@ -69,8 +69,8 @@ impl<'g> ServerGame<'g> {
         if self.native_level_world(level).is_none() {
             return false;
         }
-        let world = if level.dimension() == self.common.dim.key() {
-            &mut self.common.world
+        let world = if level.dimension() == self.common.lv.dim.key() {
+            &mut self.common.lv.world
         } else if let Some(world) = self
             .server
             .levels
@@ -92,8 +92,8 @@ impl<'g> ServerGame<'g> {
         if self.native_level_world(level).is_none() {
             return;
         }
-        let world = if level.dimension() == self.common.dim.key() {
-            &mut self.common.world
+        let world = if level.dimension() == self.common.lv.dim.key() {
+            &mut self.common.lv.world
         } else if let Some(world) = self
             .server
             .levels
@@ -123,7 +123,7 @@ impl<'g> ServerGame<'g> {
         if !self.server_level_handle_current(level) {
             return Err(stale);
         }
-        if level.dimension() == self.common.dim.key() {
+        if level.dimension() == self.common.lv.dim.key() {
             return f(self);
         }
         let dim = self
@@ -165,7 +165,7 @@ impl<'g> ServerGame<'g> {
         {
             return None;
         }
-        let terrain = if level.dimension() == self.common.dim.key() {
+        let terrain = if level.dimension() == self.common.lv.dim.key() {
             self.common.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
@@ -201,7 +201,7 @@ impl<'g> ServerGame<'g> {
         if parameters.radius < 0 || !horizontal_in_bounds(parameters.origin) {
             return None;
         }
-        let terrain = if level.dimension() == self.common.dim.key() {
+        let terrain = if level.dimension() == self.common.lv.dim.key() {
             self.common.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
@@ -245,7 +245,7 @@ impl<'g> ServerGame<'g> {
         let world = self.native_level_world(level)?;
         world.chunks.get(&(pos[0] >> 4, pos[2] >> 4))?;
         let names = self.structure_names(&normalized_selector(structure));
-        let active = level.dimension() == self.common.dim.key();
+        let active = level.dimension() == self.common.lv.dim.key();
         let locator = || {
             if active {
                 self.common.end.locator()
@@ -276,14 +276,15 @@ impl<'g> ServerGame<'g> {
     /// The border of a resident server level, through the handle's lifetime check.
     pub(in crate::game) fn level_world_border(&self, level: LevelRef) -> Option<[f64; 4]> {
         self.native_level_world(level)?;
-        if level.dimension() == self.common.dim.key() {
-            Some(self.common.border.bounds())
+        if level.dimension() == self.common.lv.dim.key() {
+            Some(self.common.lv.border.bounds())
         } else {
             Some(
                 self.server
                     .levels
                     .0
                     .parked_of(level.dimension_id())?
+                    .lv
                     .border
                     .bounds(),
             )
@@ -319,7 +320,7 @@ impl<'g> ServerGame<'g> {
         if self.native_level_streaming(level).is_err() {
             return Err(mod_api::ChunkLoadError::Unloaded);
         }
-        let parked = (level.dimension() != self.common.dim.key()).then_some(level);
+        let parked = (level.dimension() != self.common.lv.dim.key()).then_some(level);
         self.load_full_chunk(parked, (pos[0], pos[1]))
     }
     /// Whether `/forceload` holds the chunk (`ServerLevel.getForcedChunks`),
@@ -348,10 +349,11 @@ impl<'g> ServerGame<'g> {
             return false;
         }
         let [x, z] = chunk.pos();
-        if chunk.level().dimension() == self.common.dim.key() {
+        if chunk.level().dimension() == self.common.lv.dim.key() {
             self.server
+                .lv
                 .streaming
-                .set_forced_loaded(&mut self.common.world, x, z, forced)
+                .set_forced_loaded(&mut self.common.lv.world, x, z, forced)
         } else {
             self.server
                 .levels
@@ -361,8 +363,8 @@ impl<'g> ServerGame<'g> {
         }
     }
     fn mod_ticket_streaming_mut(&mut self, dim: super::Dim) -> Option<&mut ChunkStreamer> {
-        if dim == self.common.dim {
-            Some(&mut self.server.streaming)
+        if dim == self.common.lv.dim {
+            Some(&mut self.server.lv.streaming)
         } else {
             self.server.levels.0.parked_streaming_of_mut(dim.id())
         }
@@ -447,8 +449,8 @@ impl<'g> ServerGame<'g> {
             natural_spawning,
         };
         let dimension = chunk.level().dimension_id();
-        let streaming = if dimension == self.common.dim.id() {
-            &mut self.server.streaming
+        let streaming = if dimension == self.common.lv.dim.id() {
+            &mut self.server.lv.streaming
         } else if let Some(streaming) = self.server.levels.0.parked_streaming_of_mut(dimension) {
             streaming
         } else {
@@ -503,8 +505,8 @@ impl<'g> ServerGame<'g> {
         if !self.level_handle_current(level) {
             return None;
         }
-        let (world, shulkers) = if self.common.dim.key() == level.dimension() {
-            (&self.common.world, &self.server.be_anims.level.shulkers)
+        let (world, shulkers) = if self.common.lv.dim.key() == level.dimension() {
+            (&self.common.lv.world, &self.server.be_anims.level.shulkers)
         } else {
             self.server.side_parked_block_shapes(level.dimension())?
         };
@@ -541,7 +543,7 @@ impl<'g> ServerGame<'g> {
                     .generation_of(level.dimension_id())
             && !(self.common.is_logical_server()
                 && self.server.levels.0.active_closed
-                && level.dimension() == self.common.dim.key())
+                && level.dimension() == self.common.lv.dim.key())
     }
 
     pub(in crate::game) fn level_handle_current(&self, level: LevelRef) -> bool {
@@ -582,7 +584,7 @@ impl<'g> ServerGame<'g> {
     ) -> Option<BlockTransformPreview> {
         use sunrise_gameplay_common::game::native_server::PlayerRead;
         let world = self.native_level_read_world(level)?;
-        if level.dimension() != self.common.dim.key()
+        if level.dimension() != self.common.lv.dim.key()
             || !world.is_loaded_at(pos[0], pos[1], pos[2])
             || !matches!(
                 hit.face,
@@ -592,7 +594,7 @@ impl<'g> ServerGame<'g> {
             return None;
         }
         let (offhand, sneaking) = match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } if self.common.dim.key() == level.dimension() => {
+            PlayerRead::Acting { .. } if self.common.lv.dim.key() == level.dimension() => {
                 (self.common.offhand.as_ref(), self.server_acting_sneak())
             }
             PlayerRead::Guest(guest) if guest.dimension == level.dimension_id() => {
@@ -639,12 +641,12 @@ impl<'g> ServerGame<'g> {
         if !self.level_in_place(level) {
             return None;
         }
-        let view = ReadLevel::new(self, level, &self.common.world);
+        let view = ReadLevel::new(self, level, &self.common.lv.world);
         Some(f(&self
             .common
             .res
             .behaviours()
-            .signals(&view, &self.common.block_ticks)))
+            .signals(&view, &self.common.lv.block_ticks)))
     }
     /// How strongly the block at `pos` powers the block on its `direction` side, power it
     /// conducts included (`SignalGetter.getSignal(pos, direction)`, as a block reads its
@@ -706,7 +708,7 @@ impl<'g> ServerGame<'g> {
     /// that isn't loaded.
     pub fn level_check_light(&mut self, level: LevelRef, pos: [i32; 3]) -> bool {
         if !self.native_level_write_allowed(level, pos)
-            || self.common.dim.key() != level.dimension()
+            || self.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
@@ -733,8 +735,8 @@ impl<'g> ServerGame<'g> {
         [x, y, z]: [i32; 3],
     ) -> bool {
         if !self.level_in_place(level)
-            || !self.common.world.loaded(x, z)
-            || !self.common.world.shape.contains_y(y)
+            || !self.common.lv.world.loaded(x, z)
+            || !self.common.lv.world.shape.contains_y(y)
         {
             return false;
         }
@@ -756,18 +758,20 @@ impl<'g> ServerGame<'g> {
     )> {
         let [x, y, z] = at.pos;
         if !self.level_in_place(at.level)
-            || !self.common.world.loaded(x, z)
-            || !self.common.world.shape.contains_y(y)
+            || !self.common.lv.world.loaded(x, z)
+            || !self.common.lv.world.shape.contains_y(y)
         {
             return None;
         }
         let pos = (x, y, z);
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         self.common
+            .lv
             .world
             .capability_generations
             .register_listener(pos, &flag);
         self.common
+            .lv
             .world
             .block_entities
             .register_capability_listener(pos, &flag);
@@ -925,10 +929,10 @@ impl<'g> ServerGame<'g> {
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelWriteError> {
         self.native_level_world_result(level)?;
-        if self.common.dim.key() != level.dimension() {
+        if self.common.lv.dim.key() != level.dimension() {
             return Err(mod_api::LevelWriteError::Unavailable);
         }
-        Ok(!self.common.world.carrier_fences.locks_cell(&pos))
+        Ok(!self.common.lv.world.carrier_fences.locks_cell(&pos))
     }
     /// `ScheduledTickAccess.scheduleTick(pos, block, delay, priority)` (which `LevelAccessor`
     /// inherits) in the level in place: the queue a due tick runs from, through
@@ -950,10 +954,10 @@ impl<'g> ServerGame<'g> {
         if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(self, level) {
             return Ok(host.schedule_block_tick_with_priority(pos, block, delay, priority));
         }
-        let time = self.common.world.game_time;
+        let time = self.common.lv.world.game_time;
         Ok(
             sunrise_gameplay_common::game::api_values::schedule_block_tick(
-                &mut self.common.block_ticks,
+                &mut self.common.lv.block_ticks,
                 self.common.res.behaviours(),
                 time,
                 pos,
@@ -984,10 +988,10 @@ impl<'g> ServerGame<'g> {
         if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(self, level) {
             return Ok(host.schedule_fluid_kind_tick(pos, kind, delay, priority));
         }
-        let time = self.common.world.game_time;
+        let time = self.common.lv.world.game_time;
         Ok(
             sunrise_gameplay_common::game::api_values::schedule_fluid_tick(
-                &mut self.common.block_ticks,
+                &mut self.common.lv.block_ticks,
                 time,
                 pos,
                 kind,
@@ -1015,9 +1019,9 @@ impl<'g> ServerGame<'g> {
     /// a loaded position inside the build height.
     fn native_level_tick_allowed(&self, level: LevelRef, pos: [i32; 3]) -> bool {
         self.native_world_data_allowed(level)
-            && self.common.dim.key() == level.dimension()
-            && self.common.world.loaded(pos[0], pos[2])
-            && self.common.world.shape.contains_y(pos[1])
+            && self.common.lv.dim.key() == level.dimension()
+            && self.common.lv.world.loaded(pos[0], pos[2])
+            && self.common.lv.world.shape.contains_y(pos[1])
     }
     /// `ServerLevel.findLightningTargetAround` (`lightning_target`) for the column at `pos`,
     /// in the level in place. None for another level, a stale handle, a client and an
@@ -1027,7 +1031,7 @@ impl<'g> ServerGame<'g> {
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<[i32; 3]> {
-        if !self.native_world_data_allowed(level) || self.common.dim.key() != level.dimension() {
+        if !self.native_world_data_allowed(level) || self.common.lv.dim.key() != level.dimension() {
             return None;
         }
         self.lightning_target(pos[0], pos[2])

@@ -117,9 +117,9 @@ impl crate::game::ServerGame<'_> {
             |game, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
-                let mut uuids = std::mem::take(&mut game.common.persist.uuids);
+                let mut uuids = std::mem::take(&mut game.common.lv.persist.uuids);
                 let mut next_entity = game.server.next_entity;
-                let mut random = game.common.world.random.clone();
+                let mut random = game.common.lv.world.random.clone();
                 let spawning = game.spawning_monsters();
                 let creaking = game
                     .common
@@ -157,9 +157,9 @@ impl crate::game::ServerGame<'_> {
                 (uuids, next_entity, random, events, snapshot)
             },
         );
-        self.common.persist.uuids = uuids;
+        self.common.lv.persist.uuids = uuids;
         self.server.next_entity = next_entity;
-        self.common.world.random = random;
+        self.common.lv.world.random = random;
         let mut mob_events = Vec::new();
         for e in events {
             match e {
@@ -201,17 +201,17 @@ impl crate::game::ServerGame<'_> {
         // Hearts can keep a row for their removal tick. The replaced block
         // no longer supplies a protector to Creaking.hurtServer.
         let live_heart = |game: &Self| {
-            &*game.res.facts().get(game.world.block(x, y, z)).name == "minecraft:creaking_heart"
+            &*game.res.facts().get(game.lv.world.block(x, y, z)).name == "minecraft:creaking_heart"
         };
         if !live_heart(self) {
             return;
         }
-        let Some((lease, entity)) = self.common.world.block_entities.take(&key) else {
+        let Some((lease, entity)) = self.common.lv.world.block_entities.take(&key) else {
             return;
         };
         let BlockEntity::CreakingHeart(mut heart) = entity else {
             // ENTITY_ACTION may have replaced the heart with a different block entity.
-            self.common.world.block_entities.put(lease, entity);
+            self.common.lv.world.block_entities.put(lease, entity);
             return;
         };
         let mut protects = false;
@@ -223,6 +223,7 @@ impl crate::game::ServerGame<'_> {
         });
         let restored = self
             .common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::CreakingHeart(heart));
@@ -231,6 +232,7 @@ impl crate::game::ServerGame<'_> {
             && live_heart(self)
             && let Some(mob) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -263,20 +265,20 @@ impl crate::game::ServerGame<'_> {
     ) {
         let key = (pos[0], pos[1], pos[2]);
         if !matches!(
-            self.world.block_entities.get(&key),
+            self.lv.world.block_entities.get(&key),
             Some(BlockEntity::CreakingHeart(_))
         ) {
             return;
         }
         let Some((lease, BlockEntity::CreakingHeart(mut heart))) =
-            self.common.world.block_entities.take(&key)
+            self.common.lv.world.block_entities.take(&key)
         else {
             return;
         };
         let _ = self.with_heart(key, &mut heart, false, |h, _, _, host, out| {
             creaking_heart::remove_protector(h, host, true, out);
         });
-        let state = self.common.world.block(key.0, key.1, key.2);
+        let state = self.common.lv.world.block(key.0, key.1, key.2);
         let natural = self
             .common
             .pack
@@ -286,7 +288,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|s| s.properties.get("natural").cloned())
             .is_some_and(|v| v == "true");
         if award && natural {
-            let xp = 20 + self.common.world.random.next_int_bound(5).unwrap_or(0) as u32;
+            let xp = 20 + self.common.lv.world.random.next_int_bound(5).unwrap_or(0) as u32;
             // Block.popExperience: the amount is drawn, then nothing pops
             // with `block_drops` off.
             if self
@@ -306,6 +308,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         self.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::CreakingHeart(heart));
@@ -315,17 +318,17 @@ impl crate::game::ServerGame<'_> {
     /// found here and lets go of its protector.
     pub fn tick_creaking_heart(&mut self, key: Pos) -> Result<()> {
         let Some((lease, BlockEntity::CreakingHeart(mut heart))) =
-            self.common.world.block_entities.take(&key)
+            self.common.lv.world.block_entities.take(&key)
         else {
             return Ok(());
         };
-        let state = self.common.world.block(key.0, key.1, key.2);
+        let state = self.common.lv.world.block(key.0, key.1, key.2);
         if sunrise_game_data::block_entity_types::factory_block(
             &self.common.res.facts().get(state).name,
         ) != "minecraft:creaking_heart"
         {
             // The block is gone: preRemoveSideEffects.
-            self.common.world.block_entities.forget(&key);
+            self.common.lv.world.block_entities.forget(&key);
             self.with_heart(key, &mut heart, false, |h, _, _, host, out| {
                 creaking_heart::remove_protector(h, host, false, out);
             })?;
@@ -345,6 +348,7 @@ impl crate::game::ServerGame<'_> {
             })?;
         }
         self.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::CreakingHeart(heart));
@@ -381,7 +385,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.server
             .creaking
-            .follow_chunks(&self.common.world.chunks);
+            .follow_chunks(&self.common.lv.world.chunks);
         let mut keys: Vec<(i32, i32)> = self
             .server
             .creaking
@@ -389,13 +393,13 @@ impl crate::game::ServerGame<'_> {
             .unscanned
             .iter()
             .copied()
-            .filter(|k| self.common.world.chunks.get(k).is_some_and(|c| c.lit))
+            .filter(|k| self.common.lv.world.chunks.get(k).is_some_and(|c| c.lit))
             .collect();
         keys.sort_unstable();
         for key in keys {
             self.server.creaking.level.unscanned.remove(&key);
             self.server.creaking.level.scanned.insert(key);
-            let Some(chunk) = self.common.world.chunks.get(&key).cloned() else {
+            let Some(chunk) = self.common.lv.world.chunks.get(&key).cloned() else {
                 continue;
             };
             if self.server.creaking.hearts.is_empty() {
@@ -424,10 +428,11 @@ impl crate::game::ServerGame<'_> {
                     let (lx, lz, ly) = ((i & 15) as i32, ((i >> 4) & 15) as i32, (i >> 8) as i32);
                     let pos = (
                         key.0 * 16 + lx,
-                        self.common.world.bottom_y() + si as i32 * 16 + ly,
+                        self.common.lv.world.bottom_y() + si as i32 * 16 + ly,
                         key.1 * 16 + lz,
                     );
                     self.common
+                        .lv
                         .world
                         .block_entities
                         .get_or_insert_with(pos, || BlockEntity::CreakingHeart(Box::default()));
@@ -522,7 +527,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             };
             for _ in 0..count {
-                let r = &mut this.world.random;
+                let r = &mut this.lv.world.random;
                 let p = [
                     center[0] + r.next_gaussian() * spread[0],
                     center[1] + r.next_gaussian() * spread[1],

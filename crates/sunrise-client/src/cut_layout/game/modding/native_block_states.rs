@@ -1226,7 +1226,7 @@ mod crafting_remainder_tests {
                 };
                 use sunrise_level::containers::BlockEntity;
                 let pos = (8, 64, 8);
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -1236,12 +1236,13 @@ mod crafting_remainder_tests {
                     .registry
                     .default_state("minecraft:furnace")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-                game.world
+                game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                game.lv
+                    .world
                     .block_entities
                     .insert(pos, BlockEntity::Furnace(furnace));
                 game.tick_furnace(pos).unwrap();
-                let Some(BlockEntity::Furnace(furnace)) = game.world.block_entities.get(&pos)
+                let Some(BlockEntity::Furnace(furnace)) = game.lv.world.block_entities.get(&pos)
                 else {
                     panic!("no furnace");
                 };

@@ -23,10 +23,12 @@ fn game<'a>(
     game.build_registries();
     game.set_allow_commands(true);
     for x in 0..9 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(x, 0))
             .unwrap();
     }
@@ -89,6 +91,7 @@ fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
     for (i, (name, _)) in CASES.iter().enumerate() {
         let (zombie, cow) = (id(&*game, 2 * i + 1), id(&*game, 2 * i + 2));
         let z = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -110,6 +113,7 @@ fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
             2 * i + 2
         )));
         let z = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -127,6 +131,7 @@ fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
     for (i, (name, _)) in CASES.iter().enumerate() {
         let (zombie, cow) = (id(&*game, 2 * i + 1), id(&*game, 2 * i + 2));
         let z = game
+            .lv
             .entities
             .mobs
             .iter()

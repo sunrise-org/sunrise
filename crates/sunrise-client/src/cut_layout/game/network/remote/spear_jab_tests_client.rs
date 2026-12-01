@@ -17,7 +17,8 @@ fn a_spear_jab_sends_only_its_stab() {
             .unwrap();
         game.set_local_mode(sunrise_command::args::GameMode::Survival);
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.inventory[0] = Some(ItemStack::new("minecraft:iron_spear", 1));

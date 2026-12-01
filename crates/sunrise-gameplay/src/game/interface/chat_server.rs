@@ -96,8 +96,8 @@ impl ServerGame<'_> {
         }
         // The level the world opens in follows its own default clock; the Overworld's total
         // (level.dat's day time, already in World.day_time) goes to the table.
-        let clock = self.common.level_clock_name(self.common.dim);
-        self.common.world.day_time = self.common.switch_clock(&clock);
+        let clock = self.common.level_clock_name(self.common.lv.dim);
+        self.common.lv.world.day_time = self.common.switch_clock(&clock);
         self.build_registries();
         self.common.sync_rules();
         self.carrier_world_opened()
@@ -222,7 +222,7 @@ impl ServerGame<'_> {
         }
     }
     pub(in crate::game) fn server_level_min_y(&self) -> i32 {
-        self.common.world.shape.min_y
+        self.common.lv.world.shape.min_y
     }
 }
 

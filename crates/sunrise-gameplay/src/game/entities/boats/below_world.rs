@@ -19,13 +19,13 @@ impl ServerGame<'_> {
     /// the world and is gone.
     pub fn boat_below_world(&mut self, i: usize) -> bool {
         if !below_world(
-            self.common.entities.boats[i].core.position.y,
-            self.common.world.shape.min_y,
+            self.common.lv.entities.boats[i].core.position.y,
+            self.common.lv.world.shape.min_y,
         ) {
             return false;
         }
         self.kill_vehicle_object(crate::game::commands::Target::Boat(
-            self.common.entities.boats[i].core.id,
+            self.common.lv.entities.boats[i].core.id,
         ));
         true
     }
@@ -40,10 +40,10 @@ impl ServerGame<'_> {
         round: &TickRound,
         kind: &str,
     ) -> Option<usize> {
-        let i = cart_at(&self.common.entities.carts, id, slot)?;
+        let i = cart_at(&self.common.lv.entities.carts, id, slot)?;
         if !below_world(
-            self.common.entities.carts[i].core.position.y,
-            self.common.world.shape.min_y,
+            self.common.lv.entities.carts[i].core.position.y,
+            self.common.lv.world.shape.min_y,
         ) {
             return Some(i);
         }

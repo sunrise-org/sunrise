@@ -229,6 +229,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
             if case == "sting" {
                 assert!(game.run_command("summon pufferfish 4.5 64 4.5 {UUID:[I;86,0,0,2],PuffState:2,NoAI:1b,NoGravity:1b}"));
                 let fish = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -250,6 +251,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
             game.update_chunk_tickets();
             assert!(game.entity_ticking_area()(4, 4));
             let creaking = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -268,7 +270,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
             }
             if case == "mismatched_protector" {
                 let Some(BlockEntity::CreakingHeart(heart)) =
-                    game.world.block_entities.get_mut(&(8, 64, 8))
+                    game.lv.world.block_entities.get_mut(&(8, 64, 8))
                 else {
                     panic!("missing heart");
                 };
@@ -343,13 +345,14 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                 None
             };
 
-            game.server.lan_queues.entity_events.clear();
+            game.server.lv.lan_queues.entity_events.clear();
             game.start_audio_capture();
             TEST_POSTED_EVENT_ORDER.with(|order| *order.borrow_mut() = Some(Vec::new()));
             let live_reaction = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 let flap = (mob as i32, 66);
                 let flashes = game
                     .server
+                    .lv
                     .lan_queues
                     .entity_events
                     .iter()
@@ -382,7 +385,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                 });
                 let creaking = game.mob_object(mob).unwrap();
                 let Some(BlockEntity::CreakingHeart(heart)) =
-                    game.world.block_entities.get(&(8, 64, 8))
+                    game.lv.world.block_entities.get(&(8, 64, 8))
                 else {
                     panic!("missing heart");
                 };
@@ -407,7 +410,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
             let swayed = if case == "protector" { 0 } else { reacted };
             let reaction = live_reaction(game);
             let creaking = game.mob_object(mob).unwrap_or_else(|| {
-                let residents: Vec<_> = game.entities.mobs.iter().map(|m| (m.core.id, &m.kind.id, m.core.position)).collect();
+                let residents: Vec<_> = game.lv.entities.mobs.iter().map(|m| (m.core.id, &m.kind.id, m.core.position)).collect();
                 panic!("{case}: Creaking {mob} left the level, reaction {reaction:?}, resident mobs {residents:?}");
             });
             assert_eq!(
@@ -506,9 +509,9 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                     "resume pushes the selected peer using its new position"
                 );
             }
-            let heart = game.world.block_entities.get(&(8, 64, 8));
+            let heart = game.lv.world.block_entities.get(&(8, 64, 8));
             if case == "protector" {
-                let state = game.world.block(8, 64, 8);
+                let state = game.lv.world.block(8, 64, 8);
                 assert_eq!(
                     game.pack.assets.registry.state(state).unwrap().name,
                     "minecraft:air"

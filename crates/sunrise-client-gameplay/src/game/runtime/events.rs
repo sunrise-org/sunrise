@@ -191,7 +191,7 @@ impl ClientGame<'_> {
             .then(|| self.common.level.name.clone());
         Snapshot {
             screen: self.screen_label(),
-            dimension: self.common.dim.id().to_string(),
+            dimension: self.common.lv.dim.id().to_string(),
             // Without a remote connection, a client has no world chat stream.
             chat: self.client.remote.as_ref().map_or(0, |r| r.chat_received),
             counts: if world.is_some() {

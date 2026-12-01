@@ -22,7 +22,8 @@ pub(crate) fn standing_game<'a>(
     let game = fixture.game_mut();
     let feet = Vec3::new(8.5, 70.0, 8.5);
     game.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, feet));
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     game.load_ticking_neighbourhood(0, 0);
@@ -59,9 +60,10 @@ fn a_thrown_item_takes_the_throwers_random_not_the_levels() {
     game.yaw = 0.0;
     game.pitch = 0.0;
     game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:stone", 4));
-    let level = game.world.random.state();
+    let level = game.lv.world.random.state();
     game.drop_held_item(false);
     let thrown = game
+        .lv
         .entities
         .dropped
         .last()
@@ -74,17 +76,17 @@ fn a_thrown_item_takes_the_throwers_random_not_the_levels() {
     assert!(velocity.x.abs() <= 0.02, "{velocity:?}");
     assert!((0.0..=0.2).contains(&velocity.y), "{velocity:?}");
     assert_eq!(
-        game.world.random.state(),
+        game.lv.world.random.state(),
         level,
         "the throw drew from the level's random"
     );
     // The next throw scatters differently: the thrower's stream is live.
     game.drop_held_item(false);
     assert_ne!(
-        game.entities.dropped.last().unwrap().core.velocity,
+        game.lv.entities.dropped.last().unwrap().core.velocity,
         velocity
     );
-    assert_eq!(game.world.random.state(), level);
+    assert_eq!(game.lv.world.random.state(), level);
 }
 
 /// `Player.dropEquipment` -> `Inventory.dropAll(randomly)`: each stack a dying
@@ -96,7 +98,7 @@ fn a_death_scatter_takes_the_throwers_random_not_the_levels() {
     let mut fixture = standing_game(&mut resources);
     let game = fixture.game_mut();
     game.inventory[0] = Some(ItemStack::new("minecraft:stone", 2));
-    let level = game.world.random.state();
+    let level = game.lv.world.random.state();
     game.drop_inventory(
         [8.5, 70.0, 8.5],
         &sunrise_gameplay_common::game::creatures::DyingDrops {
@@ -107,7 +109,12 @@ fn a_death_scatter_takes_the_throwers_random_not_the_levels() {
             recently_hit: false,
         },
     );
-    let thrown = game.entities.dropped.first().expect("the stack was thrown");
+    let thrown = game
+        .lv
+        .entities
+        .dropped
+        .first()
+        .expect("the stack was thrown");
     assert_eq!(
         thrown.core.velocity.y,
         f64::from(0.2f32),
@@ -115,7 +122,7 @@ fn a_death_scatter_takes_the_throwers_random_not_the_levels() {
     );
     assert!(thrown.core.velocity.x.abs() <= 0.5 && thrown.core.velocity.z.abs() <= 0.5);
     assert_eq!(
-        game.world.random.state(),
+        game.lv.world.random.state(),
         level,
         "the scatter drew from the level's random"
     );
@@ -152,11 +159,14 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
         [0.0; 3],
         0,
     );
-    let level = game.world.random.state();
+    let level = game.lv.world.random.state();
     game.tick_items();
-    assert!(game.entities.dropped.is_empty(), "the item was picked up");
+    assert!(
+        game.lv.entities.dropped.is_empty(),
+        "the item was picked up"
+    );
     assert_eq!(
-        game.world.random.state(),
+        game.lv.world.random.state(),
         level,
         "the pickup drew from the level's random"
     );
@@ -175,7 +185,7 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
             game.player.as_mut().unwrap().random = EntityRandom::own(LegacyRandom::new(0x5eed));
         })
         .unwrap();
-        let level = game.world.random.state();
+        let level = game.lv.world.random.state();
         assert!(game.as_console(|game| game.run_command("give guest12 minecraft:stone 2")));
         let sounds: Vec<_> = packets(&rx)
             .into_iter()
@@ -187,7 +197,7 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
         // Java Random(0x5eed): four draws for the fake item, then two for the pitch.
         assert_eq!(sounds, [(0.2, 0x3fdcbf84)]);
         assert_eq!(
-            game.world.random.state(),
+            game.lv.world.random.state(),
             level,
             "/give drew from the level's random"
         );
@@ -208,14 +218,15 @@ pub(crate) use crate::game::client_side::item_entities_client::thrown_items_test
 fn a_client_pickup_sound_takes_the_listeners_random() {
     with_remote_game(|game| {
         let at = Vec3::new(2.5, 64.0, 2.5);
-        game.entities.dropped.push(ItemEntity::new(
+        game.lv.entities.dropped.push(ItemEntity::new(
             9,
             ItemStack::new("minecraft:stone", 1),
             at,
             Vec3::ZERO,
             0.0,
         ));
-        game.entities
+        game.lv
+            .entities
             .orbs
             .push(ExperienceOrb::new(10, at, Vec3::ZERO, 1));
         let take = |item: i32| {
@@ -225,13 +236,13 @@ fn a_client_pickup_sound_takes_the_listeners_random() {
                 amount: 1,
             })
         };
-        let level = game.world.random.state();
+        let level = game.lv.world.random.state();
         game.handle_packet(take(9)).unwrap();
         let (volume, pitch) = sound(game, "minecraft:entity.item.pickup");
         assert_eq!(volume, 0.2);
         assert!((0.6..5.4).contains(&pitch), "pitch {pitch}");
         assert_eq!(
-            game.world.random.state(),
+            game.lv.world.random.state(),
             level,
             "the client's pickup drew from the level's random"
         );
@@ -240,7 +251,7 @@ fn a_client_pickup_sound_takes_the_listeners_random() {
         assert_eq!(volume, 0.1);
         assert!((0.55..1.25).contains(&pitch), "pitch {pitch}");
         assert_eq!(
-            game.world.random.state(),
+            game.lv.world.random.state(),
             level,
             "the client's orb pickup drew from the level's random"
         );
@@ -255,7 +266,7 @@ fn a_client_pickup_sound_takes_the_listeners_random() {
 fn a_client_take_shrinks_an_item_and_removes_it_only_when_empty() {
     with_remote_game(|game| {
         let at = Vec3::new(2.5, 64.0, 2.5);
-        game.entities.dropped.push(ItemEntity::new(
+        game.lv.entities.dropped.push(ItemEntity::new(
             9,
             ItemStack::new("minecraft:emerald", 8),
             at,
@@ -271,17 +282,17 @@ fn a_client_take_shrinks_an_item_and_removes_it_only_when_empty() {
         };
         game.handle_packet(take(0)).unwrap();
         assert_eq!(
-            game.entities.dropped[0].stack.count, 8,
+            game.lv.entities.dropped[0].stack.count, 8,
             "an animation of nothing taken"
         );
         game.handle_packet(take(3)).unwrap();
         assert_eq!(
-            game.entities.dropped[0].stack.count, 5,
+            game.lv.entities.dropped[0].stack.count, 5,
             "a partial pickup leaves the rest"
         );
         game.handle_packet(take(5)).unwrap();
         assert!(
-            game.entities.dropped.iter().all(|d| d.core.id != 9),
+            game.lv.entities.dropped.iter().all(|d| d.core.id != 9),
             "an emptied stack goes"
         );
     });
@@ -302,7 +313,7 @@ fn a_burning_items_sound_is_not_drawn_from_the_levels_random() {
         .registry
         .default_state("minecraft:lava")
         .unwrap();
-    game.world.set(12, 70, 8, lava).unwrap();
+    game.lv.world.set(12, 70, 8, lava).unwrap();
     game.spawn_item(
         ItemStack::new("minecraft:stone", 1),
         [12.5, 70.0, 8.5],
@@ -311,15 +322,15 @@ fn a_burning_items_sound_is_not_drawn_from_the_levels_random() {
     );
     // `Entity.lavaHurt` sounds on the tenth tick of a contact that leaves the
     // item alive (`should_playLavaHurtSound`), so the item is about to be 10.
-    game.entities.dropped[0].ticks = 9;
-    let level = game.world.random.state();
+    game.lv.entities.dropped[0].ticks = 9;
+    let level = game.lv.world.random.state();
     game.tick_items();
     let (volume, pitch) = server_sound(game, "minecraft:entity.generic.burn");
     assert_eq!(volume, 0.4);
     // `2.0 + nextFloat * 0.4`.
     assert!((2.0..2.4).contains(&pitch), "pitch {pitch}");
     assert_eq!(
-        game.world.random.state(),
+        game.lv.world.random.state(),
         level,
         "the burn sound drew from the level's random"
     );

@@ -1378,8 +1378,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn open_storage_transaction(&mut self) -> TransactionFrame {
         mod_api::__private::game::CallbackOwner::call_host(|| {
             let frame = self.transactions.next_frame();
-            if !self.world.block_entities.defers_retirement() {
-                self.world.block_entities.defer_retirement();
+            if !self.lv.world.block_entities.defers_retirement() {
+                self.lv.world.block_entities.defer_retirement();
             }
             let mark = sunrise_sim::join_seq::JoinSeq::upcoming();
             let potions = self.potions.thrown.len();
@@ -1388,7 +1388,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             let mut level = common.transactions.free_levels.pop().unwrap_or_default();
             level.frame = Some(frame);
             level.parent_attachment_query_scope = parent_attachment_query_scope;
-            level.dimension = Some(common.dim);
+            level.dimension = Some(common.lv.dim);
             level.packets = sunrise_sim::lan::conn::transaction_packets::Scope::nested();
             level.lifetimes.mark = mark;
             level.lifetimes.potions = potions;
@@ -1532,12 +1532,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn current_transaction_is_here(&self) -> bool {
         self.transactions
             .last()
-            .is_some_and(|frame| frame.dimension == Some(self.dim))
+            .is_some_and(|frame| frame.dimension == Some(self.lv.dim))
     }
     fn has_level_transaction(&self) -> bool {
         self.transactions
             .iter()
-            .any(|level| level.dimension == Some(self.dim))
+            .any(|level| level.dimension == Some(self.lv.dim))
     }
     /// Closes the innermost transaction, delegating to the active role's handler.
     fn close_storage_transaction(&mut self, commit: bool) -> Option<StorageSettlement> {
@@ -1551,7 +1551,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
         // If called during a root close, the enclosing close still owns retirement.
         if self.transactions.closing.is_none() {
-            self.world.block_entities.publish_retirement();
+            self.lv.world.block_entities.publish_retirement();
         }
     }
 
@@ -1563,7 +1563,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             self.clear_composter_randoms();
             self.transactions.composter_epoch = epoch;
         }
-        let chunk = (self.dim.key(), (pos[0] >> 4, pos[2] >> 4));
+        let chunk = (self.lv.dim.key(), (pos[0] >> 4, pos[2] >> 4));
         let key = (pos[0], pos[1], pos[2]);
         let random = self
             .transactions
@@ -1571,7 +1571,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .entry(chunk)
             .or_default()
             .remove(&key)
-            .unwrap_or_else(|| (*self.world.random).clone());
+            .unwrap_or_else(|| (*self.lv.world.random).clone());
         if let Some(level) = self.transactions.last_mut() {
             level
                 .composter_randoms
@@ -1588,7 +1588,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         common
             .transactions
             .composter_randoms
-            .entry((common.dim.key(), (pos[0] >> 4, pos[2] >> 4)))
+            .entry((common.lv.dim.key(), (pos[0] >> 4, pos[2] >> 4)))
             .or_default()
             .insert((pos[0], pos[1], pos[2]), random);
     }
@@ -1613,9 +1613,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn journal_saved_pot(&mut self, pos: Pos) {
         let common = self.common_mut();
         common.transactions.writes = common.transactions.writes.wrapping_add(1);
-        if let Some(level) = entities::open_in(&mut common.transactions, common.dim) {
+        if let Some(level) = entities::open_in(&mut common.transactions, common.lv.dim) {
             level.saved_pots.entry(pos).or_insert_with(|| {
-                super::spill_common::saved_entity(&common.world, [pos.0, pos.1, pos.2])
+                super::spill_common::saved_entity(&common.lv.world, [pos.0, pos.1, pos.2])
             });
             level
                 .level_save_gate
@@ -1629,7 +1629,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
     /// Puts back a removed block entity and its generation where none stands there now.
     fn restore_removed_block_entity(&mut self, pos: Pos, entity: BlockEntity, generation: u64) {
-        let entities = &mut self.world.block_entities;
+        let entities = &mut self.lv.world.block_entities;
         if entities.get(&pos).is_none() {
             entities.insert(pos, entity);
             entities.restore_generation(pos, generation);
@@ -1650,7 +1650,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     ) -> bool {
         self.journal_block_entity(pos);
         let common = self.common_mut();
-        let Some(level) = entities::open_in(&mut common.transactions, common.dim) else {
+        let Some(level) = entities::open_in(&mut common.transactions, common.lv.dim) else {
             return false;
         };
         level.removed_block_entities.entry(pos).or_insert(None);
@@ -1662,16 +1662,16 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn journal_remove_block_entity(&mut self, pos: Pos) {
         self.journal_block_entity(pos);
         let common = self.common_mut();
-        let Some(level) = entities::open_in(&mut common.transactions, common.dim) else {
-            common.world.block_entities.remove(&pos);
+        let Some(level) = entities::open_in(&mut common.transactions, common.lv.dim) else {
+            common.lv.world.block_entities.remove(&pos);
             return;
         };
         if let Some(After::Block(step)) = level.after.last_mut()
             && step.pos == pos
         {
-            step.removed = Some(ReplayEntity::take(&mut common.world, pos));
+            step.removed = Some(ReplayEntity::take(&mut common.lv.world, pos));
         } else {
-            let removed = take_replay_row(&mut common.world, pos);
+            let removed = take_replay_row(&mut common.lv.world, pos);
             let first = level.removed_block_entities.entry(pos).or_default();
             if first.is_none() {
                 *first = removed;
@@ -1700,14 +1700,14 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn journal_block_entity_slot(&mut self, pos: Pos, slot: usize) {
         let common = self.common_mut();
         common.transactions.writes = common.transactions.writes.wrapping_add(1);
-        let entity = common.world.block_entities.get(&pos);
+        let entity = common.lv.world.block_entities.get(&pos);
         // Claiming an opaque row changes the saved compound as well as the slot.
         if entity.is_none_or(|entity| slot >= entity.slots().len())
             || matches!(entity, Some(BlockEntity::Mod(m)) if m.has_opaque_item_slot(slot))
         {
             return self.journal_block_entity(pos);
         }
-        let Some(level) = entities::open_in(&mut common.transactions, common.dim) else {
+        let Some(level) = entities::open_in(&mut common.transactions, common.lv.dim) else {
             return;
         };
         if level.block_entities.contains_key(&pos) {
@@ -1715,7 +1715,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
         level.slots.entry((pos, slot)).or_insert_with(|| KeptSlot {
             stack: entity.and_then(|entity| entity.slots()[slot].clone()),
-            generation: common.world.block_entities.generation(&pos),
+            generation: common.lv.world.block_entities.generation(&pos),
         });
     }
     /// Keeps the inventory of `uuid` on its first write in the open frame.
@@ -1753,7 +1753,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// actual modifier edits separately; a quiet edit does not run it.
     fn journal_equipment(&mut self, id: u32) {
         let common = self.common_mut();
-        let dim = common.dim;
+        let dim = common.lv.dim;
         let Some(level) = common.transactions.last_mut() else {
             return;
         };
@@ -1761,6 +1761,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             return;
         }
         if let Some(mob) = common
+            .lv
             .entities
             .mobs
             .iter()
@@ -1768,6 +1769,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         {
             level.keep_equipment(dim, id, &mob.extra.equipment, Some(&mob.extra.gear));
         } else if let Some(stand) = common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1792,15 +1794,17 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// unchanged.
     fn journal_edit_connection_cell(&mut self, pos: [i32; 3], edit: CellEdit) -> bool {
         let common = self.common_mut();
-        let dim = common.dim;
+        let dim = common.lv.dim;
         let Some(level) = entities::open_in(&mut common.transactions, dim) else {
             return common
+                .lv
                 .world
                 .edit_connection_cell(pos[0], pos[1], pos[2], edit, true);
         };
         let key = (pos[0], pos[1], pos[2]);
-        let old = common.world.connection_cell(pos[0], pos[1], pos[2]);
+        let old = common.lv.world.connection_cell(pos[0], pos[1], pos[2]);
         let changed = common
+            .lv
             .world
             .edit_connection_cell_stored(pos[0], pos[1], pos[2], edit);
         if changed {
@@ -1825,23 +1829,23 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     ) -> bool {
         let placement = self.captures_placement();
         let common = self.common_mut();
-        let Some(level) = entities::open_in(&mut common.transactions, common.dim) else {
+        let Some(level) = entities::open_in(&mut common.transactions, common.lv.dim) else {
             return self.level_set_with_flags(pos, state, flags).is_ok();
         };
         let key = (pos[0], pos[1], pos[2]);
-        let old = common.world.block(pos[0], pos[1], pos[2]);
+        let old = common.lv.world.block(pos[0], pos[1], pos[2]);
         let clears_group = !common.res.behaviours().keeps_block_entity(old, state);
-        if !common.world.set_stored(pos[0], pos[1], pos[2], state) {
+        if !common.lv.world.set_stored(pos[0], pos[1], pos[2], state) {
             return false;
         }
         // Mirror live `chunk_set_block_state`: replacing the block with one that does not keep
         // connection groups clears any tentative group at `pos`, while compatible state changes
         // preserve it.
         let old_cell = clears_group
-            .then(|| common.world.connection_cell(pos[0], pos[1], pos[2]))
+            .then(|| common.lv.world.connection_cell(pos[0], pos[1], pos[2]))
             .filter(|cell| !cell.is_empty());
         if old_cell.is_some() {
-            common.world.set_connection_cell_stored(
+            common.lv.world.set_connection_cell_stored(
                 pos[0],
                 pos[1],
                 pos[2],
@@ -1883,18 +1887,19 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn journal_block_replacement(&mut self, pos: Pos) {
         let placement = self.captures_placement()
             || self
+                .lv
                 .world
                 .block_entities
                 .generation(&pos)
                 .is_some_and(|generation| self.is_placement_entity(pos, generation));
         self.journal_remove_block_entity(pos);
         if placement {
-            self.world.block_names.remove(&pos);
-            self.world.forget_block_entity_source(pos);
+            self.lv.world.block_names.remove(&pos);
+            self.lv.world.forget_block_entity_source(pos);
             self.side_tx_invalidate_placement_hopper(pos);
         }
         let common = self.common_mut();
-        let Some(level) = entities::open_in(&mut common.transactions, common.dim) else {
+        let Some(level) = entities::open_in(&mut common.transactions, common.lv.dim) else {
             return;
         };
         if let Some(After::Block(step)) = level.after.last_mut() {
@@ -1912,13 +1917,13 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn journal_stage_block_entity(&mut self, pos: Pos, entity: Option<BlockEntity>) {
         if let Some(entity) = entity {
             self.journal_block_entity(pos);
-            self.world.block_names.remove(&pos);
-            self.world.forget_block_entity_source_unmodified(pos);
-            self.world.block_entities.insert(pos, entity);
+            self.lv.world.block_names.remove(&pos);
+            self.lv.world.forget_block_entity_source_unmodified(pos);
+            self.lv.world.block_entities.insert(pos, entity);
         }
         let common = self.common_mut();
-        let generation = common.world.block_entities.generation(&pos);
-        let level = entities::open_in(&mut common.transactions, common.dim).unwrap();
+        let generation = common.lv.world.block_entities.generation(&pos);
+        let level = entities::open_in(&mut common.transactions, common.lv.dim).unwrap();
         let Some(After::Block(step)) = level.after.last_mut() else {
             unreachable!("factory staging follows the journaled block write");
         };
@@ -1931,7 +1936,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
 
     fn begin_placement_capture(&mut self) {
         let common = self.common_mut();
-        entities::open_in(&mut common.transactions, common.dim)
+        entities::open_in(&mut common.transactions, common.lv.dim)
             .unwrap()
             .capture_placement = true;
     }
@@ -1939,19 +1944,19 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn captures_placement(&self) -> bool {
         self.transactions
             .iter()
-            .any(|frame| frame.dimension == Some(self.dim) && frame.capture_placement)
+            .any(|frame| frame.dimension == Some(self.lv.dim) && frame.capture_placement)
     }
 
     /// Snapshot each cell in first-write order, with its state as the listener will see it.
     fn placement_footprint(&mut self) -> Vec<(BlockPos, BlockStateId)> {
         let common = self.common_mut();
-        let level = entities::open_in(&mut common.transactions, common.dim).unwrap();
+        let level = entities::open_in(&mut common.transactions, common.lv.dim).unwrap();
         level.capture_placement = false;
         let mut seen = sunrise_level::fast_hash::FxHashSet::default();
         let mut writes = Vec::new();
         let mut keep = |(x, y, z)| {
             if seen.insert((x, y, z)) {
-                writes.push((BlockPos::new(x, y, z), common.world.block(x, y, z)));
+                writes.push((BlockPos::new(x, y, z), common.lv.world.block(x, y, z)));
             }
         };
         for after in &level.after {
@@ -1975,7 +1980,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         placement_only: bool,
     ) -> bool {
         self.transactions.iter().any(|frame| {
-            frame.dimension == Some(self.dim)
+            frame.dimension == Some(self.lv.dim)
                 && frame.blocks.contains_key(&pos)
                 && frame.after.iter().rev().any(|after| match after {
                     After::Block(step) => {
@@ -1995,7 +2000,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
 
     /// A journaled creation is still unpublished until the enclosing transaction commits.
     fn defer_unpublished_block_entity_update(&mut self, pos: Pos) -> bool {
-        if let Some(generation) = self.world.block_entities.generation(&pos)
+        if let Some(generation) = self.lv.world.block_entities.generation(&pos)
             && self.has_journaled_block_entity_creation(pos, generation, false)
         {
             self.after_commit(After::UpdatePlacedBlockEntity(pos, generation));
@@ -2006,7 +2011,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
 
     fn journal_set_level_random(&mut self, random: LegacyRandom) {
         self.journal_level_random();
-        *self.world.random = random;
+        *self.lv.world.random = random;
     }
     fn journal_level_random(&mut self) {
         self.journal_active_level_random(LegacyRandom::clone);
@@ -2016,7 +2021,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn journal_active_level_random(&mut self, before: impl FnOnce(&LegacyRandom) -> LegacyRandom) {
         let owner = match self.transactions.last() {
             None => return,
-            Some(frame) if frame.dimension == Some(self.dim) => None,
+            Some(frame) if frame.dimension == Some(self.lv.dim) => None,
             Some(_) => {
                 let Some(epoch) = self.native_lifecycle.epoch() else {
                     return;
@@ -2029,11 +2034,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         };
         let common = self.common_mut();
         if let Some(frame) = common.transactions.last_mut() {
-            frame.keep_level_random(owner, || before(&common.world.random));
+            frame.keep_level_random(owner, || before(&common.lv.world.random));
         }
     }
     fn journal_orb_merge(&mut self, join: sunrise_sim::join_seq::JoinSeq, fields: (i32, u32, i32)) {
-        let dim = self.dim;
+        let dim = self.lv.dim;
         if let Some(level) = self.transactions.last_mut() {
             level.orbs.entry((dim, join)).or_insert(fields);
         }
@@ -2053,7 +2058,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
     /// Keep the original cell in the transaction for the level in place.
     fn journal_biome(&mut self, pos: [i32; 3], old: u16) {
-        let dim = self.dim;
+        let dim = self.lv.dim;
         if let Some(level) = entities::open_in(&mut self.transactions, dim) {
             level
                 .biomes
@@ -2063,7 +2068,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     }
     /// Mark a written chunk unsaved at commit, without issuing any notice.
     fn journal_chunk_save(&mut self, chunk: (i32, i32), scope: SaveChunkScope) {
-        let dim = self.dim;
+        let dim = self.lv.dim;
         let level = match scope {
             SaveChunkScope::Level => entities::open_in(&mut self.transactions, dim),
             SaveChunkScope::Transaction => self.transactions.last_mut(),
@@ -2108,7 +2113,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         };
         let common = self.common_mut();
         let frame = if after.level_owned() {
-            entities::open_in(&mut common.transactions, common.dim)
+            entities::open_in(&mut common.transactions, common.lv.dim)
         } else {
             common.transactions.last_mut()
         };

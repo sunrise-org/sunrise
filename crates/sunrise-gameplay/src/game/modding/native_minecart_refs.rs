@@ -12,6 +12,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         };
         self.common
+            .lv
             .entities
             .carts
             .iter()
@@ -20,6 +21,7 @@ impl crate::game::ServerGame<'_> {
 
     fn native_minecart(&self, cart: MinecartRef) -> Option<&Minecart> {
         self.common
+            .lv
             .entities
             .carts
             .get(self.native_minecart_index(cart)?)
@@ -36,10 +38,10 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = self.native_minecart_index(cart) else {
             return false;
         };
-        if kind.is_some_and(|kind| self.common.entities.carts[index].kind != kind) {
+        if kind.is_some_and(|kind| self.common.lv.entities.carts[index].kind != kind) {
             return false;
         }
-        self.common.entities.carts.update(index, edit);
+        self.common.lv.entities.carts.update(index, edit);
         true
     }
 
@@ -208,7 +210,7 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = self.native_minecart_index(cart) else {
             return false;
         };
-        if self.common.entities.carts[index].kind != CartKind::Tnt
+        if self.common.lv.entities.carts[index].kind != CartKind::Tnt
             || !self
                 .common
                 .ui
@@ -217,7 +219,7 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        let mut primed = self.common.entities.carts[index].clone();
+        let mut primed = self.common.lv.entities.carts[index].clone();
         self.prime_cart(&mut primed);
         self.native_minecart_edit(cart, Some(CartKind::Tnt), |c| c.fuse = primed.fuse)
     }

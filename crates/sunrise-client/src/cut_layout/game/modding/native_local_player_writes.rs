@@ -61,7 +61,7 @@ mod tests {
         player.entity_id = remote.entity_id;
         game.player = Some(player);
         game.client.streaming.insert_remote(
-            &mut game.common.world,
+            &mut game.common.lv.world,
             sunrise_level::chunk::Chunk::empty(0, 0),
         );
         sunrise_protocol::connection::Connection::local(server)
@@ -162,12 +162,13 @@ mod tests {
                 game.spawn_entity(43, "minecraft:pig", [0.5, 64.0, 0.5], [55.0, 0.0, 55.0]);
                 let index = game
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|mob| mob.core.id == 43)
                     .unwrap();
-                let mount = &mut game.common.entities.mobs[index];
+                let mount = &mut game.common.lv.entities.mobs[index];
                 mount.previous_body_yaw = 35.0;
                 mount.body_yaw = 55.0;
                 set_passengers(game, 43, vec![42]);
@@ -182,12 +183,13 @@ mod tests {
                 let before = game.player.as_ref().unwrap().position.z;
                 let index = game
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|mob| mob.core.id == 43)
                     .unwrap();
-                game.common.entities.mobs[index].core.position.z += 3.0;
+                game.common.lv.entities.mobs[index].core.position.z += 3.0;
                 game.tick_remote_player(false, false).unwrap();
                 assert_eq!(game.player.as_ref().unwrap().position.z, before + 3.0);
                 // No horizontal movement in the rider's own tick. A turn toward the
@@ -227,6 +229,7 @@ mod tests {
                 game.player_model_geometry(camera, 0.5, &mut Vec::new());
                 assert_eq!(*turns.lock().unwrap(), [37.5, 45.0, 65.0, 45.0]);
                 let stand = game
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -235,14 +238,14 @@ mod tests {
                 assert_eq!((stand.yaw, stand.previous_yaw), (0.0, 0.0));
 
                 let at = game.player.as_ref().unwrap().position;
-                game.entities
-                    .boats
-                    .push(sunrise_gameplay_common::game::boats_common::Boat::new(
+                game.lv.entities.boats.push(
+                    sunrise_gameplay_common::game::boats_common::Boat::new(
                         44,
                         "oak".into(),
                         at,
                         385.0,
-                    ));
+                    ),
+                );
                 game.riding = Some(44);
                 game.tick_player_model();
                 assert_eq!(old.entity().body_yaw(game), Some(385.0));
@@ -465,7 +468,7 @@ mod tests {
                     .default_state("minecraft:stone")
                     .unwrap();
                 for y in 63..67 {
-                    game.world.set(2, y, 0, stone).unwrap();
+                    game.lv.world.set(2, y, 0, stone).unwrap();
                 }
                 game.tick_remote().unwrap();
                 // Standing players are 0.6 blocks wide. Their right edge stops at x = 2.
@@ -503,7 +506,7 @@ mod tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 57, 0, stone).unwrap();
+            game.lv.world.set(0, 57, 0, stone).unwrap();
 
             for reset in [true, false] {
                 let player = game.player.as_mut().unwrap();
@@ -680,7 +683,7 @@ mod tests {
                 // Keep the tick's normal gravity away from a section boundary.
                 game.player.as_mut().unwrap().position.y = 64.5;
                 game.client.streaming.insert_remote(
-                    &mut game.common.world,
+                    &mut game.common.lv.world,
                     sunrise_level::chunk::Chunk::empty(1, 0),
                 );
                 game.tick_remote().unwrap();
@@ -733,7 +736,7 @@ mod tests {
         player.entity_id = remote.entity_id;
         game.player = Some(player);
         game.client.streaming.insert_remote(
-            &mut game.common.world,
+            &mut game.common.lv.world,
             sunrise_level::chunk::Chunk::empty(0, 0),
         );
         peer
@@ -804,9 +807,9 @@ mod tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 63, 0, stone).unwrap();
-            game.world.set(0, 66, 0, stone).unwrap();
-            game.world.set(2, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 63, 0, stone).unwrap();
+            game.lv.world.set(0, 66, 0, stone).unwrap();
+            game.lv.world.set(2, 64, 0, stone).unwrap();
 
             let mut move_and_read = |movement| {
                 game.move_local_player(MoverType::SelfMovement, movement, false)
@@ -836,8 +839,9 @@ mod tests {
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             bind_local_player(game, 42, 456);
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
             check(game);
         });
     }

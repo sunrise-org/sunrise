@@ -24,8 +24,8 @@ pub(crate) fn assert_block_item_before_fallthrough(
                 .registry
                 .default_state("minecraft:dirt")
                 .unwrap();
-            game.world.set(0, 63, 0, dirt).unwrap();
-            game.world.set(0, 64, 0, state).unwrap();
+            game.lv.world.set(0, 63, 0, dirt).unwrap();
+            game.lv.world.set(0, 64, 0, state).unwrap();
             game.set_test_forced_hit(Some(hit()));
             game.common.inventory[game.common.selected] = Some(ItemStack::new(item, 2));
             *observer.0.lock().unwrap() = Controls {
@@ -71,7 +71,7 @@ fn block_pass_falls_through_but_fail_and_success_stop_the_apple() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             for (answer, expected) in [(Answer::Pass, 1), (Answer::Fail, 0), (Answer::Success, 0)] {
                 let selected = game.selected;
@@ -119,7 +119,7 @@ fn server_use_item_packet_fires_once_after_use_item_on_with_block_crosshair() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.inventory[g.selected] = Some(ItemStack::new("minecraft:apple", 1));

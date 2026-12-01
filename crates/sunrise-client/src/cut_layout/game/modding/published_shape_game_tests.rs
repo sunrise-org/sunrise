@@ -51,7 +51,8 @@ pub(super) fn with_bus(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame
             sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
         with_game_at(root.prepared().to_path_buf(), |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             game.player = Some(sunrise_sim::motion::PlayerMotion::new(
@@ -71,7 +72,7 @@ pub(super) fn place(
     block: &str,
     pos: [i32; 3],
 ) -> BlockEntityRef {
-    let level = game.level(game.dim.id()).unwrap();
+    let level = game.level(game.lv.dim.id()).unwrap();
     let state = game.pack.assets.registry.default_state(block).unwrap();
     assert!(
         game.level_set_block(level, pos, state, BlockUpdateFlags::NONE)
@@ -127,13 +128,14 @@ fn each_level_answers_with_its_own_published_shape() {
     with_bus(|game| {
         let pos = [2, 64, 2];
         let state = game.pack.assets.registry.default_state(BUS).unwrap();
-        let overworld = game.level(game.dim.id()).unwrap();
+        let overworld = game.level(game.lv.dim.id()).unwrap();
         publish(game, pos, shapes(&[HALF], &[SMALL]));
         assert!(game.enter_command_level(crate::game::Dim::Nether).is_some());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        let nether = game.level(game.dim.id()).unwrap();
+        let nether = game.level(game.lv.dim.id()).unwrap();
         publish(game, pos, shapes(&[LOW], &[TALL]));
         for (level, collision, outline) in [(overworld, HALF, SMALL), (nether, LOW, TALL)] {
             assert_eq!(
@@ -191,7 +193,7 @@ fn collision_selection_and_support_read_the_published_shape() {
     }
     with_bus(|game| {
         let pos = [2, 64, 2];
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let entity = place(game, BUS, pos);
         let outline_hit = |game: &sunrise_gameplay::game::ServerGame<'_>| {
             found(game.level_clip(
@@ -215,7 +217,7 @@ fn collision_selection_and_support_read_the_published_shape() {
         );
         // The entity collision query (`Entity.collide`): a 0.6-wide box falling from 66.
         let mut scene = sunrise_level::collisions::SceneCollisions {
-            world: &game.world,
+            world: &game.lv.world,
             binding: game.collision,
             subject: None,
         };
@@ -294,7 +296,7 @@ fn pathfinding_stands_on_the_published_collision_top() {
         let pos = [2, 64, 2];
         let entity = place(game, BUS, pos);
         // Unflagged controls: stone and a vanilla bottom slab keep their own tops.
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         for (block, x) in [("minecraft:stone", 5), ("minecraft:oak_slab", 6)] {
             let state = game.pack.assets.registry.default_state(block).unwrap();
             assert!(
@@ -356,7 +358,7 @@ fn a_published_shape_stands_over_a_dynamic_template_and_takes_its_offset() {
         return;
     }
     with_bus(|game| {
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         // Before the first publish and once cleared, the dynamic shape is refused again.
         let down = |game: &sunrise_gameplay::game::ServerGame<'_>| {
             game.level_clip(
@@ -438,7 +440,7 @@ fn inherited_published_outline_hits_at_the_template_column() {
         // Vanilla's XZ column offset at (1, 2) is (-0.1166666597, -0.1833333299).
         let x = 1.3833333402872086;
         let z = 2.3166666701436043;
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let ray = |mode| {
             found(game.level_clip(
                 level,
@@ -469,7 +471,7 @@ fn an_aborted_publish_restores_the_shape_and_notifies_the_neighbours() {
     with_bus(|game| {
         let pos = [2, 64, 2];
         let state = game.pack.assets.registry.default_state(BUS).unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         publish(game, pos, shapes(&[HALF], &[SMALL]));
         let water = game
             .pack
@@ -489,9 +491,9 @@ fn an_aborted_publish_restores_the_shape_and_notifies_the_neighbours() {
             );
             // What the publish scheduled is dropped, so only the abort's notice can schedule again.
             let chunk = sunrise_core::position::ChunkPos::new(0, 0);
-            game.block_ticks.remove_chunk(chunk);
-            game.block_ticks.add_empty_chunk(chunk).unwrap();
-            assert_eq!(game.block_ticks.fluids.count(), 0);
+            game.lv.block_ticks.remove_chunk(chunk);
+            game.lv.block_ticks.add_empty_chunk(chunk).unwrap();
+            assert_eq!(game.lv.block_ticks.fluids.count(), 0);
             ((), false)
         });
         assert_eq!(
@@ -499,7 +501,7 @@ fn an_aborted_publish_restores_the_shape_and_notifies_the_neighbours() {
             Some(vec![HALF])
         );
         assert!(
-            game.block_ticks.fluids.count() > 0,
+            game.lv.block_ticks.fluids.count() > 0,
             "the aborted publish told the water beside it"
         );
     });

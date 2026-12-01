@@ -39,7 +39,8 @@ fn client_base_tick_preserves_previous_eye_sample() {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
             game.spawn_entity(15, "minecraft:zombie", [0.0; 3], [0.0; 3]);
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == 15)
@@ -48,6 +49,7 @@ fn client_base_tick_preserves_previous_eye_sample() {
                 .eye_in_water = true;
             game.tick_remote_entities(true);
             let m = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -58,6 +60,7 @@ fn client_base_tick_preserves_previous_eye_sample() {
             game.tick_remote_entities(true);
             assert!(
                 !game
+                    .lv
                     .entities
                     .mobs
                     .iter()

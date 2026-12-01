@@ -414,7 +414,7 @@ pub trait BoatFrictionGameExt<'g>: crate::game::SideGame<'g> {
         }
         let facts = self.res.facts();
         let level = FrictionLevel {
-            world: &self.world,
+            world: &self.lv.world,
             registry: self.pack.assets.registry,
             context: &self.loop_context,
             side: &game_side!(

@@ -15,7 +15,7 @@ pub(crate) fn connect(
     remote.level_load.finish();
     game.client.screen = Screen::Playing;
     game.client.streaming.insert_remote(
-        &mut game.common.world,
+        &mut game.common.lv.world,
         sunrise_level::chunk::Chunk::empty(0, 0),
     );
     server

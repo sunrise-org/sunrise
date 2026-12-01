@@ -51,7 +51,8 @@ fn a_hit_posts_one_entity_damage_from_its_causing_entity() {
     let mut fixture = game_with_player(&mut resources);
     let game = fixture.game_mut();
     let at = Vec3::new(8.5, 64.0, 8.5);
-    game.entities
+    game.lv
+        .entities
         .carts
         .push(Minecart::new(1, CartKind::Rideable, at));
     start_events();
@@ -67,13 +68,14 @@ fn a_hit_posts_one_entity_damage_from_its_causing_entity() {
     );
     assert_eq!(
         (
-            game.entities.carts[0].hurt_time,
-            game.entities.carts[0].damage
+            game.lv.entities.carts[0].hurt_time,
+            game.lv.entities.carts[0].damage
         ),
         (10, 10.0)
     );
     // An arrow's hit is the shooter's (`AbstractArrow.getOwner`), here a mob.
-    game.entities
+    game.lv
+        .entities
         .carts
         .push(Minecart::new(2, CartKind::Rideable, at));
     assert!(game.hurt_cart_result(
@@ -94,7 +96,7 @@ fn a_hit_posts_one_entity_damage_from_its_causing_entity() {
     );
     // A creative hit breaks the cart at once, and is heard the same way.
     assert!(game.hurt_cart_result(0, 0.0, true, false, CartHit::player()));
-    assert!(game.entities.carts.iter().all(|c| c.core.id != 1));
+    assert!(game.lv.entities.carts.iter().all(|c| c.core.id != 1));
     assert_eq!(take_events().len(), 1, "a creative hit posts it too");
     stop_events();
 }
@@ -108,12 +110,12 @@ fn a_broken_cart_drops_its_item_under_its_name() {
     let mut fixture = game_with_player(&mut resources);
     let game = fixture.game_mut();
     assert!(game.run_command(r#"summon minecart 8.5 64 8.5 {CustomName:"Boat"}"#));
-    assert_eq!(game.entities.carts.len(), 1);
-    assert_eq!(game.entities.carts[0].kind, CartKind::Rideable);
+    assert_eq!(game.lv.entities.carts.len(), 1);
+    assert_eq!(game.lv.entities.carts[0].kind, CartKind::Rideable);
     assert!(game.hurt_cart_result(0, 100.0, false, false, CartHit::default()));
-    assert!(game.entities.carts.is_empty(), "the cart is broken");
-    assert_eq!(game.entities.dropped.len(), 1, "the cart item alone");
-    let stack = &game.entities.dropped[0].stack;
+    assert!(game.lv.entities.carts.is_empty(), "the cart is broken");
+    assert_eq!(game.lv.entities.dropped.len(), 1, "the cart item alone");
+    let stack = &game.lv.entities.dropped[0].stack;
     assert_eq!(&*stack.item, "minecraft:minecart");
     assert_eq!(
         stack.custom_name().as_deref(),
@@ -124,7 +126,7 @@ fn a_broken_cart_drops_its_item_under_its_name() {
 
 /// The piglin calm again, before the next case.
 fn calm(game: &mut sunrise_gameplay::game::ServerGame<'_>, piglin: usize) {
-    let m = &mut game.entities.mobs[piglin];
+    let m = &mut game.lv.entities.mobs[piglin];
     m.extra.anger = 0;
     m.ai.target = None;
     m.extra.piglin.guarded_angry_at = None;
@@ -141,6 +143,7 @@ fn a_chest_cart_broken_by_a_player_angers_the_piglins_that_see_them() {
     let game = fixture.game_mut();
     assert!(game.run_command("summon piglin 8.5 64 12.5 {NoAI:1b,PersistenceRequired:1b}"));
     let piglin = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -152,17 +155,19 @@ fn a_chest_cart_broken_by_a_player_angers_the_piglins_that_see_them() {
             .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
     );
     let at = Vec3::new(8.5, 64.0, 8.5);
-    game.entities
+    game.lv
+        .entities
         .carts
         .push(Minecart::new(1, CartKind::Chest, at));
-    game.entities
+    game.lv
+        .entities
         .carts
         .push(Minecart::new(2, CartKind::Chest, at));
     // A creative hit discards the cart: nothing drops, no one is angered.
     assert!(game.hurt_cart_result(0, 0.0, true, false, CartHit::player()));
-    assert!(game.entities.dropped.is_empty());
+    assert!(game.lv.entities.dropped.is_empty());
     assert!(
-        game.entities.mobs[piglin]
+        game.lv.entities.mobs[piglin]
             .extra
             .piglin
             .guarded_angry_at
@@ -176,11 +181,11 @@ fn a_chest_cart_broken_by_a_player_angers_the_piglins_that_see_them() {
         )
     );
     assert!(
-        game.entities.carts.is_empty(),
+        game.lv.entities.carts.is_empty(),
         "the damage command broke the cart"
     );
     assert!(
-        game.entities.mobs[piglin]
+        game.lv.entities.mobs[piglin]
             .extra
             .piglin
             .guarded_angry_at
@@ -189,12 +194,13 @@ fn a_chest_cart_broken_by_a_player_angers_the_piglins_that_see_them() {
     );
     calm(game, piglin);
     // A player's own hit that breaks it does.
-    game.entities
+    game.lv
+        .entities
         .carts
         .push(Minecart::new(3, CartKind::Chest, at));
     assert!(game.hurt_cart_result(0, 100.0, false, false, CartHit::player()));
-    assert!(game.entities.carts.is_empty());
-    let m = &game.entities.mobs[piglin];
+    assert!(game.lv.entities.carts.is_empty());
+    let m = &game.lv.entities.mobs[piglin];
     assert!(
         m.extra.piglin.guarded_angry_at.is_some(),
         "the piglin saw it"

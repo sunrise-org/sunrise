@@ -68,8 +68,9 @@ pub(in crate::game) mod swing_echo_tests {
                 chunk.set(x, 199, z, stone);
             }
         }
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.block_ticks
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
@@ -163,7 +164,11 @@ pub(in crate::game) mod swing_echo_tests {
         game.server.lan = Some(host);
         // BlockItem.place: SUCCESS, the client's own swing.
         game.lan_guest_packet(2, use_on([4, 199, 6], [0.5, 1.0, 0.5], 1));
-        assert_eq!(game.world.block(4, 200, 6).0, stone, "the stone is placed");
+        assert_eq!(
+            game.lv.world.block(4, 200, 6).0,
+            stone,
+            "the stone is placed"
+        );
         assert_eq!(swings_back(), 0, "a placement is not swung back");
         // The swing ends before the next use can start one.
         for _ in 0..8 {
@@ -247,8 +252,9 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
                 chunk.set(x, 199, z, stone);
             }
         }
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.block_ticks
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
@@ -339,7 +345,7 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
                 sequence,
             })
         };
-        assert!(game.world.is_air(game.world.block(5, 200, 6)));
+        assert!(game.lv.world.is_air(game.lv.world.block(5, 200, 6)));
         if check_start.is_none() {
             let mut stick = game.server.lan.as_mut().unwrap().hub.guests[0].inventory[0]
                 .as_ref()
@@ -356,7 +362,7 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
                 .update(0, |guest| guest.inventory[0] = Some(stick));
             game.lan_guest_packet(2, use_on(5, 1));
             assert!(
-                game.world.is_air(game.world.block(5, 200, 6)),
+                game.lv.world.is_air(game.lv.world.block(5, 200, 6)),
                 "failed stick use"
             );
             assert!(
@@ -385,7 +391,11 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
             .registry
             .default_state("minecraft:oak_planks")
             .unwrap();
-        assert_eq!(game.world.block(5, 200, 6), oak, "actual first placement");
+        assert_eq!(
+            game.lv.world.block(5, 200, 6),
+            oak,
+            "actual first placement"
+        );
         assert_eq!(
             game.server.lan.as_mut().unwrap().hub.guests[0].inventory[0]
                 .as_ref()
@@ -414,7 +424,7 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
         } else if check_start == Some(false) {
             game.lan_guest_packet(2, use_on(6, 2));
             assert!(
-                game.world.is_air(game.world.block(6, 200, 6)),
+                game.lv.world.is_air(game.lv.world.block(6, 200, 6)),
                 "same-group second placement is rejected"
             );
             assert_eq!(

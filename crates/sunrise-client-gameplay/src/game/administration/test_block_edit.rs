@@ -131,7 +131,7 @@ impl Editor for TestBlockEditor {
 impl crate::game::ClientGame<'_> {
     /// `LocalPlayer.openTestBlock`.
     pub(in crate::game::client_side) fn open_test_block(&mut self, pos: Pos) {
-        let Some(BlockEntity::TestBlock(b)) = self.common.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::TestBlock(b)) = self.common.lv.world.block_entities.get(&pos) else {
             return;
         };
         let editor = TestBlockEditor::new(b);

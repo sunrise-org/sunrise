@@ -198,6 +198,7 @@ impl crate::game::ServerGame<'_> {
             Owner::Entity(Target::Cart(id)) => {
                 let size = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -434,12 +435,19 @@ impl crate::game::ServerGame<'_> {
         self.block_can_place(*p, *i, stack.unwrap_or(&air))
     }
     pub(in crate::game::server_side) fn block_container_size(&self, p: [i32; 3]) -> Option<usize> {
-        let size = match self.common.world.block_entities.get(&(p[0], p[1], p[2]))? {
+        let size = match self
+            .common
+            .lv
+            .world
+            .block_entities
+            .get(&(p[0], p[1], p[2]))?
+        {
             BlockEntity::Mod(_) => self
                 .common
+                .lv
                 .world
                 .block_entities
-                .mod_container(self.common.world.block(p[0], p[1], p[2]).0)
+                .mod_container(self.common.lv.world.block(p[0], p[1], p[2]).0)
                 .map_or(0, |c| c.slots),
             entity => entity.slots().len(),
         };
@@ -475,6 +483,7 @@ impl crate::game::ServerGame<'_> {
                 *i,
                 Holder::Stand(
                     self.common
+                        .lv
                         .entities
                         .armor_stands
                         .iter()
@@ -487,7 +496,14 @@ impl crate::game::ServerGame<'_> {
             Slot::Mob(id, key) => match SLOT_NAMES.iter().position(|n| n == key) {
                 Some(index) => (
                     index,
-                    Holder::Mob(self.common.entities.mobs.iter().find(|m| m.core.id == *id)),
+                    Holder::Mob(
+                        self.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == *id),
+                    ),
                 ),
                 None => return true,
             },

@@ -21,6 +21,7 @@ impl ServerGame<'_> {
             Target::Mob(id) => {
                 let mob = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -50,7 +51,7 @@ impl ServerGame<'_> {
         use super::durability::Wearer;
         use mod_api::StackWriteError::Unavailable;
         if !self.common.is_logical_server()
-            || level.dimension() != self.common.dim.key()
+            || level.dimension() != self.common.lv.dim.key()
             || self.native_level_world(level).is_none()
         {
             return Err(Unavailable);
@@ -71,7 +72,7 @@ impl ServerGame<'_> {
                         .and_then(|lan| lan.hub.guest(conn))
                         .is_some_and(|guest| {
                             sunrise_gameplay_common::game::Dim::from_id(&guest.dimension)
-                                == self.common.dim
+                                == self.common.lv.dim
                         }),
                     _ => false,
                 };
@@ -109,7 +110,7 @@ impl ServerGame<'_> {
         let items = server_world_items!(self);
         items.get(&stack.item)?;
         let in_place = |entity: mod_api::EntityRef| -> Option<bool> {
-            Some(self.entity_level(entity)?.dimension() == self.common.dim.key())
+            Some(self.entity_level(entity)?.dimension() == self.common.lv.dim.key())
         };
         if !in_place(victim)? {
             return None;
@@ -150,7 +151,7 @@ impl ServerGame<'_> {
         };
         let effective = self.common.item_combat_stack(stack);
         let levels = effective.all_enchantments();
-        let mut level_random = (*self.common.world.random).clone();
+        let mut level_random = (*self.common.lv.world.random).clone();
         let mut victim_random = self
             .damage_victim_random_copy(victim.id())
             .unwrap_or_else(|| level_random.clone());
@@ -172,7 +173,8 @@ impl ServerGame<'_> {
         power: i32,
         pool: &mod_api::Identifier,
     ) -> Result<Option<ItemStack>, mod_api::StackWriteError> {
-        if level.dimension() != self.common.dim.key() || self.native_level_world(level).is_none() {
+        if level.dimension() != self.common.lv.dim.key() || self.native_level_world(level).is_none()
+        {
             return Ok(None);
         }
         let items = server_world_items!(self);
@@ -184,7 +186,7 @@ impl ServerGame<'_> {
         let value = enchantments.enchantable_of(stack);
         let picked = enchantments.select_with_value(
             items,
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             &stack.item,
             power,
             pool,
@@ -206,7 +208,7 @@ impl ServerGame<'_> {
             Some(server_world_items!(self)),
             stack,
             points,
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
         )
     }
 }

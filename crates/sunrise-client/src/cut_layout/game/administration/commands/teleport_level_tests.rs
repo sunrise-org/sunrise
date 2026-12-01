@@ -32,6 +32,7 @@ fn a_mod_sends_an_item_and_an_arrow_to_another_level_with_their_motion() {
         let thrower = Some([1, 2, 3, 4]);
         let owner = Some([5, 6, 7, 8]);
         let item = game
+            .lv
             .entities
             .dropped
             .iter()
@@ -40,6 +41,7 @@ fn a_mod_sends_an_item_and_an_arrow_to_another_level_with_their_motion() {
             .core
             .id;
         let arrow = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -51,10 +53,18 @@ fn a_mod_sends_an_item_and_an_arrow_to_another_level_with_their_motion() {
         let nether = "minecraft:the_nether";
         assert!(game.entity_teleport_to_level(item, nether, [3.5, 70.0, -2.5], None));
         assert!(game.entity_teleport_to_level(arrow, nether, [4.5, 71.0, -2.5], None));
-        assert_eq!(game.dim, Dim::Overworld);
-        assert!(!game.entities.dropped.iter().any(|e| e.thrower == thrower));
+        assert_eq!(game.lv.dim, Dim::Overworld);
         assert!(
             !game
+                .lv
+                .entities
+                .dropped
+                .iter()
+                .any(|e| e.thrower == thrower)
+        );
+        assert!(
+            !game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -64,6 +74,7 @@ fn a_mod_sends_an_item_and_an_arrow_to_another_level_with_their_motion() {
 
         game.enter_level(Dim::Nether).unwrap();
         let e = game
+            .lv
             .entities
             .dropped
             .iter()
@@ -73,6 +84,7 @@ fn a_mod_sends_an_item_and_an_arrow_to_another_level_with_their_motion() {
         assert_eq!(e.core.position, Vec3::new(3.5, 70.0, -2.5));
         assert_eq!(e.core.velocity, Vec3::new(0.1, 0.2, -0.3));
         let p = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -97,18 +109,18 @@ fn a_mod_sends_a_minecart_to_another_level_with_its_known_movement() {
         )
         .unwrap();
         game.lan_assign_ids();
-        let cart = game.entity(game.entities.carts[0].core.id).unwrap();
+        let cart = game.entity(game.lv.entities.carts[0].core.id).unwrap();
         assert!(game.entity_teleport_to_level(
             cart,
             "minecraft:the_nether",
             [3.5, 70.0, -2.5],
             None
         ));
-        assert!(game.entities.carts.is_empty());
+        assert!(game.lv.entities.carts.is_empty());
         game.enter_level(Dim::Nether).unwrap();
-        assert_eq!(game.entities.carts.len(), 1);
+        assert_eq!(game.lv.entities.carts.len(), 1);
         assert_eq!(
-            game.entities.carts[0].core.velocity,
+            game.lv.entities.carts[0].core.velocity,
             Vec3::new(0.3, 0.1, -0.4)
         );
     });
@@ -143,10 +155,10 @@ fn a_mod_sends_a_primed_tnt_to_another_level_with_its_fuse_and_motion() {
             game,
             "minecraft:tnt",
             "{fuse:200s,Motion:[0.1d,0.2d,-0.3d]}",
-            |g| g.entities.tnts.first().map(|t| t.core.id),
+            |g| g.lv.entities.tnts.first().map(|t| t.core.id),
         );
-        assert_eq!(game.entities.tnts.len(), 1);
-        let tnt = &game.entities.tnts[0];
+        assert_eq!(game.lv.entities.tnts.len(), 1);
+        let tnt = &game.lv.entities.tnts[0];
         assert_eq!(tnt.fuse, 200);
         assert_eq!(tnt.core.position, Vec3::new(3.5, 70.0, -2.5));
         assert_eq!(tnt.core.velocity, Vec3::new(0.1, 0.2, -0.3));
@@ -162,10 +174,10 @@ fn a_mod_sends_an_experience_orb_to_another_level_with_its_value_and_motion() {
             game,
             "minecraft:experience_orb",
             "{Value:7s,Count:2,Motion:[0.1d,0.2d,-0.3d]}",
-            |g| g.entities.orbs.first().map(|o| o.core.id),
+            |g| g.lv.entities.orbs.first().map(|o| o.core.id),
         );
-        assert_eq!(game.entities.orbs.len(), 1);
-        let orb = &game.entities.orbs[0];
+        assert_eq!(game.lv.entities.orbs.len(), 1);
+        let orb = &game.lv.entities.orbs[0];
         assert_eq!((orb.value, orb.count), (7, 2));
         assert_eq!(orb.core.position, Vec3::new(3.5, 70.0, -2.5));
         assert_eq!(orb.core.velocity, Vec3::new(0.1, 0.2, -0.3));
@@ -182,10 +194,10 @@ fn a_mod_sends_a_firework_to_another_level_with_its_owner_and_motion() {
             game,
             "minecraft:firework_rocket",
             r#"{LifeTime:40,Owner:[I;5,6,7,8],Motion:[0.1d,0.2d,-0.3d],FireworksItem:{id:"minecraft:firework_rocket",count:1}}"#,
-            |g| g.entities.rockets.first().map(|r| r.core.id),
+            |g| g.lv.entities.rockets.first().map(|r| r.core.id),
         );
-        assert_eq!(game.entities.rockets.len(), 1);
-        let rocket = &game.entities.rockets[0];
+        assert_eq!(game.lv.entities.rockets.len(), 1);
+        let rocket = &game.lv.entities.rockets[0];
         assert_eq!(&*rocket.item.item, "minecraft:firework_rocket");
         assert_eq!(rocket.owner_uuid, Some([5, 6, 7, 8]));
         assert_eq!(rocket.core.position, Vec3::new(3.5, 70.0, -2.5));
@@ -202,10 +214,10 @@ fn a_mod_sends_a_trident_to_another_level_with_its_stack_and_motion() {
             game,
             "minecraft:trident",
             r#"{Motion:[0.1d,0.2d,-0.3d],item:{id:"minecraft:trident",count:1}}"#,
-            |g| g.entities.tridents.first().map(|t| t.core.id),
+            |g| g.lv.entities.tridents.first().map(|t| t.core.id),
         );
-        assert_eq!(game.entities.tridents.len(), 1);
-        let trident = &game.entities.tridents[0];
+        assert_eq!(game.lv.entities.tridents.len(), 1);
+        let trident = &game.lv.entities.tridents[0];
         assert_eq!(&*trident.stack.item, "minecraft:trident");
         assert_eq!(trident.core.position, Vec3::new(3.5, 70.0, -2.5));
         assert_eq!(trident.core.velocity, Vec3::new(0.1, 0.2, -0.3));
@@ -221,18 +233,20 @@ fn a_mod_sends_an_armor_stand_to_another_level() {
         game.summon_with_nbt("minecraft:armor_stand", [0.5, 80.0, 0.5], "{}")
             .unwrap();
         game.lan_assign_ids();
-        let stand = game.entity(game.entities.armor_stands[0].core.id).unwrap();
+        let stand = game
+            .entity(game.lv.entities.armor_stands[0].core.id)
+            .unwrap();
         assert!(game.entity_teleport_to_level(
             stand,
             "minecraft:the_nether",
             [3.5, 70.0, -2.5],
             None
         ));
-        assert!(game.entities.armor_stands.is_empty());
+        assert!(game.lv.entities.armor_stands.is_empty());
         game.enter_level(Dim::Nether).unwrap();
-        assert_eq!(game.entities.armor_stands.len(), 1);
+        assert_eq!(game.lv.entities.armor_stands.len(), 1);
         assert_eq!(
-            game.entities.armor_stands[0].core.position,
+            game.lv.entities.armor_stands[0].core.position,
             Vec3::new(3.5, 70.0, -2.5)
         );
     });
@@ -252,9 +266,9 @@ pub(crate) fn run_portal_arrival_effects_mod_items_merge_immediately() {
             [0.5, 80.0, 0.5],
             10,
         );
-        game.entities.dropped[0].age = 7;
-        game.entities.dropped[0].core.velocity = Vec3::new(0.1, 0.2, -0.3);
-        let item = game.entity(game.entities.dropped[0].core.id).unwrap();
+        game.lv.entities.dropped[0].age = 7;
+        game.lv.entities.dropped[0].core.velocity = Vec3::new(0.1, 0.2, -0.3);
+        let item = game.entity(game.lv.entities.dropped[0].core.id).unwrap();
         game.enter_level(Dim::Nether).unwrap();
         prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, -1));
         game.spawn_item_own(
@@ -262,8 +276,8 @@ pub(crate) fn run_portal_arrival_effects_mod_items_merge_immediately() {
             [3.5, 70.0, -2.5],
             10,
         );
-        game.entities.dropped[0].age = 41;
-        let waiting = game.entities.dropped[0].core.id;
+        game.lv.entities.dropped[0].age = 41;
+        let waiting = game.lv.entities.dropped[0].core.id;
         game.enter_level(Dim::Overworld).unwrap();
         assert!(game.entity_teleport_to_level(
             item,
@@ -271,10 +285,10 @@ pub(crate) fn run_portal_arrival_effects_mod_items_merge_immediately() {
             [3.5, 70.0, -2.5],
             None
         ));
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         game.enter_level(Dim::Nether).unwrap();
-        assert_eq!(game.entities.dropped.len(), 1);
-        let survivor = &game.entities.dropped[0];
+        assert_eq!(game.lv.entities.dropped.len(), 1);
+        let survivor = &game.lv.entities.dropped[0];
         assert_eq!(survivor.core.id, waiting);
         assert_eq!(
             (survivor.stack.count, survivor.age, survivor.ticks),
@@ -304,8 +318,8 @@ pub(crate) fn run_portal_arrival_effects_explicit_tnt_teleports_protect_portals(
                 "{fuse:200s,NoGravity:1b}",
             )
             .unwrap();
-            let old = game.entities.tnts[0].core.id;
-            assert!(!game.entities.tnts[0].used_portal);
+            let old = game.lv.entities.tnts[0].core.id;
+            assert!(!game.lv.entities.tnts[0].used_portal);
             if command {
                 assert!(game.run_command(
                     "execute in minecraft:the_nether run tp @e[type=minecraft:tnt] 8.5 70 8.5"
@@ -319,11 +333,11 @@ pub(crate) fn run_portal_arrival_effects_explicit_tnt_teleports_protect_portals(
                     None,
                 ));
             }
-            assert!(game.entities.tnts.is_empty());
+            assert!(game.lv.entities.tnts.is_empty());
             game.enter_level(Dim::Nether).unwrap();
-            assert_eq!(game.entities.tnts.len(), 1);
-            assert_ne!(game.entities.tnts[0].core.id, old);
-            assert!(game.entities.tnts[0].used_portal);
+            assert_eq!(game.lv.entities.tnts.len(), 1);
+            assert_ne!(game.lv.entities.tnts[0].core.id, old);
+            assert!(game.lv.entities.tnts[0].used_portal);
             crate::game::server_side::nether_portal::arrival_effects_tests::assert_tnt_blast(
                 game, true,
             );
@@ -333,7 +347,7 @@ pub(crate) fn run_portal_arrival_effects_explicit_tnt_teleports_protect_portals(
                 "{fuse:200s,NoGravity:1b}",
             )
             .unwrap();
-            assert!(!game.entities.tnts[0].used_portal);
+            assert!(!game.lv.entities.tnts[0].used_portal);
             crate::game::server_side::nether_portal::arrival_effects_tests::assert_tnt_blast(
                 game, false,
             );

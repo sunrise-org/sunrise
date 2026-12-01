@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
         origin: FreshTree,
     ) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let mut waiting = std::mem::take(&mut self.common.world.loaded_entities);
+        let mut waiting = std::mem::take(&mut self.common.lv.world.loaded_entities);
         mark_fresh(&mut tree.0);
         let command = origin == FreshTree::Command;
         self.publish_entity_tree(
@@ -52,18 +52,18 @@ impl crate::game::ServerGame<'_> {
             command,
         );
         if command {
-            self.native_entities_load(self.common.dim.id(), [key.0, key.1], 1);
+            self.native_entities_load(self.common.lv.dim.id(), [key.0, key.1], 1);
         }
-        waiting.append(&mut self.common.world.loaded_entities);
-        self.common.world.loaded_entities = waiting;
+        waiting.append(&mut self.common.lv.world.loaded_entities);
+        self.common.lv.world.loaded_entities = waiting;
     }
 
     /// Spawn the entities of chunks that finished loading.
     pub fn spawn_loaded_entities(&mut self) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let loaded = std::mem::take(&mut self.common.world.loaded_entities);
+        let loaded = std::mem::take(&mut self.common.lv.world.loaded_entities);
         for (key, tags) in loaded {
-            let owns_disk_section = self.persist.hidden_entity_sections.contains(&key);
+            let owns_disk_section = self.lv.persist.hidden_entity_sections.contains(&key);
             let count = tags.len();
             let mut skipped = 0;
             for pending in tags {
@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
                 self.spawn_loaded_entity_reason(key, tag, None, reason);
             }
             if skipped == 0 || skipped < count {
-                self.native_entities_load(self.common.dim.id(), [key.0, key.1], count - skipped);
+                self.native_entities_load(self.common.lv.dim.id(), [key.0, key.1], count - skipped);
             }
         }
     }
@@ -145,7 +145,7 @@ impl crate::game::ServerGame<'_> {
             && from_disk
             && is_mob
             && entity_nbt::position(&tag).is_none()
-            && !self.common.world.chunks.contains_key(&(0, 0))
+            && !self.common.lv.world.chunks.contains_key(&(0, 0))
         {
             // The decoder defaults Pos to zero, but that destination has
             // not been read. Keep the source record rather than admitting
@@ -157,6 +157,7 @@ impl crate::game::ServerGame<'_> {
             });
             if !duplicate {
                 self.common
+                    .lv
                     .persist
                     .unknown
                     .entry(key)
@@ -196,6 +197,7 @@ impl crate::game::ServerGame<'_> {
             let key = anon_key(&kind, at);
             let was = self
                 .common
+                .lv
                 .persist
                 .anon
                 .insert(key.clone(), (at, tag.clone()));
@@ -236,6 +238,7 @@ impl crate::game::ServerGame<'_> {
                 }
             } else {
                 self.common
+                    .lv
                     .persist
                     .unknown
                     .entry(key)

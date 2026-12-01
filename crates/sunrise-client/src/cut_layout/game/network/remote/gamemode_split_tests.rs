@@ -123,7 +123,7 @@ pub(crate) fn player_info_mode(uuid: u128, game_mode: i32) -> C {
 pub(crate) fn install_stone_floor(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
     game.client
         .streaming
-        .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
     let stone = game
         .pack
         .assets
@@ -133,7 +133,7 @@ pub(crate) fn install_stone_floor(game: &mut sunrise_client_gameplay::game::Clie
     for x in 0..=1 {
         for z in 0..=1 {
             for y in 62..=63 {
-                game.world.set(x, y, z, stone).unwrap();
+                game.lv.world.set(x, y, z, stone).unwrap();
             }
         }
     }
@@ -869,7 +869,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 game.handle_packet(abilities_packet(0x06, 0.05, 0.10))
                     .unwrap();
                 for y in 64..=66 {
-                    game.world.set(0, y, 0, water).unwrap();
+                    game.lv.world.set(0, y, 0, water).unwrap();
                 }
                 assert_eq!(
                     game.camera_fog_type(game.eye_position().unwrap()),
@@ -889,7 +889,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 for (cx, cz) in [(-1, -1), (-1, 0), (0, -1)] {
                     game.client
                         .streaming
-                        .insert_remote(&mut game.common.world, Chunk::empty(cx, cz));
+                        .insert_remote(&mut game.common.lv.world, Chunk::empty(cx, cz));
                 }
                 game.client.remote.as_mut().unwrap().camera = Some(99);
                 assert_eq!(
@@ -916,8 +916,8 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 // Clear water at the local body while placing water at camera entity 99 so camera
                 // fog is Water while the local body's sampled eye fluid is dry.
                 for y in 64..=66 {
-                    game.world.set(0, y, 0, air).unwrap();
-                    game.world.set(2, y, 2, water).unwrap();
+                    game.lv.world.set(0, y, 0, air).unwrap();
+                    game.lv.world.set(2, y, 2, water).unwrap();
                 }
                 assert_eq!(game.camera_fog_type(game.aim().unwrap().0), FogType::Water);
                 game.tick_remote_level().unwrap();
@@ -935,8 +935,8 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 );
                 game.client.remote.as_mut().unwrap().camera = None;
                 for y in 64..=66 {
-                    game.world.set(0, y, 0, air).unwrap();
-                    game.world.set(2, y, 2, air).unwrap();
+                    game.lv.world.set(0, y, 0, air).unwrap();
+                    game.lv.world.set(2, y, 2, air).unwrap();
                 }
                 if let Some(player) = game.player.as_mut() {
                     player.position = Vec3::new(0.5, 64.0, 0.5);
@@ -1278,6 +1278,7 @@ pub(crate) fn spawn_mob(
     }))
     .unwrap();
     let mob = game
+        .lv
         .entities
         .mobs
         .iter_mut()

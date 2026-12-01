@@ -78,6 +78,7 @@ impl crate::game::ClientGame<'_> {
         // Entity.getTeam: a mob is on a team by its UUID, a player by
         // its profile name (`Game::scoreboard_name`).
         self.common
+            .lv
             .persist
             .uuids
             .insert(p.id as u32, sunrise_sim::lan::playerdata::uuid_ints(p.uuid));
@@ -103,6 +104,7 @@ impl crate::game::ClientGame<'_> {
         if self.minecart_improvements()
             && self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -152,7 +154,7 @@ impl crate::game::ClientGame<'_> {
         } else if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, p.id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
         {
             m.hurt_time = 10;
             if &*m.kind.id == "minecraft:player" {
@@ -181,7 +183,7 @@ impl crate::game::ClientGame<'_> {
         // ClientPacketListener.handleProjectilePowerPacket: the power a
         // hurting projectile accelerates by, sent bundled with its motion.
         super::super::remote_projectiles::remote_projectile_power(
-            &mut self.common.entities.projectiles,
+            &mut self.common.lv.entities.projectiles,
             p.id,
             p.power,
         );
@@ -231,6 +233,7 @@ impl crate::game::ClientGame<'_> {
                 // arrives (game/network/remote_objects.rs).
                 None if self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -244,17 +247,18 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, p.source as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, p.source as u32)
         {
             m.extra.leash = holder;
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == p.source as u32)
         {
-            self.common.entities.boats.update(i, |b| {
+            self.common.lv.entities.boats.update(i, |b| {
                 // A leashed boat or raft (AbstractBoat is Leashable).
                 b.leash = holder;
             });
@@ -300,7 +304,7 @@ impl crate::game::ClientGame<'_> {
         } else if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, p.id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
         {
             m.swing_hand_modified(hand == Hand::Off, animation);
         }
@@ -323,6 +327,7 @@ impl crate::game::ClientGame<'_> {
         // none); an entity this client doesn't track sounds at this player.
         let orb_at = self
             .common
+            .lv
             .entities
             .orbs
             .iter()
@@ -331,18 +336,21 @@ impl crate::game::ClientGame<'_> {
         let orb = orb_at.is_some();
         let item = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
             .find(|d| d.core.id == p.item as u32);
         let shot = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
             .find(|s| s.core.id == p.item as u32);
         let shot = shot.map(|s| s.core.position).or_else(|| {
             self.common
+                .lv
                 .entities
                 .tridents
                 .iter()
@@ -392,6 +400,7 @@ impl crate::game::ClientGame<'_> {
         };
         if let Some(item) = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -404,6 +413,7 @@ impl crate::game::ClientGame<'_> {
             );
         } else if let Some(orb) = self
             .common
+            .lv
             .entities
             .orbs
             .iter()
@@ -413,6 +423,7 @@ impl crate::game::ClientGame<'_> {
             self.add_pickup(super::super::pickups::Taken::Orb(Box::new(orb)), collector);
         } else if let Some(shot) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -426,13 +437,14 @@ impl crate::game::ClientGame<'_> {
             );
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .tridents
             .iter()
             .position(|t| t.core.id == p.item as u32)
         {
             // So does a trident: a server's client keeps them apart.
-            let trident = self.common.entities.tridents.remove(i);
+            let trident = self.common.lv.entities.tridents.remove(i);
             self.add_pickup(
                 super::super::pickups::Taken::Trident(Box::new(trident)),
                 collector,
@@ -443,6 +455,7 @@ impl crate::game::ClientGame<'_> {
         if !orb {
             let remaining = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -519,7 +532,7 @@ impl crate::game::ClientGame<'_> {
         let (base, now_yaw, now_pitch, old_pos, old_yaw, old_pitch, now_vel) = if let Some(m) = self
             .common
             .mob_index
-            .get(&self.common.entities.mobs, p.id as u32)
+            .get(&self.common.lv.entities.mobs, p.id as u32)
         {
             let at = self
                 .client
@@ -548,6 +561,7 @@ impl crate::game::ClientGame<'_> {
             )
         } else if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -575,6 +589,7 @@ impl crate::game::ClientGame<'_> {
             )
         } else if let Some(b) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -591,6 +606,7 @@ impl crate::game::ClientGame<'_> {
             )
         } else if let Some(c) = self
             .common
+            .lv
             .entities
             .carts
             .iter()

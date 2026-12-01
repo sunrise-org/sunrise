@@ -100,7 +100,8 @@ pub(crate) mod tests {
         }
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -130,7 +131,7 @@ pub(crate) mod tests {
                         guest.sender = PlayerSender::new(tx, Arc::default());
                     });
                 let previous = if case != "replacement" {
-                    let state = game.world.block(0, 64, 0);
+                    let state = game.lv.world.block(0, 64, 0);
                     assert_eq!(
                         game.level_set_block(level, [5, 64, 0], state, BlockUpdateFlags::NEIGHBORS),
                         Ok(true)
@@ -187,11 +188,13 @@ pub(crate) mod tests {
             use sunrise_gameplay_common::game::lan_actions::MenuOpen;
             assert!(!player.open_menu(game, sign).unwrap());
             assert_eq!(game.open_block_menu(999, (0, 64, 0)), MenuOpen::Refused);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert((0, 64, 0), BlockEntity::Chest(vec![None; 2]));
             assert!(!player.open_menu(game, chest).unwrap());
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert((0, 64, 0), BlockEntity::Chest(vec![None; 27]));
             let dimension = game
@@ -248,7 +251,7 @@ pub(crate) mod tests {
             assert!(chest.set_lock(game, Some(stick_lock.clone())).unwrap());
             let lock = chest.lock(game).unwrap();
             assert_eq!(lock, &stick_lock);
-            let Some(Tag::Compound(resident)) = game.world.block_lock((0, 64, 0)) else {
+            let Some(Tag::Compound(resident)) = game.lv.world.block_lock((0, 64, 0)) else {
                 panic!("the lock was not stored with the block entity");
             };
             assert!(std::ptr::eq(lock, resident));
@@ -315,7 +318,7 @@ pub(crate) mod tests {
                 assert!(half.set_lock(game, None).unwrap());
                 assert!(player.open_menu(game, left).unwrap());
             }
-            game.world.block_entities.remove(&(2, 64, 0));
+            game.lv.world.block_entities.remove(&(2, 64, 0));
             assert_eq!(
                 player.open_menu(game, furnace),
                 Err(BlockEntityError::Stale)
@@ -330,7 +333,8 @@ pub(crate) mod tests {
         use sunrise_world::chunk::BlockState;
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -423,7 +427,8 @@ pub(crate) mod tests {
             // The same position in another level has none of these viewers.
             let nether = LevelRef::new(epoch, mod_api::DimensionKey::NETHER);
             game.enter_level(Dim::Nether).unwrap();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let nether_right = chest(game, nether, 7, "single");
@@ -432,7 +437,7 @@ pub(crate) mod tests {
             game.enter_level(Dim::Overworld).unwrap();
 
             // A stale handle reads None.
-            game.world.block_entities.remove(&(7, 64, 0));
+            game.lv.world.block_entities.remove(&(7, 64, 0));
             assert_eq!(right.viewers(game), None);
         });
     }
@@ -455,7 +460,8 @@ pub(crate) mod tests {
             .to_path_buf();
         with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -472,6 +478,7 @@ pub(crate) mod tests {
             let sensor = game.block_entity(level, [2, 64, 0]).unwrap();
             let stick = "{Items:[{Slot:3b,id:\"minecraft:stick\",count:3}]}";
             let slot3 = |game: &sunrise_gameplay::game::ServerGame<'_>| match game
+                .lv
                 .world
                 .block_entities
                 .get(&(0, 64, 0))
@@ -521,10 +528,10 @@ pub(crate) mod tests {
             let styled = "{text:\"Styled\",color:\"aqua\",extra:[{text:\" chest\",bold:1b}]}";
             let name = Tag::Compound(compound(styled));
             assert!(game.load_block_entity_nbt([0, 64, 0], &format!("{{CustomName:{styled}}}")));
-            assert_eq!(game.world.block_names.get(&(0, 64, 0)), Some(&name));
+            assert_eq!(game.lv.world.block_names.get(&(0, 64, 0)), Some(&name));
             assert!(chest.merge_data(game, compound(stick)).unwrap());
             assert_eq!(slot3(game), Some(3));
-            assert_eq!(game.world.block_names.get(&(0, 64, 0)), Some(&name));
+            assert_eq!(game.lv.world.block_names.get(&(0, 64, 0)), Some(&name));
             assert_eq!(
                 chest.data(game).unwrap().get(&"CustomName".into()),
                 Some(&name)
@@ -575,23 +582,23 @@ pub(crate) mod tests {
             );
             assert_eq!(slot3(game), Some(3));
             assert_eq!(chest.name(game), Some("Changed".to_owned()));
-            game.world.block_log = Some(Vec::new());
+            game.lv.world.block_log = Some(Vec::new());
             assert!(chest.replace_data(game, compound("{}")).unwrap());
             assert_eq!((slot3(game), chest.name(game)), (None, None));
-            assert_eq!(game.world.block_log, Some(vec![(0, 64, 0)]));
+            assert_eq!(game.lv.world.block_log, Some(vec![(0, 64, 0)]));
 
             // Clients are told: the block log names the position, and the chunk is dirty.
-            game.world.block_log = Some(Vec::new());
-            game.world.modified.clear();
+            game.lv.world.block_log = Some(Vec::new());
+            game.lv.world.modified.clear();
             assert!(chest.set_name(game, Some("Told")).unwrap());
-            assert_eq!(game.world.block_log, Some(vec![(0, 64, 0)]));
-            assert!(game.world.modified.contains(&(0, 0)));
-            game.world.modified.clear();
+            assert_eq!(game.lv.world.block_log, Some(vec![(0, 64, 0)]));
+            assert!(game.lv.world.modified.contains(&(0, 0)));
+            game.lv.world.modified.clear();
             assert!(chest.set_changed(game).unwrap());
-            assert!(game.world.modified.contains(&(0, 0)));
+            assert!(game.lv.world.modified.contains(&(0, 0)));
 
             // A removed block entity is a stale handle.
-            game.world.block_entities.remove(&(0, 64, 0));
+            game.lv.world.block_entities.remove(&(0, 64, 0));
             let stale = Err(BlockEntityError::Stale);
             assert_eq!(chest.replace_data(game, compound("{}")), stale);
             assert_eq!(chest.set_changed(game), stale);
@@ -628,7 +635,8 @@ pub(crate) mod tests {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -654,25 +662,25 @@ pub(crate) mod tests {
             let key = (0, 64, 0);
 
             assert!(write(game, [0, 64, 0], api_stone, flags));
-            assert!(game.world.block_entities.get(&key).is_none());
+            assert!(game.lv.world.block_entities.get(&key).is_none());
             assert!(write(game, [0, 64, 0], api_chest, flags));
             assert!(matches!(
-                game.world.block_entities.get(&key),
+                game.lv.world.block_entities.get(&key),
                 Some(BlockEntity::Chest(_))
             ));
             assert!(write(game, [0, 64, 0], api_stone, flags));
-            assert_eq!(game.world.block(0, 64, 0), stone);
-            assert!(game.world.block_entities.get(&key).is_none());
+            assert_eq!(game.lv.world.block(0, 64, 0), stone);
+            assert!(game.lv.world.block_entities.get(&key).is_none());
 
             // A crop's whole-state growth: no block entity, and a repeat changes nothing.
             assert!(write(game, [0, 64, 0], api_young, flags));
             assert!(write(game, [0, 64, 0], api_grown, flags));
-            assert_eq!(game.world.block(0, 64, 0), grown);
-            assert!(game.world.block_entities.get(&key).is_none());
+            assert_eq!(game.lv.world.block(0, 64, 0), grown);
+            assert!(game.lv.world.block_entities.get(&key).is_none());
             assert!(!write(game, [0, 64, 0], api_grown, flags));
 
             // Unloaded, outside the build height and invalid: refused, nothing loaded.
-            let chunks = game.world.chunks.len();
+            let chunks = game.lv.world.chunks.len();
             assert!(!write(game, [16, 64, 0], api_stone, flags));
             assert!(!write(game, [0, 10000, 0], api_stone, flags));
             assert!(!write(
@@ -681,19 +689,20 @@ pub(crate) mod tests {
                 mod_api::__private::block_state_from_ordinal(api_stone.block(), u16::MAX),
                 flags
             ));
-            assert_eq!(game.world.chunks.len(), chunks);
-            assert_eq!(game.world.block(0, 64, 0), grown);
+            assert_eq!(game.lv.world.chunks.len(), chunks);
+            assert_eq!(game.lv.world.block(0, 64, 0), grown);
 
             // The same Host write still creates the block entity.
             assert!(game.native_set_block("minecraft:overworld", [1, 64, 0], chest, flags.bits()));
             assert!(matches!(
-                game.world.block_entities.get(&(1, 64, 0)),
+                game.lv.world.block_entities.get(&(1, 64, 0)),
                 Some(BlockEntity::Chest(_))
             ));
         });
 
         with_client_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -703,14 +712,14 @@ pub(crate) mod tests {
                     properties: [("age".into(), "7".into())].into(),
                 })
                 .unwrap();
-            game.world.set(0, 64, 0, grown).unwrap();
+            game.lv.world.set(0, 64, 0, grown).unwrap();
             let api_stone = registry
                 .default_state("minecraft:stone")
                 .unwrap()
                 .try_into_api()
                 .unwrap();
             assert!(!write(game, [0, 64, 0], api_stone, flags));
-            assert_eq!(game.world.block(0, 64, 0), grown);
+            assert_eq!(game.lv.world.block(0, 64, 0), grown);
         });
     }
 }

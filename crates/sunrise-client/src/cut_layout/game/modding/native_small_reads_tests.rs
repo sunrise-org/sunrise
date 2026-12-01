@@ -21,7 +21,7 @@ fn a_client_reads_the_light_of_its_level() {
         game.client.remote.as_mut().unwrap().logged_in = true;
         let mut chunk = Chunk::empty(0, 0);
         Arc::make_mut(&mut chunk.sections[0]).light = Light::Uniform(0xC5);
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
         let level = game.level("minecraft:overworld").unwrap();
         let lit = [3, -60, 5];
         assert_eq!(
@@ -56,17 +56,17 @@ fn restricted_level_support_and_sky_reads() {
             let pos = [3, -60, 5];
             let unloaded = [32, -60, 5];
             // Beyond the top light padding of the Overworld, not a block position.
-            let above = [3, game.world.shape.max_y() + 16, 5];
+            let above = [3, game.lv.world.shape.max_y() + 16, 5];
             let mut chunk = Chunk::empty(0, 0);
             Arc::make_mut(&mut chunk.sections[0]).light = Light::Uniform(0xF0);
-            game.world.chunks.insert((0, 0), Arc::new(chunk));
+            game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+            game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
             let level = game.native_client_level().unwrap();
             assert_eq!(
                 level.block_face_sturdy(game, pos, BlockFace::Up, SupportType::Full),
@@ -99,10 +99,10 @@ fn restricted_level_support_and_sky_reads() {
                 assert_eq!(level.can_see_sky(above), Some(true));
             });
             // A dimension type with the same range but no sky layer cannot see the sky.
-            game.world.shape.sky_light = false;
+            game.lv.world.shape.sky_light = false;
             assert_eq!(level.can_see_sky(game, above), Some(false));
             game.with_level(|_, level, _| assert_eq!(level.can_see_sky(above), Some(false)));
-            assert!(!game.world.loaded(unloaded[0], unloaded[2]));
+            assert!(!game.lv.world.loaded(unloaded[0], unloaded[2]));
             // A view without a live client level still refuses, even with a column in memory.
             game.client.remote.as_mut().unwrap().logged_in = false;
             assert_eq!(level.can_see_sky(game, pos), None);
@@ -141,13 +141,15 @@ fn is_sitting_reads_each_mobs_own_test() {
         ];
         for (i, kind) in kinds.iter().enumerate() {
             let kind = game.res.mob_types().get(*kind).unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(40 + i as u32, kind, Vec3::ZERO, 0.0));
         }
         game.server.next_entity = game.server.next_entity.max(44);
         // An entity is found only in a loaded column.
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
         let read =
@@ -157,7 +159,8 @@ fn is_sitting_reads_each_mobs_own_test() {
         }
         assert_eq!(read(game, 44), None, "a cow has no sitting test");
         fn mob<'a>(game: &'a mut ServerGame<'_>, id: u32) -> &'a mut Mob {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == id)
@@ -229,25 +232,28 @@ fn armor_stand_pose_and_flags_read_the_stand() {
     use sunrise_sim::entities::ArmorStand;
     fn check<'g>(game: &mut impl NativeEntityStateCommonGameExt1<'g>) {
         // An entity is found only in a loaded column.
-        game.common_mut().world.chunks.insert(
+        game.common_mut().lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
         // A server spawns the stand here; a client has it from the server's AddEntity.
         if !game
             .common()
+            .lv
             .entities
             .armor_stands
             .iter()
             .any(|s| s.core.id == 21)
         {
             game.common_mut()
+                .lv
                 .entities
                 .armor_stands
                 .push(ArmorStand::new(21, Vec3::new(0.5, 64.0, 0.5), 0.0));
         }
         let stand = game
             .common_mut()
+            .lv
             .entities
             .armor_stands
             .iter_mut()
@@ -297,7 +303,8 @@ fn armor_stand_pose_and_flags_read_the_stand() {
         check(game);
         // Another kind has neither.
         let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(sunrise_sim::mobs::Mob::new(22, cow, Vec3::ZERO, 0.0));
         game.server.next_entity = game.server.next_entity.max(22);
@@ -545,7 +552,7 @@ fn client_player_state_reads_its_own_copy_only() {
             let _server = logged_client(game);
             game.client
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
             game.common.player = Some(PlayerMotion::new(
                 game.common.motion,
                 Vec3::new(8.5, 64.0, 8.5),
@@ -556,7 +563,7 @@ fn client_player_state_reads_its_own_copy_only() {
             let other = mod_api::EntityRef::new(entity.epoch(), 99);
             let other_living = mod_api::LivingRef::new(other);
             let other_player = mod_api::__private::game::player_ref(other, 99);
-            let air = game.common.world.air;
+            let air = game.common.lv.world.air;
             let lava = game
                 .pack
                 .assets
@@ -566,6 +573,7 @@ fn client_player_state_reads_its_own_copy_only() {
             game.common.inventory[5] = Some(ItemStack::new("minecraft:stone", 3));
             for flag in [true, false] {
                 game.common
+                    .lv
                     .world
                     .set(8, 64, 8, if flag { lava } else { air })
                     .unwrap();
@@ -586,7 +594,7 @@ fn client_player_state_reads_its_own_copy_only() {
                         side: &side,
                         entities: &[],
                         player: game.common.player.as_mut().unwrap(),
-                        scene: &mut game.common.world,
+                        scene: &mut game.common.lv.world,
                         assets: &game.common.pack.assets,
                         collision_binding: game.common.collision,
                         resources: game.common.motion,
@@ -789,7 +797,7 @@ fn client_tracked_entities_read_their_synced_pose() {
             game.handle_packet(pkt).unwrap();
             // As SetEntityData's DATA_POSE leaves them: a player's in `synced_pose`, a mob's in
             // `pose` (crouching is 5, swimming 3).
-            for mob in game.entities.mobs.iter_mut() {
+            for mob in game.lv.entities.mobs.iter_mut() {
                 match mob.core.id {
                     301 => mob.extra.synced_pose = 5,
                     302 => mob.extra.pose = 3,
@@ -820,10 +828,11 @@ fn a_server_reads_a_mobs_jump_cooldown() {
     with_game(|game| {
         game.options.dedicated = Some(Vec::new());
         game.native_level_opened(sunrise_gameplay_common::game::Dim::Overworld);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         game.native_joins_skip();
         let nbt: Compound = [("NoAI".into(), Tag::Byte(1))].into_iter().collect();
         let level = game.level("minecraft:overworld").expect("the overworld");
@@ -833,7 +842,8 @@ fn a_server_reads_a_mobs_jump_cooldown() {
             .expect("a pig");
         let id = entity.id();
         for delay in [7, 0] {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == id)

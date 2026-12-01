@@ -11,7 +11,8 @@ fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         test(game);
@@ -37,27 +38,31 @@ fn a_merged_age_reaches_the_same_live_orb() {
         .unwrap()
         .0;
         game.load_orb(saved, Some([9, 0, 0, 1]));
-        assert_eq!(game.entities.orbs.len(), 1);
+        assert_eq!(game.lv.entities.orbs.len(), 1);
         // The live state a reload would lose: its id, join and tick count.
-        game.entities.orbs[0].ticks = 17;
+        game.lv.entities.orbs[0].ticks = 17;
         let (id, join) = (
-            game.entities.orbs[0].core.id,
-            game.entities.orbs[0].core.join,
+            game.lv.entities.orbs[0].core.id,
+            game.lv.entities.orbs[0].core.join,
         );
         let modified = Some("Modified entity data of Experience Orb".to_owned());
         assert_eq!(
             run(game, &format!("data merge entity {ORB} {{Age:42s}}")),
             (true, modified.clone())
         );
-        assert_eq!(game.entities.orbs.len(), 1, "the same orb, no second one");
-        let o = &game.entities.orbs[0];
+        assert_eq!(
+            game.lv.entities.orbs.len(),
+            1,
+            "the same orb, no second one"
+        );
+        let o = &game.lv.entities.orbs[0];
         assert_eq!(
             (o.core.id, o.core.join, o.ticks),
             (id, join, 17),
             "the same live orb"
         );
         assert_eq!((o.age, o.value, o.count, o.health), (42, 3, 1, 5));
-        assert_eq!(game.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
+        assert_eq!(game.lv.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
         assert!(
             run(
                 game,
@@ -84,27 +89,32 @@ fn a_merged_age_reaches_the_same_live_orb() {
             ),
             (true, modified)
         );
-        assert_eq!(game.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
+        assert_eq!(game.lv.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
         let tag = game
             .command_target_nbt(sunrise_gameplay_common::game::commands_common::Target::Orb(
                 id,
             ))
             .unwrap();
         assert_eq!(tag.get("UUID"), Some(&Tag::IntArray(vec![9, 0, 0, 1])));
-        assert_eq!(game.entities.orbs[0].core.id, id);
+        assert_eq!(game.lv.entities.orbs[0].core.id, id);
     });
 }
 
 /// Loads an orb from `snbt` with the UUID `[9, 0, 0, n]`; returns its id.
 fn load(game: &mut sunrise_gameplay::game::ServerGame<'_>, snbt: &str, n: i32) -> u32 {
     game.load_orb(parse_snbt(snbt).unwrap().0, Some([9, 0, 0, n]));
-    game.entities.orbs.last().unwrap().core.id
+    game.lv.entities.orbs.last().unwrap().core.id
 }
 fn orb<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
     id: u32,
 ) -> &'a sunrise_sim::entities::ExperienceOrb {
-    game.entities.orbs.iter().find(|o| o.core.id == id).unwrap()
+    game.lv
+        .entities
+        .orbs
+        .iter()
+        .find(|o| o.core.id == id)
+        .unwrap()
 }
 
 /// Added controls (after the baseline): the merge changes only what the
@@ -123,8 +133,12 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
          Health:5s,Count:2}",
             1,
         );
-        assert!(!game.persist.raw.contains_key(&id), "no raw compound yet");
-        game.entities
+        assert!(
+            !game.lv.persist.raw.contains_key(&id),
+            "no raw compound yet"
+        );
+        game.lv
+            .entities
             .orbs
             .iter_mut()
             .find(|o| o.core.id == id)
@@ -141,7 +155,7 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
             (o.core.velocity.x, o.rotation, o.no_gravity),
             (0.1, [30.0, 10.0], false)
         );
-        assert_eq!(game.entities.orbs.len(), 1);
+        assert_eq!(game.lv.entities.orbs.len(), 1);
         // A merge that moves it changes the same orb.
         assert!(
             run(
@@ -162,7 +176,8 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
             (id, 0.2, 0.0, true, 42)
         );
         // A stale raw compound gives way to the edited one.
-        game.persist
+        game.lv
+            .persist
             .raw
             .insert(id, parse_snbt("{Age:7s,Tags:[\"old\"]}").unwrap().0);
         assert!(
@@ -229,7 +244,7 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
         );
         let state = game.server.portals.level.entities.get(&other).unwrap();
         assert_eq!((state.cooldown, state.process.is_none()), (120, true));
-        assert_eq!(game.entities.orbs.len(), 2);
+        assert_eq!(game.lv.entities.orbs.len(), 2);
     });
 }
 

@@ -146,7 +146,7 @@ mod connected_statistics_save_tests {
         });
         fs::create_dir_all(&dir).unwrap();
         game.server.world_root = dir.clone();
-        game.server.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
+        game.server.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
             dir.clone(),
             sunrise_sim::save::LevelShape::OVERWORLD,
             Some(Default::default()),

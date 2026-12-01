@@ -234,7 +234,13 @@ impl ServerGame<'_> {
                 })
             }
             sunrise_sim::mobs::Who::Mob(id) => {
-                let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let m = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?;
                 Some(sunrise_sim::mobs::Aim {
                     eye: [m.core.position.x, m.eye_y(), m.core.position.z],
                     look: m.look_angle(),
@@ -265,22 +271,22 @@ impl ServerGame<'_> {
     pub fn hurt_by_player(&mut self, index: usize, amount: f32, source: Damage) -> (bool, bool) {
         let attack = self.attack_of_who(Some(sunrise_sim::mobs::Who::Player));
         let plan = self.prepare_knockback_credit(
-            self.common.entities.mobs[index].core.id as i32,
+            self.common.lv.entities.mobs[index].core.id as i32,
             source.attacker,
             &attack,
         );
         let aim = self.attacker_aim(source.attacker);
         let (id, join, old_health) = (
-            self.common.entities.mobs[index].core.id,
-            self.common.entities.mobs[index].core.join,
-            self.common.entities.mobs[index].health,
+            self.common.lv.entities.mobs[index].core.id,
+            self.common.lv.entities.mobs[index].core.join,
+            self.common.lv.entities.mobs[index].health,
         );
         // The causing entity's aim, for what turns a blow by where it points
         // (`SulfurCube.knockback`).
-        let mob_id = self.common.entities.mobs[index].core.id;
-        self.common.entities.mobs[index].creative_attacker = self.common.creative;
-        self.common.entities.mobs[index].attacker_aim = aim;
-        self.common.entities.mobs[index].dealt_absorbed = 0;
+        let mob_id = self.common.lv.entities.mobs[index].core.id;
+        self.common.lv.entities.mobs[index].creative_attacker = self.common.creative;
+        self.common.lv.entities.mobs[index].attacker_aim = aim;
+        self.common.lv.entities.mobs[index].dealt_absorbed = 0;
         let decision =
             crate::game::server_side::entity_server::causer_decision!(self, attack.attacker);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
@@ -302,20 +308,20 @@ impl ServerGame<'_> {
                 source,
             )
         };
-        self.common.entities.mobs[index].attacker_aim = None;
-        self.common.entities.mobs[index].creative_attacker = false;
+        self.common.lv.entities.mobs[index].attacker_aim = None;
+        self.common.lv.entities.mobs[index].creative_attacker = false;
         let Some((mut index, hurt)) = self.complete_mob_hurt(index, hurt) else {
             return (false, false);
         };
-        if hurt && self.common.entities.mobs[index].has_protected_hurt() {
+        if hurt && self.common.lv.entities.mobs[index].has_protected_hurt() {
             self.flush_mob_death_protection(mob_id);
             let Some(i) = self
                 .common
                 .mob_index
-                .find(&self.common.entities.mobs, id)
+                .find(&self.common.lv.entities.mobs, id)
                 .filter(|&i| {
-                    self.common.entities.mobs[i].core.join == join
-                        && !self.common.entities.mobs[i].removed
+                    self.common.lv.entities.mobs[i].core.join == join
+                        && !self.common.lv.entities.mobs[i].removed
                 })
             else {
                 return (hurt, false);
@@ -327,23 +333,23 @@ impl ServerGame<'_> {
         // `Who::Player` is the player whose blow this is. Left in the outbox,
         // the end-of-tick sweep would deal them with no player in place (a
         // serving thread's players are all guests).
-        let raised = std::mem::take(&mut self.common.entities.mobs[index].outbox);
+        let raised = std::mem::take(&mut self.common.lv.entities.mobs[index].outbox);
         let (hits, rest): (Vec<_>, Vec<_>) = raised.into_iter().partition(|e| {
             matches!(
                 e,
                 MobEvent::DamagePlayer { .. } | MobEvent::DamageMob { .. }
             )
         });
-        self.common.entities.mobs[index].outbox = rest;
-        let killed = hurt && old_health > 0.0 && !self.common.entities.mobs[index].alive();
+        self.common.lv.entities.mobs[index].outbox = rest;
+        let killed = hurt && old_health > 0.0 && !self.common.lv.entities.mobs[index].alive();
         let _ = self.handle_mob_events(hits);
         let Some(index) = self
             .common
             .mob_index
-            .find(&self.common.entities.mobs, id)
+            .find(&self.common.lv.entities.mobs, id)
             .filter(|&i| {
-                self.common.entities.mobs[i].core.join == join
-                    && !self.common.entities.mobs[i].removed
+                self.common.lv.entities.mobs[i].core.join == join
+                    && !self.common.lv.entities.mobs[i].removed
             })
         else {
             return (hurt, killed);
@@ -351,21 +357,21 @@ impl ServerGame<'_> {
         // LivingEntity.actuallyHurt: Stats.DAMAGE_DEALT_ABSORBED for the attacking player,
         // awarded here, during that player's own attack (a server's guest has its own
         // statistics only inside `as_guest`).
-        let absorbed = std::mem::take(&mut self.common.entities.mobs[index].dealt_absorbed);
+        let absorbed = std::mem::take(&mut self.common.lv.entities.mobs[index].dealt_absorbed);
         if absorbed > 0 {
             self.award_custom_stat("damage_dealt_absorbed", absorbed);
         }
-        let id = self.common.entities.mobs[index].core.id;
-        if hurt && self.common.entities.mobs[index].health != old_health {
+        let id = self.common.lv.entities.mobs[index].core.id;
+        if hurt && self.common.lv.entities.mobs[index].health != old_health {
             self.mob_damage_event(id);
         }
         if let Some(index) = self
             .common
             .mob_index
-            .find(&self.common.entities.mobs, id)
+            .find(&self.common.lv.entities.mobs, id)
             .filter(|&i| {
-                self.common.entities.mobs[i].core.join == join
-                    && !self.common.entities.mobs[i].removed
+                self.common.lv.entities.mobs[i].core.join == join
+                    && !self.common.lv.entities.mobs[i].removed
             })
         {
             // The accepted hit already committed its player credit, including Thorns.
@@ -379,6 +385,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn settle_dealt_absorbed(&mut self, by_player: bool) {
         let absorbed: i32 = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -393,8 +400,8 @@ impl ServerGame<'_> {
     /// the post-attack enchantments, then `postHurtEnemy` with the weapon's
     /// wear.
     pub(in crate::game::server_side) fn weapon_hit(&mut self, index: usize, source: Damage) {
-        let victim = self.common.entities.mobs[index].core.id;
-        let kind = self.common.entities.mobs[index].kind.id.clone();
+        let victim = self.common.lv.entities.mobs[index].core.id;
+        let kind = self.common.lv.entities.mobs[index].kind.id.clone();
         let damage_type = sunrise_sim::health::source_damage_type(source);
         let Some(stack) = self.common.held().cloned() else {
             // An empty hand still meets the victim's own post-attack
@@ -439,9 +446,9 @@ impl ServerGame<'_> {
     /// waived from where the hit landed, the ground or air smash sounds, and
     /// the knockback around the target.
     pub(in crate::game::server_side) fn mace_hurt_enemy(&mut self, index: usize) {
-        let target_on_ground = self.common.entities.mobs[index].ground.on_ground;
+        let target_on_ground = self.common.lv.entities.mobs[index].ground.on_ground;
         if let Some(fall) = self.mace_smash_self(target_on_ground) {
-            let target = &self.common.entities.mobs[index];
+            let target = &self.common.lv.entities.mobs[index];
             self.smash_knockback(target.core.position, Spared::Mob(target.core.id), fall);
         }
     }
@@ -558,7 +565,7 @@ impl ServerGame<'_> {
         self.server_level_event_at(2013, on_pos, 750);
         let heavy = if fall > HEAVY_THRESHOLD { 2.0 } else { 1.0 };
         let player = Some(self.acting_uuid());
-        for m in self.common.entities.mobs.iter_mut().filter(|m| {
+        for m in self.common.lv.entities.mobs.iter_mut().filter(|m| {
             target != Spared::Mob(m.core.id)
                 && m.alive()
                 && !m.removed
@@ -575,6 +582,7 @@ impl ServerGame<'_> {
         }
         for s in self
             .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()
@@ -693,7 +701,7 @@ impl ServerGame<'_> {
             )
         };
         let mut victims: Vec<((i32, i32, i32), u32, bool)> = Vec::new();
-        for m in &self.common.entities.mobs {
+        for m in &self.common.lv.entities.mobs {
             if spared != Spared::Mob(m.core.id)
                 && m.alive()
                 && !m.removed
@@ -705,7 +713,7 @@ impl ServerGame<'_> {
                 victims.push((section(m.core.position), m.core.id, false));
             }
         }
-        for s in &self.common.entities.armor_stands {
+        for s in &self.common.lv.entities.armor_stands {
             if !s.marker
                 && spared != Spared::Stand(s.core.id)
                 && s.bounds().intersects(area)
@@ -719,6 +727,7 @@ impl ServerGame<'_> {
             if is_stand {
                 let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -748,6 +757,7 @@ impl ServerGame<'_> {
             }
             let Some(i) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -755,22 +765,22 @@ impl ServerGame<'_> {
             else {
                 continue;
             };
-            let kind = self.common.entities.mobs[i].kind.id.clone();
+            let kind = self.common.lv.entities.mobs[i].kind.id.clone();
             let kind = format!("minecraft:{}", kind.trim_start_matches("minecraft:"));
             let amount = self.enchanted_damage(&kind, base, Some(id)) * scale;
             let source = self.attack_source(from);
             // hurtServer first; the knockback and post-attack effects follow
             // only when it landed.
-            let join = self.common.entities.mobs[i].core.join;
+            let join = self.common.lv.entities.mobs[i].core.join;
             let (hurt, _) = self.hurt_by_player(i, amount, source);
             if hurt {
                 let Some(i) = self
                     .common
                     .mob_index
-                    .find(&self.common.entities.mobs, id)
+                    .find(&self.common.lv.entities.mobs, id)
                     .filter(|&i| {
-                        self.common.entities.mobs[i].core.join == join
-                            && !self.common.entities.mobs[i].removed
+                        self.common.lv.entities.mobs[i].core.join == join
+                            && !self.common.lv.entities.mobs[i].removed
                     })
                 else {
                     continue;
@@ -778,15 +788,15 @@ impl ServerGame<'_> {
                 let aim = self.attacker_aim(source.attacker);
                 let plan = self.prepare_knockback_credit(id as i32, None, &attack);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                self.common.entities.mobs[i].attacker_aim = aim;
+                self.common.lv.entities.mobs[i].attacker_aim = aim;
                 let level = crate::game::server_side::entity_server::damage_level_of!(
                     self,
                     &attack,
                     &mut credit,
                     None
                 );
-                self.common.entities.mobs[i].knockback(level, 0.4, xd, zd, &source, amount);
-                self.common.entities.mobs[i].attacker_aim = None;
+                self.common.lv.entities.mobs[i].knockback(level, 0.4, xd, zd, &source, amount);
+                self.common.lv.entities.mobs[i].attacker_aim = None;
                 let held = self.common.held().cloned();
                 self.post_player_melee(
                     id,

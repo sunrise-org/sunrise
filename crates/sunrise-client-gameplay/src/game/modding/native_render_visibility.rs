@@ -16,7 +16,7 @@ impl crate::game::ClientGame<'_> {
         let listening = mod_api::__private::listened(mod_api::HookId::SectionVisibility);
         self.client
             .streaming
-            .refresh_section_visibility(&mut self.common.world, listening);
+            .refresh_section_visibility(&mut self.common.lv.world, listening);
         let asked = mod_api::__private::has_scoped_hook(mod_api::HookId::BlockRenderVisibility);
         let mut hidden: Arc<[bool]> = if asked {
             (0..self.common.pack.assets.registry.len())
@@ -53,6 +53,6 @@ impl crate::game::ClientGame<'_> {
         let context = self.worker_context();
         self.client
             .streaming
-            .reload_resources(&mut self.common.world, context);
+            .reload_resources(&mut self.common.lv.world, context);
     }
 }

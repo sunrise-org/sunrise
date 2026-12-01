@@ -92,7 +92,7 @@ impl crate::game::ClientGame<'_> {
                     t.position.y + t.velocity.y,
                     t.position.z + t.velocity.z,
                 );
-                let state = game.common.world.block(
+                let state = game.common.lv.world.block(
                     next.x.floor() as i32,
                     next.y.floor() as i32,
                     next.z.floor() as i32,
@@ -160,7 +160,7 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             let pose = glam::Mat4::from_translation((p - camera).as_vec3()) * orientation;
-            let light = self.common.world.light(
+            let light = self.common.lv.world.light(
                 p.x.floor() as i32,
                 (p.y + 0.2125).floor() as i32,
                 p.z.floor() as i32,

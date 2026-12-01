@@ -4,8 +4,9 @@
 fn deferred_position_records_do_not_resurrect_a_rejected_duplicate_uuid() {
     super::super::native_entity_refs::tests::with_game(|game| {
         let source = (32, 48);
-        game.world.chunks.clear();
-        game.world
+        game.lv.world.chunks.clear();
+        game.lv
+            .world
             .chunks
             .insert(source, Arc::new(Chunk::empty(source.0, source.1)));
         let uuid = [2469, 0, 0, 2];
@@ -28,21 +29,22 @@ fn deferred_position_records_do_not_resurrect_a_rejected_duplicate_uuid() {
             ("UUID", Tag::IntArray(uuid.to_vec())),
             ("Pos", Tag::String("invalid".into())),
         ]);
-        game.world.queue_entity_nbt(source, vec![duplicate]);
+        game.lv.world.queue_entity_nbt(source, vec![duplicate]);
         game.spawn_loaded_entities();
         // Remove the original after disk admission has rejected the duplicate.
-        game.entities.mobs.retain(|mob| mob.core.id != id);
+        game.lv.entities.mobs.retain(|mob| mob.core.id != id);
         game.forget_entity(id);
         let unloaded = game.entity_chunks(&HashSet::from([source]), true);
         assert!(
             unloaded.iter().all(|(_, tags)| tags.is_empty()),
             "a rejected UUID must not be saved for a later retry"
         );
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         for (key, tags) in unloaded {
-            game.world.queue_entity_nbt(key, tags);
+            game.lv.world.queue_entity_nbt(key, tags);
         }
         game.spawn_loaded_entities();
         assert!(game.target_with_uuid(uuid).is_none());
@@ -54,8 +56,9 @@ fn deferred_position_records_do_not_resurrect_a_rejected_duplicate_uuid() {
 fn malformed_position_from_a_distant_chunk_survives_save_and_unload() {
     super::super::native_entity_refs::tests::with_game(|game| {
         let source = (32, 48);
-        game.world.chunks.clear();
-        game.world
+        game.lv.world.chunks.clear();
+        game.lv
+            .world
             .chunks
             .insert(source, Arc::new(Chunk::empty(source.0, source.1)));
         let raw = Tag::compound([
@@ -64,7 +67,7 @@ fn malformed_position_from_a_distant_chunk_survives_save_and_unload() {
             ("UUID", Tag::IntArray(vec![2469, 0, 0, 1])),
             ("marker", Tag::Int(37)),
         ]);
-        game.world.queue_entity_nbt(source, vec![raw.clone()]);
+        game.lv.world.queue_entity_nbt(source, vec![raw.clone()]);
         game.spawn_loaded_entities();
         let keys = HashSet::from([source]);
         let saved = game.entity_chunks(&keys, false);
@@ -120,7 +123,8 @@ fn neutral_mob_load_notifies_target_even_without_saved_anger() {
             let pig = game.load_mob(entity("minecraft:pig"), None).unwrap();
             for id in [wolf, golem, pig] {
                 assert_eq!(
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .iter()
                         .find(|mob| mob.core.id == id)
@@ -140,7 +144,8 @@ fn neutral_mob_load_notifies_target_even_without_saved_anger() {
                     Tag::compound([("id", Tag::String("minecraft:pig".into())), ("Pos", pos)]);
                 let id = game.load_mob(raw, None).unwrap();
                 assert_eq!(
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .iter()
                         .find(|mob| mob.core.id == id)

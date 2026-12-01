@@ -78,7 +78,7 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
-            .is_none_or(|g| g.dimension == self.common.dim.id())
+            .is_none_or(|g| g.dimension == self.common.lv.dim.id())
     }
     /// Discard state belonging to an already removed connectionless guest.
     pub(in crate::game) fn cleanup_fake_player(
@@ -695,7 +695,7 @@ impl crate::game::ServerGame<'_> {
                     let g = self.command_guest(conn)?;
                     Dim::from_id(&g.dimension).key()
                 }
-                None => self.common.dim.key(),
+                None => self.common.lv.dim.key(),
             };
             return Some(dim);
         }
@@ -711,7 +711,7 @@ impl crate::game::ServerGame<'_> {
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
                 == Some(player.uuid())
         {
-            return Some(self.common.dim.key());
+            return Some(self.common.lv.dim.key());
         }
         None
     }
@@ -987,11 +987,11 @@ impl crate::game::ServerGame<'_> {
     /// tickets keep them only while a mod listens (`update_chunk_tickets`).
     pub(in crate::game::server_side) fn run_chunk_ticket_level_updates(&mut self) {
         use sunrise_sim::ticket_levels::UNLOADED;
-        let changes = self.server.chunk_ticking.tickets.take_changes();
+        let changes = self.server.lv.chunk_ticking.tickets.take_changes();
         if changes.is_empty() {
             return;
         }
-        let Some(level) = self.level(self.common.dim.id()) else {
+        let Some(level) = self.level(self.common.lv.dim.id()) else {
             return;
         };
         let told = |level| match level {
@@ -1547,15 +1547,22 @@ impl crate::game::ServerGame<'_> {
         }
         let id = entity.id();
         let target = super::commands::Target::Orb(id);
-        if let Some(orb) = self.common.entities.orbs.iter().find(|o| o.core.id == id) {
-            return if self.resident_source_target_visible(self.common.dim.key(), target) {
+        if let Some(orb) = self
+            .common
+            .lv
+            .entities
+            .orbs
+            .iter()
+            .find(|o| o.core.id == id)
+        {
+            return if self.resident_source_target_visible(self.common.lv.dim.key(), target) {
                 Ok(orb)
             } else {
                 Err(LevelReadError::Stale)
             };
         }
         for (dim, parked) in &self.server.levels.0.parked {
-            if let Some(orb) = parked.entities.orbs.iter().find(|o| o.core.id == id) {
+            if let Some(orb) = parked.lv.entities.orbs.iter().find(|o| o.core.id == id) {
                 return if self.resident_source_target_visible(dim.key(), target) {
                     Ok(orb)
                 } else {
@@ -1581,12 +1588,13 @@ impl crate::game::ServerGame<'_> {
         }
         let id = entity.id();
         let target = super::commands::Target::Orb(id);
-        if self.common.entities.orbs.iter().any(|o| o.core.id == id) {
-            if !self.resident_source_target_visible(self.common.dim.key(), target) {
+        if self.common.lv.entities.orbs.iter().any(|o| o.core.id == id) {
+            if !self.resident_source_target_visible(self.common.lv.dim.key(), target) {
                 return Err(ExperienceOrbWriteError::Stale);
             }
             return self
                 .common
+                .lv
                 .entities
                 .orbs
                 .iter_mut()
@@ -1601,6 +1609,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .find_map(|(&dim, parked)| {
                 parked
+                    .lv
                     .entities
                     .orbs
                     .iter()
@@ -1618,7 +1627,7 @@ impl crate::game::ServerGame<'_> {
             .0
             .parked
             .get_mut(&dim)
-            .and_then(|parked| parked.entities.orbs.iter_mut().find(|o| o.core.id == id))
+            .and_then(|parked| parked.lv.entities.orbs.iter_mut().find(|o| o.core.id == id))
             .ok_or(ExperienceOrbWriteError::Stale)
     }
 
@@ -1647,8 +1656,8 @@ impl crate::game::ServerGame<'_> {
         let (min, max) = ordered_box(min, max).ok_or(LevelReadError::Unavailable)?;
         let epoch = level.epoch();
         let dimension = level.dimension();
-        let orbs = if dimension == self.common.dim.key() {
-            &self.common.entities.orbs
+        let orbs = if dimension == self.common.lv.dim.key() {
+            &self.common.lv.entities.orbs
         } else {
             &self
                 .server
@@ -1656,6 +1665,7 @@ impl crate::game::ServerGame<'_> {
                 .0
                 .parked_of(level.dimension_id())
                 .ok_or(LevelReadError::Stale)?
+                .lv
                 .entities
                 .orbs
         };
@@ -1745,7 +1755,7 @@ impl crate::game::ServerGame<'_> {
                 .lan
                 .as_ref()?
                 .hub
-                .holder_guest(uuid, self.common.dim.id())
+                .holder_guest(uuid, self.common.lv.dim.id())
         })
     }
 
@@ -1989,7 +1999,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_lid_openers(&self) -> Option<&HashMap<(i32, i32, i32), i32>> {
-        Some(&self.server.lid_openers)
+        Some(&self.server.lv.lid_openers)
     }
 
     pub(in crate::game) fn server_signal_capability_site(
@@ -1998,7 +2008,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<mod_api::BlockCapabilitySite> {
         let [x, y, z] = at.pos;
         self.containers()
-            .capability_site(at, self.common.world.block(x, y, z), false)
+            .capability_site(at, self.common.lv.world.block(x, y, z), false)
     }
 
     pub(in crate::game) fn signal_level_mobs(
@@ -2006,8 +2016,8 @@ impl crate::game::ServerGame<'_> {
         level: LevelRef,
     ) -> Option<&[sunrise_sim::mobs::Mob]> {
         let dimension = level.dimension();
-        if dimension == self.common.dim.key() {
-            Some(&self.common.entities.mobs)
+        if dimension == self.common.lv.dim.key() {
+            Some(&self.common.lv.entities.mobs)
         } else {
             self.server
                 .levels

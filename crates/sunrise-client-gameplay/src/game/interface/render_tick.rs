@@ -139,7 +139,7 @@ impl crate::game::ClientGame<'_> {
     pub fn polytone_gpu_decide(&mut self, camera: glam::DVec3) {
         // A mod's clear asked since the last frame goes first: cleared records read nothing.
         self.apply_mod_particle_clear();
-        let (world, properties) = (&self.common.world, &self.common.pack.assets.properties);
+        let (world, properties) = (&self.common.lv.world, &self.common.pack.assets.properties);
         let top = |x, z| motion_blocking_height(world, properties, x, z);
         let source = sunrise_client::particles::polytone_gpu::HeightmapSource {
             size: sunrise_client::gfx::POLYTONE_HEIGHTMAP_SIZE,
@@ -160,7 +160,7 @@ impl crate::game::ClientGame<'_> {
         camera: glam::DVec3,
         alpha: f64,
     ) {
-        let world = &self.common.world;
+        let world = &self.common.lv.world;
         let renderer = self.client.renderer.0.as_deref_mut().map(|r| r as _);
         self.client
             .particles
@@ -381,7 +381,7 @@ impl crate::game::ClientGame<'_> {
         self.client
             .remote
             .as_ref()
-            .map_or(self.common.world.shape.min_y, |r| r.dimension.min_y)
+            .map_or(self.common.lv.world.shape.min_y, |r| r.dimension.min_y)
     }
     /// `SkyRenderer.shouldRenderDarkDisc`: uses `minecraft.player` eye and water state, not camera.
     pub fn dark_disc(&self, _camera: glam::DVec3) -> bool {
@@ -433,6 +433,7 @@ impl crate::game::ClientGame<'_> {
             vignette: self.vignette_shown().then_some((
                 fx.vignette_brightness,
                 self.common
+                    .lv
                     .border
                     .warning_strength(border_pos[0], border_pos[2]),
             )),
@@ -588,7 +589,7 @@ impl crate::game::ClientGame<'_> {
                     t[1].floor() as i32,
                     t[2].floor() as i32,
                 ];
-                let state = self.common.world.block(pos[0], pos[1], pos[2]);
+                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
                 if self.common.res.facts().get(state).render_shape
                     != sunrise_items::blocks::RenderShape::Invisible
                     && self.state_view_blocking(state, pos, near_plane)
@@ -699,11 +700,11 @@ impl crate::game::ClientGame<'_> {
             eye[1].floor() as i32,
             eye[2].floor() as i32,
         ];
-        let packed = self.common.world.light(b[0], b[1], b[2]);
+        let packed = self.common.lv.world.light(b[0], b[1], b[2]);
         let sky = i32::from(packed >> 4) - self.sky_darken();
         let raw = sky.max(i32::from(packed & 15)).clamp(0, 15) as u8;
         lightmap_brightness(
-            if self.common.dim == Dim::Nether {
+            if self.common.lv.dim == Dim::Nether {
                 0.1
             } else {
                 0.0
@@ -733,12 +734,17 @@ impl crate::game::ClientGame<'_> {
         let rain = self.weather_levels(1.0).0;
         let biome = self
             .common
+            .lv
             .world
             .chunks
             .get(&(b[0] >> 4, b[2] >> 4))
             .map_or(0, |c| c.biome(b[0], b[1], b[2]));
         let rains = world_biomes!(self).get(biome).precipitation;
-        (rain, self.common.world.light(b[0], b[1], b[2]) >> 4, rains)
+        (
+            rain,
+            self.common.lv.world.light(b[0], b[1], b[2]) >> 4,
+            rains,
+        )
     }
     /// Under `SUNRISE_STILL` a frozen client's rain fog sits at its level, as the rain does: it
     /// eases only in `tick_particles`, which waits for the world.
@@ -821,12 +827,13 @@ impl crate::game::ClientGame<'_> {
             marker_particle_target(self.common.mode, self.common.stack_in(self.common.selected));
         // The day timeline: firefly bush sounds from 12600 to 23400.
         let firefly_bush_sounds = self.dimension_type().has_timeline("minecraft:day")
-            && (12600..23401).contains(&self.common.world.day_time.rem_euclid(24000));
+            && (12600..23401).contains(&self.common.lv.world.day_time.rem_euclid(24000));
         // EnvironmentAttributes.CREAKING_ACTIVE: the same overworld night.
         let creaking_active = self.dimension_type().has_timeline("minecraft:day")
-            && (12600..23401).contains(&self.common.world.day_time.rem_euclid(24000));
+            && (12600..23401).contains(&self.common.lv.world.day_time.rem_euclid(24000));
         // Level.isThundering: a thunder level above 0.9 where the sky is open.
-        let thundering = self.can_have_weather() && self.common.world.weather.levels(1.0).1 > 0.9;
+        let thundering =
+            self.can_have_weather() && self.common.lv.world.weather.levels(1.0).1 > 0.9;
         let sky_darken = self.sky_darken();
         let ultrawarm = self.dimension_type().water_evaporates;
         // Whether the picks ask for the mod block parts' `animate_tick`.
@@ -849,7 +856,7 @@ impl crate::game::ClientGame<'_> {
                     0xFFFFFF,
                 ))
             };
-            let world = &self.common.world;
+            let world = &self.common.lv.world;
             let facts = self.common.res.facts();
             let biomes = world_biomes!(self.common);
             let environment = Self::level_environment(
@@ -858,7 +865,7 @@ impl crate::game::ClientGame<'_> {
                     .as_ref()
                     .and_then(|r| r.level_environment.as_deref()),
                 &self.common.res,
-                self.common.dim.id(),
+                self.common.lv.dim.id(),
                 &self.dimension_type().id,
             );
             let ui = &self.common.ui;
@@ -1021,7 +1028,7 @@ impl crate::game::ClientGame<'_> {
         };
         if let Some(options) = options {
             let level = sunrise_client::particles::ParticleLevel::new(
-                &self.common.world,
+                &self.common.lv.world,
                 self.common.res.facts(),
                 self.common.collision,
             );
@@ -1039,7 +1046,7 @@ impl crate::game::ClientGame<'_> {
     /// `Level.tickBlockEntities`, so a particle a block entity just added ages with the rest.
     pub fn tick_particle_engine(&mut self) {
         let mut laps = sunrise_level::spans::laps();
-        let world = &self.common.world;
+        let world = &self.common.lv.world;
         let facts = self.common.res.facts();
         // SpellParticle.isCloseToScopingPlayer: the eye of a local player looking
         // through a spyglass in first person.
@@ -1091,8 +1098,8 @@ impl crate::game::ClientGame<'_> {
                     }
                     self.common
                         .mob_index
-                        .find_ref(&self.common.entities.mobs, id as u32)
-                        .map(|i| mob_tracking_body(&self.common.entities.mobs[i]))
+                        .find_ref(&self.common.lv.entities.mobs, id as u32)
+                        .map(|i| mob_tracking_body(&self.common.lv.entities.mobs[i]))
                 }
             });
         self.client.particles.0.tick_tracking(&level, bodies);
@@ -1116,7 +1123,7 @@ impl crate::game::ClientGame<'_> {
     /// moves only while the world runs.
     pub(in crate::game) fn visual_ticks(&self) -> u64 {
         if self.common.clock.still() {
-            self.common.world.game_time.max(0) as u64
+            self.common.lv.world.game_time.max(0) as u64
         } else {
             self.common.ticks
         }
@@ -1149,7 +1156,7 @@ impl crate::game::ClientGame<'_> {
     /// weather alone when no Polytone pack makes one.
     fn update_animation_inputs(&mut self) {
         let (rain, thunder) = self.weather_levels(0.0);
-        let day_time = self.common.world.day_time;
+        let day_time = self.common.lv.world.day_time;
         let frame = self
             .client
             .client_pack
@@ -1159,7 +1166,7 @@ impl crate::game::ClientGame<'_> {
             .unwrap_or_else(|| sunrise_level::environment::Frame {
                 rain,
                 thunder,
-                game_time: self.common.world.game_time,
+                game_time: self.common.lv.world.game_time,
                 day_time,
                 ..Default::default()
             });
@@ -1188,8 +1195,8 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(
     let weather_canceled = mod_api::__private::listened(mod_api::HookId::TickWeatherEffects) && {
         let mut canceled = false;
         game.native_tick_weather_effects(
-            game.common.dim.id(),
-            game.common.world.game_time,
+            game.common.lv.dim.id(),
+            game.common.lv.world.game_time,
             cam_pos,
             rain,
             &mut canceled,
@@ -1203,7 +1210,7 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(
     {
         return;
     }
-    let world = &game.common.world;
+    let world = &game.common.lv.world;
     let properties = &game.common.pack.assets.properties;
     let facts = game.common.res.facts();
     let biomes = world_biomes!(game.common);
@@ -1211,7 +1218,7 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(
     let biome_zoom = game.client.streaming.biome_zoom;
     let weather_block = cam_pos.map(|v| v.floor() as i32);
     // ClientLevel.tickWeatherEffects: rain splashes around the camera, and the rain sound.
-    let mut random = LegacyRandom::new(game.common.world.game_time.wrapping_mul(312_987_231));
+    let mut random = LegacyRandom::new(game.common.lv.world.game_time.wrapping_mul(312_987_231));
     let radius = game.client.settings.weather_radius;
     let diameter = 2 * radius + 1;
     let count = (0.225 * (diameter * diameter) as f32 * rain * rain) as i32
@@ -1462,9 +1469,9 @@ mod tests {
                 state("minecraft:dirt"),
                 state("minecraft:fire"),
             );
-            game.common.world.chunks.insert(
+            game.common.lv.world.chunks.insert(
                 (0, 0),
-                Arc::new(Chunk::with_layout(0, 0, game.common.world.layout())),
+                Arc::new(Chunk::with_layout(0, 0, game.common.lv.world.layout())),
             );
             // The eye is at y 65.62, so all eight test points are in block (0, 65, 0).
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
@@ -1472,7 +1479,7 @@ mod tests {
             player.fire_ticks = 100;
             game.player = Some(player);
             let effects = |game: &mut crate::game::ClientGame<'_>, block| {
-                game.world.set(0, 65, 0, block).unwrap();
+                game.lv.world.set(0, 65, 0, block).unwrap();
                 let p = game.player.as_ref().unwrap();
                 let eye = [0.5, 64.0 + f64::from(p.dimensions.eye_height), 0.5];
                 let effects = game.block_screen_effects(p, eye, 0.0, [854, 480], 1.0);

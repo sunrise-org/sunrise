@@ -33,7 +33,7 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
                         guest.load_timeout = 0;
                     });
                 mob(game, 41, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
-                game.entities.mobs[0].health = 1.0;
+                game.lv.entities.mobs[0].health = 1.0;
                 let weapon = bow();
                 let expected = weapon.try_into_api().unwrap();
                 let arrow = game
@@ -82,13 +82,14 @@ fn zombie_ai_melee_armor_hurt_retains_the_real_source() {
         || {
             observed(false, false, |game, seen| {
                 player(game);
-                Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
-                game.world.day_time = 18_000; // An open-air zombie must not burn during the melee scene.
+                Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
+                game.lv.world.day_time = 18_000; // An open-air zombie must not burn during the melee scene.
                 assert!(game.run_command("difficulty normal"));
                 assert!(game.run_command("forceload add 0 0"));
                 game.update_chunk_tickets();
                 assert!(
                     game.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .levels()
@@ -99,12 +100,12 @@ fn zombie_ai_melee_armor_hurt_retains_the_real_source() {
                 game.apply_equipment();
                 game.refresh_armor_protection();
                 mob(game, 45, "minecraft:zombie", Vec3::new(5.0, 80.0, 4.5));
-                game.entities.mobs[0].no_ai = false;
-                game.entities.mobs[0].ai.speed = 0.2;
-                game.entities.mobs[0].ai.target = Some(Who::Player);
+                game.lv.entities.mobs[0].no_ai = false;
+                game.lv.entities.mobs[0].ai.speed = 0.2;
+                game.lv.entities.mobs[0].ai.target = Some(Who::Player);
                 for _ in 0..40 {
                     // MeleeAttackGoal.canUse admits a new attempt once game time reaches 20.
-                    game.world.game_time += 1;
+                    game.lv.world.game_time += 1;
                     game.tick_creature_entities().unwrap();
                     if !seen.lock().unwrap().armor.is_empty() {
                         break;

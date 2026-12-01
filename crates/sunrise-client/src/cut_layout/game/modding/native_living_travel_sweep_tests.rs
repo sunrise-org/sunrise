@@ -58,7 +58,10 @@ fn one_travel_fires_once_and_its_move_beside_and_noai_fires_nobody() {
                     chunk.set(x, 8, z, stone.0);
                 }
             }
-            game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
+            game.lv
+                .world
+                .chunks
+                .insert((0, 0), std::sync::Arc::new(chunk));
             game.summon_with_nbt(
                 "minecraft:zombie",
                 [4.5, 40.5, 5.5],
@@ -66,6 +69,7 @@ fn one_travel_fires_once_and_its_move_beside_and_noai_fires_nobody() {
             )
             .unwrap_or_else(|e| panic!("summon zombie: {e:?}"));
             let zombie = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -122,7 +126,10 @@ fn a_replaced_travel_velocity_steer_its_tick() {
                     chunk.set(x, 8, z, stone.0);
                 }
             }
-            game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
+            game.lv
+                .world
+                .chunks
+                .insert((0, 0), std::sync::Arc::new(chunk));
             game.summon_with_nbt(
                 "minecraft:zombie",
                 [8.5, 9.5, 5.5],
@@ -130,6 +137,7 @@ fn a_replaced_travel_velocity_steer_its_tick() {
             )
             .unwrap_or_else(|e| panic!("summon zombie: {e:?}"));
             let before: Vec<f64> = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -138,6 +146,7 @@ fn a_replaced_travel_velocity_steer_its_tick() {
             let _ = game.tick_creatures();
             let _ = game.tick_creatures();
             let after: Vec<f64> = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -201,7 +210,10 @@ fn a_move_veto_still_holds_a_travel_that_ran() {
                     chunk.set(x, 8, z, stone.0);
                 }
             }
-            game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
+            game.lv
+                .world
+                .chunks
+                .insert((0, 0), std::sync::Arc::new(chunk));
             game.summon_with_nbt(
                 "minecraft:zombie",
                 [4.5, 9.5, 5.5],
@@ -209,6 +221,7 @@ fn a_move_veto_still_holds_a_travel_that_ran() {
             )
             .unwrap_or_else(|e| panic!("summon zombie: {e:?}"));
             let x_before: Vec<f64> = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -216,6 +229,7 @@ fn a_move_veto_still_holds_a_travel_that_ran() {
                 .collect();
             let _ = game.tick_creatures();
             let x_after: Vec<f64> = game
+                .lv
                 .entities
                 .mobs
                 .iter()

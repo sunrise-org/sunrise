@@ -100,7 +100,7 @@ impl ClientGame<'_> {
         // of 1.
         let range = 16.0 * 64.0 * self.view_scale();
         let partial = alpha as f32;
-        for f in &self.common.entities.item_frames {
+        for f in &self.common.lv.entities.item_frames {
             // LevelExtractor: the camera entity is not drawn from its own eyes.
             if self.hides_as_camera(f.id) {
                 continue;
@@ -187,7 +187,7 @@ impl ClientGame<'_> {
                     &mut entity,
                 );
                 if let Some(resolved) = resolved {
-                    let light = self.common.world.light(f.pos[0], f.pos[1], f.pos[2]);
+                    let light = self.common.lv.world.light(f.pos[0], f.pos[1], f.pos[2]);
                     let frame_light = if f.glow {
                         (light & 0xF0) | (light & 15).max(5)
                     } else {
@@ -233,7 +233,7 @@ impl ClientGame<'_> {
                 ) - camera,
             ) * glam::DMat4::from_rotation_x(x_rot.to_radians())
                 * glam::DMat4::from_rotation_y(y_rot.to_radians());
-            let light = self.common.world.light(f.pos[0], f.pos[1], f.pos[2]);
+            let light = self.common.lv.world.light(f.pos[0], f.pos[1], f.pos[2]);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             // ItemFrameRenderer.getBlockLightLevel: a glow frame's model is at least 5 bright.
             let frame_light = if f.glow {

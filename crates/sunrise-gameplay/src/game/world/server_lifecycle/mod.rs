@@ -165,7 +165,7 @@ impl ServerGame<'_> {
     /// The session lock is not that marker: it is installed before the prepared
     /// level, so tag reads work, and a save in that gap would write the placeholder.
     pub fn finish_server_save(&mut self, dedicated: bool, crashed: bool) -> Result<()> {
-        let before = self.server.save.0.record_save_failures();
+        let before = self.server.lv.save.0.record_save_failures();
         // 1. Network admission and published-state teardown (`getConnection().stop()`).
         self.stop_serving();
         self.stop_network_transport();
@@ -259,7 +259,7 @@ impl ServerGame<'_> {
             },
         };
         let save_ok = saved.is_ok();
-        let failed = self.server.save.0.record_save_failures() - before;
+        let failed = self.server.lv.save.0.record_save_failures() - before;
         if crashed && failed != 0 {
             log::warn!(
                 "Partial save during crash shutdown: {failed} chunk records could not be saved"

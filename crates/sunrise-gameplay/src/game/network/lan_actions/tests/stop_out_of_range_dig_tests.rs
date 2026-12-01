@@ -40,11 +40,12 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
         .registry
         .default_state("minecraft:torch")
         .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     let pos = [2, 64, 0];
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
 
     game.lan_guest_packet(
         1,
@@ -66,7 +67,7 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
 
     // The block becomes instant after START (a hardness-0 block here), which
     // vanilla's active-dig tick only advances feedback for.
-    game.world.set(pos[0], pos[1], pos[2], torch).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], torch).unwrap();
     // Walk well out of block reach, then STOP the same block.
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         g.position = [64.5, 64.0, 0.5];
@@ -101,7 +102,7 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
         );
     }
     assert_eq!(
-        game.common.world.block(pos[0], pos[1], pos[2]),
+        game.common.lv.world.block(pos[0], pos[1], pos[2]),
         torch,
         "the refused STOP leaves the block alone"
     );
@@ -120,7 +121,7 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
     assert_eq!(mining.pos, pos);
     assert_eq!(mining.ticks, 1, "the retained dig received its first tick");
     assert_eq!(
-        game.common.world.block(pos[0], pos[1], pos[2]),
+        game.common.lv.world.block(pos[0], pos[1], pos[2]),
         torch,
         "an active dig's tick must not break the block"
     );
@@ -139,7 +140,8 @@ fn dig_game<'a>(
         g.yaw = -90.0;
         g.pitch = 30.0;
     });
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     fixture
@@ -177,7 +179,7 @@ fn issue_7119_a_guest_turned_creative_keeps_its_dig_and_breaks_nothing_on_the_ti
         .default_state("minecraft:stone")
         .unwrap();
     let pos = [2, 64, 0];
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     action(game, 0, pos, 1);
     assert!(
         game.server.lan.as_ref().unwrap().play[&1].digging.is_some(),
@@ -190,7 +192,7 @@ fn issue_7119_a_guest_turned_creative_keeps_its_dig_and_breaks_nothing_on_the_ti
         game.tick_guests();
     }
     assert_eq!(
-        game.common.world.block(pos[0], pos[1], pos[2]),
+        game.common.lv.world.block(pos[0], pos[1], pos[2]),
         stone,
         "a retained dig's tick breaks nothing, creative or not"
     );
@@ -222,13 +224,13 @@ fn issue_7119_an_instant_start_arms_no_dig() {
         .default_state("minecraft:torch")
         .unwrap();
     let pos = [2, 64, 0];
-    game.world.set(pos[0], pos[1], pos[2], torch).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], torch).unwrap();
     action(game, 0, pos, 1);
     assert!(
         game.common
             .res
             .facts()
-            .is_air(game.common.world.block(pos[0], pos[1], pos[2])),
+            .is_air(game.common.lv.world.block(pos[0], pos[1], pos[2])),
         "the instant START destroyed the torch"
     );
     {
@@ -239,12 +241,12 @@ fn issue_7119_an_instant_start_arms_no_dig() {
         assert_eq!(play.destroy_pos, None, "no destroyPos");
     }
     // A torch planted in the same place survives the guest's STOP and the next ticks.
-    game.world.set(pos[0], pos[1], pos[2], torch).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], torch).unwrap();
     action(game, 3, pos, 2);
     for _ in 0..3 {
         game.tick_guests();
     }
-    assert_eq!(game.common.world.block(pos[0], pos[1], pos[2]), torch);
+    assert_eq!(game.common.lv.world.block(pos[0], pos[1], pos[2]), torch);
 }
 
 /// #7119: an instant START resets only the dig clock, so an earlier begun dig stays as it was: its
@@ -272,17 +274,20 @@ fn issue_7119_an_instant_start_keeps_an_earlier_dig() {
         .default_state("minecraft:torch")
         .unwrap();
     let (dug, instant) = ([2, 64, 0], [2, 65, 0]);
-    game.world.set(dug[0], dug[1], dug[2], stone).unwrap();
-    game.world
+    game.lv.world.set(dug[0], dug[1], dug[2], stone).unwrap();
+    game.lv
+        .world
         .set(instant[0], instant[1], instant[2], torch)
         .unwrap();
     action(game, 0, dug, 1);
     action(game, 0, instant, 2);
     assert!(
-        game.common
-            .res
-            .facts()
-            .is_air(game.common.world.block(instant[0], instant[1], instant[2])),
+        game.common.res.facts().is_air(
+            game.common
+                .lv
+                .world
+                .block(instant[0], instant[1], instant[2])
+        ),
         "the instant START destroyed the torch"
     );
     let play = &game.server.lan.as_ref().unwrap().play[&1];

@@ -1059,28 +1059,28 @@ impl ClientGame<'_> {
 
     /// Client-visible entity count across common entity families (excludes server-only `others`).
     fn client_perf_entity_count(&self) -> usize {
-        self.common.entities.dropped.len()
-            + self.common.entities.orbs.len()
-            + self.common.entities.carts.len()
-            + self.common.entities.boats.len()
-            + self.common.entities.falling.len()
-            + self.common.entities.paintings.len()
-            + self.common.entities.item_frames.len()
-            + self.common.entities.armor_stands.len()
-            + self.common.entities.tridents.len()
-            + self.common.entities.rockets.len()
-            + self.common.entities.tnts.len()
-            + self.common.entities.crystals.len()
-            + self.common.entities.knots.len()
-            + self.common.entities.ominous_spawners.len()
-            + self.common.entities.cushions.len()
-            + self.common.entities.breath_clouds.len()
-            + self.common.entities.bolts.len()
-            + self.common.entities.fangs.list.len()
-            + usize::from(self.common.entities.dragon.as_ref().is_some())
-            + self.common.entities.mobs.len()
-            + self.common.entities.projectiles.len()
-            + self.common.entities.general.rows.len()
+        self.common.lv.entities.dropped.len()
+            + self.common.lv.entities.orbs.len()
+            + self.common.lv.entities.carts.len()
+            + self.common.lv.entities.boats.len()
+            + self.common.lv.entities.falling.len()
+            + self.common.lv.entities.paintings.len()
+            + self.common.lv.entities.item_frames.len()
+            + self.common.lv.entities.armor_stands.len()
+            + self.common.lv.entities.tridents.len()
+            + self.common.lv.entities.rockets.len()
+            + self.common.lv.entities.tnts.len()
+            + self.common.lv.entities.crystals.len()
+            + self.common.lv.entities.knots.len()
+            + self.common.lv.entities.ominous_spawners.len()
+            + self.common.lv.entities.cushions.len()
+            + self.common.lv.entities.breath_clouds.len()
+            + self.common.lv.entities.bolts.len()
+            + self.common.lv.entities.fangs.list.len()
+            + usize::from(self.common.lv.entities.dragon.as_ref().is_some())
+            + self.common.lv.entities.mobs.len()
+            + self.common.lv.entities.projectiles.len()
+            + self.common.lv.entities.general.rows.len()
     }
 
     /// A redraw interval starting at `started` on the capture clock, with independently measured wall and CPU time.
@@ -1128,7 +1128,7 @@ impl ClientGame<'_> {
                     .remote
                     .as_ref()
                     .map_or(0, |r| r.listed_player_count() as u32),
-                chunks: self.common.world.chunks.len() as u32,
+                chunks: self.common.lv.world.chunks.len() as u32,
                 entities,
             },
             || {

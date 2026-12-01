@@ -86,7 +86,7 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
                 "summon minecraft:area_effect_cloud {x} {y} {z} {{UUID:[I;2359,0,{n},1],fall_distance:{initial}d,Duration:{duration}{radius}{extra}}}"
             );
             assert!(game.run_command(&command), "{command}");
-            let id = game.entities.breath_clouds.last().unwrap().id;
+            let id = game.lv.entities.breath_clouds.last().unwrap().id;
             let obs = case["observations"].as_array().unwrap();
             assert!(!obs.is_empty());
             expected_observations += obs.len();
@@ -108,6 +108,7 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
                 // Saved chunk view (`area_effect_cloud_to_nbt`).
                 let saved = {
                     let cloud = game
+                        .lv
                         .entities
                         .breath_clouds
                         .iter()
@@ -181,16 +182,20 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
         };
         let admitted_id = game.take_entity_id();
         let admitted_uuid = [2359, 1, 0, 1];
-        game.persist.uuids.insert(admitted_id, admitted_uuid);
-        game.entities
+        game.lv.persist.uuids.insert(admitted_id, admitted_uuid);
+        game.lv
+            .entities
             .breath_clouds
             .push(make_dragon_cloud(admitted_id));
         game.server.ticked_entities_through = admitted_id;
 
         let late_id = game.take_entity_id();
         let late_uuid = [2359, 1, 0, 2];
-        game.persist.uuids.insert(late_id, late_uuid);
-        game.entities.breath_clouds.push(make_dragon_cloud(late_id));
+        game.lv.persist.uuids.insert(late_id, late_uuid);
+        game.lv
+            .entities
+            .breath_clouds
+            .push(make_dragon_cloud(late_id));
 
         game.tick_breath();
 

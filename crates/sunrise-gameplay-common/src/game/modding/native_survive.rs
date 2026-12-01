@@ -442,7 +442,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         'g: 'a,
     {
         if level.dimension() == self.native_level_key() {
-            Some(&self.block_ticks)
+            Some(&self.lv.block_ticks)
         } else if self.is_logical_server() {
             self.side_parked_block_ticks(level.dimension_id())
         } else {

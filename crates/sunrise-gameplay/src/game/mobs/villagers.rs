@@ -42,6 +42,7 @@ impl villager_brain::TradingPlayers for ServerGame<'_> {
 impl ServerGame<'_> {
     pub(in crate::game::server_side) fn villager_index(&self, id: u32) -> Option<usize> {
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -57,7 +58,7 @@ impl ServerGame<'_> {
         let Some(i) = self.villager_index(id) else {
             return;
         };
-        let inventory = &villager::ext_mut(&mut self.common.entities.mobs[i]).inventory;
+        let inventory = &villager::ext_mut(&mut self.common.lv.entities.mobs[i]).inventory;
         let Some(slot) = inventory
             .iter()
             .position(|s| s.count > 0 && &*s.item == "minecraft:bone_meal")
@@ -77,7 +78,7 @@ impl ServerGame<'_> {
         let Some(i) = self.villager_index(id) else {
             return;
         };
-        let m = &mut self.common.entities.mobs[i];
+        let m = &mut self.common.lv.entities.mobs[i];
         let inventory = &mut villager::ext_mut(m).inventory;
         if slot < inventory.len() {
             if stack.count == 0 {
@@ -87,8 +88,9 @@ impl ServerGame<'_> {
             }
         }
         if grown {
-            villager_brain::bonemeal_grown(m, self.common.world.game_time);
+            villager_brain::bonemeal_grown(m, self.common.lv.world.game_time);
             self.common
+                .lv
                 .level_events
                 .push(sunrise_world::level::LevelEvent::LevelEvent {
                     id: 1505,
@@ -119,7 +121,7 @@ impl ServerGame<'_> {
     /// the villager holds at most 36 bread; what does not fit drops.
     pub(in crate::game::server_side) fn villager_make_bread(&mut self, i: usize) {
         let max_stack = self.item_max_stack("minecraft:bread");
-        let e = villager::ext_mut(&mut self.common.entities.mobs[i]);
+        let e = villager::ext_mut(&mut self.common.lv.entities.mobs[i]);
         if e.count_item("minecraft:bread") > 36 {
             return;
         }
@@ -131,7 +133,7 @@ impl ServerGame<'_> {
         let left = e.add_item(ItemStack::new("minecraft:bread", loaves), max_stack);
         if let Some(rest) = left {
             // spawnAtLocation(level, stack, 0.5F)
-            let p = self.common.entities.mobs[i].core.position;
+            let p = self.common.lv.entities.mobs[i].core.position;
             self.spawn_item(rest, [p.x, p.y + 0.5, p.z], [0.0, 0.2, 0.0], 10);
         }
     }
@@ -157,11 +159,11 @@ impl ServerGame<'_> {
         let (Some(ia), Some(ib)) = (self.villager_index(a), self.villager_index(b)) else {
             return;
         };
-        let now = self.common.world.game_time;
+        let now = self.common.lv.world.game_time;
         let items = server_world_items!(self);
         let professions = self.stations().professions.clone();
         let meeting = villager::meet(
-            &mut self.common.entities.mobs,
+            &mut self.common.lv.entities.mobs,
             ia,
             ib,
             now,
@@ -182,14 +184,14 @@ impl ServerGame<'_> {
         let Some(i) = self.villager_index(id) else {
             return;
         };
-        let now = self.common.world.game_time;
-        let Some(near) = villager::golem_summoners(&self.common.entities.mobs, i, now, needed)
+        let now = self.common.lv.world.game_time;
+        let Some(near) = villager::golem_summoners(&self.common.lv.entities.mobs, i, now, needed)
         else {
             return;
         };
-        if self.try_spawn_iron_golem(block_of(self.common.entities.mobs[i].core.position)) {
+        if self.try_spawn_iron_golem(block_of(self.common.lv.entities.mobs[i].core.position)) {
             for j in near {
-                villager_brain::golem_detected(&mut self.common.entities.mobs[j], now);
+                villager_brain::golem_detected(&mut self.common.lv.entities.mobs[j], now);
             }
         }
     }
@@ -206,7 +208,7 @@ impl ServerGame<'_> {
             return false;
         };
         let id = candidate_entity_id(self.server.next_entity);
-        let mut random = self.common.world.random.clone();
+        let mut random = self.common.lv.world.random.clone();
         let golem = villager::summon_golem(
             &self.mob_world_base(&[]),
             start,
@@ -217,7 +219,7 @@ impl ServerGame<'_> {
                 m
             },
         );
-        self.common.world.random = random;
+        self.common.lv.world.random = random;
         let Some(golem) = golem else {
             return false;
         };
@@ -227,8 +229,8 @@ impl ServerGame<'_> {
             let at = golem.center();
             self.server_play_sound(&format!("minecraft:{sound}"), at, 1.0, 1.0);
         }
-        self.common.entities.mobs.push(golem);
-        self.admit_new_mobs(self.common.entities.mobs.len() - 1);
+        self.common.lv.entities.mobs.push(golem);
+        self.admit_new_mobs(self.common.lv.entities.mobs.len() - 1);
         true
     }
 
@@ -245,13 +247,13 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        villager::ext_mut(&mut self.common.entities.mobs[ib])
+        villager::ext_mut(&mut self.common.lv.entities.mobs[ib])
             .eat_and_digest(server_world_items!(self));
-        let from = self.common.entities.mobs[ia].core.position;
+        let from = self.common.lv.entities.mobs[ia].core.position;
         let Some((bed, variant)) = child else {
             // VillagerMakeLove: entity event 13 for the partner, then the parent.
             for i in [ib, ia] {
-                let id = self.common.entities.mobs[i].core.id;
+                let id = self.common.lv.entities.mobs[i].core.id;
                 self.mob_event_particles(id, 13);
             }
             return;
@@ -264,7 +266,7 @@ impl ServerGame<'_> {
             );
             spawning::villager_type(&facts)
         });
-        self.common.entities.mobs[ib].extra.age = 6000;
+        self.common.lv.entities.mobs[ib].extra.age = 6000;
         let Some(id) = self.spawn_mob_raw("minecraft:villager", [from.x, from.y, from.z], true)
         else {
             // `VillagerMakeLove.tryToGiveBirth` releases the child's bed when
@@ -275,6 +277,7 @@ impl ServerGame<'_> {
         };
         if let Some(child) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -293,7 +296,14 @@ impl ServerGame<'_> {
     /// love 18): the guests get the byte, and this game draws it as its own
     /// client would.
     pub(in crate::game) fn mob_event_particles(&mut self, id: u32, event: i8) {
-        let Some(m) = self.common.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some(m) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        else {
             return;
         };
         let at = [m.core.position.x, m.core.position.y, m.core.position.z];
@@ -304,8 +314,8 @@ impl ServerGame<'_> {
     /// nearest dropped item within 32 blocks that `Villager.wantsToPickUp`
     /// accepts and the villager sees, or none.
     pub(in crate::game::server_side) fn villager_item_sense(&mut self) {
-        if self.common.entities.dropped.is_empty() {
-            for m in &mut self.common.entities.mobs {
+        if self.common.lv.entities.dropped.is_empty() {
+            for m in &mut self.common.lv.entities.mobs {
                 if m.species() == Species::Villager
                     && self.common.creatures.ticked.contains(&m.core.id)
                     && villager_brain::take_item_scan(m)
@@ -323,7 +333,7 @@ impl ServerGame<'_> {
             .get("minecraft:villager_picks_up")
             .cloned();
         let mut due = Vec::new();
-        for (i, m) in self.common.entities.mobs.iter_mut().enumerate() {
+        for (i, m) in self.common.lv.entities.mobs.iter_mut().enumerate() {
             if m.species() == Species::Villager
                 && self.common.creatures.ticked.contains(&m.core.id)
                 && villager_brain::take_item_scan(m)
@@ -338,26 +348,30 @@ impl ServerGame<'_> {
         // sets with many due sensors. Small and clustered scenes retain the
         // original full scan without building an index.
         let mut nearby =
-            super::item_areas::ItemAreas::worthwhile(&self.common.entities.dropped, due.len())
+            super::item_areas::ItemAreas::worthwhile(&self.common.lv.entities.dropped, due.len())
                 .then(super::item_areas::ItemAreas::default);
         let w = self.mob_world_base(&[]);
         let mut found = Vec::new();
         for i in due {
-            let m = &self.common.entities.mobs[i];
+            let m = &self.common.lv.entities.mobs[i];
             let area = m.bounds().inflate(Vec3::new(32.0, 16.0, 32.0));
             let professions = self.stations().professions.clone();
             let requested = villager::requested_items(m, &professions);
             let eye = Vec3::new(m.core.position.x, m.eye_y(), m.core.position.z);
             let mut best: Option<(f64, Vec3)> = None;
             let mut scan = nearby.as_mut().map(|index| {
-                index.scan(&self.common.entities.dropped, self.server.next_entity, area)
+                index.scan(
+                    &self.common.lv.entities.dropped,
+                    self.server.next_entity,
+                    area,
+                )
             });
             let mut j = 0;
             loop {
                 if let Some(indexed) = &mut scan {
-                    j = indexed.next_from(j, self.common.entities.dropped.len());
+                    j = indexed.next_from(j, self.common.lv.entities.dropped.len());
                 }
-                let Some(e) = self.common.entities.dropped.get(j) else {
+                let Some(e) = self.common.lv.entities.dropped.get(j) else {
                     break;
                 };
                 j += 1;
@@ -390,7 +404,7 @@ impl ServerGame<'_> {
             found.push((i, best.map(|(_, p)| [p.x, p.y, p.z])));
         }
         for (i, at) in found {
-            villager_brain::set_wanted_item(&mut self.common.entities.mobs[i], at);
+            villager_brain::set_wanted_item(&mut self.common.lv.entities.mobs[i], at);
         }
     }
     /// `Mob.aiStep` item pickup for villagers (`InventoryCarrier`): food,
@@ -401,7 +415,7 @@ impl ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
-        if self.common.entities.dropped.is_empty() || (!griefing && !self.grief_hooked()) {
+        if self.common.lv.entities.dropped.is_empty() || (!griefing && !self.grief_hooked()) {
             return;
         }
         let picks_up = self
@@ -416,8 +430,8 @@ impl ServerGame<'_> {
         // first: a server's villagers and dropped items each run into the
         // hundreds or thousands.
         let mut near_items = super::item_areas::ItemAreas::default();
-        for i in 0..self.common.entities.mobs.len() {
-            let m = &self.common.entities.mobs[i];
+        for i in 0..self.common.lv.entities.mobs.len() {
+            let m = &self.common.lv.entities.mobs[i];
             if m.species() != Species::Villager
                 || !m.alive()
                 || !self.common.creatures.ticked.contains(&m.core.id)
@@ -432,7 +446,7 @@ impl ServerGame<'_> {
                 Vec3::new(pos.x + half, pos.y + top, pos.z + half),
             );
             let mut scan = near_items.scan(
-                &self.common.entities.dropped,
+                &self.common.lv.entities.dropped,
                 self.server.next_entity,
                 reach,
             );
@@ -443,8 +457,8 @@ impl ServerGame<'_> {
             let requested = villager::requested_items(m, &professions);
             let mut j = 0;
             loop {
-                j = scan.next_from(j, self.common.entities.dropped.len());
-                let Some(e) = self.common.entities.dropped.get(j) else {
+                j = scan.next_from(j, self.common.lv.entities.dropped.len());
+                let Some(e) = self.common.lv.entities.dropped.get(j) else {
                     break;
                 };
                 let near = (e.core.position.x - pos.x).abs() <= half
@@ -467,16 +481,16 @@ impl ServerGame<'_> {
                     continue;
                 }
                 let max = self.item_max_stack(&item);
-                let stack = self.common.entities.dropped[j].stack.clone();
-                if !villager::ext_mut(&mut self.common.entities.mobs[i]).can_add(&stack, max) {
+                let stack = self.common.lv.entities.dropped[j].stack.clone();
+                if !villager::ext_mut(&mut self.common.lv.entities.mobs[i]).can_add(&stack, max) {
                     j += 1;
                     continue;
                 }
-                let before = self.common.entities.dropped[j].clone();
+                let before = self.common.lv.entities.dropped[j].clone();
                 let rest =
-                    villager::ext_mut(&mut self.common.entities.mobs[i]).add_item(stack, max);
+                    villager::ext_mut(&mut self.common.lv.entities.mobs[i]).add_item(stack, max);
                 if rest.as_ref().is_none_or(|r| r.count < before.stack.count) {
-                    let id = self.common.entities.mobs[i].core.id;
+                    let id = self.common.lv.entities.mobs[i].core.id;
                     self.server_mob_take_item(&before, id);
                 }
                 match rest {
@@ -485,7 +499,7 @@ impl ServerGame<'_> {
                         scan.removed(j);
                     }
                     Some(rest) => {
-                        self.common.entities.dropped[j].stack.count = rest.count;
+                        self.common.lv.entities.dropped[j].stack.count = rest.count;
                         j += 1;
                     }
                 }
@@ -507,7 +521,7 @@ impl ServerGame<'_> {
     /// `LivingEntity.hurtServer`, reputation and anger precede the damage
     /// broadcast, then `playHurtSound` and `playSecondaryHurtSound`.
     pub(in crate::game::server_side) fn settle_villager_hurt(&mut self, index: usize) {
-        let Some(mob) = self.common.entities.mobs.get_mut(index) else {
+        let Some(mob) = self.common.lv.entities.mobs.get_mut(index) else {
             return;
         };
         let Some(ext) = mob.extra.villager.as_mut() else {
@@ -557,6 +571,7 @@ impl ServerGame<'_> {
         };
         let snapshot: Vec<_> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -567,6 +582,7 @@ impl ServerGame<'_> {
         for id in witnesses {
             let Some(m) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -590,14 +606,14 @@ impl ServerGame<'_> {
         let Some(i) = self.villager_index(id) else {
             return;
         };
-        villager::ext_mut(&mut self.common.entities.mobs[i]).last_traded_player = Some(player);
+        villager::ext_mut(&mut self.common.lv.entities.mobs[i]).last_traded_player = Some(player);
     }
     /// The TRADE reputation event from the player `uuid` (a guest's too).
     pub(in crate::game::server_side) fn villager_traded_by(&mut self, id: u32, uuid: [i32; 4]) {
         let Some(i) = self.villager_index(id) else {
             return;
         };
-        villager::ext_mut(&mut self.common.entities.mobs[i])
+        villager::ext_mut(&mut self.common.lv.entities.mobs[i])
             .gossips
             .add(
                 uuid,
@@ -657,7 +673,7 @@ impl ServerGame<'_> {
     /// `Villager.getPlayerReputation` of the player `uuid`.
     pub fn villager_reputation_of(&self, id: u32, uuid: [i32; 4]) -> i32 {
         self.villager_index(id)
-            .and_then(|i| villager::ext(&self.common.entities.mobs[i]))
+            .and_then(|i| villager::ext(&self.common.lv.entities.mobs[i]))
             .map_or(0, |e| e.gossips.reputation(uuid))
     }
     /// The Hero of the Village amplifier of the player, if any.
@@ -673,14 +689,14 @@ impl ServerGame<'_> {
     ) -> bool {
         let min = Vec3::new(f64::from(head[0]), f64::from(head[1]), f64::from(head[2]));
         let max = Vec3::new(min.x + 1.0, min.y + 1.0, min.z + 1.0);
-        let Some(i) = self.common.entities.mobs.iter().position(|m| {
+        let Some(i) = self.common.lv.entities.mobs.iter().position(|m| {
             m.species() == Species::Villager
                 && villager::sleeping(m)
                 && m.bounds().intersects_corners(min, max)
         }) else {
             return false;
         };
-        let id = self.common.entities.mobs[i].core.id;
+        let id = self.common.lv.entities.mobs[i].core.id;
         self.wake_villager(id);
         true
     }
@@ -692,7 +708,7 @@ impl ServerGame<'_> {
         {
             return;
         }
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         if !m.alive() || m.removed {
             return;
         }
@@ -701,12 +717,12 @@ impl ServerGame<'_> {
         };
         let (id, kind) = (m.core.id, m.kind.id.clone());
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(self.uuid_for(id));
-        let bed = self.common.world.block(pos[0], pos[1], pos[2]);
+        let bed = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let bed_exists = self.common.res.facts().get(bed).name.ends_with("_bed");
         let problem = self.sleep_problem(bed_exists, false);
         let mut may_continue = None;
         self.native_can_continue_sleeping(uuid, "", &kind, pos, problem, &mut may_continue);
-        villager::ext_mut(&mut self.common.entities.mobs[index]).may_continue_sleeping =
+        villager::ext_mut(&mut self.common.lv.entities.mobs[index]).may_continue_sleeping =
             Some(may_continue.unwrap_or(problem.is_none()));
     }
     /// `LivingEntity.stopSleeping` for the villager `id`, outside its own
@@ -714,6 +730,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn wake_villager(&mut self, id: u32) {
         let Some(i) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -721,38 +738,38 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let join = self.common.entities.mobs[i].core.join;
-        if let Some(bed) = villager::sleeping_pos(&self.common.entities.mobs[i]) {
+        let join = self.common.lv.entities.mobs[i].core.join;
+        if let Some(bed) = villager::sleeping_pos(&self.common.lv.entities.mobs[i]) {
             self.set_bed_occupied(bed, false);
         }
         let Some(i) = self
             .common
             .mob_index
-            .find(&self.common.entities.mobs, id)
+            .find(&self.common.lv.entities.mobs, id)
             .filter(|&i| {
-                self.common.entities.mobs[i].core.join == join
-                    && !self.common.entities.mobs[i].removed
+                self.common.lv.entities.mobs[i].core.join == join
+                    && !self.common.lv.entities.mobs[i].removed
             })
         else {
             return;
         };
-        let old = self.common.entities.mobs[i].core.position;
+        let old = self.common.lv.entities.mobs[i].core.position;
         let level = sunrise_sim::stand_up::StandUpLevel {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             registry: self.common.pack.assets.registry,
             facts: self.common.res.facts(),
             collision: self.common.collision,
             block_tags: &server_world_items!(self).block_tags,
-            border: Some(self.common.border.geometry()),
+            border: Some(self.common.lv.border.geometry()),
         };
         let woke = villager::wake(
-            &mut self.common.entities.mobs[i],
-            self.common.world.game_time,
+            &mut self.common.lv.entities.mobs[i],
+            self.common.lv.world.game_time,
             Some(&level),
             None,
         );
         if woke.is_some() {
-            let new = self.common.entities.mobs[i].core.position;
+            let new = self.common.lv.entities.mobs[i].core.position;
             self.entity_section_moved(id, Some([old.x, old.y, old.z]), [new.x, new.y, new.z]);
         }
     }

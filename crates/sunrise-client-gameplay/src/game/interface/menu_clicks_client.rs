@@ -501,7 +501,7 @@ impl crate::game::ClientGame<'_> {
                         // it: the opened menu type says so too when no clicked block is tracked.
                         let shulker = self.remote_menu_type() == Some("minecraft:shulker_box")
                             || self.common.container.is_some_and(|k| {
-                                let id = self.common.world.block(k.0, k.1, k.2);
+                                let id = self.common.lv.world.block(k.0, k.1, k.2);
                                 storage::is_shulker_box(&self.common.res.facts().get(id).name)
                             });
                         let kind = match size {

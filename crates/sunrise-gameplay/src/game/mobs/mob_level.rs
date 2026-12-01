@@ -25,13 +25,13 @@ impl crate::game::ServerGame<'_> {
 impl MobLevel for ServerGame<'_> {
     fn parts(&mut self) -> MobParts<'_> {
         MobParts {
-            mobs: &mut self.common.entities.mobs,
-            dropped: &mut self.common.entities.dropped,
+            mobs: &mut self.common.lv.entities.mobs,
+            dropped: &mut self.common.lv.entities.dropped,
             next_entity: self.server.next_entity,
             ticked: &self.common.creatures.ticked,
             items: server_world_items!(self),
             facts: self.common.res.facts(),
-            world: &mut self.common.world,
+            world: &mut self.common.lv.world,
         }
     }
     fn mob_griefing(&self) -> bool {

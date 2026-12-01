@@ -27,11 +27,12 @@ fn pending_pushes_deliver_once_and_do_not_cross_world_reset() {
     with_game(|game| {
         const RECIPIENT: u32 = 72;
         const BYSTANDER: u32 = 73;
-        let level = game.dim.id();
+        let level = game.lv.dim.id();
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         let mob = |id, x| Mob::new(id, kind.clone(), Vec3::new(x, 80.0, 0.5), 0.0);
         let velocity = |game: &sunrise_gameplay::game::ServerGame<'_>, id| {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
@@ -42,9 +43,9 @@ fn pending_pushes_deliver_once_and_do_not_cross_world_reset() {
 
         // Only test delivery of already accepted pushes: skip ordinary mob travel in
         // the unloaded chunk so drag and new pushes cannot obscure the impulses.
-        assert!(!game.world.loaded(64, 0));
-        game.entities.mobs.push(mob(BYSTANDER, 64.5));
-        game.entities.mobs.push(mob(RECIPIENT, 65.5));
+        assert!(!game.lv.world.loaded(64, 0));
+        game.lv.entities.mobs.push(mob(BYSTANDER, 64.5));
+        game.lv.entities.mobs.push(mob(RECIPIENT, 65.5));
         let pushes = &mut game.creatures.pending.entry(level).or_default().pushes;
         pushes.push(RECIPIENT, Vec3::new(0.25, 0.0, 0.0));
         pushes.push(RECIPIENT, Vec3::new(0.0, 0.0, -0.125));
@@ -71,7 +72,7 @@ fn pending_pushes_deliver_once_and_do_not_cross_world_reset() {
             .pushes
             .push(RECIPIENT, Vec3::new(-0.125, 0.0, 0.0));
         game.clear_entities();
-        game.entities.mobs.push(mob(RECIPIENT, 66.5));
+        game.lv.entities.mobs.push(mob(RECIPIENT, 66.5));
         game.tick_creature_entities().unwrap();
         assert_eq!(
             velocity(game, RECIPIENT),

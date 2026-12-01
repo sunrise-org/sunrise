@@ -176,7 +176,12 @@ impl crate::game::ClientGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                .get(
+                    self.common
+                        .lv
+                        .world
+                        .block(hit.pos[0], hit.pos[1], hit.pos[2]),
+                )
                 .name;
             if self.tutorial_tagged(false, "minecraft:completes_find_tree_tutorial", name)
                 && self.client.tutorial.look_at_tree()

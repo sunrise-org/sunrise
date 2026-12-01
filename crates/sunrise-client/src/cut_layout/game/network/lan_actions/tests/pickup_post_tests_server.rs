@@ -66,7 +66,7 @@ fn host_pickup_tells_whole_and_partial_pickups_and_keeps_listener_changes() {
             game.enter_level(sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap();
             sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(
-                &mut game.world,
+                &mut game.lv.world,
                 (0, 0),
             );
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5)));

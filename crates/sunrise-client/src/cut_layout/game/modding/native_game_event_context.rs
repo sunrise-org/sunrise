@@ -14,7 +14,7 @@ mod tests {
     fn sensor<'a>(
         game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
     ) -> Option<&'a mut sunrise_level::sculk::SculkEntity> {
-        match game.world.block_entities.get_mut(&(1, 64, 1)) {
+        match game.lv.world.block_entities.get_mut(&(1, 64, 1)) {
             Some(sunrise_level::containers::BlockEntity::Sculk(entity)) => Some(entity),
             _ => None,
         }
@@ -52,7 +52,7 @@ mod tests {
                     let id = guest.entity_id as u32;
                     game.server.lan.as_mut().unwrap().hub.guests.push(guest);
                     let source = game.entity(id).unwrap();
-                    let level = game.level(game.dim.id()).unwrap();
+                    let level = game.level(game.lv.dim.id()).unwrap();
                     heard.lock().unwrap().clear();
                     assert!(game.server.lan_acting_entity.is_none());
                     assert!(game.level_game_event(
@@ -80,7 +80,8 @@ mod tests {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
             game.sculk_prepare();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = &game.pack.assets.registry;
@@ -95,7 +96,7 @@ mod tests {
                 .unwrap()
                 .try_into_api()
                 .unwrap();
-            game.world.set(1, 64, 1, sensor_state).unwrap();
+            game.lv.world.set(1, 64, 1, sensor_state).unwrap();
             game.sculk_sync_index();
             game.spawn_item(
                 ItemStack::new("minecraft:stone", 1),
@@ -103,8 +104,8 @@ mod tests {
                 [0.0; 3],
                 0,
             );
-            let source = game.entity(game.entities.dropped[0].core.id).unwrap();
-            let level = game.level(game.dim.id()).unwrap();
+            let source = game.entity(game.lv.entities.dropped[0].core.id).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let at = [3.5, 64.0, 1.5];
             assert!(game.level_game_event(
                 level,

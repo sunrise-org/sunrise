@@ -22,10 +22,10 @@ pub(crate) mod tests {
         rod.properties.insert("facing".into(), "up".into());
         let rod = registry.id(&rod).unwrap();
         // The rod on stone at (8, 64, 8); wire on stone beside that block.
-        game.world.set(8, 64, 8, stone).unwrap();
-        game.world.set(9, 63, 8, stone).unwrap();
-        game.world.set(9, 64, 8, wire).unwrap();
-        game.world.set(8, 65, 8, rod).unwrap();
+        game.lv.world.set(8, 64, 8, stone).unwrap();
+        game.lv.world.set(9, 63, 8, stone).unwrap();
+        game.lv.world.set(9, 64, 8, wire).unwrap();
+        game.lv.world.set(8, 65, 8, rod).unwrap();
         assert!(
             !game
                 .level
@@ -35,7 +35,7 @@ pub(crate) mod tests {
         );
         game.strike_rod([8.5, 66.0, 8.5]);
         let power = registry
-            .state(game.world.block(9, 64, 8))
+            .state(game.lv.world.block(9, 64, 8))
             .unwrap()
             .properties
             .get("power")

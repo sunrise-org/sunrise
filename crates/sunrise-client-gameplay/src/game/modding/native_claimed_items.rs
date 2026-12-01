@@ -47,9 +47,9 @@ impl crate::game::ClientGame<'_> {
         let eye = self.eye_position()?;
         let dir = sunrise_gameplay_common::game::view_vector(self.common.yaw, self.common.pitch);
         let (t_start, t_end) = loaded_ray_segment(
-            self.common.world.chunks.keys().copied(),
-            self.common.world.bottom_y(),
-            self.common.world.top_y(),
+            self.common.lv.world.chunks.keys().copied(),
+            self.common.lv.world.bottom_y(),
+            self.common.lv.world.top_y(),
             eye,
             dir,
             max_distance,
@@ -74,7 +74,7 @@ impl crate::game::ClientGame<'_> {
             sunrise_gameplay_common::game::native_block_tables::BlockTables::of(&self.common);
         let mut rays = ColliderRays {
             scene: SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             },
@@ -96,14 +96,22 @@ impl crate::game::ClientGame<'_> {
             }),
             report_unloaded: false,
         };
-        let (bottom_y, top_y) = (self.common.world.bottom_y(), self.common.world.top_y());
+        let (bottom_y, top_y) = (
+            self.common.lv.world.bottom_y(),
+            self.common.lv.world.top_y(),
+        );
         let (state, hit) = traverse_blocks_window(clip_from, walk_to, window, usize::MAX, |p| {
             if !(bottom_y..top_y).contains(&p.y)
-                || !self.common.world.chunks.contains_key(&(p.x >> 4, p.z >> 4))
+                || !self
+                    .common
+                    .lv
+                    .world
+                    .chunks
+                    .contains_key(&(p.x >> 4, p.z >> 4))
             {
                 return None;
             }
-            let state = self.common.world.block(p.x, p.y, p.z);
+            let state = self.common.lv.world.block(p.x, p.y, p.z);
             if self.common.res.facts().is_air(state) {
                 return None;
             }

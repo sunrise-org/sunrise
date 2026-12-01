@@ -33,7 +33,8 @@ mod tests {
         game.set_allow_commands(true);
         game.options.dedicated = Some(Vec::new());
         game.native_lifecycle.world_open_ready().unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
     }
@@ -42,10 +43,11 @@ mod tests {
     fn load_around(game: &mut sunrise_gameplay::game::ServerGame<'_>, skip: Option<(i32, i32)>) {
         for z in -3..=3 {
             for x in -3..=3 {
-                if Some((x, z)) != skip && !game.world.chunks.contains_key(&(x, z)) {
+                if Some((x, z)) != skip && !game.lv.world.chunks.contains_key(&(x, z)) {
                     game.server
+                        .lv
                         .streaming
-                        .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                        .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
                 }
             }
         }
@@ -53,7 +55,7 @@ mod tests {
 
     fn set(game: &mut sunrise_gameplay::game::ServerGame<'_>, name: &str, [x, y, z]: [i32; 3]) {
         let state = game.pack.assets.registry.default_state(name).unwrap();
-        game.world.set(x, y, z, state).unwrap();
+        game.lv.world.set(x, y, z, state).unwrap();
     }
 
     #[test]
@@ -118,7 +120,7 @@ mod tests {
             let built = game
                 .level_find_or_create_portal_exit(overworld, ENTRY, SIZE)
                 .expect("the exit is built");
-            assert_eq!(game.dim, Dim::Overworld);
+            assert_eq!(game.lv.dim, Dim::Overworld);
             assert!(nether_portal_blocks(game) > 0);
             assert_eq!(built.level, game.level("minecraft:the_nether").unwrap());
             assert!(built.exit_portal.is_some());
@@ -152,8 +154,9 @@ mod tests {
                 Err(PortalError::ChunksNotLoaded)
             );
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(1, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(1, 0));
             for y in 70..73 {
                 set(game, "minecraft:nether_portal", [16, y, 8]);
             }

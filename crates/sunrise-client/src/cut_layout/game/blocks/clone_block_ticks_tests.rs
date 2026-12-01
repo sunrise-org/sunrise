@@ -47,10 +47,12 @@ fn game(
     game.build_registries();
     game.set_allow_commands(true);
     // A loaded chunk whose block tick queue is registered.
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
@@ -59,7 +61,8 @@ fn game(
 
 /// The block ticks queued at `pos`: (block, trigger tick).
 fn ticks_at(game: &sunrise_gameplay::game::ServerGame<'_>, pos: BlockPos) -> Vec<(u32, i64)> {
-    game.block_ticks
+    game.lv
+        .block_ticks
         .blocks
         .chunk(ChunkPos::new(0, 0))
         .unwrap()
@@ -113,7 +116,8 @@ fn copied_block_ticks_keep_order_priority_and_dedup() {
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
     let queued = |game: &sunrise_gameplay::game::ServerGame<'_>, pos: BlockPos| {
-        game.block_ticks
+        game.lv
+            .block_ticks
             .blocks
             .chunk(ChunkPos::new(0, 0))
             .unwrap()

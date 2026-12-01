@@ -51,10 +51,12 @@ fn game<'a>(
     game.build_registries();
     game.set_allow_commands(true);
     for x in 0..3 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(x, 0))
             .unwrap();
     }
@@ -75,6 +77,7 @@ fn game<'a>(
 fn pig(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> usize {
     match game.target_with_uuid(sunrise_sim::save::uuid_from_text(PIG).unwrap()) {
         Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => game
+            .lv
             .entities
             .mobs
             .iter()
@@ -94,10 +97,10 @@ fn commands_see_the_knot_a_restored_fence_leash_ties() {
     // explicit knot is found.
     let i = pig(&mut game);
     assert_eq!(
-        game.entities.mobs[i].extra.leash_pending,
+        game.lv.entities.mobs[i].extra.leash_pending,
         Some(Pending::Knot([8, 201, 0]))
     );
-    assert_eq!(game.entities.mobs[i].extra.leash, None);
+    assert_eq!(game.lv.entities.mobs[i].extra.leash, None);
     assert!(
         !game.run_command(&format!("execute if entity {NATURAL}")),
         "no knot yet"
@@ -111,8 +114,8 @@ fn commands_see_the_knot_a_restored_fence_leash_ties() {
     game.tick_server(false).unwrap();
     let i = pig(&mut game);
     let (leash, pending) = (
-        game.entities.mobs[i].extra.leash,
-        game.entities.mobs[i].extra.leash_pending,
+        game.lv.entities.mobs[i].extra.leash,
+        game.lv.entities.mobs[i].extra.leash_pending,
     );
     let at = knot_state([8, 201, 0]).position;
     eprintln!("tick-1 binding: leash={leash:?} pending={pending:?} knot at {at:?}");

@@ -50,8 +50,8 @@ impl ServerGame<'_> {
         if !self.level_handle_current(level) {
             return Err(ChunkRefusal::Stale);
         }
-        let (world, streaming) = if level.dimension() == self.common.dim.key() {
-            (&mut self.common.world, &mut self.server.streaming)
+        let (world, streaming) = if level.dimension() == self.common.lv.dim.key() {
+            (&mut self.common.lv.world, &mut self.server.lv.streaming)
         } else {
             let parked = self
                 .server
@@ -59,7 +59,7 @@ impl ServerGame<'_> {
                 .0
                 .parked_mut_of(level.dimension_id())
                 .ok_or(ChunkRefusal::Stale)?;
-            (&mut parked.world, &mut parked.streaming)
+            (&mut parked.lv.world, &mut parked.server.streaming)
         };
         Ok((
             world,

@@ -356,7 +356,7 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let (book, page) = match self.common.world.block_entities.get(&key) {
+        let (book, page) = match self.common.lv.world.block_entities.get(&key) {
             Some(BlockEntity::Lectern(l)) => (&l.book, l.page),
             _ => (&None, 0),
         };
@@ -545,8 +545,10 @@ impl ServerGame<'_> {
                 } else {
                     let amount = take.vanilla_amount(&self.menu_env());
                     self.journal_level_random();
-                    sunrise_sim::stations::grindstone_xp_roll(amount, &mut self.common.world.random)
-                        as i32
+                    sunrise_sim::stations::grindstone_xp_roll(
+                        amount,
+                        &mut self.common.lv.world.random,
+                    ) as i32
                 };
                 GrindstoneTakeEdits::initial(xp)
             };
@@ -743,7 +745,7 @@ impl ServerGame<'_> {
         }
         gs.menu.enchant_changed = false;
         self.lan_enchant_offers(gi, gs);
-        let pitch = self.common.world.random.next_float() * 0.1 + 0.9;
+        let pitch = self.common.lv.world.random.next_float() * 0.1 + 0.9;
         let at = gs.pos.map(|v| f64::from(v) + 0.5);
         self.server_play_sound("minecraft:block.enchantment_table.use", at, 1.0, pitch);
         self.native_enchant_item(uuid, &name, gs.pos, &enchanted_for_hook, need);
@@ -812,7 +814,7 @@ impl ServerGame<'_> {
                     _ => None,
                 },
                 !live.spectator
-                    && menu.still_valid_for(&host.hub.loop_context, &self.common.world, &live),
+                    && menu.still_valid_for(&host.hub.loop_context, &self.common.lv.world, &live),
                 g.carried.clone(),
                 g.uuid,
                 g.entity_id,
@@ -1036,6 +1038,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn beacon_data(&self, pos: [i32; 3]) -> [i32; 3] {
         let Some(BlockEntity::Beacon(b)) = self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -1141,6 +1144,7 @@ impl ServerGame<'_> {
         let mut select_sound = false;
         if let Some(BlockEntity::Beacon(b)) = self
             .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -1154,6 +1158,7 @@ impl ServerGame<'_> {
             self.beacon_sound(pos, "minecraft:block.beacon.power_select");
         }
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -1261,7 +1266,7 @@ mod enchant_turn_tests {
             "game::server_side::lan_stations::enchant_turn_tests::a_refused_guest_turn_commits_no_enchant",
             || {
                 with_guests(|game| {
-                    game.common.world.chunks.insert(
+                    game.common.lv.world.chunks.insert(
                         (0, 0),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
@@ -1272,7 +1277,7 @@ mod enchant_turn_tests {
                         .registry
                         .default_state("minecraft:enchanting_table")
                         .unwrap();
-                    game.common.world.set(1, 64, 1, table).unwrap();
+                    game.common.lv.world.set(1, 64, 1, table).unwrap();
                     assert!(
                         game.lan_open_station(
                             12,
@@ -1332,7 +1337,7 @@ mod enchant_turn_tests {
             "game::server_side::lan_stations::enchant_turn_tests::an_enchant_draws_the_next_seed_from_the_players_own_random",
             || {
                 with_guests(|game| {
-                    game.common.world.chunks.insert(
+                    game.common.lv.world.chunks.insert(
                         (0, 0),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
@@ -1343,7 +1348,7 @@ mod enchant_turn_tests {
                         .registry
                         .default_state("minecraft:enchanting_table")
                         .unwrap();
-                    game.common.world.set(1, 64, 1, table).unwrap();
+                    game.common.lv.world.set(1, 64, 1, table).unwrap();
                     assert!(
                         game.lan_open_station(
                             12,

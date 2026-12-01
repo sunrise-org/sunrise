@@ -25,18 +25,18 @@ impl ServerGame<'_> {
             map.remove(&"keepPacked".into());
         }
         let changed = tag != before;
-        spill::put_saved_entity(&mut self.common.world, pos, tag);
+        spill::put_saved_entity(&mut self.common.lv.world, pos, tag);
         self.mark_block_entity_updated((pos[0], pos[1], pos[2]));
         Some(changed)
     }
     /// The pot's saved tag at `pos` with its loot unpacked (a new one for a
     /// pot without), or None when no pot is there.
     pub(in crate::game) fn pot_tag(&mut self, pos: [i32; 3]) -> Option<Tag> {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if &*self.common.res.facts().get(state).name != "minecraft:decorated_pot" {
             return None;
         }
-        let mut tag = spill::saved_entity(&self.common.world, pos).unwrap_or_else(|| {
+        let mut tag = spill::saved_entity(&self.common.lv.world, pos).unwrap_or_else(|| {
             Tag::compound([
                 ("id", Tag::String("minecraft:decorated_pot".into())),
                 ("x", Tag::Int(pos[0])),
@@ -48,7 +48,7 @@ impl ServerGame<'_> {
         unpack_loot(
             &mut tag,
             loot.as_deref(),
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             &mut self.server.rand_sequences,
             self.common.level.seed,
             self.common.res.items(),
@@ -69,7 +69,7 @@ impl ServerGame<'_> {
             return None;
         }
         if matches!(branch, sunrise_world::level::UseBranch::WithoutItem) {
-            let current = self.common.world.block(pos[0], pos[1], pos[2]);
+            let current = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             if &*self.common.res.facts().get(current).name != "minecraft:decorated_pot" {
                 return Some(Answer::Pass);
             }
@@ -94,7 +94,7 @@ impl ServerGame<'_> {
         });
         let center = pos.map(|v| f64::from(v) + 0.5);
         let Some(stack) = insertable else {
-            spill::put_saved_entity(&mut self.common.world, pos, tag);
+            spill::put_saved_entity(&mut self.common.lv.world, pos, tag);
             return Some(Answer::TryWithEmptyHand);
         };
         let stack = stack.clone();
@@ -119,7 +119,7 @@ impl ServerGame<'_> {
                 save::item_to_nbt(item, self.common.res.items()),
             );
         }
-        spill::put_saved_entity(&mut self.common.world, pos, tag);
+        spill::put_saved_entity(&mut self.common.lv.world, pos, tag);
         // The sherds and item go to the guests (BlockEntityData).
         self.mark_block_entity_updated((pos[0], pos[1], pos[2]));
         self.consume_held();
@@ -132,7 +132,7 @@ impl ServerGame<'_> {
         // ServerLevel.sendParticles(DUST_PLUME, x + 0.5, y + 1.2, z + 0.5, 7, 0, 0, 0, 0).
         let plume_at = [center[0], f64::from(pos[1]) + 1.2, center[2]];
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                 ParticleType::DustPlume,
             ),

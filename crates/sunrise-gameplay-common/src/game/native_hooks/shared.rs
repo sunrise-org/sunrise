@@ -662,15 +662,15 @@ impl crate::game::CommonGame<'_> {
     /// A mod block's container at `key` opens its menu: its slots grown to
     /// the menu's. False for any other block.
     pub fn open_mod_menu(&mut self, key: Pos) -> bool {
-        let state = self.world.block(key.0, key.1, key.2).0;
-        let Some(c) = self.world.block_entities.mod_container(state) else {
+        let state = self.lv.world.block(key.0, key.1, key.2).0;
+        let Some(c) = self.lv.world.block_entities.mod_container(state) else {
             return false;
         };
         let slots = c.slots;
         if c.menu.is_none() {
             return false;
         }
-        let Some(BlockEntity::Mod(m)) = self.world.block_entities.get_mut(&key) else {
+        let Some(BlockEntity::Mod(m)) = self.lv.world.block_entities.get_mut(&key) else {
             return false;
         };
         if m.items.len() < slots {
@@ -680,8 +680,8 @@ impl crate::game::CommonGame<'_> {
     }
     /// The menu type of the mod container at `key`, if it has one.
     pub fn mod_menu_at(&self, key: Pos) -> Option<&'static str> {
-        let state = self.world.block(key.0, key.1, key.2).0;
-        let c = self.world.block_entities.mod_container(state)?;
+        let state = self.lv.world.block(key.0, key.1, key.2).0;
+        let c = self.lv.world.block_entities.mod_container(state)?;
         mod_menu(c.menu.as_deref()?).map(|(menu, _)| menu)
     }
 }
@@ -738,7 +738,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Ok(snapshot) = stack.try_into_api() else {
             return Ok(None);
         };
-        let state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let state = self.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let click = self.block_click(hit, hand, Some(&snapshot));
         self.with_block_click_part(&click, state, Some(stack), |game, answer| {
             crate::game::native_hooks::on_item_use_first::GameHooks::native_on_item_use_first(
@@ -799,8 +799,8 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let current = |game: &Self| {
             game.side_has_remote()
                 && game.native_lifecycle.epoch() == epoch
-                && game.dim.level() == click.dimension
-                && game.world.block(x, y, z) == state
+                && game.lv.dim.level() == click.dimension
+                && game.lv.world.block(x, y, z) == state
                 && match click.hand {
                     Hand::Main => game.selected == selected && game.stack_in(selected) == held,
                     Hand::Off => game.offhand.as_ref() == held,
@@ -843,7 +843,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// Compile static state-factory ownership once per level, including on clients.
     fn ensure_stateful_entity_table(&mut self) {
-        if self.world.block_entities.has_stateful_entity_table() {
+        if self.lv.world.block_entities.has_stateful_entity_table() {
             return;
         }
         let registry = self.pack.assets.registry;
@@ -863,7 +863,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 })
             })
             .collect();
-        self.world.block_entities.set_stateful_entities(states);
+        self.lv.world.block_entities.set_stateful_entities(states);
     }
     /// Create a block entity from an actual state using the level's creation hook.
     fn new_block_entity_for_state(&mut self, state: BlockStateId) -> Option<BlockEntity> {

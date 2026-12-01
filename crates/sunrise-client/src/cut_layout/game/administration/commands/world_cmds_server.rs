@@ -42,16 +42,16 @@ pub(crate) mod allay_owner_damage_tests {
             game.level.player_uuid = Some(actual);
             game.server.lan_acting = None;
             let kind = game.res.mob_types().get("minecraft:allay").unwrap().clone();
-            let before = game.world.game_time;
+            let before = game.lv.world.game_time;
             for melee in [true, false] {
                 for liked in [Some(actual), None, Some(other)] {
-                    game.entities.mobs.clear();
+                    game.lv.entities.mobs.clear();
                     let mut mob = Mob::new(1, kind.clone(), Vec3::new(22.5, 101.0, 22.5), 0.0);
                     mob.no_ai = true;
                     mob.extra.tame = liked.is_some();
                     mob.extra.owner = liked;
                     assert_eq!((mob.health, mob.hurt_time), (20.0, 0));
-                    game.entities.mobs.push(mob);
+                    game.lv.entities.mobs.push(mob);
                     let source = Damage::player([20.5, 102.0, 20.5]);
                     let accepted = if melee {
                         game.hurt_by_player(0, 2.0, source).0
@@ -63,11 +63,11 @@ pub(crate) mod allay_owner_damage_tests {
                     let expected = liked != Some(actual);
                     assert_eq!(accepted, expected, "melee={melee}, liked={liked:?}");
                     assert_eq!(
-                        game.entities.mobs[0].health,
+                        game.lv.entities.mobs[0].health,
                         if expected { 18.0 } else { 20.0 }
                     );
-                    assert_eq!(game.entities.mobs[0].extra.owner, liked);
-                    assert_eq!(game.world.game_time, before);
+                    assert_eq!(game.lv.entities.mobs[0].extra.owner, liked);
+                    assert_eq!(game.lv.world.game_time, before);
                 }
             }
         });
@@ -96,7 +96,7 @@ pub(crate) mod datapack_damage_tests {
             with_pack(game);
             let crystal = |game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32| {
                 game.server.next_entity = game.server.next_entity.max(id);
-                game.entities.crystals.push(
+                game.lv.entities.crystals.push(
                     sunrise_gameplay_common::game::dragon_common::Crystal::new(
                         id,
                         Vec3::new(0.5, 64.0, 0.5),
@@ -108,13 +108,14 @@ pub(crate) mod datapack_damage_tests {
             pig(game, 1, Vec3::new(2.5, 64.0, 0.5));
             crystal(game, 50);
             assert!(game.hurt_target(Target::Crystal(50), 1.0, "dmgtest:boom", None, None, None));
-            assert!(game.entities.crystals.is_empty());
-            assert_eq!(game.entities.mobs[0].health, 10.0, "no blast");
+            assert!(game.lv.entities.crystals.is_empty());
+            assert_eq!(game.lv.entities.mobs[0].health, 10.0, "no blast");
             crystal(game, 51);
             assert!(game.hurt_target(Target::Crystal(51), 1.0, "dmgtest:zap", None, None, None));
-            assert!(game.entities.crystals.is_empty());
+            assert!(game.lv.entities.crystals.is_empty());
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .first()
                     .is_none_or(|pig| pig.health < 10.0),
@@ -127,7 +128,7 @@ pub(crate) mod datapack_damage_tests {
                     sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                 )
                 .unwrap();
-            let before = game.entities.dragon.as_ref().unwrap().health;
+            let before = game.lv.entities.dragon.as_ref().unwrap().health;
             assert!(game.hurt_target(
                 Target::Dragon(dragon),
                 4.0,
@@ -136,7 +137,7 @@ pub(crate) mod datapack_damage_tests {
                 None,
                 None
             ));
-            assert!(game.entities.dragon.as_ref().unwrap().health < before);
+            assert!(game.lv.entities.dragon.as_ref().unwrap().health < before);
         });
     }
 }
@@ -237,8 +238,8 @@ pub(crate) mod vehicle_damage_command_tests {
             assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
             assert!(game.run_command("attribute @s minecraft:armor base set 2"));
             let host_uuid = game.acting_uuid();
-            let clock = game.world.game_time;
-            let dimension = game.dim;
+            let clock = game.lv.world.game_time;
+            let dimension = game.lv.dim;
             let receivers = attribute_guests(game);
             for (conn, name) in [(2, "Bob"), (3, "Carol")] {
                 let g = game.command_guest(conn).unwrap();
@@ -347,8 +348,8 @@ pub(crate) mod vehicle_damage_command_tests {
             );
             assert_eq!(game.acting_uuid(), host_uuid);
             assert_eq!(game.server.lan_acting, None);
-            assert_eq!(game.dim, dimension);
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.dim, dimension);
+            assert_eq!(game.lv.world.game_time, clock);
             assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
         });
     }

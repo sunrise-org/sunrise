@@ -1055,10 +1055,12 @@ pub(crate) mod wind_charge_burst_tests {
         .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
@@ -1091,7 +1093,7 @@ pub(crate) mod wind_charge_burst_tests {
     #[ignore = "daily"]
     fn a_nether_charge_bursts_above_the_nethers_top() {
         with_game(|game| {
-            game.world.shape = LevelShape::NETHER;
+            game.lv.world.shape = LevelShape::NETHER;
             game.start_audio_capture();
             let at = Vec3::new(2.5, 300.5, 2.5);
             game.add_projectile(Projectile::new(
@@ -1100,7 +1102,7 @@ pub(crate) mod wind_charge_burst_tests {
                 Some(Who::Player),
             ));
             game.server.ticked_entities_through = game.server.next_entity;
-            let id = game.entities.projectiles.last().unwrap().core.id;
+            let id = game.lv.entities.projectiles.last().unwrap().core.id;
             game.tick_projectiles().unwrap();
             let bursts: Vec<_> = std::mem::take(&mut game.server.pending_sounds)
                 .into_iter()
@@ -1109,7 +1111,7 @@ pub(crate) mod wind_charge_burst_tests {
             assert_eq!(bursts.len(), 1, "the charge bursts once");
             assert_eq!(bursts[0].position, [at.x, at.y, at.z]);
             assert!(
-                !game.entities.projectiles.iter().any(|p| p.core.id == id),
+                !game.lv.entities.projectiles.iter().any(|p| p.core.id == id),
                 "the charge is spent"
             );
         });
@@ -1125,7 +1127,7 @@ pub(crate) mod wind_charge_burst_tests {
             assert!(game.run_command(
                 "summon pig 2.5 200.5 2.5 {UUID:[I;116,0,0,97],NoAI:1b,NoGravity:1b,Health:1f}"
             ));
-            let id = game.entities.mobs.last().expect("the pig").core.id;
+            let id = game.lv.entities.mobs.last().expect("the pig").core.id;
             let at = Vec3::new(2.5, 200.5, 2.5);
             let mut p = Projectile::new(ProjectileKind::WindCharge, at, Some(Who::Player));
             p.previous = at;
@@ -1138,6 +1140,7 @@ pub(crate) mod wind_charge_burst_tests {
             )
             .unwrap();
             let pig = game
+                .lv
                 .entities
                 .mobs
                 .iter()

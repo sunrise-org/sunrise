@@ -47,7 +47,7 @@ impl ServerGame<'_> {
             attachments,
             initialized,
             origin_reservation: Some((action, id)),
-            dimension: self.common.dim,
+            dimension: self.common.lv.dim,
             resources: self.common.res.clone(),
             attributes: self.common.motion.attributes().clone(),
         }
@@ -61,7 +61,7 @@ impl ServerGame<'_> {
         sunrise_mod_runtime::attachments::Attachments,
         bool,
     ) {
-        let uuid = self.common.persist.uuids.remove(&id);
+        let uuid = self.common.lv.persist.uuids.remove(&id);
         let mut attachments = self
             .common
             .entity_attachments
@@ -88,7 +88,7 @@ impl ServerGame<'_> {
             .into_any()
             .downcast::<PendingMob>()
             .map_err(|_| UnspawnedMobError::Invalid)?;
-        if child.dimension != self.common.dim || child.origin_reservation.is_some() {
+        if child.dimension != self.common.lv.dim || child.origin_reservation.is_some() {
             return Err(UnspawnedMobError::Invalid);
         }
         let id = self
@@ -98,7 +98,7 @@ impl ServerGame<'_> {
             .ok_or(UnspawnedMobError::Unsupported)?;
         self.server.next_entity = id;
         if let Some(uuid) = child.uuid {
-            self.common.persist.uuids.insert(id, uuid);
+            self.common.lv.persist.uuids.insert(id, uuid);
         }
         let kind = sunrise_gameplay_common::game::native_hooks::mob_kind(&child.mob);
         self.initialize_unpublished_mob(id, &kind);
@@ -126,9 +126,9 @@ impl ServerGame<'_> {
         let reused = origin_reservation
             .filter(|&(origin, id)| {
                 origin == action
-                    && !self.common.persist.uuids.contains_key(&id)
+                    && !self.common.lv.persist.uuids.contains_key(&id)
                     && !self.common.entity_attachments.contains_key(&id)
-                    && !self.common.entities.mobs.iter().any(|m| m.core.id == id)
+                    && !self.common.lv.entities.mobs.iter().any(|m| m.core.id == id)
             })
             .map(|(_, id)| id);
         mob.core.id = match reused {
@@ -137,7 +137,7 @@ impl ServerGame<'_> {
         };
         let id = mob.core.id;
         if let Some(uuid) = uuid {
-            self.common.persist.uuids.insert(id, uuid);
+            self.common.lv.persist.uuids.insert(id, uuid);
         }
         if !attachments.is_empty() {
             self.common
@@ -172,7 +172,7 @@ impl ServerGame<'_> {
             0.0,
             random,
         );
-        self.common.persist.uuids.insert(child.core.id, uuid);
+        self.common.lv.persist.uuids.insert(child.core.id, uuid);
         self.initialize_unpublished_mob(child.core.id, kind);
         sunrise_sim::mobs::cube::split_child(dying, &mut child, index);
         self.stash_pending_child(child, action)
@@ -194,7 +194,7 @@ impl ServerGame<'_> {
             self.admit_split_children(proposals.into_iter().flatten(), action);
             return;
         }
-        let dimension = self.common.dim;
+        let dimension = self.common.lv.dim;
         let resources = self.common.res.clone();
         let attributes = self.common.motion.attributes().clone();
         let (parent, size) = (dying.core.id, dying.extra.size);
@@ -236,8 +236,8 @@ impl ServerGame<'_> {
             // A failure admitting one child leaves earlier joins alone and drops the rest
             // with their unpublished state, with no state on the level to clean up.
             let mob = self.issue_pending_child(child, action);
-            self.common.entities.mobs.push(mob);
-            self.admit_new_mobs(self.common.entities.mobs.len() - 1);
+            self.common.lv.entities.mobs.push(mob);
+            self.admit_new_mobs(self.common.lv.entities.mobs.len() - 1);
         }
     }
 
@@ -261,7 +261,7 @@ impl ServerGame<'_> {
         baby: Option<Mob>,
         constraint: ChildConstraint,
     ) -> BreedOutcome {
-        let dimension = self.common.dim;
+        let dimension = self.common.lv.dim;
         let resources = self.common.res.clone();
         let attributes = self.common.motion.attributes().clone();
         let action = NEXT_CHILD_ACTION.fetch_add(1, Ordering::Relaxed);

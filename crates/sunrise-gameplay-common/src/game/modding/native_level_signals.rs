@@ -46,7 +46,7 @@ impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
 
     pub fn border(&self) -> &sunrise_level::worldborder::WorldBorder {
         if self.level.dimension() == self.game.native_level_key() {
-            &self.game.border
+            &self.game.lv.border
         } else {
             <G::State as crate::game::side_ops::world::SideOps>::side_parked_border(
                 self.game.side_state(),

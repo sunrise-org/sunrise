@@ -11,14 +11,15 @@ const CASE: &str = "SUNRISE_PROJECTILE_BLOCK_EFFECTS_CASE";
 /// sounds it made.
 fn tick_inside(game: &mut ServerGame<'_>, block: &str, mut shot: Projectile) -> Vec<String> {
     game.options.dedicated = Some(Vec::new());
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let state = game.pack.assets.registry.default_state(block).unwrap();
-    game.world.set(0, 64, 0, state).unwrap();
+    game.lv.world.set(0, 64, 0, state).unwrap();
     shot.core.id = 71;
     shot.core.velocity = Vec3::ZERO;
-    game.entities.projectiles.push(shot);
+    game.lv.entities.projectiles.push(shot);
     game.start_audio_capture();
     game.tick_projectiles().unwrap();
     let sounds = std::mem::take(&mut game.server.pending_sounds);
@@ -95,7 +96,8 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
             mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
             with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let lava = game
@@ -117,10 +119,10 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
                     .default_state("minecraft:fire")
                     .unwrap();
                 // Shulker bullet moves from lava at (0, 64, 0) into stone at (1, 64, 0).
-                game.world.set(0, 64, 0, lava).unwrap();
-                game.world.set(1, 64, 0, stone).unwrap();
+                game.lv.world.set(0, 64, 0, lava).unwrap();
+                game.lv.world.set(1, 64, 0, stone).unwrap();
                 // Snowball sits in fire at (0, 64, 3).
-                game.world.set(0, 64, 3, fire).unwrap();
+                game.lv.world.set(0, 64, 3, fire).unwrap();
 
                 let mut bullet = Projectile::new(
                     ProjectileKind::ShulkerBullet {
@@ -135,13 +137,13 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
                 );
                 bullet.core.id = 71;
                 bullet.core.velocity = Vec3::new(0.8, 0.0, 0.0);
-                game.entities.projectiles.push(bullet);
+                game.lv.entities.projectiles.push(bullet);
 
                 let mut snowball =
                     Projectile::new(ProjectileKind::Snowball, Vec3::new(0.5, 64.5, 3.5), None);
                 snowball.core.id = 72;
                 snowball.core.velocity = Vec3::ZERO;
-                game.entities.projectiles.push(snowball);
+                game.lv.entities.projectiles.push(snowball);
 
                 game.tick_projectiles().unwrap();
 
@@ -154,7 +156,7 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
                     game.pack
                         .assets
                         .registry
-                        .state(game.world.block(4, 64, 0))
+                        .state(game.lv.world.block(4, 64, 0))
                         .unwrap()
                         .name
                         .as_str(),
@@ -162,7 +164,7 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
                     "impact listener writes must not commit for a lava-destroyed bullet"
                 );
                 assert!(
-                    game.entities.projectiles.iter().all(|p| p.core.id != 71),
+                    game.lv.entities.projectiles.iter().all(|p| p.core.id != 71),
                     "shulker bullet must be destroyed"
                 );
                 assert!(
@@ -179,7 +181,7 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
         Ok("fire") => {
             let shot = Projectile::new(ProjectileKind::Snowball, at(), None);
             tick_inside(game, "minecraft:fire", shot);
-            assert_eq!(game.entities.projectiles[0].fire_ticks, 159);
+            assert_eq!(game.lv.entities.projectiles[0].fire_ticks, 159);
         }
         // Entity.lavaHurt on a shulker bullet: its hurtServer destroys it,
         // with its hurt sound, and the burn plays as hurtServer said true.
@@ -196,7 +198,10 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
                 None,
             );
             let sounds = tick_inside(game, "minecraft:lava", shot);
-            assert!(game.entities.projectiles.is_empty(), "the bullet is gone");
+            assert!(
+                game.lv.entities.projectiles.is_empty(),
+                "the bullet is gone"
+            );
             assert!(
                 sounds
                     .iter()
@@ -210,7 +215,7 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
             let mut shot = Projectile::new(ProjectileKind::Snowball, at(), None);
             shot.fire_ticks = 100;
             let sounds = tick_inside(game, "minecraft:water", shot);
-            assert_eq!(game.entities.projectiles[0].fire_ticks, 0);
+            assert_eq!(game.lv.entities.projectiles[0].fire_ticks, 0);
             assert!(
                 sounds
                     .iter()

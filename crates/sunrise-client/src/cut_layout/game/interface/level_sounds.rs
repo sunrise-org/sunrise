@@ -71,7 +71,7 @@ pub(crate) mod tests {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.dim.id().to_owned(),
+            dimension: game.lv.dim.id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 3,
@@ -92,7 +92,7 @@ pub(crate) mod tests {
     fn experience_level_up_reaches_only_the_gaining_players_level() {
         with_game(|game| {
             host(game);
-            let overworld = game.dim;
+            let overworld = game.lv.dim;
             let nether = sunrise_gameplay_common::game::Dim::Nether;
             game.enter_level(nether).unwrap();
             game.enter_level(overworld).unwrap();
@@ -122,7 +122,7 @@ pub(crate) mod tests {
             let target = host.player(21).unwrap();
             assert!(target.give_experience_points(host, 15));
             assert_eq!(target.experience(host).unwrap().level, 5);
-            assert_eq!(game.dim, overworld);
+            assert_eq!(game.lv.dim, overworld);
             game.lan_broadcast_effects();
             game.flush_native_sounds();
             let id = game
@@ -176,15 +176,17 @@ pub(crate) mod tests {
             with_game(|game| {
                 host(game);
                 let key = (0, 0);
-                if !game.world.chunks.contains_key(&key) {
-                    let chunk = sunrise_level::chunk::Chunk::with_layout(0, 0, game.world.layout());
-                    game.world.chunks.insert(key, Arc::new(chunk));
+                if !game.lv.world.chunks.contains_key(&key) {
+                    let chunk =
+                        sunrise_level::chunk::Chunk::with_layout(0, 0, game.lv.world.layout());
+                    game.lv.world.chunks.insert(key, Arc::new(chunk));
                 }
                 let (a, rx) = guest(21, 21, [1.0, 64.0, 2.0]);
                 game.server.lan.as_mut().unwrap().hub.guests.push(a);
                 let mob = |game: &mut sunrise_gameplay::game::ServerGame<'_>, id, kind: &str, x| {
                     let kind = game.res.mob_types().get(kind).unwrap().clone();
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .push(Mob::new(id, kind, Vec3::new(x, 64.0, 2.0), 0.0));
                 };
@@ -192,7 +194,13 @@ pub(crate) mod tests {
                 mob(game, 51, "minecraft:snow_golem", 4.0);
 
                 // RamTarget: level.playSound(null, goat, RAM_IMPACT, NEUTRAL, 1, 1).
-                let goat = game.entities.mobs.iter().find(|m| m.core.id == 50).unwrap();
+                let goat = game
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == 50)
+                    .unwrap();
                 let ram = MobEvent::bound_sound(
                     goat,
                     "entity.goat.ram_impact",
@@ -272,7 +280,7 @@ pub(crate) mod tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: game.dim.id().to_owned(),
+                    dimension: game.lv.dim.id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 3,
@@ -323,7 +331,8 @@ pub(crate) mod tests {
 
                 // A mod's sound bound to a cow, asked at the cow.
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(40, kind, Vec3::new(2.0, 64.0, 2.0), 0.0));
                 let cow = game.entity(40).unwrap();

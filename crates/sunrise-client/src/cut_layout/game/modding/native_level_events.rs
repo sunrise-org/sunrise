@@ -41,10 +41,10 @@ mod tests {
         use mod_platform::__private::part_tests::block_key;
         use sunrise_core::position::BlockPos;
         super::super::native_entity_refs::tests::with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let stale = LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
             let nether = LevelRef::new(level.epoch(), mod_api::DimensionKey::NETHER);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -54,7 +54,7 @@ mod tests {
                 .registry
                 .default_state("minecraft:note_block")
                 .unwrap();
-            game.world.set(0, 64, 0, note).unwrap();
+            game.lv.world.set(0, 64, 0, note).unwrap();
             let (note_key, stone_key) = (block_key("minecraft:note_block"), block_key("stone"));
 
             // Queued twice, it runs once; one queued for a block `pos` no longer holds is
@@ -62,7 +62,7 @@ mod tests {
             assert!(level.block_event(game, [0, 64, 0], note_key, 0, 0));
             assert!(level.block_event(game, [0, 64, 0], note_key, 0, 0));
             assert!(level.block_event(game, [0, 64, 0], stone_key, 0, 0));
-            assert_eq!(game.block_ticks.block_events.len(), 2);
+            assert_eq!(game.lv.block_ticks.block_events.len(), 2);
             let (bottom, height) = level.height(game).unwrap();
             assert!(!level.block_event(game, [0, bottom - 1, 0], note_key, 0, 0));
             assert!(
@@ -75,15 +75,16 @@ mod tests {
                 "a level not in place"
             );
             assert_eq!(
-                game.block_ticks.block_events.len(),
+                game.lv.block_ticks.block_events.len(),
                 2,
                 "refusals queue nothing"
             );
 
-            game.level_events.clear();
+            game.lv.level_events.clear();
             game.with_level(|b, level, ticks| b.run_block_events(level, ticks));
-            assert!(game.block_ticks.block_events.is_empty());
+            assert!(game.lv.block_ticks.block_events.is_empty());
             let handled: Vec<_> = game
+                .lv
                 .level_events
                 .iter()
                 .filter(|e| matches!(e, LevelEvent::BlockEntityEvent { .. }))
@@ -110,7 +111,7 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             super::super::native_guest_turn_tests::with_guests(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -120,15 +121,15 @@ mod tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(0, 64, 0, stone).unwrap();
+                game.lv.world.set(0, 64, 0, stone).unwrap();
                 let before = LevelEvent::LevelEvent {
                     id: 1000,
                     pos: sunrise_core::position::BlockPos::new(0, 64, 0),
                     data: 0,
                     source: None,
                 };
-                game.level_events.push(before.clone());
-                let state = game.world.block(0, 64, 0);
+                game.lv.level_events.push(before.clone());
+                let state = game.lv.world.block(0, 64, 0);
                 let mut handled = false;
                 game.as_guest(12, |game| {
                     game.with_level(|_, level, ticks| {
@@ -140,10 +141,10 @@ mod tests {
                             &mut handled,
                         );
                     });
-                    let events = game.level_events.clone();
+                    let events = game.lv.level_events.clone();
                     game.lan_record_events(&events);
                     assert_eq!(
-                        game.server.lan_events[1],
+                        game.server.lv.lan_events[1],
                         sunrise_gameplay_common::game::QueuedLevelEvent {
                             kind: 1500,
                             pos: [1, 64, 1],
@@ -152,7 +153,7 @@ mod tests {
                         }
                     );
                     assert_eq!(
-                        game.server.lan_events[2],
+                        game.server.lv.lan_events[2],
                         sunrise_gameplay_common::game::QueuedLevelEvent {
                             kind: 2005,
                             pos: [2, 64, 2],
@@ -169,7 +170,7 @@ mod tests {
                     source: None,
                 };
                 assert_eq!(
-                    game.level_events,
+                    game.lv.level_events,
                     [before, at(1500, 1, 1, 0), at(2005, 2, 2, 7)]
                 );
             });
@@ -182,11 +183,11 @@ mod tests {
         use mod_api::{LevelRef, WorldEpoch};
         use sunrise_game_data::gamerules::Value;
         super::super::native_entity_refs::tests::with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let stale = LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
             game.start_audio_capture();
             game.server.lan_global_events.clear();
-            game.server.lan_events.clear();
+            game.server.lv.lan_events.clear();
 
             // An End portal opening: one packet with the global flag for every player.
             assert!(level.global_level_event(game, 1038, [10, 64, -3], 0));
@@ -195,7 +196,7 @@ mod tests {
                 [("minecraft:overworld", 1038, [10, 64, -3], 0)]
             );
             assert!(
-                game.server.lan_events.is_empty(),
+                game.server.lv.lan_events.is_empty(),
                 "no plain event while the rule is on"
             );
             assert!(
@@ -215,7 +216,7 @@ mod tests {
             assert!(level.global_level_event(game, 1038, [10, 64, -3], 0));
             assert!(game.server.lan_global_events.is_empty());
             assert_eq!(
-                game.server.lan_events,
+                game.server.lv.lan_events,
                 [sunrise_gameplay_common::game::QueuedLevelEvent {
                     kind: 1038,
                     pos: [10, 64, -3],
@@ -258,7 +259,7 @@ mod tests {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: game.dim.id().to_owned(),
+                dimension: game.lv.dim.id().to_owned(),
                 allow_flight: true,
                 seed: 0,
                 max_players: 2,
@@ -292,7 +293,7 @@ mod tests {
                     10,
                 );
                 guest.placed = true;
-                guest.dimension = game.dim.id().to_owned();
+                guest.dimension = game.lv.dim.id().to_owned();
                 game.server.lan.as_mut().unwrap().hub.guests.push(guest);
                 rx
             };
@@ -319,7 +320,7 @@ mod tests {
             events(&near);
             events(&far);
             assert!(game.ui.rules.set("global_sound_events", Value::Bool(false)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert!(level.global_level_event(game, 1038, [10, 64, -3], 0));
             game.lan_flush_effects();
             assert_eq!(

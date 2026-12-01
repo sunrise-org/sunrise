@@ -413,7 +413,8 @@ pub(crate) fn fixture_game(
 }
 
 pub(crate) fn eggs(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
-    game.entities
+    game.lv
+        .entities
         .dropped
         .iter()
         .filter(|d| d.stack.item.as_ref() == "minecraft:egg")
@@ -424,7 +425,7 @@ pub(crate) fn eggs(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
 pub(crate) fn tick_in_level(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Result<()> {
     sunrise_sim::block_contact::in_level(
         sunrise_sim::parallel::TickThread::mint(),
-        Some(game.dim.id()),
+        Some(game.lv.dim.id()),
         || game.tick_creature_entities(),
     )
 }
@@ -641,6 +642,7 @@ impl ConsumerProbe {
         assert_eq!(std::mem::take(&mut *self.posts.lock().unwrap()), [71, 72]);
         assert_eq!(eggs(game), egg_count);
         let joined: Vec<_> = game
+            .lv
             .entities
             .dropped
             .iter()
@@ -697,7 +699,7 @@ pub(crate) fn queue_egg(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.common
         .creatures
         .pending
-        .entry(game.common.dim.id())
+        .entry(game.common.lv.dim.id())
         .or_default()
         .batches
         .push_back(MobOutputBatch {
@@ -731,19 +733,19 @@ fn retained_consumer_tail() {
                 0.0,
             );
             mob.extra.egg_time = 1;
-            game.entities.mobs.push(mob);
+            game.lv.entities.mobs.push(mob);
         }
         game.tick_creature_entities().unwrap();
         assert_panic_report("consumer", "item_spawn");
         probe.assert_tick(game, 2);
-        assert!(game.entities.mobs.iter().all(|m| m.extra.egg_time > 1));
+        assert!(game.lv.entities.mobs.iter().all(|m| m.extra.egg_time > 1));
 
         // An ordinary tick neither loses nor replays either accepted egg.
         game.tick_creature_entities().unwrap();
         probe.assert_tick(game, 2);
         assert!(take_hook_panics().is_empty());
 
-        game.entities.mobs[0].extra.egg_time = 1;
+        game.lv.entities.mobs[0].extra.egg_time = 1;
         game.tick_creature_entities().unwrap();
         probe.assert_tick(game, 3);
         assert!(take_hook_panics().is_empty());
@@ -781,7 +783,7 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
                 0.0,
             );
             mob.no_ai = true;
-            game.entities.mobs.push(mob);
+            game.lv.entities.mobs.push(mob);
         }
         let stone = game
             .pack
@@ -789,7 +791,7 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(4, 80, 4, stone).unwrap();
+        game.lv.world.set(4, 80, 4, stone).unwrap();
         let conditional = || MobEvent::IfBroke {
             mob: 71,
             effects: vec![MobEvent::Jump { mob: 71 }],
@@ -807,7 +809,7 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
             breaker: None,
         }];
         if nested {
-            game.world.set(4, 80, 3, stone).unwrap();
+            game.lv.world.set(4, 80, 3, stone).unwrap();
             events.push(MobEvent::IfBroke {
                 mob: 71,
                 effects: vec![
@@ -834,7 +836,7 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
             .common
             .creatures
             .pending
-            .entry(game.common.dim.id())
+            .entry(game.common.lv.dim.id())
             .or_default();
         batch.batches.push_back(MobOutputBatch {
             normal: NormalMobActions::new(events),
@@ -848,27 +850,27 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
         game.tick_creature_entities().unwrap();
         assert_panic_report("consumer", "item_spawn");
         probe.assert_tick(game, 1);
-        assert_eq!(game.world.block(4, 80, 4), game.world.air);
+        assert_eq!(game.lv.world.block(4, 80, 4), game.lv.world.air);
         if nested {
-            assert_eq!(game.world.block(4, 80, 3), game.world.air);
+            assert_eq!(game.lv.world.block(4, 80, 3), game.lv.world.air);
         }
         assert!(
-            game.entities.mobs[0].ai.jumping,
+            game.lv.entities.mobs[0].ai.jumping,
             "same frame lost its completed break"
         );
         assert!(
-            game.entities.mobs[1].ai.jumping,
+            game.lv.entities.mobs[1].ai.jumping,
             "fresh batch inherited an earlier break"
         );
 
-        for mob in &mut game.entities.mobs {
+        for mob in &mut game.lv.entities.mobs {
             mob.ai.jumping = false;
         }
         queue_egg(game);
         game.tick_creature_entities().unwrap();
         probe.assert_tick(game, 2);
         assert!(
-            game.entities.mobs.iter().all(|m| !m.ai.jumping),
+            game.lv.entities.mobs.iter().all(|m| !m.ai.jumping),
             "completed conditional replayed"
         );
         assert!(take_hook_panics().is_empty());

@@ -73,7 +73,7 @@ pub(in crate::game::server_side) fn target_decoration(decoration: &str, at: [i32
 }
 impl ServerGame<'_> {
     pub(in crate::game) fn dimension_id(&self) -> &'static str {
-        self.common.dim.id()
+        self.common.lv.dim.id()
     }
     pub(in crate::game::server_side) fn map_path(&self, name: &str) -> std::path::PathBuf {
         self.server
@@ -232,7 +232,7 @@ impl ServerGame<'_> {
     /// (`RandomizableContainer.unpackLootTable` runs the function then).
     pub fn resolve_container_maps(&mut self, key: (i32, i32, i32), origin: [f64; 3]) {
         use sunrise_level::containers::BlockEntity;
-        let Some(BlockEntity::Chest(slots)) = self.common.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Chest(slots)) = self.common.lv.world.block_entities.get(&key) else {
             return;
         };
         let pending: Vec<usize> = slots
@@ -245,7 +245,7 @@ impl ServerGame<'_> {
             .map(|(i, _)| i)
             .collect();
         for i in pending {
-            let Some(BlockEntity::Chest(slots)) = self.common.world.block_entities.get_mut(&key)
+            let Some(BlockEntity::Chest(slots)) = self.common.lv.world.block_entities.get_mut(&key)
             else {
                 return;
             };
@@ -253,7 +253,8 @@ impl ServerGame<'_> {
                 continue;
             };
             let keep = self.resolve_pending_map(&mut item, origin);
-            if let Some(BlockEntity::Chest(slots)) = self.common.world.block_entities.get_mut(&key)
+            if let Some(BlockEntity::Chest(slots)) =
+                self.common.lv.world.block_entities.get_mut(&key)
             {
                 slots[i] = keep.then_some(item);
             }
@@ -266,7 +267,7 @@ impl ServerGame<'_> {
             return;
         };
         let dim = self.dimension_id();
-        let zoom = self.server.streaming.biome_zoom;
+        let zoom = self.server.lv.streaming.biome_zoom;
         let watery_biomes: std::collections::HashSet<String> = self
             .tag_entries("worldgen/biome", "minecraft:water_on_map_outlines")
             .into_iter()
@@ -423,14 +424,14 @@ impl ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(x, y, z))
+            .get(self.common.lv.world.block(x, y, z))
             .name
             .clone();
         if !self.named_block_in_tag("minecraft:banners", &block) {
             return false;
         }
         let current = self.map_banner_at(hit.pos);
-        let game_time = self.common.world.game_time;
+        let game_time = self.common.lv.world.game_time;
         let failed = self
             .map(id)
             .is_some_and(|m| !m.toggle_banner(hit.pos, current, game_time));
@@ -447,9 +448,9 @@ impl ServerGame<'_> {
     /// lodestone is gone loses its target (`inventory_tick`).
     pub fn tick_lodestone_compasses(&mut self) {
         let (world, facts, dim) = (
-            &self.common.world,
+            &self.common.lv.world,
             self.common.res.facts(),
-            self.common.dim.id(),
+            self.common.lv.dim.id(),
         );
         let stacks = self
             .common
@@ -518,7 +519,7 @@ impl ServerGame<'_> {
             .filter_map(|s| Some((map_id(s)?, static_decorations(s))))
             .collect();
         let (yaw, dim) = (self.common.yaw, self.dimension_id());
-        let game_time = self.common.world.game_time;
+        let game_time = self.common.lv.world.game_time;
         let invisible = self.map_invisibility_worn(&self.common.armor);
         // The guest whose turn it is, else the host.
         let me = self.server.lan_acting.unwrap_or(HOST);
@@ -567,10 +568,11 @@ impl ServerGame<'_> {
             .flatten()
             .filter_map(map_id)
             .collect();
-        let now = self.common.world.game_time;
+        let now = self.common.lv.world.game_time;
         if now % 10 == 0 && host.hub.here(g) {
             let framed: Vec<(i32, Framed, bool)> = self
                 .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -635,7 +637,7 @@ impl ServerGame<'_> {
     /// `MapItemSavedData.checkBanners` on map `id` for the column `x`, `z`
     /// that `MapItem.update` is reading.
     pub(in crate::game::server_side) fn check_banners(&mut self, id: i32, x: i32, z: i32) {
-        let (world, res) = (&self.common.world, &self.common.res);
+        let (world, res) = (&self.common.lv.world, &self.common.res);
         let Some(m) = self.common.maps.data.get_mut(&id) else {
             return;
         };
@@ -657,7 +659,7 @@ impl ServerGame<'_> {
         let Some(p) = self.common.player.as_ref().map(|p| p.position) else {
             return;
         };
-        let has_ceiling = self.common.world.shape.has_ceiling;
+        let has_ceiling = self.common.lv.world.shape.has_ceiling;
         let Some(m) = self.common.maps.data.get_mut(&id) else {
             return;
         };
@@ -693,6 +695,7 @@ impl ServerGame<'_> {
                 let min_z = (cz / scale + img_y - 64) * scale;
                 if !self
                     .common
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(min_x >> 4, min_z >> 4))
@@ -730,7 +733,7 @@ impl ServerGame<'_> {
                         for dz in 0..scale {
                             let (x, z) = (min_x + dx, min_z + dz);
                             let mut y = self.world_surface(x, z);
-                            let min_y = self.common.world.bottom_y();
+                            let min_y = self.common.lv.world.bottom_y();
                             let color = if y <= min_y {
                                 self.default_map_color(
                                     "minecraft:bedrock",
@@ -741,7 +744,7 @@ impl ServerGame<'_> {
                                 let mut state;
                                 loop {
                                     y -= 1;
-                                    state = self.common.world.block(x, y, z);
+                                    state = self.common.lv.world.block(x, y, z);
                                     if self.map_color_at(BlockPos::new(x, y, z), state) != 0
                                         || y <= min_y
                                     {
@@ -756,7 +759,7 @@ impl ServerGame<'_> {
                                             .common
                                             .res
                                             .facts()
-                                            .get(self.common.world.block(x, solid, z));
+                                            .get(self.common.lv.world.block(x, solid, z));
                                         solid -= 1;
                                         water_depth += 1;
                                         if solid <= min_y || below.fluid == Fluid::None {
@@ -869,7 +872,7 @@ impl ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(x, y, z))
+            .get(self.common.lv.world.block(x, y, z))
             .name
             .as_ref()
             != "minecraft:lodestone"

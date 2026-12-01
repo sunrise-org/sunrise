@@ -58,10 +58,12 @@ fn a_packs_own_item_and_block_tags_admit_and_match_its_functions() {
     ));
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("scoreboard objectives add p dummy"));
@@ -87,7 +89,7 @@ fn a_packs_own_item_and_block_tags_admit_and_match_its_functions() {
         .registry
         .default_state("minecraft:dirt")
         .unwrap();
-    game.world.set(4, 200, 4, stone).unwrap();
+    game.lv.world.set(4, 200, 4, stone).unwrap();
     let score = |game: &crate::game::ServerGame<'_>, key: &str| {
         game.score
             .board
@@ -101,13 +103,13 @@ fn a_packs_own_item_and_block_tags_admit_and_match_its_functions() {
     assert_eq!(score(&*game, "#block"), 1, "the stone is in #p:stopper");
     // The same tag, a member it doesn't hold: the function still runs, and
     // neither test matches.
-    game.world.set(4, 200, 4, dirt).unwrap();
+    game.lv.world.set(4, 200, 4, dirt).unwrap();
     assert!(game.run_command("item replace entity @s weapon.mainhand with minecraft:stick"));
     assert!(game.run_command("function p:t"));
     assert_eq!(score(&*game, "#item"), 1, "a stick is not in #p:shiny");
     assert_eq!(score(&*game, "#block"), 1, "dirt is not in #p:stopper");
     // Both match again.
-    game.world.set(4, 200, 4, stone).unwrap();
+    game.lv.world.set(4, 200, 4, stone).unwrap();
     assert!(game.run_command("item replace entity @s weapon.mainhand with minecraft:diamond"));
     assert!(game.run_command("function p:t"));
     assert_eq!(score(&*game, "#item"), 2);

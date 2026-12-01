@@ -16,7 +16,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         let sprites = &self.client.gui.atlas.sprites;
         let partial = alpha as f32;
-        for p in &self.common.entities.paintings {
+        for p in &self.common.lv.entities.paintings {
             if self.hides_as_camera(p.id) {
                 continue;
             }
@@ -86,7 +86,7 @@ impl crate::game::ClientGame<'_> {
                         entity_start,
                         sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(p.id),
                     );
-                    let light = self.common.world.light(p.pos[0], p.pos[1], p.pos[2]);
+                    let light = self.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
                     let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
                     if self.mod_entity_renderer_geometry_prepared(
                         &resolved,
@@ -139,7 +139,7 @@ impl crate::game::ClientGame<'_> {
                 entity_start,
                 sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(p.id),
             );
-            let light = self.common.world.light(p.pos[0], p.pos[1], p.pos[2]);
+            let light = self.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let mut quad =
                 |corners: [glam::DVec3; 4], normal: glam::DVec3, uv: [[f32; 2]; 4], shade: f32| {

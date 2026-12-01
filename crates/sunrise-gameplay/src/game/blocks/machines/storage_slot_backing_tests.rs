@@ -41,8 +41,9 @@ fn game<'a>(resources: &'a mut Option<Arc<Resources>>) -> TestServerGame<'a> {
         for z in -1..=1 {
             let mut chunk = Chunk::empty(x, z);
             chunk.lit = true;
-            game.world.chunks.insert((x, z), Arc::new(chunk));
-            game.block_ticks
+            game.lv.world.chunks.insert((x, z), Arc::new(chunk));
+            game.lv
+                .block_ticks
                 .add_empty_chunk(BlockPos::new(x * 16, 0, z * 16).chunk())
                 .unwrap();
         }

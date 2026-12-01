@@ -55,10 +55,11 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
         .begin_open(Some(mod_api::Authority::IntegratedServer));
     game.native_lifecycle.world_open_ready().unwrap();
     game.options.dedicated = Some(Vec::new());
-    game.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+    game.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
     for z in -2..=2 {
         for x in -2..=2 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
         }
@@ -70,7 +71,10 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
         .registry
         .default_state("minecraft:nether_portal")
         .unwrap();
-    game.world.set(entry.x, entry.y, entry.z, portal).unwrap();
+    game.lv
+        .world
+        .set(entry.x, entry.y, entry.z, portal)
+        .unwrap();
     let kinds = [
         "minecraft:oak_boat",
         "minecraft:minecart",
@@ -91,13 +95,14 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
         game.load_listed(kind, Some(uuid), None, tag).unwrap();
         ids.push(game.server.next_entity);
     }
-    assert_eq!(game.entities.boats.len(), 1);
-    assert_eq!(game.entities.carts.len(), 1);
-    assert_eq!(game.entities.projectiles.len(), 1);
-    assert_eq!(game.entities.mobs.len(), 1);
+    assert_eq!(game.lv.entities.boats.len(), 1);
+    assert_eq!(game.lv.entities.carts.len(), 1);
+    assert_eq!(game.lv.entities.projectiles.len(), 1);
+    assert_eq!(game.lv.entities.mobs.len(), 1);
     // Direct handler calls do not refresh the headless world's chunk tickets.
     // Frozen entities retain their counters across every group/phase pass.
     game.server
+        .lv
         .chunk_ticking
         .tickets
         .update(Some(sunrise_sim::ticket_levels::Sources::default()));
@@ -111,6 +116,7 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
         );
     }
     game.server
+        .lv
         .chunk_ticking
         .tickets
         .update(Some(sunrise_sim::ticket_levels::Sources {
@@ -122,6 +128,7 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
     for (step, ticks) in [1, 3, 1, 1, 8].into_iter().enumerate() {
         if step == 2 {
             game.common
+                .lv
                 .world
                 .set(entry.x, entry.y, entry.z, game.common.res.facts().air)
                 .unwrap();
@@ -151,7 +158,7 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
         .registry
         .default_state("minecraft:end_portal")
         .unwrap();
-    game.world.set(entry.x, entry.y, entry.z, end).unwrap();
+    game.lv.world.set(entry.x, entry.y, entry.z, end).unwrap();
     for id in &ids {
         game.server
             .portals

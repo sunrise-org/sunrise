@@ -21,7 +21,7 @@ impl ClientGame<'_> {
             glam::DVec3::splat(PrimedTnt::SIZE),
             self.view_scale(),
         );
-        for t in &self.common.entities.tnts[run] {
+        for t in &self.common.lv.entities.tnts[run] {
             // LevelExtractor: the camera entity is not drawn from its own eyes.
             if self.hides_as_camera(t.core.id) {
                 continue;
@@ -87,7 +87,7 @@ impl ClientGame<'_> {
                     &mut entity,
                 );
                 if let Some(resolved) = resolved {
-                    let light = self.common.world.light(
+                    let light = self.common.lv.world.light(
                         t.core.position.x.floor() as i32,
                         (t.core.position.y + 0.5).floor() as i32,
                         t.core.position.z.floor() as i32,
@@ -127,7 +127,7 @@ impl ClientGame<'_> {
                 t.previous.z + (t.core.position.z - t.previous.z) * alpha,
             ) - camera;
             let o = base.as_vec3();
-            let light = self.common.world.light(
+            let light = self.common.lv.world.light(
                 t.core.position.x.floor() as i32,
                 (t.core.position.y + 0.5).floor() as i32,
                 t.core.position.z.floor() as i32,

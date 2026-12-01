@@ -42,7 +42,8 @@ fn replayed_landing_reads_restitution_again_and_moves_identically() {
         mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
         sunrise_gameplay_common::game::native_hooks::install_block_contact_hooks();
         super::tests::with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let glass = game
@@ -51,7 +52,7 @@ fn replayed_landing_reads_restitution_again_and_moves_identically() {
                 .registry
                 .default_state("minecraft:glass")
                 .unwrap();
-            game.world.set(3, 64, 5, glass).unwrap();
+            game.lv.world.set(3, 64, 5, glass).unwrap();
             let mut run = |replay| {
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(3.5, 65.25, 5.5));
                 player.velocity.y = -1.0;
@@ -66,7 +67,7 @@ fn replayed_landing_reads_restitution_again_and_moves_identically() {
                     side: &side,
                     entities: &[],
                     player: &mut player,
-                    scene: &mut game.common.world,
+                    scene: &mut game.common.lv.world,
                     assets: &game.common.pack.assets,
                     collision_binding: game.common.collision,
                     resources: game.common.motion,

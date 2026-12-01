@@ -63,7 +63,7 @@ pub fn open_fixture_hub(game: &mut crate::game::ServerGame<'_>) {
         hardcore: false,
         view_distance: 2,
         simulation_distance: 2,
-        dimension: game.dim.id().to_owned(),
+        dimension: game.lv.dim.id().to_owned(),
         allow_flight: true,
         seed: 0,
         max_players: 2,
@@ -128,7 +128,7 @@ pub fn register_test_menu(game: &mut crate::game::ServerGame<'_>, id: &str) -> m
 
 /// The UUIDs of the players in the level, checked against the full reader.
 pub fn level_uuids(game: &crate::game::ServerGame<'_>) -> Vec<u128> {
-    let uuids: Vec<u128> = game.level_player_uuids(game.dim.id()).collect();
+    let uuids: Vec<u128> = game.level_player_uuids(game.lv.dim.id()).collect();
     let players: Vec<u128> = game.level_players().iter().map(|p| p.uuid).collect();
     assert_eq!(uuids, players, "both enumerations select the same players");
     uuids
@@ -157,7 +157,8 @@ pub fn expire_guest_damage_cooldown(game: &mut crate::game::ServerGame<'_>, conn
 /// its two players beside, at (3, 64, 5).
 pub fn summon_stand(game: &mut crate::game::ServerGame<'_>) -> mod_api::EntityRef {
     game.options.dedicated = Some(Vec::new());
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     let (sunrise_core::nbt::Tag::Compound(tag), _) =
@@ -165,7 +166,7 @@ pub fn summon_stand(game: &mut crate::game::ServerGame<'_>) -> mod_api::EntityRe
     else {
         unreachable!()
     };
-    let level = game.level(game.dim.id()).unwrap();
+    let level = game.level(game.lv.dim.id()).unwrap();
     game.level_summon(level, "minecraft:armor_stand", [1.5, 70.0, 1.5], tag)
         .unwrap()
         .unwrap()

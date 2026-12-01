@@ -77,7 +77,8 @@ fn the_item_event_names_the_host_player_on_its_own_click() {
             game.player = Some(player);
             game.level.player_uuid = Some([1, 2, 3, 4]);
             game.set_mode_id(1);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let _guest = setup_interaction_guest(game);

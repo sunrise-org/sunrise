@@ -77,6 +77,7 @@ impl ServerGame<'_> {
         let enchantments = &server_world_stations!(self).enchantments;
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -110,6 +111,7 @@ impl ServerGame<'_> {
     ) {
         let Some(pos) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -123,6 +125,7 @@ impl ServerGame<'_> {
         let enchantments = &server_world_stations!(self).enchantments;
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -241,6 +244,7 @@ mod tests {
             game.apply_raid_buffs(id, RaiderType::Pillager, 4, 1.0);
             let m = game
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()

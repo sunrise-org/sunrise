@@ -15,7 +15,7 @@ fn game(
     // The fixture does not start streaming: make every forced column resident.
     for x in -1..=0 {
         for z in -1..=0 {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (x, z),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(x, z)),
             );
@@ -44,6 +44,7 @@ fn summoned_drowned_hold_shells_as_guaranteed_drops() {
         assert!(game.run_command(&format!("summon drowned {x} 100 {z}")));
     }
     let drowned: Vec<u32> = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -53,7 +54,13 @@ fn summoned_drowned_hold_shells_as_guaranteed_drops() {
     assert_eq!(drowned.len(), 400);
     let (mut live, mut saved, mut guaranteed, mut offhands) = (0, 0, 0, Vec::new());
     for id in drowned {
-        let m = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+        let m = game
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+            .unwrap();
         offhands.push(m.extra.off_hand_id().map(str::to_owned));
         if m.extra.off_hand_id() == Some("minecraft:nautilus_shell") {
             live += 1;
@@ -98,6 +105,7 @@ fn only_an_empty_offhand_drowned_draws_for_the_shell() {
     let difficulty = game.local_difficulty([0.5, 100.0, 0.5]);
     let base = |game: &sunrise_gameplay::game::ServerGame<'_>, kind: &str| {
         let m = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -116,13 +124,14 @@ fn only_an_empty_offhand_drowned_draws_for_the_shell() {
                     mut m: sunrise_sim::mobs::Mob,
                     seed: i64| {
         m.random.set_seed(seed);
-        game.world.random = sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(seed));
+        game.lv.world.random =
+            sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(seed));
         game.finalize_plain(
             &mut m,
             &difficulty,
             sunrise_sim::mobs::spawn_rules::Reason::Command,
         );
-        (m, game.world.random.clone())
+        (m, game.lv.world.random.clone())
     };
     let dandelion = |m: &mut sunrise_sim::mobs::Mob| {
         m.extra.set_slot_id(

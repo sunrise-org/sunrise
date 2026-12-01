@@ -20,7 +20,7 @@ mod tests {
     #[ignore = "daily"]
     fn recipe_for_matches_the_grid_and_returns_what_each_slot_keeps() {
         with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let kind = mod_api::Identifier::parse("minecraft:crafting").unwrap();
             let lookup = |width, height, slots: &[Option<mod_api::ItemStack>]| {
                 level.recipe_for(
@@ -111,7 +111,7 @@ mod tests {
             vec![mod_api::ModEntry::new("test_pack", Box::new(PackSmelting))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let kind = |name| mod_api::Identifier::parse(name).unwrap();
                 let raw = mod_api::ItemStack::new(
                     mod_api::__private::item_key("minecraft:raw_iron").unwrap(),
@@ -197,7 +197,7 @@ mod tests {
     fn recipe_for_preserves_smithing_order_and_damage() {
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_game(|game| {
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let kind = |name| mod_api::Identifier::parse(name).unwrap();
                 let mut sword = stack("diamond_sword").unwrap();
                 sword.set_damage(17);
@@ -249,7 +249,7 @@ mod tests {
     fn recipe_for_refuses_mod_owned_types_instead_of_empty_matches() {
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_game(|game| {
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let kind = mod_api::Identifier::parse("test:crusher").unwrap();
                 assert_eq!(
                     level.recipe_for(game, &kind, &RecipeInput::Single(stack("dirt").unwrap())),
@@ -263,7 +263,7 @@ mod tests {
     #[ignore = "a benchmark: run it in release with SUNRISE_TEST_RESOURCES"]
     fn craft_cost() {
         with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let mut cake = vec![stack("milk_bucket"); 3];
             cake.extend([stack("sugar"), stack("egg"), stack("sugar")]);
             cake.extend(vec![stack("wheat"); 3]);

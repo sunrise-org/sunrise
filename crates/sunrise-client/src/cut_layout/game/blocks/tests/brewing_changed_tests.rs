@@ -18,8 +18,8 @@ fn starting_a_brew_marks_the_chunk() {
         .default_state("minecraft:brewing_stand")
         .unwrap();
     let pos = (8, 64, 8);
-    game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-    game.world.block_entities.insert(
+    game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+    game.lv.world.block_entities.insert(
         pos,
         BlockEntity::Brewing(Box::new(BrewingStand {
             items: [
@@ -40,16 +40,16 @@ fn starting_a_brew_marks_the_chunk() {
             last_bottles: Some([true, false, false]),
         })),
     );
-    game.world.modified.clear();
+    game.lv.world.modified.clear();
 
     game.tick_brewing_stand(pos).expect("the stand ticks");
 
-    let Some(BlockEntity::Brewing(b)) = game.world.block_entities.get(&pos) else {
+    let Some(BlockEntity::Brewing(b)) = game.lv.world.block_entities.get(&pos) else {
         panic!("no brewing stand");
     };
     assert_eq!((b.fuel, b.brew_time), (9, 400), "the brew started");
     assert!(
-        game.world.modified.contains(&(0, 0)),
+        game.lv.world.modified.contains(&(0, 0)),
         "a started brew left the chunk unmarked"
     );
 }

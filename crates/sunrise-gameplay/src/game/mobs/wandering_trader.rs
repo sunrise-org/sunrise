@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `WanderingTraderSpawner.tick`.
     pub(in crate::game::server_side) fn tick_wandering_trader(&mut self) {
-        if self.common.dim != Dim::Overworld
+        if self.common.lv.dim != Dim::Overworld
             || !self
                 .common
                 .ui
@@ -57,6 +57,7 @@ impl TraderLevel for ServerGame<'_> {
     }
     fn chunk_biome_has(&self, tag: &str, pos: [i32; 3]) -> bool {
         self.common
+            .lv
             .world
             .chunks
             .get(&(pos[0] >> 4, pos[2] >> 4))

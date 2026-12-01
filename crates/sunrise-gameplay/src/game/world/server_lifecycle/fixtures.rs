@@ -108,7 +108,7 @@ fn world_saved_panic_during_shutdown() {
                 let root = tempfile::tempdir().unwrap();
                 game.join_world_rest().unwrap();
                 game.server.world_root = root.path().to_path_buf();
-                game.server.save.0 = Arc::new(save::SaveDir::new(
+                game.server.lv.save.0 = Arc::new(save::SaveDir::new(
                     game.server.world_root.clone(),
                     save::LevelShape::OVERWORLD,
                     Some(Default::default()),
@@ -117,12 +117,13 @@ fn world_saved_panic_during_shutdown() {
                 game.server.world_adopted = true;
                 game.level.name = "saved despite listener panic".into();
                 game.native_level_opened(Dim::Overworld);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
-                game.world.set(POS[0], POS[1], POS[2], stone).unwrap();
+                game.lv.world.set(POS[0], POS[1], POS[2], stone).unwrap();
                 let stone_api = (&*game as &dyn ServerHost)
                     .block_state_id("minecraft:stone")
                     .unwrap();
@@ -156,6 +157,7 @@ fn world_saved_panic_during_shutdown() {
                 );
                 let saved = game
                     .server
+                    .lv
                     .save
                     .0
                     .load(0, 0, registry, world_biomes!(game))
@@ -414,7 +416,7 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
 
                         for id in order {
                             game.enter_level(Dim::from_id(id)).unwrap();
-                            game.server.streaming.forced.insert((0, 0));
+                            game.server.lv.streaming.forced.insert((0, 0));
                         }
                         assert_eq!(
                             game.levels_to_tick()
@@ -425,7 +427,7 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
                         );
                         game.enter_level(Dim::Nether).unwrap();
                         game.save_game().unwrap();
-                        assert_eq!(game.dim, Dim::Nether);
+                        assert_eq!(game.lv.dim, Dim::Nether);
                         game.close_loaded_levels_for_stop();
                         game.native_lifecycle_world_closed();
                         Dim::set_extra(std::iter::empty());
@@ -462,7 +464,7 @@ fn per_level_close_failure_skips_only_that_levels_unload() {
                 game.join_world_rest().unwrap();
                 let root = tempfile::tempdir().unwrap();
                 game.server.world_root = root.path().to_path_buf();
-                game.server.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
+                game.server.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                     game.server.world_root.clone(),
                     sunrise_sim::save::LevelShape::OVERWORLD,
                     Some(Default::default()),

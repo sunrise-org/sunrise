@@ -25,8 +25,8 @@ impl ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
-        for i in 0..self.common.entities.mobs.len() {
-            let m = &self.common.entities.mobs[i];
+        for i in 0..self.common.lv.entities.mobs.len() {
+            let m = &self.common.lv.entities.mobs[i];
             if m.species() != Species::Panda
                 || !m.alive()
                 || !self.common.creatures.ticked.contains(&m.core.id)
@@ -45,42 +45,45 @@ impl ServerGame<'_> {
                 let reach = m.bounds().inflate(Vec3::new(1.0, 0.0, 1.0));
                 let taken = self
                     .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
                     .position(|e| wants(self, e) && reach.intersects(e.bounds()));
                 if let Some(j) = taken {
-                    let before = self.common.entities.dropped[j].clone();
+                    let before = self.common.lv.entities.dropped[j].clone();
                     // `Panda.pickUpItem`'s `onItemPickup` comes first: the
                     // advancement of whoever threw it.
                     self.mob_item_pickup_trigger(i, &before);
                     let e = self.remove_dropped(j);
                     self.server_mob_take_item(&e, id);
                     panda::hold(
-                        &mut self.common.entities.mobs[i],
+                        &mut self.common.lv.entities.mobs[i],
                         &e.stack.item,
                         e.stack.count,
                         true,
                     );
                 }
             }
-            let m = &self.common.entities.mobs[i];
+            let m = &self.common.lv.entities.mobs[i];
             let area = |r: f64| m.bounds().inflate(Vec3::new(r, r, r));
             let (near, wide) = (area(6.0), area(8.0));
             let food_near = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
                 .any(|e| wants(self, e) && near.intersects(e.bounds()));
             let food_at = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
                 .find(|e| wants(self, e) && wide.intersects(e.bounds()))
                 .map(|e| [e.core.position.x, e.core.position.y, e.core.position.z]);
-            panda::set_food(&mut self.common.entities.mobs[i], food_near, food_at);
+            panda::set_food(&mut self.common.lv.entities.mobs[i], food_near, food_at);
         }
     }
     /// `Panda.mobInteract` for a click with `item`; whether the click is taken.
@@ -90,7 +93,7 @@ impl ServerGame<'_> {
         item: &str,
     ) -> bool {
         let creative = self.common.creative;
-        let m = &mut self.common.entities.mobs[index];
+        let m = &mut self.common.lv.entities.mobs[index];
         if panda::scared(m) {
             return false;
         }
@@ -140,6 +143,7 @@ impl ServerGame<'_> {
             self.server.love_cause.insert(id, self.server.lan_acting);
             let kind = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -160,6 +164,7 @@ impl ServerGame<'_> {
     pub fn panda_sneezed(&mut self, id: u32) {
         let Some(area) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()

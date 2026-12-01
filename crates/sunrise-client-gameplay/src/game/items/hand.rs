@@ -89,7 +89,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn stop_mining(&mut self) {
         if self.common.clicks.destroying.active {
             let pos = self.common.clicks.destroying.pos;
-            let state = self.common.world.block(pos[0], pos[1], pos[2]);
+            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             self.tutorial_destroy(state, -1.0);
         }
         self.common.clicks.destroying = Default::default();
@@ -154,9 +154,9 @@ impl crate::game::ClientGame<'_> {
                 let mob = self
                     .common
                     .mob_index
-                    .find(&self.common.entities.mobs, hit.id)
+                    .find(&self.common.lv.entities.mobs, hit.id)
                     .map(|i| {
-                        let feet = self.common.entities.mobs[i].core.position;
+                        let feet = self.common.lv.entities.mobs[i].core.position;
                         (
                             i,
                             hit.distance_sq.sqrt(),
@@ -443,12 +443,14 @@ impl crate::game::ClientGame<'_> {
             let (entity, distance, _) = hit?;
             if !self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .any(|mob| mob.core.id == entity.id())
                 && !self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -490,9 +492,16 @@ impl crate::game::ClientGame<'_> {
             None => {
                 let hit = self.crosshair_entity_hit()?;
                 let uid = u32::try_from(hit.id).ok()?;
-                if !self.common.entities.mobs.iter().any(|m| m.core.id == uid)
+                if !self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .any(|m| m.core.id == uid)
                     && !self
                         .common
+                        .lv
                         .entities
                         .armor_stands
                         .iter()
@@ -515,10 +524,11 @@ impl crate::game::ClientGame<'_> {
     /// `Hud.canRenderCrosshairForSpectator`: MenuProvider entity or spectator-interactable block.
     pub fn spectator_crosshair(&self) -> bool {
         if let Some(hit) = self.crosshair_entity_hit() {
-            return self.common.entities.carts.iter().any(|c| {
+            return self.common.lv.entities.carts.iter().any(|c| {
                 c.core.id as i32 == hit.id && matches!(c.kind, CartKind::Chest | CartKind::Hopper)
             }) || self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -532,7 +542,11 @@ impl crate::game::ClientGame<'_> {
         &self,
         hit: &super::Hit,
     ) -> bool {
-        let block = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let block = self
+            .common
+            .lv
+            .world
+            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         matches!(
             &*self.res.facts().get(block).name,
             "minecraft:nether_portal" | "minecraft:end_portal" | "minecraft:end_gateway"
@@ -540,7 +554,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// A lectern with no book (`LecternBlock.useWithoutItem` consumes the click and does nothing).
     pub(in crate::game::client_side) fn block_is_empty_lectern(&self, hit: &super::Hit) -> bool {
-        let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let state = self
+            .common
+            .lv
+            .world
+            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         &*self.common.res.facts().get(state).name == "minecraft:lectern"
             && self
                 .common
@@ -560,7 +578,12 @@ impl crate::game::ClientGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+            .get(
+                self.common
+                    .lv
+                    .world
+                    .block(hit.pos[0], hit.pos[1], hit.pos[2]),
+            )
             .name;
         let name = id.trim_start_matches("minecraft:");
         match name {
@@ -575,7 +598,7 @@ impl crate::game::ClientGame<'_> {
             _ if sunrise_level::containers::is_chest_block(id) => {
                 let key = (hit.pos[0], hit.pos[1], hit.pos[2]);
                 let blocked = |p: (i32, i32, i32)| {
-                    let above = self.common.world.block(p.0, p.1 + 1, p.2);
+                    let above = self.common.lv.world.block(p.0, p.1 + 1, p.2);
                     self.common.res.behaviours().facts(above).flags
                         & sunrise_world::level::data::state_flags::CONDUCTOR
                         != 0

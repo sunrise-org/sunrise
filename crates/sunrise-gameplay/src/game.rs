@@ -995,7 +995,7 @@ impl mod_api::AttachmentHost for ServerGame<'_> {
     fn attachment_changed(&mut self, holder: mod_api::Holder, persist: bool, sync: bool) {
         if self.native_authoritative() {
             sunrise_gameplay_common::game::mod_api_host::world_attachment_changed(
-                &mut self.common.world,
+                &mut self.common.lv.world,
                 holder,
                 persist,
                 sync,

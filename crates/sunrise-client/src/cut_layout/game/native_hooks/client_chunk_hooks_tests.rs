@@ -240,12 +240,15 @@ fn cache_packets_hide_replace_and_resize_slots() {
                 game.apply_packet(radius(2)).unwrap();
                 let packet = stone_column(game, 0, 0);
                 game.apply_packet(C::LevelChunkWithLight(packet)).unwrap();
-                let origin = game.world.chunks[&(0, 0)].clone();
+                let origin = game.lv.world.chunks[&(0, 0)].clone();
                 take_calls();
 
                 game.apply_packet(radius(1)).unwrap();
                 assert_eq!(game.effective_render_distance(), 1);
-                assert!(std::sync::Arc::ptr_eq(&origin, &game.world.chunks[&(0, 0)]));
+                assert!(std::sync::Arc::ptr_eq(
+                    &origin,
+                    &game.lv.world.chunks[&(0, 0)]
+                ));
                 game.apply_packet(radius(0)).unwrap();
                 assert_eq!(game.effective_render_distance(), 8);
                 game.client.settings.render_distance = 10;
@@ -261,19 +264,22 @@ fn cache_packets_hide_replace_and_resize_slots() {
                 game.apply_packet(radius(2)).unwrap();
 
                 game.apply_packet(center(11)).unwrap();
-                assert!(!game.world.loaded(0, 0));
-                assert_eq!(game.world.chunks.resident_keys().count(), 1);
+                assert!(!game.lv.world.loaded(0, 0));
+                assert_eq!(game.lv.world.chunks.resident_keys().count(), 1);
                 game.apply_packet(forget(0)).unwrap();
                 game.apply_packet(radius(1)).unwrap();
                 game.apply_packet(center(0)).unwrap();
-                assert!(std::sync::Arc::ptr_eq(&origin, &game.world.chunks[&(0, 0)]));
+                assert!(std::sync::Arc::ptr_eq(
+                    &origin,
+                    &game.lv.world.chunks[&(0, 0)]
+                ));
                 assert!(take_calls().is_empty());
 
                 game.apply_packet(center(-11)).unwrap();
                 let packet = stone_column(game, -11, 0);
                 game.apply_packet(C::LevelChunkWithLight(packet)).unwrap();
-                let alias = game.world.chunks[&(-11, 0)].clone();
-                assert_eq!(game.world.chunks.resident_keys().count(), 1);
+                let alias = game.lv.world.chunks[&(-11, 0)].clone();
+                assert_eq!(game.lv.world.chunks.resident_keys().count(), 1);
                 assert_eq!(
                     without_blocks(take_calls()),
                     [
@@ -286,20 +292,20 @@ fn cache_packets_hide_replace_and_resize_slots() {
                 game.apply_packet(center(-11)).unwrap();
                 assert!(std::sync::Arc::ptr_eq(
                     &alias,
-                    &game.world.chunks[&(-11, 0)]
+                    &game.lv.world.chunks[&(-11, 0)]
                 ));
                 assert!(take_calls().is_empty());
 
                 game.apply_packet(radius(8)).unwrap();
                 let packet = stone_column(game, -3, 0);
                 game.apply_packet(C::LevelChunkWithLight(packet)).unwrap();
-                assert_eq!(game.world.chunks.resident_keys().count(), 2);
+                assert_eq!(game.lv.world.chunks.resident_keys().count(), 2);
                 take_calls();
                 game.apply_packet(radius(2)).unwrap();
-                assert_eq!(game.world.chunks.resident_keys().count(), 1);
+                assert_eq!(game.lv.world.chunks.resident_keys().count(), 1);
                 assert!(std::sync::Arc::ptr_eq(
                     &alias,
-                    &game.world.chunks[&(-11, 0)]
+                    &game.lv.world.chunks[&(-11, 0)]
                 ));
                 assert_eq!(without_blocks(take_calls()), unloaded([-3, 0]));
                 assert_eq!(game.forget_all_remote_columns(), [(-11, 0)]);

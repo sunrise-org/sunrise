@@ -174,7 +174,8 @@ fn with_observer(name: &str, test: impl FnOnce(&mut crate::game::ServerGame<'_>)
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.native_joins_skip();
@@ -188,7 +189,7 @@ fn summon(game: &mut crate::game::ServerGame<'_>, kind: &str, nbt: &str) -> Opti
     let (Tag::Compound(nbt), _) = parse_snbt(nbt).unwrap() else {
         panic!("not a compound");
     };
-    let level = game.level(game.common.dim.id()).unwrap();
+    let level = game.level(game.common.lv.dim.id()).unwrap();
     game.level_summon(level, kind, [1.5, 70.0, 1.5], nbt)
         .unwrap()
         .map(EntityRef::id)
@@ -214,7 +215,7 @@ fn boat_with_rider(game: &mut crate::game::ServerGame<'_>) -> (EntityRef, Entity
 fn a_spawn_then_abort_leaves_no_entity_map_or_hook() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_spawn_then_abort_leaves_no_entity_map_or_hook";
     with_observer(NAME, |game| {
-        let (mobs, next) = (game.entities.mobs.len(), game.server.next_entity);
+        let (mobs, next) = (game.lv.entities.mobs.len(), game.server.next_entity);
         let pig = game.storage_scope(|game, _| {
             let pig = summon(game, "minecraft:pig", "{}").unwrap();
             assert!(game.entity(pig).is_some(), "in the level inside the action");
@@ -227,9 +228,9 @@ fn a_spawn_then_abort_leaves_no_entity_map_or_hook() {
         });
 
         assert_eq!(game.entity(pig), None);
-        assert_eq!(game.entities.mobs.len(), mobs);
+        assert_eq!(game.lv.entities.mobs.len(), mobs);
         assert!(!game.entity_attachments.contains_key(&pig));
-        assert!(!game.persist.uuids.contains_key(&pig));
+        assert!(!game.lv.persist.uuids.contains_key(&pig));
         game.native_joins_flush(false, 0);
         game.native_leaves_flush();
         assert_eq!(heard(), Heard::default(), "no join and no leave");
@@ -310,7 +311,7 @@ fn a_join_cancelled_at_commit_leaves_a_stale_handle() {
             "kept out at once"
         );
         heard();
-        let sheep_before = game.entities.mobs.len();
+        let sheep_before = game.lv.entities.mobs.len();
         let sheep = game.storage_scope(|game, _| {
             let sheep =
                 summon(game, "minecraft:sheep", "{}").expect("the handle comes back at once");
@@ -318,7 +319,7 @@ fn a_join_cancelled_at_commit_leaves_a_stale_handle() {
             (sheep, true)
         });
         assert_eq!(game.entity(sheep), None);
-        assert_eq!(game.entities.mobs.len(), sheep_before);
+        assert_eq!(game.lv.entities.mobs.len(), sheep_before);
         game.native_leaves_flush();
         let heard = heard();
         assert_eq!(heard.joined, [sheep]);
@@ -335,18 +336,18 @@ fn a_thrown_spawn_joins_at_the_call_or_the_root_commit() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_thrown_spawn_joins_at_the_call_or_the_root_commit";
     with_observer(NAME, |game| {
         use mod_api::{EntitySpawn, Identifier, SpawnBody};
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let thrown = |game: &mut crate::game::ServerGame<'_>, kind: &str| {
             let key = game.item_key(&Identifier::parse(kind).unwrap()).unwrap();
             let item = mod_api::ItemStack::new(key, 1).unwrap();
             let spawn = EntitySpawn::new(SpawnBody::Thrown { item });
             game.level_spawn_entity(level, kind, [1.5, 70.0, 1.5], &spawn)
         };
-        let projectiles = game.entities.projectiles.len();
+        let projectiles = game.lv.entities.projectiles.len();
         let next = game.server.next_entity;
         assert_eq!(thrown(game, "minecraft:snowball"), None, "kept out at once");
         assert_eq!(heard().joined, [next + 1]);
-        assert_eq!(game.entities.projectiles.len(), projectiles);
+        assert_eq!(game.lv.entities.projectiles.len(), projectiles);
         let egg = thrown(game, "minecraft:egg").unwrap();
         assert_eq!(heard().joined, [egg.id()]);
 
@@ -403,11 +404,16 @@ fn a_removal_then_abort_keeps_the_row_map_and_rider() {
             assert_eq!(game.entity(pig.id()), None);
             assert!(!game.entity_discard(boat), "not removed twice");
             assert!(
-                game.entities.boats.iter().any(|b| b.core.id == boat.id()),
+                game.lv
+                    .entities
+                    .boats
+                    .iter()
+                    .any(|b| b.core.id == boat.id()),
                 "the row stays"
             );
             let mount = |game: &crate::game::ServerGame<'_>| {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == cow.id())
@@ -426,7 +432,7 @@ fn a_removal_then_abort_keeps_the_row_map_and_rider() {
             Ok(7)
         );
         assert_eq!(game.entity_vehicle(cow), Some(boat));
-        assert!(game.persist.removals.is_empty());
+        assert!(game.lv.persist.removals.is_empty());
         game.native_leaves_flush();
         assert_eq!(heard(), Heard::default());
     });
@@ -446,10 +452,17 @@ fn a_removal_then_commit_runs_each_effect_once() {
         assert_eq!(game.entity(boat.id()), None);
         assert_eq!(game.entity_vehicle(cow), None, "the rider got off");
         let boat_target = Target::Boat(boat.id());
-        let queued = game.persist.removals.iter();
+        let queued = game.lv.persist.removals.iter();
         assert_eq!(queued.filter(|t| **t == boat_target).count(), 1);
         game.native_leaves_flush();
-        assert!(!game.entities.boats.iter().any(|b| b.core.id == boat.id()));
+        assert!(
+            !game
+                .lv
+                .entities
+                .boats
+                .iter()
+                .any(|b| b.core.id == boat.id())
+        );
         assert_eq!(heard().left, [boat.id()], "told once");
     });
 }
@@ -462,15 +475,21 @@ fn a_killed_mobs_oozing_spawns_only_at_commit() {
     with_observer(NAME, |game| {
         let zombie = summon(game, "minecraft:zombie", "{}").unwrap();
         let at = game
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == zombie)
             .unwrap();
-        (game.entities.mobs[at].extra.effects).push(StoredEffect::new("minecraft:oozing", 600, 0));
+        (game.lv.entities.mobs[at].extra.effects).push(StoredEffect::new(
+            "minecraft:oozing",
+            600,
+            0,
+        ));
         let slimes = |game: &crate::game::ServerGame<'_>| {
             let slime = sunrise_sim::mobs::Species::Slime;
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .filter(|m| m.species() == slime)
@@ -484,7 +503,8 @@ fn a_killed_mobs_oozing_spawns_only_at_commit() {
         });
         assert_eq!(slimes(game), 2);
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == zombie.id() && m.removed)
@@ -623,11 +643,11 @@ fn late_id_kinds_spawned_then_aborted_are_removed() {
     with_observer(NAME, |game| {
         let counts = |game: &crate::game::ServerGame<'_>| {
             [
-                game.entities.tnts.len(),
-                game.entities.falling.len(),
-                game.entities.rockets.len(),
-                game.entities.tridents.len(),
-                game.entities.projectiles.len(),
+                game.lv.entities.tnts.len(),
+                game.lv.entities.falling.len(),
+                game.lv.entities.rockets.len(),
+                game.lv.entities.tridents.len(),
+                game.lv.entities.projectiles.len(),
             ]
         };
         let before = counts(game);
@@ -659,7 +679,8 @@ fn a_traveller_arriving_inside_an_aborted_action_stays() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_traveller_arriving_inside_an_aborted_action_stays";
     with_observer(NAME, |game| {
         game.enter_level(Dim::Nether).unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let item = summon(
@@ -669,7 +690,7 @@ fn a_traveller_arriving_inside_an_aborted_action_stays() {
         );
         game.enter_level(Dim::Overworld).unwrap();
         let diamonds = |game: &crate::game::ServerGame<'_>| {
-            (game.entities.dropped.iter())
+            (game.lv.entities.dropped.iter())
                 .filter(|d| &*d.stack.item == "minecraft:diamond")
                 .count()
         };
@@ -754,9 +775,9 @@ fn exhausted_ids_refuse_every_mod_spawn() {
             game.entity_spawn_at_location(f.mob, stack, 0.0).is_some()
         }),
         ("drop_at", |game, _| {
-            let before = game.entities.dropped.len();
+            let before = game.lv.entities.dropped.len();
             game.drop_at([1, 70, 1], ItemStack::new("minecraft:stone", 1));
-            game.entities.dropped.len() > before
+            game.lv.entities.dropped.len() > before
         }),
         ("level_spawn_mob", |game, f| {
             let reason = mod_api::SpawnReason::Command;
@@ -818,7 +839,7 @@ fn exhausted_ids_refuse_every_mod_spawn() {
         crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
         let mob = summon(game, "minecraft:zombie", "{}").unwrap();
         let fixture = Fixture {
-            level: game.level(game.dim.id()).unwrap(),
+            level: game.level(game.lv.dim.id()).unwrap(),
             mob: game.entity(mob).unwrap(),
         };
         // Each spawns below the headroom; ids only ever go up.
@@ -916,12 +937,17 @@ fn commit_tells_the_joins_before_the_effects_of_the_removals() {
     with_observer(NAME, |game| {
         let zombie = summon(game, "minecraft:zombie", "{}").unwrap();
         let at = game
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == zombie)
             .unwrap();
-        (game.entities.mobs[at].extra.effects).push(StoredEffect::new("minecraft:oozing", 600, 0));
+        (game.lv.entities.mobs[at].extra.effects).push(StoredEffect::new(
+            "minecraft:oozing",
+            600,
+            0,
+        ));
         let zombie = game.entity(zombie).unwrap();
         heard();
         let pig = game.storage_scope(|game, _| {
@@ -1017,7 +1043,8 @@ fn a_transaction_covers_its_own_level_and_another_levels_spawn_is_told_at_once()
     const NAME: &str = "game::server_side::transaction_entities_tests::a_transaction_covers_its_own_level_and_another_levels_spawn_is_told_at_once";
     with_observer(NAME, |game| {
         game.enter_level(Dim::Nether).unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.enter_level(Dim::Overworld).unwrap();
@@ -1129,7 +1156,8 @@ fn a_level_commit_told_inside_another_levels_commit_keeps_its_own_batch() {
         game.server.lan.as_mut().unwrap().hub.guests.clear();
         heard();
         game.enter_level(Dim::Nether).unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.enter_level(Dim::Overworld).unwrap();
@@ -1169,10 +1197,10 @@ fn a_block_break_at_the_commit_never_announces_a_mob_the_transaction_removed() {
         let poppy = (game.pack.assets.registry)
             .default_state("minecraft:poppy")
             .unwrap();
-        game.world.set(at[0], at[1], at[2], poppy).unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        game.lv.world.set(at[0], at[1], at[2], poppy).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let water = mod_api::__private::fluid_key("minecraft:water").unwrap();
-        let items = game.entities.dropped.len();
+        let items = game.lv.entities.dropped.len();
         let pig = game
             .storage_transaction(|game, tx| {
                 let pig = summon(game, "minecraft:pig", "{}").unwrap();
@@ -1182,7 +1210,7 @@ fn a_block_break_at_the_commit_never_announces_a_mob_the_transaction_removed() {
                     Ok(true)
                 );
                 assert_eq!(
-                    game.entities.dropped.len(),
+                    game.lv.entities.dropped.len(),
                     items,
                     "the drop waits for the commit"
                 );
@@ -1190,7 +1218,7 @@ fn a_block_break_at_the_commit_never_announces_a_mob_the_transaction_removed() {
             })
             .unwrap();
         assert_eq!(
-            game.entities.dropped.len(),
+            game.lv.entities.dropped.len(),
             items + 1,
             "the broken poppy dropped"
         );
@@ -1215,12 +1243,12 @@ fn an_exhausted_level_pop_draws_nothing_from_the_level_random() {
     use sunrise_core::random::RandomSource;
     const NAME: &str = "game::server_side::transaction_entities_tests::an_exhausted_level_pop_draws_nothing_from_the_level_random";
     with_observer(NAME, |game| {
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         game.server.next_entity = u32::MAX - ENTITY_ID_HEADROOM;
-        let expected = game.world.random.clone().next_long();
+        let expected = game.lv.world.random.clone().next_long();
         let stack = ItemStack::new("minecraft:stone", 1);
         assert!(game.level_pop_resource(level, [1, 70, 1], stack).is_none());
-        assert_eq!(game.world.random.clone().next_long(), expected);
+        assert_eq!(game.lv.world.random.clone().next_long(), expected);
         assert_eq!(game.server.next_entity, u32::MAX - ENTITY_ID_HEADROOM);
     });
 }

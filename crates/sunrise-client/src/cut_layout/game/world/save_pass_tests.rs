@@ -47,7 +47,7 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
         let calls = Arc::new(AtomicUsize::new(0));
         native_guest_turn_tests::with_guests(|game| {
             game.server.world_root = root.clone();
-            game.server.save.0 = Arc::new(SaveDir::new(
+            game.server.lv.save.0 = Arc::new(SaveDir::new(
                 root.clone(),
                 LevelShape::OVERWORLD,
                 Some(Default::default()),
@@ -71,10 +71,11 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
             game.ui.dispatcher = sunrise_gameplay_common::game::chat_common::SessionDispatcher(
                 Arc::new(sunrise_command::vanilla::build_for(false, true)),
             );
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world.modified.insert((0, 0));
+            game.lv.world.modified.insert((0, 0));
             // Each intrinsic family must refuse both full and single-level snapshots.
             macro_rules! refuses {
                 ($($field:ident).+) => {{
@@ -84,17 +85,17 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
                     game.$($field).+.restore(pass, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
                 }};
             }
-            refuses!(entities.mobs);
-            refuses!(entities.dropped);
-            refuses!(entities.boats);
-            refuses!(entities.carts);
-            refuses!(entities.armor_stands);
-            refuses!(entities.tnts);
-            refuses!(entities.falling);
-            refuses!(entities.orbs);
-            refuses!(entities.projectiles);
-            refuses!(entities.rockets);
-            refuses!(entities.tridents);
+            refuses!(lv.entities.mobs);
+            refuses!(lv.entities.dropped);
+            refuses!(lv.entities.boats);
+            refuses!(lv.entities.carts);
+            refuses!(lv.entities.armor_stands);
+            refuses!(lv.entities.tnts);
+            refuses!(lv.entities.falling);
+            refuses!(lv.entities.orbs);
+            refuses!(lv.entities.projectiles);
+            refuses!(lv.entities.rockets);
+            refuses!(lv.entities.tridents);
             game.with_entity_held_out(999, |game| assert!(game.save_game().is_err()));
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.0, 64.0, 2.0)));
             game.level.player_uuid = Some([0, 0, 0, 99]);
@@ -124,14 +125,20 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
             });
             assert_eq!(calls.load(Ordering::SeqCst), 1, "listener must really run");
             assert_eq!(
-                game.entities.dropped.len(),
+                game.lv.entities.dropped.len(),
                 2,
                 "refused pickup and untouched row survive"
             );
-            assert_eq!(game.entities.dropped[0].stack.count, 7);
-            game.server.save.0.flush().unwrap();
+            assert_eq!(game.lv.entities.dropped[0].stack.count, 7);
+            game.server.lv.save.0.flush().unwrap();
             assert!(
-                game.server.save.0.load_entities(0, 0).unwrap().is_empty(),
+                game.server
+                    .lv
+                    .save
+                    .0
+                    .load_entities(0, 0)
+                    .unwrap()
+                    .is_empty(),
                 "refused save wrote rows"
             );
             game.save_game().unwrap();

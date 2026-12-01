@@ -21,7 +21,7 @@ pub(crate) fn in_two_levels(lines: &[(&str, &str, &[u32])]) {
         || {
             super::super::native_guest_turn_tests::with_resident_guests(|game| {
                 game.enter_level(Dim::Nether).unwrap();
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 game.enter_level(Dim::Overworld).unwrap();
                 game.build_registries();
                 game.register_native_commands();
@@ -80,7 +80,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                         let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                         // Deliberately neither ID order nor insertion order is distance order.
                         for (id, x) in [(101, 12.0), (103, 4.0), (102, 7.0)] {
-                            game.entities.mobs.push(Mob::new(
+                            game.lv.entities.mobs.push(Mob::new(
                                 id,
                                 cow.clone(),
                                 Vec3::new(x, 64.0, 5.0),
@@ -133,7 +133,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                             }
                             // Selector permission is independent of the command's permission (all
                             // these commands are public). Names must still work at level zero.
-                            let random = game.world.random.state();
+                            let random = game.lv.world.random.state();
                             for line in
                                 ["heal @a", "selectone @r", "selectall @e", "selectplayer @s"]
                             {
@@ -151,7 +151,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                                     "{line}"
                                 );
                             }
-                            assert_eq!(game.world.random.state(), random);
+                            assert_eq!(game.lv.world.random.state(), random);
                             assert_eq!(
                                 heard.lock().unwrap().len(),
                                 4,

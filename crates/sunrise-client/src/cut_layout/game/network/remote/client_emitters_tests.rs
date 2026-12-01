@@ -101,10 +101,12 @@ fn hit_emitters_follow_vehicles_and_finish_at_the_removed_body() {
                 animate(game, cart, 2);
                 assert_bursts(game, &mut random, &[boat_body(4.0), cart_body(24.0)]);
 
-                game.entities
+                game.lv
+                    .entities
                     .boats
                     .update(0, |body| body.core.position.x = 8.0);
-                game.entities
+                game.lv
+                    .entities
                     .carts
                     .update(0, |body| body.core.position.x = 28.0);
                 game.tick_particle_engine();
@@ -112,7 +114,8 @@ fn hit_emitters_follow_vehicles_and_finish_at_the_removed_body() {
 
                 // Move the boat after the last emitter tick. Keep that final body,
                 // not its previous sample and not the replacement with its id.
-                game.entities
+                game.lv
+                    .entities
                     .boats
                     .update(0, |body| body.core.position.x = 12.0);
                 deliver(

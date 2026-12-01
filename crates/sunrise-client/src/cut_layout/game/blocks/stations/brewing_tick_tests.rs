@@ -30,8 +30,8 @@ fn place(
         .registry
         .default_state("minecraft:brewing_stand")
         .unwrap();
-    game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-    game.world.block_entities.insert(pos, entity);
+    game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+    game.lv.world.block_entities.insert(pos, entity);
 }
 
 /// `BrewingStandBlockEntity.doBrew` drops the ingredient's remainder with
@@ -65,13 +65,14 @@ fn a_brewed_remainder_ignores_the_block_drops_rule() {
     game.tick_brewing_stand(pos).expect("the stand ticks");
 
     let bottle = game
+        .lv
         .entities
         .dropped
         .iter()
         .find(|i| &*i.stack.item == "minecraft:glass_bottle")
         .expect("the dragon's breath left its bottle");
     assert_eq!(bottle.pickup_delay, 0, "Containers.dropItemStack has none");
-    let Some(BlockEntity::Brewing(b)) = game.world.block_entities.get(&pos) else {
+    let Some(BlockEntity::Brewing(b)) = game.lv.world.block_entities.get(&pos) else {
         panic!("no brewing stand");
     };
     let brewed = b.items[0]
@@ -100,17 +101,17 @@ fn a_fuel_item_with_no_uses_marks_the_chunk() {
         )),
     );
     place(game, pos, stand([None, None, None, None, Some(fuel)], 0, 0));
-    game.world.modified.clear();
+    game.lv.world.modified.clear();
 
     game.tick_brewing_stand(pos).expect("the stand ticks");
 
-    let Some(BlockEntity::Brewing(b)) = game.world.block_entities.get(&pos) else {
+    let Some(BlockEntity::Brewing(b)) = game.lv.world.block_entities.get(&pos) else {
         panic!("no brewing stand");
     };
     assert!(b.items[4].is_none(), "the fuel item was taken");
     assert_eq!((b.fuel, b.brew_time), (0, 0), "0 uses brew nothing");
     assert!(
-        game.world.modified.contains(&(0, 0)),
+        game.lv.world.modified.contains(&(0, 0)),
         "the taken fuel left the chunk unmarked"
     );
 }
@@ -194,13 +195,13 @@ fn a_world_pack_provider_sets_the_brew_time() {
     let ticks = 400 / 8;
     for _ in 0..ticks - 1 {
         game.tick_brewing_stand(pos).expect("the stand ticks");
-        let Some(BlockEntity::Brewing(b)) = game.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Brewing(b)) = game.lv.world.block_entities.get(&pos) else {
             panic!("no brewing stand");
         };
         assert_eq!(&*b.items[0].as_ref().unwrap().item, "minecraft:potion");
     }
     game.tick_brewing_stand(pos).expect("the stand ticks");
-    let Some(BlockEntity::Brewing(b)) = game.world.block_entities.get(&pos) else {
+    let Some(BlockEntity::Brewing(b)) = game.lv.world.block_entities.get(&pos) else {
         panic!("no brewing stand");
     };
     assert_eq!(

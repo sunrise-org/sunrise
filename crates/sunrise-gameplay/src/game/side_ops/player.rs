@@ -22,14 +22,16 @@ impl SideOps for crate::game::server_side::ServerState {
         )
     }
     fn side_other_entity_kind(&self, id: u32) -> Option<&str> {
-        self.others
+        self.lv
+            .others
             .0
             .iter()
             .find(|other| other.id == id)
             .map(|other| other.kind.as_str())
     }
     fn side_other_entity_rotation(&self, id: u32) -> Option<[f32; 2]> {
-        self.others
+        self.lv
+            .others
             .0
             .iter()
             .find(|other| other.id == id)

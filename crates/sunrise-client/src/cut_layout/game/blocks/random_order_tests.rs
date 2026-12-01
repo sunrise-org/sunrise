@@ -22,11 +22,11 @@ fn game_loading<'a>(
         game.motion,
         Vec3::new(8.5, 65.0, 8.5),
     ));
-    game.world.chunks.clear();
+    game.lv.world.chunks.clear();
     for &(x, z) in order {
         let mut chunk = Chunk::empty(x, z);
         chunk.lit = true;
-        game.world.chunks.insert((x, z), Arc::new(chunk));
+        game.lv.world.chunks.insert((x, z), Arc::new(chunk));
     }
     game.update_chunk_tickets();
     fixture

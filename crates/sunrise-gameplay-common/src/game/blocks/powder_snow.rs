@@ -18,7 +18,7 @@ impl crate::game::CommonGame<'_> {
         &*self
             .res
             .facts()
-            .get(self.world.block(pos[0], pos[1], pos[2]))
+            .get(self.lv.world.block(pos[0], pos[1], pos[2]))
             .name
             == "minecraft:powder_snow"
     }

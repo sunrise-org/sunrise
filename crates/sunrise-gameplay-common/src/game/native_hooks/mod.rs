@@ -126,7 +126,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             } else {
                 LogicalSide::Client
             },
-            dimension: self.dim.level(),
+            dimension: self.lv.dim.level(),
             pos: hit.pos,
             hit: hit.native(),
             hand,
@@ -161,7 +161,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let client = self.side_has_remote();
         let check = self.with_level(|b, level, _| b.is_valid_bonemeal_target(level, pos, client));
         let valid = check.is_valid();
-        let state = self.world.block(pos.x, pos.y, pos.z);
+        let state = self.lv.world.block(pos.x, pos.y, pos.z);
         let (player, player_entity_id) = if by_player {
             let (uuid, entity) = self.native_clicker();
             (Some(uuid), Some(entity))
@@ -171,7 +171,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let (mut successful, mut canceled) = (false, false);
         let mut snapshot = Some(stack.clone());
         self.native_bonemeal(crate::game::native_hooks::fire::BonemealCall {
-            dimension: self.dim.level(),
+            dimension: self.lv.dim.level(),
             player,
             player_entity_id,
             pos,

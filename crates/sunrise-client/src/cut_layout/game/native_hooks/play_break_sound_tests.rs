@@ -33,7 +33,7 @@ impl Hooks for Register {
 /// The particles spawned since the last clear, once the particle tick admits them.
 fn admitted(game: &mut ClientGame<'_>) -> usize {
     game.client.particles.0.tick(&ParticleLevel {
-        world: &game.common.world,
+        world: &game.common.lv.world,
         facts: game.common.res.facts(),
         collision: game.common.collision,
         player: None,
@@ -56,7 +56,8 @@ fn a_cancelling_part_silences_level_event_2001_and_keeps_the_debris() {
                 game.motion,
                 sunrise_core::geometry::Vec3::new(4.5, 63.0, 4.5),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = &game.pack.assets.registry;
@@ -66,7 +67,7 @@ fn a_cancelling_part_silences_level_event_2001_and_keeps_the_debris() {
                 game.client.audio.0.capture = Some(Vec::new());
                 asked.lock().unwrap().clear();
                 game.client.particles.0.clear();
-                game.level_events.push(LevelEvent::LevelEvent {
+                game.lv.level_events.push(LevelEvent::LevelEvent {
                     source: None,
                     id: 2001,
                     pos: sunrise_core::position::BlockPos::new(5, 63, 4),
@@ -109,7 +110,7 @@ fn the_server_thread_never_asks_a_part() {
                 .registry
                 .default_state("minecraft:glass")
                 .unwrap();
-            game.level_events.push(LevelEvent::LevelEvent {
+            game.lv.level_events.push(LevelEvent::LevelEvent {
                 source: None,
                 id: 2001,
                 pos: sunrise_core::position::BlockPos::new(5, 63, 4),

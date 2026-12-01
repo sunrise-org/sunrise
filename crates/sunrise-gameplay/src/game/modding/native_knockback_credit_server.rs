@@ -10,8 +10,8 @@ use sunrise_sim::{
 impl crate::game::ServerGame<'_> {
     /// The attacking entity's canonical UUID, already assigned on creation or admission.
     pub fn known_attacker_uuid(&self, id: u32) -> Option<[i32; 4]> {
-        self.known_resident_entity_uuid_at(self.common.dim.key(), id)
-            .or_else(|| self.common.persist.uuids.get(&id).copied())
+        self.known_resident_entity_uuid_at(self.common.lv.dim.key(), id)
+            .or_else(|| self.common.lv.persist.uuids.get(&id).copied())
     }
     /// The credited entity and its main hand: in the level in place, or a mob
     /// a kill credit found in another loaded level.
@@ -53,6 +53,7 @@ impl crate::game::ServerGame<'_> {
         let mob = observed
             .then(|| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -73,6 +74,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|uuid| Some(PlayerCredit(sunrise_sim::lan::playerdata::ints_uuid(uuid)))),
             Some(Who::Mob(id)) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -113,6 +115,7 @@ impl crate::game::ServerGame<'_> {
             });
         let hurt_by = self
             .common
+            .lv
             .entities
             .mobs
             .iter()

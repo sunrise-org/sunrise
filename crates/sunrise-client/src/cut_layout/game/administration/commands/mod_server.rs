@@ -34,26 +34,26 @@ pub(crate) mod peaceful_tests {
             ]);
             let id = game.load_mob(saved, None).unwrap();
             let trader = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .find(|mob| mob.core.id == id)
                 .unwrap();
             assert!(trader.persistent && trader.no_ai);
-            game.server
-                .chunk_ticking
-                .tickets
-                .update(Some(sunrise_sim::ticket_levels::Sources {
+            game.server.lv.chunk_ticking.tickets.update(Some(
+                sunrise_sim::ticket_levels::Sources {
                     forced: vec![(0, 0)],
                     ..Default::default()
-                }));
+                },
+            ));
 
             game.set_difficulty_forced(2);
             game.tick_creature_entities().unwrap();
-            assert!(game.entities.mobs.iter().any(|mob| mob.core.id == id));
+            assert!(game.lv.entities.mobs.iter().any(|mob| mob.core.id == id));
             game.set_difficulty_forced(0);
             game.tick_creature_entities().unwrap();
-            assert!(!game.entities.mobs.iter().any(|mob| mob.core.id == id));
+            assert!(!game.lv.entities.mobs.iter().any(|mob| mob.core.id == id));
         });
     }
 }

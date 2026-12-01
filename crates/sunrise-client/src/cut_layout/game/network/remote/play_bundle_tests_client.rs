@@ -18,7 +18,7 @@ fn a_split_frame_group_bundle_refuses_a_mismatched_companion() {
         let (local, _reader, mut writer) = connect_probe(game);
         game.handle_packet(column(0, 0)).unwrap();
         let pos = [3, 70, 5];
-        let original = game.world.block(pos[0], pos[1], pos[2]);
+        let original = game.lv.world.block(pos[0], pos[1], pos[2]);
         assert_ne!(original.0, 0);
         let delimiter = C::BundleDelimiter(Empty).encode();
         writer.send(&delimiter).unwrap();
@@ -46,7 +46,7 @@ fn a_split_frame_group_bundle_refuses_a_mismatched_companion() {
         let (prefix, suffix) = frame.split_at(frame.len() - 1);
         writer.write_raw(prefix).unwrap();
         game.poll_remote_events(false).unwrap();
-        assert_eq!(game.world.block(pos[0], pos[1], pos[2]), original);
+        assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), original);
         assert!(game.client.remote.is_some());
         writer.write_raw(suffix).unwrap();
         writer.send(&delimiter).unwrap();

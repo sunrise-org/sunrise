@@ -36,7 +36,8 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let pos = BlockPos::new(5, 64, 7);
@@ -49,7 +50,7 @@ mod tests {
                         properties: [("level".into(), "3".into())].into(),
                     })
                     .unwrap();
-                game.world.set(pos.x, pos.y, pos.z, flowing).unwrap();
+                game.lv.world.set(pos.x, pos.y, pos.z, flowing).unwrap();
                 game.with_level(|behaviours, level, ticks| {
                     level.native_authoritative = true;
                     assert!(!sunrise_world::level::LevelAccess::allow_fluid_tick(
@@ -67,7 +68,7 @@ mod tests {
                         level, pos, "water"
                     ));
                 });
-                assert_eq!(game.world.block(pos.x, pos.y, pos.z), flowing);
+                assert_eq!(game.lv.world.block(pos.x, pos.y, pos.z), flowing);
                 assert_eq!(
                     heard.load(Ordering::SeqCst),
                     2,

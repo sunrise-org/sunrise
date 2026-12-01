@@ -53,7 +53,7 @@ pub(crate) mod hatch_tests {
                 ("minecraft:dried_ghast", "spawn_ghastling"),
                 ("minecraft:frogspawn", "hatch"),
             ] {
-                game.common.level_events.push(LevelEvent::BlockEvent {
+                game.common.lv.level_events.push(LevelEvent::BlockEvent {
                     pos: BlockPos::new(4, 64, 4),
                     state: game
                         .common
@@ -67,7 +67,7 @@ pub(crate) mod hatch_tests {
             }
             game.server_process_level_events().unwrap();
 
-            let (ghastling, tadpoles) = game.entities.mobs.split_first().unwrap();
+            let (ghastling, tadpoles) = game.lv.entities.mobs.split_first().unwrap();
             assert_eq!(ghastling.kind.id, "minecraft:happy_ghast");
             assert!(ghastling.is_baby());
             assert!(!ghastling.persistent);
@@ -112,8 +112,9 @@ pub(crate) mod item_collision_tests {
                     chunk.set(x, 199, z, stone);
                 }
             }
-            game.world.chunks.insert((0, 0), Arc::new(chunk));
-            game.block_ticks
+            game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             game.load_ticking_neighbourhood(0, 0);
@@ -129,7 +130,8 @@ pub(crate) mod item_collision_tests {
                 game.tick_world(true).unwrap();
             }
             let rest = |x: f64| {
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter()
                     .find(|d| (d.core.position.x - x).abs() < 0.5)
@@ -137,7 +139,7 @@ pub(crate) mod item_collision_tests {
                     .unwrap()
             };
             assert_eq!(rest(4.5), 200.0, "through the minecart to the stone");
-            let boat_top = game.entities.boats[0].bounds().max_position().y;
+            let boat_top = game.lv.entities.boats[0].bounds().max_position().y;
             assert_eq!(rest(10.5), boat_top, "on the boat");
         });
     }

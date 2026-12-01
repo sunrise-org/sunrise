@@ -42,7 +42,7 @@ fn wing_contacts_restore_motion_and_sync_only_when_hurt_is_refused() {
         // Outside the cooldown an accepted contact carries another push.
         for _ in 0..10 {
             g.player.as_mut().unwrap().health.advance_clock();
-            g.world.game_time += 1;
+            g.lv.world.game_time += 1;
         }
         g.player.as_mut().unwrap().health.sync_velocity = false;
         g.dragon_wing_knock_back(push, false);
@@ -55,7 +55,7 @@ fn wing_contacts_restore_motion_and_sync_only_when_hurt_is_refused() {
         // Creative refusal must stand alone, not be masked by hit cooldown.
         for _ in 0..10 {
             g.player.as_mut().unwrap().health.advance_clock();
-            g.world.game_time += 1;
+            g.lv.world.game_time += 1;
         }
         g.creative = true;
         g.player.as_mut().unwrap().health.sync_velocity = false;
@@ -85,7 +85,7 @@ fn a_shield_faces_the_dragons_origin_not_the_wing_push() {
             1,
         );
         dragon.id = 900;
-        g.entities.dragon.replace(dragon);
+        g.lv.entities.dragon.replace(dragon);
         assert!(
             g.player_blocking(Some([0.0, 0.0, 4.0]), "minecraft:mob_attack", false)
                 .is_some()

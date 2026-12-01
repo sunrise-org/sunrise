@@ -13,7 +13,7 @@ fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
     let g = fixture.game_mut();
     g.options.dedicated = Some(Vec::new());
-    g.world = World::new(g.res.facts().air, 1);
+    g.lv.world = World::new(g.res.facts().air, 1);
     test(g);
 }
 
@@ -36,8 +36,8 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
     let mut out = Vec::new();
     with_game(|g| {
         for &(kind, hand, burning, seed, landed, difficulty) in cases {
-            g.world.health_rules.difficulty = difficulty;
-            g.entities.mobs.clear();
+            g.lv.world.health_rules.difficulty = difficulty;
+            g.lv.entities.mobs.clear();
             // A whole player each blow: the earlier ones took health away.
             g.player = Some(PlayerMotion::new(g.motion, Vec3::new(0.5, 64.0, 0.5)));
             let p = g.player.as_mut().unwrap();
@@ -51,9 +51,9 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
             m.fire_ticks = if burning { 100 } else { 0 };
             m.extra.set_main_hand(hand.map(Arc::from));
             m.random = LegacyRandom::new(seed);
-            g.entities.mobs.push(m);
+            g.lv.entities.mobs.push(m);
             // The mob out of the level while its own blow runs, as in its tick.
-            let mut mobs = std::mem::take(&mut g.entities.mobs);
+            let mut mobs = std::mem::take(&mut g.lv.entities.mobs);
             let mut test_level = sunrise_sim::health::TestLevel::new(0);
             let mut level = test_level.level();
             let mut events = Vec::new();
@@ -66,11 +66,11 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
                 };
                 do_hurt_target(&mut mobs[0], Who::Player, &mut cx);
             }
-            g.entities.mobs = mobs;
+            g.lv.entities.mobs = mobs;
             g.handle_mob_events(events).unwrap();
             out.push((
                 g.player.as_ref().unwrap().fire_ticks,
-                g.entities.mobs[0].random.next_float(),
+                g.lv.entities.mobs[0].random.next_float(),
             ));
         }
     });

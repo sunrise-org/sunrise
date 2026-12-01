@@ -23,7 +23,7 @@ impl ServerGame<'_> {
             return own;
         }
         let mut color = own;
-        self.native_map_color(self.common.dim.level(), pos, state, &mut color);
+        self.native_map_color(self.common.lv.dim.level(), pos, state, &mut color);
         if color > LAST_MAP_COLOR {
             static REFUSED: OnceLock<Mutex<HashSet<Arc<str>>>> = OnceLock::new();
             let first = REFUSED
@@ -64,7 +64,7 @@ mod tests {
     /// the player at (5.5, 5.5) held it over a floor of the block `floor` at y 63.
     fn pixel(game: &mut ServerGame<'_>, floor: &str) -> u8 {
         let state = game.pack.assets.registry.default_state(floor).unwrap();
-        game.world.set(5, 63, 5, state).unwrap();
+        game.lv.world.set(5, 63, 5, state).unwrap();
         game.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(5.5, 64.0, 5.5),
@@ -84,7 +84,7 @@ mod tests {
         // The fixture's parts: stone answers 18, cobblestone (stone's colour, 11) answers 200.
         mod_platform::__private::part_tests::map_color_game_thread();
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );

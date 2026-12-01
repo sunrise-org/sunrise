@@ -143,7 +143,7 @@ impl crate::game::ServerGame<'_> {
                 &levels,
                 COMPONENT,
                 &ctx,
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
                 killed_random,
                 value,
             );
@@ -187,8 +187,8 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = self
             .common
             .mob_index
-            .find(&self.common.entities.mobs, id)
-            .filter(|&i| !self.common.entities.mobs[i].removed)
+            .find(&self.common.lv.entities.mobs, id)
+            .filter(|&i| !self.common.lv.entities.mobs[i].removed)
         else {
             return false;
         };
@@ -246,6 +246,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|hit| hit.belongs_to(m.last_damage));
         if let Some(body) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -264,6 +265,7 @@ impl crate::game::ServerGame<'_> {
                 Some(Who::Player) => Some(player()),
                 Some(Who::Mob(id)) => self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -344,7 +346,7 @@ impl crate::game::ServerGame<'_> {
                 None => {
                     let mut rolls = drops::PlainRolls {
                         sequences: &mut self.server.rand_sequences,
-                        level_random: &mut self.common.world.random,
+                        level_random: &mut self.common.lv.world.random,
                     };
                     drops::roll_death(m, &death, &mut rolls)
                 }
@@ -386,6 +388,7 @@ impl crate::game::ServerGame<'_> {
             self.server.combat.0.charged_exploders.retain(|c| *c != id);
             if let Some(creeper) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -414,7 +417,7 @@ impl crate::game::ServerGame<'_> {
             damage_source: hurt,
             weapon: weapon.as_ref(),
             table: table.as_deref().unwrap_or_default(),
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             origin: [m.core.position.x, m.core.position.y, m.core.position.z],
             block: None,
             entity: Some((m.core.id, &kind)),
@@ -539,6 +542,7 @@ impl crate::game::ServerGame<'_> {
         };
         let victim = if victim >= sunrise_gameplay_common::game::dragon_common::SPECIAL {
             self.common
+                .lv
                 .entities
                 .dragon
                 .as_ref()

@@ -53,10 +53,12 @@ fn game<'a>(
         .begin_open(Some(mod_api::Authority::IntegratedServer));
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     game.load_ticking_neighbourhood(0, 0);
@@ -88,6 +90,7 @@ fn drop_pig(x: f64) -> (f32, Option<[i32; 3]>, f64) {
         game.tick_server(false).unwrap();
     }
     let pig = game
+        .lv
         .entities
         .mobs
         .iter()

@@ -8,6 +8,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn journal_set_item_entity(&mut self, id: u32, stack: ItemStack) -> bool {
         let Some(index) = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -15,7 +16,7 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        let Some(level) = self.common.transactions.level_frame(self.common.dim) else {
+        let Some(level) = self.common.transactions.level_frame(self.common.lv.dim) else {
             return self.native_set_item_entity(index, stack);
         };
         if stack.count == 0 {
@@ -56,11 +57,11 @@ impl ServerGame<'_> {
         &mut sunrise_sim::entities::ItemEntity,
         Option<&mut KeptItemEntity>,
     ) {
-        let item = &mut self.common.entities.dropped[index];
+        let item = &mut self.common.lv.entities.dropped[index];
         let kept = self
             .common
             .transactions
-            .level_frame(self.common.dim)
+            .level_frame(self.common.lv.dim)
             .map(|level| level.item_entities.entry(item.core.join).or_default());
         (item, kept)
     }

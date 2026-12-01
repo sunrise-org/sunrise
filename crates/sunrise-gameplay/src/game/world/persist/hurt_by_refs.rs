@@ -53,12 +53,13 @@ impl ServerGame<'_> {
         loop {
             if self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .any(|a| a.core.id == id && a.alive())
             {
-                return self.common.persist.uuid_of(id);
+                return self.common.lv.persist.uuid_of(id);
             }
             if let Some((_, mob)) = self.mob_in_other_level(id) {
                 if !mob.alive() {
@@ -84,6 +85,7 @@ impl ServerGame<'_> {
     pub fn resolve_last_hurt_by_refs(&mut self) {
         let resolved: Vec<(usize, Who)> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -97,7 +99,7 @@ impl ServerGame<'_> {
             })
             .collect();
         for (i, who) in resolved {
-            let ai = &mut self.common.entities.mobs[i].ai;
+            let ai = &mut self.common.lv.entities.mobs[i].ai;
             ai.last_hurt_by = Some(who);
             ai.last_hurt_by_ref = None;
         }

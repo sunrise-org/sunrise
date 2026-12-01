@@ -11,7 +11,7 @@ pub(crate) mod off_level_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             use sunrise_sim::mobs::goals::{JUMP, LOOK, MOVE};
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -33,8 +33,8 @@ pub(crate) mod off_level_tests {
             let mut rider = Mob::new(72, skeleton, at, 0.0);
             rider.extra.mount = Some(71);
             rider.age = 19;
-            game.entities.mobs.push(vehicle);
-            game.persist.off_level.insert(
+            game.lv.entities.mobs.push(vehicle);
+            game.lv.persist.off_level.insert(
                 72,
                 sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(rider),
             );
@@ -44,7 +44,7 @@ pub(crate) mod off_level_tests {
                 MOVE | JUMP | LOOK
             );
             assert_eq!(game.mob_object(72).unwrap().age, 19);
-            assert_eq!(game.entities.mobs.len(), 1);
+            assert_eq!(game.lv.entities.mobs.len(), 1);
         });
     }
 
@@ -53,7 +53,7 @@ pub(crate) mod off_level_tests {
     fn resident_descendant_does_not_tick_until_detached() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -65,11 +65,11 @@ pub(crate) mod off_level_tests {
             child.no_ai = true;
             child.age = 19;
             child.fire_ticks = 20;
-            game.persist.off_level.insert(
+            game.lv.persist.off_level.insert(
                 72,
                 sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(parent),
             );
-            game.entities.mobs.push(child);
+            game.lv.entities.mobs.push(child);
             game.tick_creature_entities().unwrap();
             let child = game.mob_object(73).unwrap();
             assert_eq!(child.age, 19);

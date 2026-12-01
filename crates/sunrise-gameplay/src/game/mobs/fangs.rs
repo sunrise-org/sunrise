@@ -20,9 +20,9 @@ impl ServerGame<'_> {
             f.fire_ticks,
             f.yaw,
             f.warmup,
-            self.common.persist.uuids.get(&f.owner).copied(),
+            self.common.lv.persist.uuids.get(&f.owner).copied(),
             uuid,
-            self.common.persist.raw.get(&f.id),
+            self.common.lv.persist.raw.get(&f.id),
         )
     }
     pub(in crate::game::server_side) fn loaded_fangs_owner(
@@ -43,9 +43,9 @@ impl ServerGame<'_> {
         order: sunrise_sim::join_seq::RestoreOrder,
         work: impl FnOnce(&mut Self, &mut sunrise_sim::join_seq::ResidentList<Fangs>) -> R,
     ) -> R {
-        let mut list = self.common.entities.fangs.list.lift();
+        let mut list = self.common.lv.entities.fangs.list.lift();
         let result = work(self, &mut list);
-        self.common.entities.fangs.list.restore(list, order);
+        self.common.lv.entities.fangs.list.restore(list, order);
         result
     }
 
@@ -61,7 +61,7 @@ impl ServerGame<'_> {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 #[cfg(feature = "state-digest")]
-                let dim = game.common.dim;
+                let dim = game.common.lv.dim;
                 list.retain_mut(|f| {
                     if f.id > through || !ticking(f.pos[0].floor() as i32, f.pos[2].floor() as i32)
                     {
@@ -116,7 +116,7 @@ impl ServerGame<'_> {
             at,
             eye,
             &mut f.motion,
-            &self.common.world,
+            &self.common.lv.world,
             &self.common.res.motion().fluids,
             &self.common.loop_context,
         );
@@ -134,6 +134,7 @@ impl ServerGame<'_> {
         // owner lives, plain magic (nobody to name) once it is gone.
         let owner = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -158,6 +159,7 @@ impl ServerGame<'_> {
         let teams = self.mob_teams();
         let illagers: Vec<u32> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -169,6 +171,7 @@ impl ServerGame<'_> {
         let team_of = |id: u32| teams.of(sunrise_sim::mobs::Who::Mob(id));
         let allies: Vec<u32> = if owner_known {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -205,6 +208,7 @@ impl ServerGame<'_> {
         // victims by identity, as `EvokerFangs.tick` does before `dealDamageTo`.
         let victims: Vec<_> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -214,10 +218,14 @@ impl ServerGame<'_> {
             .map(|m| m.core.id)
             .collect();
         for id in victims {
-            let Some(index) = self.common.mob_index.find(&self.common.entities.mobs, id) else {
+            let Some(index) = self
+                .common
+                .mob_index
+                .find(&self.common.lv.entities.mobs, id)
+            else {
                 continue;
             };
-            if !self.common.entities.mobs[index].alive() {
+            if !self.common.lv.entities.mobs[index].alive() {
                 continue;
             }
             // So `living_knockback` sees who the fangs' owner is and what they hold.

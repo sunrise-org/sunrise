@@ -128,7 +128,13 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<ItemStack> {
         use sunrise_items::equipment::{MAINHAND, OFFHAND};
         let slot = if off_hand { OFFHAND } else { MAINHAND };
-        let mob = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let mob = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)?;
         mob.extra.slot_stack(slot).cloned()
     }
     /// `ItemStack.causeUseVibration` for `stack` used by mob `id`.
@@ -143,6 +149,7 @@ impl crate::game::ServerGame<'_> {
         }
         let Some(p) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -169,6 +176,7 @@ impl crate::game::ServerGame<'_> {
         };
         if !self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -195,6 +203,7 @@ impl crate::game::ServerGame<'_> {
         // The hook may have changed the mob: the same checks again.
         let started = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -209,7 +218,13 @@ impl crate::game::ServerGame<'_> {
     /// less the ticks its counter has run, 0 when it uses nothing (an admiring
     /// piglin and a drinking witch use none). None for a mob that is gone.
     pub(in crate::game::server_side) fn mob_item_use_remaining(&self, id: u32) -> Option<i32> {
-        let mob = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let mob = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)?;
         if !spear_use::is_using_item(mob) {
             return Some(0);
         }
@@ -229,7 +244,14 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         remaining: i32,
     ) -> bool {
-        let Some(mob) = self.common.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some(mob) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        else {
             return false;
         };
         if !spear_use::is_using_item(mob) {
@@ -241,6 +263,7 @@ impl crate::game::ServerGame<'_> {
         let counter = use_counter_leaving(self.use_duration(&stack), remaining);
         if let Some(mob) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -257,6 +280,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn release_mob_using_item(&mut self, id: u32) -> bool {
         let Some(mob) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()

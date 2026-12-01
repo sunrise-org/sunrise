@@ -62,7 +62,7 @@ fn click_sign(
         state.properties.insert((*key).into(), (*value).into());
     }
     let state = registry.id(&state)?;
-    game.world.set(0, 70, 0, state).ok()?;
+    game.lv.world.set(0, 70, 0, state).ok()?;
     let mut sign = SignData {
         hanging: true,
         waxed,
@@ -76,7 +76,8 @@ fn click_sign(
             ("command", Tag::String(COMMAND.into())),
         ]));
     }
-    game.world
+    game.lv
+        .world
         .block_entities
         .insert((0, 70, 0), BlockEntity::Sign(sign));
     *game.held_mut() = Some(ItemStack::new("minecraft:oak_hanging_sign", 2));
@@ -99,7 +100,7 @@ fn click_sign(
     let events = sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|events| events.borrow_mut().take().unwrap_or_default());
     let name = |game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]| {
-        let state = game.world.block(pos[0], pos[1], pos[2]);
+        let state = game.lv.world.block(pos[0], pos[1], pos[2]);
         game.res.facts().get(state).name.to_string()
     };
     let sounds = std::mem::take(&mut game.server.pending_sounds)

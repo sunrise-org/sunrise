@@ -45,7 +45,8 @@ mod tests {
     #[ignore = "daily"]
     fn item_use_follows_the_mode_the_stack_and_the_clicked_block() {
         with_guests(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -54,7 +55,7 @@ mod tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(5, 63, 5, stone).unwrap();
+            game.lv.world.set(5, 63, 5, stone).unwrap();
             set_mode(game, 13, 2);
             let (builder, adventurer) = (game.player(12).unwrap(), game.player(13).unwrap());
             let plain = test_snapshot(&ItemStack::new("minecraft:stone", 1));

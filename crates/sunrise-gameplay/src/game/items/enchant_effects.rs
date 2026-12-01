@@ -204,7 +204,7 @@ impl ServerGame<'_> {
             Some(stack),
             "minecraft:item_damage",
             &ctx,
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             amount as f32,
         )
         .max(0.0) as u32
@@ -318,7 +318,7 @@ impl ServerGame<'_> {
             return base;
         }
         let enchantments = self.stations().enchantments.clone();
-        let mut level_random = self.common.world.random.clone();
+        let mut level_random = self.common.lv.world.random.clone();
         let mut fallback = crate::rng_count::untracked_copy(&level_random);
         let authoritative = self.common.is_logical_server();
         if authoritative && ctx.this_motion.is_none() {
@@ -342,7 +342,7 @@ impl ServerGame<'_> {
         } else {
             evaluate(&mut fallback)
         };
-        self.common.world.random = level_random;
+        self.common.lv.world.random = level_random;
         value
     }
 
@@ -370,9 +370,9 @@ impl ServerGame<'_> {
         if let Some(index) = self
             .common
             .mob_index
-            .find_ref(&self.common.entities.mobs, id as u32)
+            .find_ref(&self.common.lv.entities.mobs, id as u32)
         {
-            let mob = &self.common.entities.mobs[index];
+            let mob = &self.common.lv.entities.mobs[index];
             return Some(EnchantmentActor {
                 id,
                 kind: mob.kind.id.clone().into(),
@@ -418,9 +418,14 @@ impl ServerGame<'_> {
             }
             None => {}
         }
-        if let Some(index) = self.common.mob_index.find(&self.common.entities.mobs, id) {
+        if let Some(index) = self
+            .common
+            .mob_index
+            .find(&self.common.lv.entities.mobs, id)
+        {
             return self
                 .common
+                .lv
                 .entities
                 .mobs
                 .get_mut(index)
@@ -428,6 +433,7 @@ impl ServerGame<'_> {
         }
         if let Some(dragon) = self
             .common
+            .lv
             .entities
             .dragon
             .as_mut()
@@ -437,6 +443,7 @@ impl ServerGame<'_> {
         }
         if let Some(stand) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()
@@ -446,6 +453,7 @@ impl ServerGame<'_> {
         }
         if let Some(index) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -453,6 +461,7 @@ impl ServerGame<'_> {
         {
             return Some(
                 self.common
+                    .lv
                     .entities
                     .boats
                     .update(index, |boat| effect(&mut boat.random)),
@@ -460,12 +469,14 @@ impl ServerGame<'_> {
         }
         let index = self
             .common
+            .lv
             .entities
             .carts
             .iter()
             .position(|cart| cart.core.id == id)?;
         Some(
             self.common
+                .lv
                 .entities
                 .carts
                 .update(index, |cart| effect(&mut cart.random)),
@@ -490,12 +501,13 @@ impl ServerGame<'_> {
         if let Some(index) = self
             .common
             .mob_index
-            .find_ref(&self.common.entities.mobs, id)
+            .find_ref(&self.common.lv.entities.mobs, id)
         {
-            return Some(copy(&self.common.entities.mobs[index].random));
+            return Some(copy(&self.common.lv.entities.mobs[index].random));
         }
         if let Some(dragon) = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -505,6 +517,7 @@ impl ServerGame<'_> {
         }
         if let Some(stand) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -514,6 +527,7 @@ impl ServerGame<'_> {
         }
         if let Some(boat) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -523,6 +537,7 @@ impl ServerGame<'_> {
         }
         let cart = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -709,7 +724,7 @@ impl ServerGame<'_> {
                         .map(|at| self.enchantment_sees_sky(at));
                 }
                 if entry.get("requirements").is_some_and(|req| {
-                    !enchantments.condition(req, *level, &ctx, &mut self.common.world.random)
+                    !enchantments.condition(req, *level, &ctx, &mut self.common.lv.world.random)
                 }) {
                     continue;
                 }
@@ -832,6 +847,7 @@ impl ServerGame<'_> {
                     Some(Target::Mob(id)) => {
                         if let Some(mob) = self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -843,6 +859,7 @@ impl ServerGame<'_> {
                     Some(Target::Stand(id)) => {
                         if let Some(stand) = self
                             .common
+                            .lv
                             .entities
                             .armor_stands
                             .iter_mut()
@@ -907,7 +924,10 @@ impl ServerGame<'_> {
                 let ty = effect["damage_type"].as_str().unwrap_or("minecraft:thorns");
                 if let (Some(Target::Player), Target::Mob(id), "minecraft:thorns") =
                     (cause, target, ty)
-                    && let Some(index) = self.common.mob_index.find(&self.common.entities.mobs, id)
+                    && let Some(index) = self
+                        .common
+                        .mob_index
+                        .find(&self.common.lv.entities.mobs, id)
                 {
                     self.hurt_by_player(
                         index,
@@ -1034,7 +1054,7 @@ impl ServerGame<'_> {
             .pack
             .assets
             .registry
-            .state(self.common.world.block(x, y, z));
+            .state(self.common.lv.world.block(x, y, z));
         for (id, level) in stack.all_enchantments().iter() {
             let Some(entries) = table
                 .get(id)
@@ -1055,10 +1075,9 @@ impl ServerGame<'_> {
                     hit_state,
                     ..Default::default()
                 };
-                if entry
-                    .get("requirements")
-                    .is_none_or(|r| table.condition(r, *level, &ctx, &mut self.common.world.random))
-                {
+                if entry.get("requirements").is_none_or(|r| {
+                    table.condition(r, *level, &ctx, &mut self.common.lv.world.random)
+                }) {
                     let invocation = EntityEffectUse {
                         stack,
                         holder,
@@ -1094,7 +1113,7 @@ impl ServerGame<'_> {
 
     fn enchantment_sees_sky(&self, at: [f64; 3]) -> bool {
         sunrise_gameplay_common::game::native_world_read_common::can_see_sky(
-            &self.common.world,
+            &self.common.lv.world,
             at.map(|v| v.floor() as i32),
         )
     }
@@ -1118,8 +1137,9 @@ impl ServerGame<'_> {
             "trident",
         ) {
             self.spawn_bolt(at, false);
-            if let Some(last) = self.common.entities.bolts.len().checked_sub(1) {
+            if let Some(last) = self.common.lv.entities.bolts.len().checked_sub(1) {
                 self.common
+                    .lv
                     .entities
                     .bolts
                     .update(last, |bolt| bolt.cause = player.map(|(conn, _)| conn));
@@ -1164,7 +1184,7 @@ impl ServerGame<'_> {
                         ..Default::default()
                     };
                     entry.get("requirements").is_none_or(|r| {
-                        table.condition(r, level, &ctx, &mut self.common.world.random)
+                        table.condition(r, level, &ctx, &mut self.common.lv.world.random)
                     })
                 };
                 if !applies {
@@ -1246,8 +1266,13 @@ impl ServerGame<'_> {
     /// (`LivingEntity.onEquippedItemBroken`).
     pub fn wear_mob_piece(&mut self, id: u32, slot: usize, amount: u32) {
         use sunrise_sim::mobs::finalize as f;
-        let (at, stack, is_stand) = if let Some(m) =
-            self.common.entities.mobs.iter().find(|m| m.core.id == id)
+        let (at, stack, is_stand) = if let Some(m) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
         {
             let at = [m.core.position.x, m.core.position.y, m.core.position.z];
             let Some(stack) = f::item_stack(m, slot).filter(|s| {
@@ -1258,6 +1283,7 @@ impl ServerGame<'_> {
             (at, stack, false)
         } else if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1289,6 +1315,7 @@ impl ServerGame<'_> {
         if is_stand {
             let Some(a) = self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter_mut()
@@ -1306,6 +1333,7 @@ impl ServerGame<'_> {
         } else {
             let Some(m) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -1347,7 +1375,7 @@ impl ServerGame<'_> {
                 Some(server_world_items!(self)),
                 &stack,
                 amount,
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
             );
             let to_repair_xp = self.xp_repair(player, &stack, amount.max(0) as u32, vanilla_repair);
             // No re-check that the slot still holds the picked stack, eligible
@@ -1474,7 +1502,7 @@ impl ServerGame<'_> {
                 Some(weapon),
                 "minecraft:ammo_use",
                 &ctx,
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
                 1.0,
             ) as i32
         };
@@ -1532,7 +1560,7 @@ impl ServerGame<'_> {
             Some(weapon),
             "minecraft:projectile_piercing",
             &ctx,
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             0.0,
         ) as i32;
         value.max(0) as u8
@@ -1569,7 +1597,7 @@ impl ServerGame<'_> {
             active = wanted;
             // `random_chance` is the first term of the wear's `all_of`: it
             // draws from the level random before the block is looked at.
-            let roll = self.common.world.random.next_float() < 0.04;
+            let roll = self.common.lv.world.random.next_float() < 0.04;
             wear = roll && on_ground && on_soul;
         }
         fx.applied_level = if active { level } else { 0 };
@@ -1630,7 +1658,7 @@ impl ServerGame<'_> {
                         return;
                     };
                     let support = sunrise_sim::motion::block_support_at(
-                        &self.common.world,
+                        &self.common.lv.world,
                         Some(&self.common.res.motion().blocks),
                         body.position,
                         body.support,
@@ -1649,7 +1677,7 @@ impl ServerGame<'_> {
                         ..Default::default()
                     };
                     if entry.get("requirements").is_some_and(|r| {
-                        !table.condition(r, level, &ctx, &mut self.common.world.random)
+                        !table.condition(r, level, &ctx, &mut self.common.lv.world.random)
                     }) {
                         continue;
                     }
@@ -1716,10 +1744,10 @@ impl ServerGame<'_> {
                 }
             }
             Target::Mob(id) => {
-                let mob = &self.common.entities.mobs[self
+                let mob = &self.common.lv.entities.mobs[self
                     .common
                     .mob_index
-                    .find_ref(&self.common.entities.mobs, id)?];
+                    .find_ref(&self.common.lv.entities.mobs, id)?];
                 TickBody {
                     position: mob.core.position,
                     movement: mob.core.position.subtract(mob.previous),
@@ -1733,6 +1761,7 @@ impl ServerGame<'_> {
             Target::Stand(id) => {
                 let stand = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -1750,6 +1779,7 @@ impl ServerGame<'_> {
             Target::Dragon(id) => {
                 let d = self
                     .common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -1775,6 +1805,7 @@ impl ServerGame<'_> {
         }
         let (target, sound) = if let Some(index) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -1782,12 +1813,14 @@ impl ServerGame<'_> {
         {
             let sound = self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .update(index, |p| enchantment_sound(effect, level, &mut p.random.0));
             (Some(Target::Projectile(actor)), sound)
         } else if let Some(trident) = self
             .common
+            .lv
             .entities
             .tridents
             .iter_mut()
@@ -1865,7 +1898,7 @@ impl ServerGame<'_> {
     pub fn armor_stand_location_effects(&mut self, index: usize, landed: bool) {
         use super::native_mobs::equipment_stack_matches;
 
-        let stand = &mut self.common.entities.armor_stands[index];
+        let stand = &mut self.common.lv.entities.armor_stands[index];
         let block = BlockPos::containing(stand.core.position);
         let moved = !landed && stand.enchantment_block.replace(block) != Some(block);
         // `collectEquipmentChanges` walks every `EquipmentSlot`, body and
@@ -1887,7 +1920,7 @@ impl ServerGame<'_> {
                 for slot in sunrise_core::equipment_slot::EquipmentSlot::ALL {
                     let i = slot as usize;
                     let Some(stand) =
-                        stand_by_hint_mut(&mut self.common.entities.armor_stands, index, id)
+                        stand_by_hint_mut(&mut self.common.lv.entities.armor_stands, index, id)
                     else {
                         break;
                     };
@@ -1915,13 +1948,13 @@ impl ServerGame<'_> {
                         return;
                     }
                     if let Some(stand) =
-                        stand_by_hint_mut(&mut self.common.entities.armor_stands, index, id)
+                        stand_by_hint_mut(&mut self.common.lv.entities.armor_stands, index, id)
                     {
                         stand.enchantment_equipment[i] = to;
                     }
                 }
             } else {
-                let stand = &mut self.common.entities.armor_stands[index];
+                let stand = &mut self.common.lv.entities.armor_stands[index];
                 for (i, is_changed) in changed.iter_mut().enumerate() {
                     if !equipment_stack_matches(
                         stand.equipment[i].as_ref(),
@@ -1933,7 +1966,7 @@ impl ServerGame<'_> {
                 }
             }
         }
-        let Some(stand) = stand_by_hint(&self.common.entities.armor_stands, index, id) else {
+        let Some(stand) = stand_by_hint(&self.common.lv.entities.armor_stands, index, id) else {
             return;
         };
         let at = [
@@ -2048,7 +2081,7 @@ impl ServerGame<'_> {
         }
         let offset = cell_offset(p);
         let at = [0, 1, 2].map(|i| pos[i] + offset[i]);
-        let state = self.common.world.block(at[0], at[1], at[2]);
+        let state = self.common.lv.world.block(at[0], at[1], at[2]);
         let b = self.common.res.behaviours();
         let names = |v: &Value| -> Vec<String> {
             match v {

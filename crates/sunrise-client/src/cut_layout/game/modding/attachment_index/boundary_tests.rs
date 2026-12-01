@@ -63,7 +63,7 @@ fn current_dimension_capture_and_foreign_residency_validation() {
                 .clone()
                 .expect("BoundaryMod registered");
             VALUE
-                .set(&mut game.world.attachments, Holder::Level, 7)
+                .set(&mut game.lv.world.attachments, Holder::Level, 7)
                 .unwrap();
             game.native_level_opened(Dim::Overworld);
             let rows = capture(game, &key);
@@ -75,7 +75,7 @@ fn current_dimension_capture_and_foreign_residency_validation() {
             let b = AttachmentHolder::Entity(mod_api::EntityRef::new(epoch, 313));
             let mut local_map = sunrise_mod_runtime::attachments::Attachments::default();
             VALUE.set(&mut local_map, Holder::Entity(313), 8).unwrap();
-            local_map.bind_index(&game.attachment_indexes[&game.dim], b);
+            local_map.bind_index(&game.attachment_indexes[&game.lv.dim], b);
             let token_b = capture(game, &key)
                 .into_iter()
                 .find_map(|(holder, _, token)| (holder == b).then_some(token))
@@ -99,13 +99,13 @@ fn current_dimension_capture_and_foreign_residency_validation() {
             game.attachment_indexes.insert(Dim::Overworld, original);
             assert_eq!(game.attachment_validate_write(token.clone()), Ok(()));
 
-            game.dim = Dim::Nether;
+            game.lv.dim = Dim::Nether;
             assert!(capture(game, &key).is_empty());
             assert_eq!(
                 game.attachment_validate_write(token),
                 Err(AttachmentRowError::StaleHolder)
             );
-            game.dim = Dim::Overworld;
+            game.lv.dim = Dim::Overworld;
         });
     });
 }

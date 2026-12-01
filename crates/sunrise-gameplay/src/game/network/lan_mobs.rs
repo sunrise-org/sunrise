@@ -177,7 +177,7 @@ impl ServerGame<'_> {
         let member = g.residency.identity().ok_or(ViewLoan::Other)?;
         let owner = g.residency.location().ok_or(ViewLoan::Other)?.owner;
         let border = p.border.as_ref().ok_or(ViewLoan::Border)?;
-        let level_border = self.common.border.geometry();
+        let level_border = self.common.lv.border.geometry();
         if border.status() != BorderStatus::Stationary
             || level_border.status() != BorderStatus::Stationary
             || border.center().map(f64::to_bits) != level_border.center().map(f64::to_bits)
@@ -190,7 +190,7 @@ impl ServerGame<'_> {
             || member.id.get() != g.entity_id as u32
             || member.source != Source::Guest(conn)
             || owner.kind != Kind::Player
-            || owner.dimension != self.common.dim.key()
+            || owner.dimension != self.common.lv.dim.key()
             || !g.participates_online()
             || !host.hub.here(g)
             || !g.placed
@@ -338,7 +338,7 @@ impl ServerGame<'_> {
             spectator: g.spectator(),
             gold_armor: self.piglin_safe_armor(&g.armor, |_, tagged| tagged),
             hurt_by: combat.last_hurt_by.as_ref().and_then(|((id, _), at)| {
-                (self.common.world.game_time - at <= 100).then_some((Who::Mob(*id), *at))
+                (self.common.lv.world.game_time - at <= 100).then_some((Who::Mob(*id), *at))
             }),
             last_hurt: p.health.last_hurt_mob,
             velocity: Vec3::new(moved[0], moved[1], moved[2]),

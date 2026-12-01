@@ -102,8 +102,9 @@ pub(crate) mod on_entity_item_update_tests {
         game.options.dedicated = Some(Vec::new());
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));
-        game.world = sunrise_level::world::World::new(game.res.facts().air, 1);
-        game.world
+        game.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let stone = game
@@ -114,17 +115,18 @@ pub(crate) mod on_entity_item_update_tests {
             .unwrap();
         for x in 0..16 {
             for z in 0..16 {
-                game.world.set(x, 63, z, stone).unwrap();
+                game.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
     }
 
     #[allow(unused_imports)]
 pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_entity_item_update::on_entity_item_update_tests::rest;
 
     pub(crate) fn counts(game: &sunrise_gameplay::game::ServerGame<'_>, ids: &[u32]) -> Vec<u32> {
-        game.entities
+        game.lv
+            .entities
             .dropped
             .iter()
             .filter(|item| ids.contains(&item.core.id))
@@ -218,6 +220,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                 }
                 for id in irons {
                     let held = game
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -229,6 +232,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                 }
                 for id in diamonds {
                     let ticked = game
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -237,6 +241,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                     assert_eq!((ticked.age, ticked.pickup_delay), (1, 19));
                 }
                 let gold_item = game
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -253,7 +258,8 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                 assert_eq!(counts(game, &irons), [1, 1]);
                 assert_eq!(counts(game, &diamonds), [2]);
                 assert!(
-                    game.entities
+                    game.lv
+                        .entities
                         .dropped
                         .iter()
                         .filter(|item| irons.contains(&item.core.id))
@@ -282,6 +288,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                 game.native_removals_flush();
                 assert!(
                     !game
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -368,14 +375,14 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                                 .then_some(())
                                 .ok_or(mod_api::TransactionError::Aborted(()))
                         );
-                        let item = &game.entities.dropped[0];
+                        let item = &game.lv.entities.dropped[0];
                         assert_eq!(
                             (
                                 item.stack.count,
                                 item.pickup_delay,
                                 item.target,
                                 item.core.velocity.components(),
-                                game.entities.dropped[1].stack.count
+                                game.lv.entities.dropped[1].stack.count
                             ),
                             if commit {
                                 (3, 7, Some([0, 0, 0, 8]), [9.0; 3], 4)
@@ -422,11 +429,11 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                     );
                     assert!(subject.entity().discard(scope.host()));
                     assert!(scope.with_view(|_| ()).is_none());
-                    assert_eq!(access.game.entities.dropped[0].pickup_delay, 7);
+                    assert_eq!(access.game.lv.entities.dropped[0].pickup_delay, 7);
                     assert_eq!(
                         (
-                            access.game.entities.dropped[1].core.id,
-                            access.game.entities.dropped[1].pickup_delay
+                            access.game.lv.entities.dropped[1].core.id,
+                            access.game.lv.entities.dropped[1].pickup_delay
                         ),
                         (behind, 20)
                     );
@@ -449,7 +456,8 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
             game.tick_items();
             assert_eq!(STACK_PROJECTIONS.get(), 0);
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter()
                     .all(|item| (item.age, item.pickup_delay) == (1, 19))

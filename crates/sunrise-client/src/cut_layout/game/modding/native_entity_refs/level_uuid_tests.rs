@@ -101,19 +101,20 @@ fn a_parked_levels_uuid_lookup_finds_its_entity_until_removed_or_unloaded() {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
             game.build_registries();
-            assert_eq!(game.dim, Dim::Overworld);
+            assert_eq!(game.lv.dim, Dim::Overworld);
             for (uuid, x) in [(1, 8.5), (2, 9.5)] {
                 assert!(game.as_console(|game| game.run_command(&format!(
                     "execute in minecraft:the_nether run summon zombie {x} 70 8.5 {{UUID:[I;7,0,0,{uuid}],NoAI:1b}}"
                 ))));
             }
-            assert_eq!(game.dim, Dim::Overworld);
+            assert_eq!(game.lv.dim, Dim::Overworld);
             let home = game.level("minecraft:overworld").unwrap();
             let nether = game.level("minecraft:the_nether").unwrap();
             // The zombies' ids, read from the Nether's own memory while it is in place.
             game.enter_level(Dim::Nether).unwrap();
             let id = |game: &sunrise_gameplay::game::ServerGame<'_>, last: i32| {
                 let (&id, _) = game
+                    .lv
                     .persist
                     .uuids
                     .iter()

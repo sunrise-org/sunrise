@@ -45,10 +45,12 @@ fn game<'a>(
     game.build_registries();
     game.set_allow_commands(true);
     for x in 0..2 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, 0))
             .unwrap();
     }
@@ -429,7 +431,7 @@ fn a_displaced_archer_receives_resistance_credit() {
     assert!(
         game.run_command("effect give @e[type=pig,limit=1] minecraft:resistance infinite 0 true")
     );
-    let pig = game.entities.mobs.last().unwrap().core.id;
+    let pig = game.lv.entities.mobs.last().unwrap().core.id;
     let mut arrow = Projectile::new(
         ProjectileKind::Arrow {
             base_damage: 2.0,
@@ -526,7 +528,7 @@ fn surviving_mob_hit_awards_resistance_before_pre_and_post() {
                 "effect give @e[type=pig,limit=1] minecraft:resistance infinite 0 true"
             )
         );
-        let pig = game.entities.mobs.last().unwrap().core.id;
+        let pig = game.lv.entities.mobs.last().unwrap().core.id;
         game.as_guest(CONN, |game| {
             assert!(game.mob_hits_mob(pig, 2.5, Damage::player([5.5, 100.0, 6.5])));
             let victim = game.mob_object(pig).unwrap();
@@ -739,9 +741,9 @@ fn a_wither_killing_a_player_leaves_a_rose() {
     assert!(
         game.run_command("summon wither 8.5 100 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
     );
-    let wither = game.entities.mobs.last().unwrap().core.id;
+    let wither = game.lv.entities.mobs.last().unwrap().core.id;
     kill(game, Attacker::Mob(wither), "minecraft:mob_attack");
-    let name = &*game.res.facts().get(game.world.block(22, 100, 9)).name;
+    let name = &*game.res.facts().get(game.lv.world.block(22, 100, 9)).name;
     assert_eq!(name, "minecraft:wither_rose", "the rose block");
     assert_eq!(
         score(&*game, PLAYER_NAME, "kills"),
@@ -749,7 +751,10 @@ fn a_wither_killing_a_player_leaves_a_rose() {
         "a mob's kill credits no score"
     );
     assert_eq!(game.stats.get("custom", "minecraft:player_kills"), 0);
-    assert!(game.entities.dropped.is_empty(), "the block leaves no item");
+    assert!(
+        game.lv.entities.dropped.is_empty(),
+        "the block leaves no item"
+    );
 }
 
 /// The same with mobGriefing off: the rose is an item at the death position.
@@ -777,18 +782,22 @@ fn a_wither_killing_a_player_without_mob_griefing_drops_the_rose() {
     assert!(
         game.run_command("summon wither 8.5 100 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
     );
-    let wither = game.entities.mobs.last().unwrap().core.id;
+    let wither = game.lv.entities.mobs.last().unwrap().core.id;
     kill(game, Attacker::Mob(wither), "minecraft:mob_attack");
-    let rose = game.entities.dropped.last().expect("a rose item");
+    let rose = game.lv.entities.dropped.last().expect("a rose item");
     assert_eq!(&*rose.stack.item, "minecraft:wither_rose");
     assert_eq!(rose.stack.count, 1);
     let p = rose.core.position;
     assert_eq!((p.x, p.y, p.z), (22.5, 100.0, 9.5));
     // `dropAllDeathLoot` drops the experience first: the orbs take their ids
     // and their own randoms' seeds before the rose's item entity.
-    assert!(!game.entities.orbs.is_empty(), "the experience orbs");
+    assert!(!game.lv.entities.orbs.is_empty(), "the experience orbs");
     assert!(
-        game.entities.orbs.iter().all(|o| o.core.id < rose.core.id),
+        game.lv
+            .entities
+            .orbs
+            .iter()
+            .all(|o| o.core.id < rose.core.id),
         "the rose's item entity comes after the orbs"
     );
 }

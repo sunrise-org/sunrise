@@ -193,17 +193,19 @@ fn spawner_batch(
     let created = level.spawned.take();
     let rides = level.rides.take();
     drop(level);
-    let mob_start = game.entities.mobs.len();
-    let general_start = game.entities.general.rows.len();
+    let mob_start = game.lv.entities.mobs.len();
+    let general_start = game.lv.entities.general.rows.len();
     let roots = game.add_planned(planned, created, rides);
     let mut installed: Vec<_> = game
+        .lv
         .entities
         .mobs
         .iter()
         .skip(mob_start)
         .map(|mob| (mob.core.id, mob.kind.id.strip_prefix("minecraft:").unwrap()))
         .chain(
-            game.entities
+            game.lv
+                .entities
                 .general
                 .rows
                 .iter()
@@ -292,7 +294,7 @@ fn spawn_entity_obstruction() {
                     let z = 8.5 + 16.0 * i as f64;
                     let dx = dx.parse::<f64>().unwrap();
                     let at = [8.5 + dx, 64.0, z];
-                    game.world.chunks.insert(
+                    game.lv.world.chunks.insert(
                         (0, i as i32),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, i as i32)),
                     );
@@ -316,7 +318,8 @@ fn spawn_entity_obstruction() {
                             .registry
                             .default_state("minecraft:sand")
                             .unwrap();
-                        game.level_events
+                        game.lv
+                            .level_events
                             .push(sunrise_world::level::LevelEvent::FallingBlock {
                                 pos: BlockPos::new(8, 64, z as i32),
                                 state,
@@ -333,14 +336,14 @@ fn spawn_entity_obstruction() {
                         )
                         .expect(name);
                         if installation == "dragon-part" {
-                            game.entities.dragon.as_mut().unwrap().parts[0].0 =
+                            game.lv.entities.dragon.as_mut().unwrap().parts[0].0 =
                                 Vec3::new(8.5, 64.0, z);
                         }
                     } else if matches!(installation, "live" | "removed") {
                         let summoned = game.summon_with_nbt(id, at, data);
                         assert!(matches!(summoned, Ok(Some(_))), "failed to summon {name}");
                         if installation == "removed" {
-                            let mob = game.entities.mobs.last_mut().unwrap();
+                            let mob = game.lv.entities.mobs.last_mut().unwrap();
                             assert_eq!(mob.kind.id, id);
                             mob.removed = true;
                         }

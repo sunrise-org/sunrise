@@ -96,12 +96,12 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|r| r.level_load.is_active())
             || self.client.flight.0.is_some()
-            || self.common.world.chunks.is_empty()
+            || self.common.lv.world.chunks.is_empty()
             || self.client.streaming.pending() != 0
             || !self.client.pending_uploads.0.is_empty()
             || self.remote_backlog() != 0
-            || !self.common.world.dirty_light.is_empty()
-            || !self.common.world.dirty_sections.is_empty()
+            || !self.common.lv.world.dirty_light.is_empty()
+            || !self.common.lv.world.dirty_sections.is_empty()
         {
             Some("screenshot-sequence needs a loaded world in play, with nothing left to load")
         } else if self.client.settings.chunk_fade != 0.0 || g.shadow_cache {
@@ -119,9 +119,13 @@ impl crate::game::ClientGame<'_> {
         format!(
             "{:?}",
             (
-                (self.dim.id(), self.world.game_time, self.world.day_time),
-                (self.world.revision, self.world.chunks.len()),
-                self.world.chunks.membership_revision(),
+                (
+                    self.lv.dim.id(),
+                    self.lv.world.game_time,
+                    self.lv.world.day_time
+                ),
+                (self.lv.world.revision, self.lv.world.chunks.len()),
+                self.lv.world.chunks.membership_revision(),
                 &self.client.settings,
                 (
                     &self.client.native_shaders.picked,

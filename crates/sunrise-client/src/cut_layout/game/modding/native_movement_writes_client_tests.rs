@@ -29,7 +29,7 @@ fn loaded_client(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
     player.entity_id = remote.entity_id;
     game.player = Some(player);
     game.client.streaming.insert_remote(
-        &mut game.common.world,
+        &mut game.common.lv.world,
         sunrise_level::chunk::Chunk::empty(0, 0),
     );
 }
@@ -48,7 +48,8 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
         let pig = game.entity(51).unwrap();
 
         game.spawn_entity(52, "minecraft:oak_boat", [6.5, 64.0, 0.5], [0.0; 3]);
-        game.entities
+        game.lv
+            .entities
             .boats
             .push(Boat::new(52, "oak".into(), Vec3::new(6.5, 64.0, 0.5), 0.0));
         let boat = game.entity(52).unwrap();
@@ -77,7 +78,7 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
 
         game.spawn_entity(54, "minecraft:tnt", [10.5, 64.0, 0.5], [0.0; 3]);
         let tnt_pos = Vec3::new(10.5, 64.0, 0.5);
-        game.entities.tnts.push(PrimedTnt {
+        game.lv.entities.tnts.push(PrimedTnt {
             attachment_lifetime: Default::default(),
             rotation: [0.0; 2],
             core: sunrise_sim::entity_core::EntityCore::new(54, tnt_pos, Vec3::ZERO),
@@ -177,22 +178,23 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
         let pig = game.entity(51).unwrap();
 
         let pig_index = game
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == 51)
             .unwrap();
         game.player.as_mut().unwrap().velocity = Vec3::new(0.25, 0.5, -0.25);
-        game.entities.mobs[pig_index].core.velocity = Vec3::new(-0.5, 0.25, 0.5);
+        game.lv.entities.mobs[pig_index].core.velocity = Vec3::new(-0.5, 0.25, 0.5);
 
-        let world_next = game.world.random.clone().next_long();
+        let world_next = game.lv.world.random.clone().next_long();
         let player_next = game.player.as_ref().unwrap().random.clone().next_long();
-        let pig_next = game.entities.mobs[pig_index].random.clone().next_long();
+        let pig_next = game.lv.entities.mobs[pig_index].random.clone().next_long();
 
         let local_pos = game.player.as_ref().unwrap().position;
         let local_vel = game.player.as_ref().unwrap().velocity;
-        let pig_pos = game.entities.mobs[pig_index].core.position;
-        let pig_vel = game.entities.mobs[pig_index].core.velocity;
+        let pig_pos = game.lv.entities.mobs[pig_index].core.position;
+        let pig_vel = game.lv.entities.mobs[pig_index].core.velocity;
 
         for bad in [
             [f64::NAN, 0.0, 0.0],
@@ -220,8 +222,8 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
 
         assert_eq!(game.player.as_ref().unwrap().position, local_pos);
         assert_eq!(game.player.as_ref().unwrap().velocity, local_vel);
-        assert_eq!(game.entities.mobs[pig_index].core.position, pig_pos);
-        assert_eq!(game.entities.mobs[pig_index].core.velocity, pig_vel);
+        assert_eq!(game.lv.entities.mobs[pig_index].core.position, pig_pos);
+        assert_eq!(game.lv.entities.mobs[pig_index].core.velocity, pig_vel);
 
         // Overflowing finite `push` is also refused as `NotFinite` without modifying velocity.
         for target in [local, pig] {
@@ -237,13 +239,13 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
             assert_eq!(target.delta_movement(host), Some([f64::MAX, 0.0, 0.0]));
         }
 
-        assert_eq!(game.world.random.clone().next_long(), world_next);
+        assert_eq!(game.lv.world.random.clone().next_long(), world_next);
         assert_eq!(
             game.player.as_ref().unwrap().random.clone().next_long(),
             player_next
         );
         assert_eq!(
-            game.entities.mobs[pig_index].random.clone().next_long(),
+            game.lv.entities.mobs[pig_index].random.clone().next_long(),
             pig_next
         );
     });
@@ -254,14 +256,15 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
 fn client_piston_move_by_shares_tick_budget_and_resets_next_tick() {
     with_client_game(|game| {
         loaded_client(game);
-        game.world.game_time = 10;
+        game.lv.world.game_time = 10;
         let local = game.local_player().unwrap().entity();
 
         game.spawn_entity(51, "minecraft:pig", [4.5, 64.0, 4.5], [0.0; 3]);
         let pig = game.entity(51).unwrap();
 
         game.spawn_entity(52, "minecraft:oak_boat", [6.5, 64.0, 8.5], [0.0; 3]);
-        game.entities
+        game.lv
+            .entities
             .boats
             .push(Boat::new(52, "oak".into(), Vec3::new(6.5, 64.0, 8.5), 0.0));
         let boat = game.entity(52).unwrap();
@@ -328,7 +331,7 @@ fn client_piston_move_by_shares_tick_budget_and_resets_next_tick() {
             assert_x_bits(third, 0.0);
         }
 
-        game.world.game_time = 11;
+        game.lv.world.game_time = 11;
         for (target, _, _, expected_next) in cases {
             let host: &mut dyn ClientHost = game;
             let next_tick = target

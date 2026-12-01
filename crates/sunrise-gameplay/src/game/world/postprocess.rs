@@ -16,6 +16,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn postprocess_chunks(&mut self) -> Result<()> {
         let ready: Vec<(i32, i32)> = self
             .common
+            .lv
             .world
             .chunks
             .iter()
@@ -23,7 +24,7 @@ impl ServerGame<'_> {
             .map(|(k, _)| *k)
             .filter(|&(x, z)| {
                 (-1..=1).all(|dz| {
-                    (-1..=1).all(|dx| self.common.world.chunks.contains_key(&(x + dx, z + dz)))
+                    (-1..=1).all(|dx| self.common.lv.world.chunks.contains_key(&(x + dx, z + dz)))
                 })
             })
             .collect();
@@ -36,7 +37,7 @@ impl ServerGame<'_> {
         // `postProcessGeneration`).
         self.sync_tick_chunks();
         for key in ready {
-            let Some(chunk) = self.common.world.chunks.get_mut(&key) else {
+            let Some(chunk) = self.common.lv.world.chunks.get_mut(&key) else {
                 continue;
             };
             let marks = std::mem::take(&mut Arc::make_mut(chunk).postprocess);

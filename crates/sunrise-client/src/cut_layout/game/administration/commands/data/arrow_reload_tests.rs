@@ -70,7 +70,7 @@ fn a_merge_reloads_an_arrows_own_save_data() {
 
     let uuid = [5007, 1, 2, 3];
     game.load_arrow(stuck("minecraft:arrow", uuid), Some(uuid), None);
-    let id = game.entities.projectiles.last().unwrap().core.id;
+    let id = game.lv.entities.projectiles.last().unwrap().core.id;
     merge(
         &mut game,
         Target::Projectile(id),
@@ -82,7 +82,7 @@ fn a_merge_reloads_an_arrows_own_save_data() {
             ("damage", Tag::Double(5.0_f64.to_bits())),
         ]),
     );
-    let p = game.entities.projectiles.last().unwrap();
+    let p = game.lv.entities.projectiles.last().unwrap();
     assert_eq!(p.core.id, id);
     let a = p.arrow.as_ref().unwrap();
     // The merged keys are read...
@@ -99,18 +99,19 @@ fn a_merge_reloads_an_arrows_own_save_data() {
     assert!(a.in_ground && p.stuck);
     assert_eq!(a.shake, 7);
     assert!(!a.spectral);
-    assert_eq!(game.persist.uuids.get(&id), Some(&uuid));
+    assert_eq!(game.lv.persist.uuids.get(&id), Some(&uuid));
 
     // A spectral arrow stays one: `/data`'s compound has no `id` to read it from.
     let uuid = [5007, 4, 5, 6];
     game.load_arrow(stuck("minecraft:spectral_arrow", uuid), Some(uuid), None);
-    let id = game.entities.projectiles.last().unwrap().core.id;
+    let id = game.lv.entities.projectiles.last().unwrap().core.id;
     merge(
         &mut game,
         Target::Projectile(id),
         Tag::compound([("life", Tag::Short(5))]),
     );
     let a = game
+        .lv
         .entities
         .projectiles
         .last()
@@ -128,7 +129,7 @@ fn a_merge_reloads_an_arrows_own_save_data() {
     let uuid = [5007, 7, 8, 9];
     game.load_trident(stuck("minecraft:trident", uuid), Some(uuid));
     let (id, join) = {
-        let t = game.entities.tridents.last().unwrap();
+        let t = game.lv.entities.tridents.last().unwrap();
         (t.core.id, t.core.join)
     };
     assert!(join.is_joined());
@@ -150,6 +151,7 @@ fn a_merge_reloads_an_arrows_own_save_data() {
         ]),
     );
     let t = game
+        .lv
         .entities
         .tridents
         .iter()

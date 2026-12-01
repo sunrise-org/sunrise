@@ -5,7 +5,7 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 
 fn composter_level(game: &crate::game::ClientGame<'_>, pos: [i32; 3]) -> Option<i32> {
-    let state = game.world.block(pos[0], pos[1], pos[2]);
+    let state = game.lv.world.block(pos[0], pos[1], pos[2]);
     let s = game.pack.assets.registry.state(state)?;
     if &*s.name != "minecraft:composter" {
         return None;

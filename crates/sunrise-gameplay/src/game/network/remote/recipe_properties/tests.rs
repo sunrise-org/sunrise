@@ -24,6 +24,7 @@ pub fn cut_pack(root: &std::path::Path) -> impl Fn(&str, &str) {
 pub fn place_stonecutter(server: &mut crate::game::ServerGame<'_>) -> Station {
     server
         .common
+        .lv
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -34,6 +35,6 @@ pub fn place_stonecutter(server: &mut crate::game::ServerGame<'_>) -> Station {
         .registry
         .default_state("minecraft:stonecutter")
         .unwrap();
-    server.common.world.set(3, 64, 4, state).unwrap();
+    server.common.lv.world.set(3, 64, 4, state).unwrap();
     Station::new(Kind::Stonecutter, [3, 64, 4])
 }

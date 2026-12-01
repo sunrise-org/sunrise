@@ -575,17 +575,18 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
             let Some(index) = hint
                 .filter(|&index| {
-                    self.entities
+                    self.lv
+                        .entities
                         .mobs
                         .get(index)
                         .is_some_and(|mob| mob.core.join == write.join)
                 })
-                .or_else(|| self.entities.mobs.locate(write.join))
+                .or_else(|| self.lv.entities.mobs.locate(write.join))
             else {
                 self.entity_section_forget(write.id);
                 continue;
             };
-            if self.entities.mobs[index].removed {
+            if self.lv.entities.mobs[index].removed {
                 self.entity_section_forget(write.id);
                 continue;
             }
@@ -600,18 +601,20 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             if !crossed || sections.busy {
                 continue;
             }
-            let final_position = self.entities.mobs[index].core.position;
+            let final_position = self.lv.entities.mobs[index].core.position;
             let staged = final_position != write.to;
             if staged {
-                self.entities
+                self.lv
+                    .entities
                     .mobs
                     .update(index, |mob| mob.core.position = write.to);
             }
-            let staged_stamp = self.entities.mobs.stamp();
+            let staged_stamp = self.lv.entities.mobs.stamp();
             self.tell_entity_sections();
-            written |= self.entities.mobs.stamp() != staged_stamp;
+            written |= self.lv.entities.mobs.stamp() != staged_stamp;
             if staged {
                 let restore = if self
+                    .lv
                     .entities
                     .mobs
                     .get(index)
@@ -619,14 +622,15 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 {
                     Some(index)
                 } else {
-                    self.entities.mobs.locate(write.join)
+                    self.lv.entities.mobs.locate(write.join)
                 };
                 if let Some(index) = restore {
                     hint = Some(index);
-                    if !self.entities.mobs[index].removed
-                        && self.entities.mobs[index].core.position == write.to
+                    if !self.lv.entities.mobs[index].removed
+                        && self.lv.entities.mobs[index].core.position == write.to
                     {
-                        self.entities
+                        self.lv
+                            .entities
                             .mobs
                             .update(index, |mob| mob.core.position = final_position);
                     }

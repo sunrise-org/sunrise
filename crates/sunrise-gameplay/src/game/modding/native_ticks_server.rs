@@ -21,15 +21,18 @@ impl ServerGame<'_> {
             return;
         }
         let mut buffers = std::mem::take(&mut self.common.creatures.tick_hooks);
-        let (id, join) = (self.server.others.0[i].id, self.server.others.0[i].join);
+        let (id, join) = (
+            self.server.lv.others.0[i].id,
+            self.server.lv.others.0[i].join,
+        );
         buffers.name.clear();
-        buffers.name.push_str(&self.server.others.0[i].kind);
+        buffers.name.push_str(&self.server.lv.others.0[i].kind);
         let mut round = TickRound {
             told,
             ..TickRound::default()
         };
         if self.native_tick_pre_one(&mut round, id, &buffers.name)
-            && self.server.others.0.locate(join).is_some()
+            && self.server.lv.others.0.locate(join).is_some()
         {
             self.native_tick_post_one(&round, id, &buffers.name);
         }

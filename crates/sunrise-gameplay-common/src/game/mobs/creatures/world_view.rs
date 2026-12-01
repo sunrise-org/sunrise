@@ -47,7 +47,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             trading_players: params.trading_players,
             professions: self.stations().professions.as_ref(),
             loop_context: &self.loop_context,
-            world: &self.world,
+            world: &self.lv.world,
             registry: self.pack.assets.registry,
             facts: self.res.facts(),
             fluid_tables: &self.motion.fluids,
@@ -64,19 +64,19 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             others,
             live_mobs: None,
             dragon: self.dragon_target(),
-            armor_stands: &self.entities.armor_stands,
+            armor_stands: &self.lv.entities.armor_stands,
             leash_boats: params.leash_boats,
             others_grid: None,
             others_index: None,
             passenger_objects: &[],
             others_villagers: None,
             others_solid: None,
-            daylight: self.dim != Dim::Nether && self.sky_darken() < 4,
+            daylight: self.lv.dim != Dim::Nether && self.sky_darken() < 4,
             // day.json: false from tick 12542, true from 23460 (a step track).
             monsters_burn: self.dimension_type().has_timeline("minecraft:day")
-                && !(12542..23460).contains(&self.world.day_time.rem_euclid(24000)),
-            game_time: self.world.game_time,
-            day_time: self.world.day_time,
+                && !(12542..23460).contains(&self.lv.world.day_time.rem_euclid(24000)),
+            game_time: self.lv.world.game_time,
+            day_time: self.lv.world.day_time,
             raining: weather && rain > 0.2,
             thundering: weather && thunder > 0.9,
             level: self.level_key(),
@@ -106,7 +106,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
                 .int_at(sunrise_game_data::gamerules::vanilla::MAX_ENTITY_CRAMMING),
             dimension_type: self.dimension_type(),
             world_seed: self.level.seed,
-            sea_level: self.dim.sea_level(),
+            sea_level: self.lv.dim.sea_level(),
             teams: params.teams,
             items: Some(self.items()),
             lid_openers: params.lid_openers,
@@ -117,14 +117,14 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             asks_living_destroy_block: params.asks_living_destroy_block,
             asks_baby_spawn: params.asks_baby_spawn,
             who_lookup: params.who_lookup,
-            border: Some(self.border.geometry()),
+            border: Some(self.lv.border.geometry()),
             difficulty: params.difficulty,
         }
     }
 
     /// `Level.getEntity`: revenge goals must resolve the dragon too.
     fn dragon_target(&self) -> Option<(u32, sunrise_sim::mobs::TargetInfo)> {
-        let d = self.entities.dragon.as_ref().filter(|d| d.alive())?;
+        let d = self.lv.entities.dragon.as_ref().filter(|d| d.alive())?;
         let p = d.position;
         let bounds = Aabb::new(
             Vec3::new(p.x - 8.0, p.y, p.z - 8.0),

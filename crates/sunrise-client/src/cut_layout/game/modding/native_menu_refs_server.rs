@@ -292,14 +292,16 @@ pub(crate) mod tests {
             let a = (1, 2, 3);
             let b = (2, 2, 3);
             let stone = ItemStack::new("minecraft:stone", 3);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(a, BlockEntity::Chest(vec![None; 2]));
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(b, BlockEntity::Chest(vec![Some(stone.clone()); 3]));
             game.server.lan.as_mut().unwrap().hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 1,
                 "minecraft:generic_9x1",
                 title.clone(),
@@ -322,11 +324,12 @@ pub(crate) mod tests {
                 Some(Some(stone.try_into_api().unwrap()))
             );
             let vehicle = (i32::MAX - 15, VEHICLE_KEY_Y, 42);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(vehicle, BlockEntity::Chest(vec![Some(stone.clone())]));
             game.server.lan.as_mut().unwrap().hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 1,
                 "minecraft:generic_9x1",
                 title,
@@ -351,12 +354,13 @@ pub(crate) mod tests {
             // Identical coordinates in different dimensions must not alias.
             let gold = ItemStack::new("minecraft:gold_ingot", 2);
             let emerald = ItemStack::new("minecraft:emerald", 3);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(a, BlockEntity::Chest(vec![Some(gold.clone())]));
             let title = sunrise_core::nbt::Tag::String("dimension".into());
             game.server.lan.as_mut().unwrap().hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 1,
                 "minecraft:generic_9x1",
                 title.clone(),
@@ -371,7 +375,8 @@ pub(crate) mod tests {
                 game.enter_command_level(sunrise_gameplay_common::game::Dim::Nether)
                     .is_some()
             );
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(a, BlockEntity::Chest(vec![Some(emerald.clone())]));
             let mut nether_guest = guest();
@@ -387,7 +392,7 @@ pub(crate) mod tests {
                 .guests
                 .push(nether_guest);
             game.server.lan.as_mut().unwrap().hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 2,
                 "minecraft:generic_9x1",
                 title,

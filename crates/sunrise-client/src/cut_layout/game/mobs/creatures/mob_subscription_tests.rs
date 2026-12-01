@@ -16,7 +16,7 @@ fn empty_mod_never_defers_taming_or_block_destruction() {
                 2,
                 "minecraft:ravager",
                 [0; 3],
-                game.world.air,
+                game.lv.world.air,
                 &mut cancel,
             );
             let world = game.mob_world_base(&[]);

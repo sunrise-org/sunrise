@@ -27,10 +27,16 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         mount: Option<(u32, i64)>,
     ) -> bool {
-        if self.common.persist.removals.contains(&Target::General(id)) {
+        if self
+            .common
+            .lv
+            .persist
+            .removals
+            .contains(&Target::General(id))
+        {
             return false;
         }
-        let store = &mut self.common.entities.general;
+        let store = &mut self.common.lv.entities.general;
         let Some(row) = store.rows.iter_mut().find(|row| row.core.id == id) else {
             return false;
         };
@@ -153,6 +159,7 @@ impl crate::game::ServerGame<'_> {
         let chunk = chunk_of(at);
         let quarantined_here = self
             .server
+            .lv
             .others
             .0
             .iter()
@@ -176,7 +183,7 @@ impl crate::game::ServerGame<'_> {
         root: u32,
         destination: super::Dim,
     ) -> bool {
-        !self.common.entities.general.rows.is_empty()
+        !self.common.lv.entities.general.rows.is_empty()
             && self
                 .vehicle_tree_ids(root)
                 .into_iter()
@@ -211,13 +218,13 @@ impl crate::game::ServerGame<'_> {
         turn_riders: bool,
         motion: super::vehicle_teleport::TeleportMotion,
     ) -> Result<bool, String> {
-        let source = self.common.dim;
+        let source = self.common.lv.dim;
         if source == destination {
             return Ok(false);
         }
         // The whole tree, root first, each row exactly once: a mount link
         // this walk cannot reach from the root is not the tree's.
-        let rows = &self.common.entities.general.rows;
+        let rows = &self.common.lv.entities.general.rows;
         let Some(root) = rows
             .iter()
             .position(|row| row.core.id == root_id && row.mount.is_none())
@@ -256,7 +263,7 @@ impl crate::game::ServerGame<'_> {
         // The only failing step: if the destination cannot open, every row
         // returns to the source, at its place and with its join identity.
         #[cfg(feature = "state-digest")]
-        let source_dim = self.common.dim;
+        let source_dim = self.common.lv.dim;
         if let Err(error) = self.enter_level(destination) {
             self.restore_general_tree_after_failed_transfer(extracted);
             return Err(format!("{error}"));
@@ -290,7 +297,7 @@ impl crate::game::ServerGame<'_> {
         );
         for (row, (transient, membership)) in arrivals.into_iter().zip(transients) {
             if transient {
-                self.common.persist.transient.insert(row.core.id);
+                self.common.lv.persist.transient.insert(row.core.id);
             }
             drop(membership);
             self.join_general_row_in_destination(row);
@@ -310,11 +317,11 @@ impl crate::game::ServerGame<'_> {
         tree.sort_unstable();
         let mut extracted = Vec::new();
         for &index in tree.iter().rev() {
-            let row = self.common.entities.general.rows.remove(index);
-            let transient = self.common.persist.transient.remove(&row.core.id);
+            let row = self.common.lv.entities.general.rows.remove(index);
+            let transient = self.common.lv.persist.transient.remove(&row.core.id);
             let record = std::num::NonZeroU32::new(row.core.id).map(|id| {
                 MembershipRecord::transferred(
-                    exceptional_location(self.common.dim.key(), Kind::General, row.core.join),
+                    exceptional_location(self.common.lv.dim.key(), Kind::General, row.core.join),
                     id,
                     IdentityDetails {
                         known_uuid: Some(row.uuid),
@@ -328,7 +335,7 @@ impl crate::game::ServerGame<'_> {
                 )
             });
             let membership =
-                ExceptionalMembership::publish(self.common.persist.membership_journal(), record);
+                ExceptionalMembership::publish(self.common.lv.persist.membership_journal(), record);
             extracted.push((index, row, transient, membership));
         }
         extracted.reverse();
@@ -339,10 +346,10 @@ impl crate::game::ServerGame<'_> {
     fn restore_general_tree_after_failed_transfer(&mut self, extracted: ExtractedGeneralTree) {
         for (index, row, transient, membership) in extracted {
             if transient {
-                self.common.persist.transient.insert(row.core.id);
+                self.common.lv.persist.transient.insert(row.core.id);
             }
             drop(membership);
-            self.common.entities.general.rows.insert(index, row);
+            self.common.lv.entities.general.rows.insert(index, row);
         }
     }
 
@@ -538,7 +545,7 @@ impl crate::game::ServerGame<'_> {
     #[inline(always)]
     fn join_general_row_in_destination(&mut self, mut row: GeneralRow) {
         row.core.join = JoinSeq::UNJOINED;
-        self.common.entities.general.rows.push(row);
+        self.common.lv.entities.general.rows.push(row);
     }
 
     /// Publish one validated record; the caller owns its passenger traversal.
@@ -590,7 +597,7 @@ impl crate::game::ServerGame<'_> {
             attachment_lifetime: Default::default(),
         };
         self.bind_saved_entity_attachments(id, &mut row.attachment_lifetime);
-        self.common.entities.general.rows.push(row);
+        self.common.lv.entities.general.rows.push(row);
         id
     }
 }
@@ -624,7 +631,7 @@ impl ServerEntity for GeneralRow {
         index: usize,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        let row = &game.entities.general.rows[index];
+        let row = &game.lv.entities.general.rows[index];
         let catalog = general_type_catalog();
         // `noSave`: instances produce zero persisted records.
         if catalog.save_policy(row.type_slot) == mod_api::GeneralSavePolicy::NoSave {
@@ -712,13 +719,15 @@ mod tests {
             let root = add(game, 1, None);
             let unrelated = add(game, 2, None);
             let rider = add(game, 3, Some(root));
-            game.common.persist.transient.insert(rider);
+            game.common.lv.persist.transient.insert(rider);
             game.common
+                .lv
                 .persist
                 .live
                 .extend([root, unrelated, rider].map(|id| (id, "test:transfer_row".into(), true)));
             let rows = |game: &crate::game::ServerGame<'_>| {
                 game.common
+                    .lv
                     .entities
                     .general
                     .rows
@@ -727,7 +736,7 @@ mod tests {
                     .collect::<Vec<_>>()
             };
             let before = rows(game);
-            let source = game.common.dim;
+            let source = game.common.lv.dim;
             let missing = Dim::Extra(mod_api::__private::dimension_key("test:missing_generator"));
             assert!(
                 game.teleport_general_tree_across(
@@ -740,11 +749,12 @@ mod tests {
                 )
                 .is_err()
             );
-            assert_eq!(game.common.dim, source);
+            assert_eq!(game.common.lv.dim, source);
             assert_eq!(rows(game), before);
-            assert_eq!(game.common.persist.transient, HashSet::from([rider]));
+            assert_eq!(game.common.lv.persist.transient, HashSet::from([rider]));
             assert_eq!(
                 game.common
+                    .lv
                     .persist
                     .live
                     .iter()

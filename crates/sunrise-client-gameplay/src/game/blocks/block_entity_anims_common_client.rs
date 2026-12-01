@@ -10,7 +10,7 @@ pub(in crate::game) struct AnimTick {
 impl ClientGame<'_> {
     /// Start a tick of animated block entities, dropping stale owners and removed pots.
     pub(in crate::game) fn begin_block_entity_anims(&mut self) -> AnimTick {
-        let world = &self.common.world;
+        let world = &self.common.lv.world;
         self.client.be_anims.retain_owned(
             |p, g| world.block_entities.generation(&(p[0], p[1], p[2])) == Some(g),
             |p| world.block(p[0], p[1], p[2]).0,
@@ -19,12 +19,13 @@ impl ClientGame<'_> {
     }
     /// Renderer's view of the animated block entity at `pos`, including pot sherds.
     pub fn block_anim(&self, pos: [i32; 3], partial: f32) -> BlockAnim {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         // A replacement may draw before its first ConduitBlockEntity.clientTick.
         if matches!(self.client.be_anims.ticker(state.0), Some(Ticker::Conduit))
             && let Some(&owner) = self.client.be_anims.owners.get(&pos)
             && self
                 .common
+                .lv
                 .world
                 .block_entities
                 .generation(&(pos[0], pos[1], pos[2]))
@@ -41,7 +42,7 @@ impl ClientGame<'_> {
         };
         self.client
             .be_anims
-            .block_anim(pos, self.common.world.game_time, partial, sherds)
+            .block_anim(pos, self.common.lv.world.game_time, partial, sherds)
     }
     /// `ChestLidController.getOpenness(partial)` at `pos`.
     pub(in crate::game) fn chest_lid(&self, pos: [i32; 3], partial: f32) -> f32 {
@@ -60,8 +61,8 @@ impl ClientGame<'_> {
 
     /// `BlockEntity.triggerEvent(a, b)` on the block entity at `pos`.
     pub fn block_entity_event(&mut self, pos: [i32; 3], a: i32, b: i32) {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]).0;
-        let time = self.common.world.game_time;
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]).0;
+        let time = self.common.lv.world.game_time;
         // PotentSulfurBlock.triggerEvent.
         if self
             .common
@@ -83,7 +84,7 @@ impl ClientGame<'_> {
                 let shulker = self.client.be_anims.shulkers.entry(pos).or_default();
                 if shulker.trigger_event(a, b) {
                     // Publish shulker lid status change to the collision snapshot immediately.
-                    self.common.world.shulkers.insert(pos, shulker.clone());
+                    self.common.lv.world.shulkers.insert(pos, shulker.clone());
                 }
             }
             Some(Ticker::Bell) => {
@@ -120,6 +121,7 @@ impl ClientGame<'_> {
     pub(in crate::game) fn claim_anim(&mut self, pos: [i32; 3]) {
         if let Some(generation) = self
             .common
+            .lv
             .world
             .block_entities
             .generation(&(pos[0], pos[1], pos[2]))
@@ -132,8 +134,8 @@ impl ClientGame<'_> {
     /// read them (`SceneCollisions::shulker_collision_state`), as
     /// `sync_moving_pistons` does for pistons.
     pub(in crate::game) fn sync_shulkers(&mut self) {
-        self.common.world.shulkers.clear();
-        self.common.world.shulkers.extend(
+        self.common.lv.world.shulkers.clear();
+        self.common.lv.world.shulkers.extend(
             self.client
                 .be_anims
                 .shulkers

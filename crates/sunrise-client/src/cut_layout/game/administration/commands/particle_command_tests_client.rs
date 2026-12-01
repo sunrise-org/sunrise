@@ -18,6 +18,7 @@ fn block_crumble_draws_the_block_it_names() {
     );
     crate::game::native_entity_refs::tests::with_client_game(|client| {
         client
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -29,7 +30,7 @@ fn block_crumble_draws_the_block_it_names() {
             .0
             .create(&options, [0.5, 100.5, 0.5], [0.0; 3]);
         let level = ParticleLevel {
-            world: &client.common.world,
+            world: &client.common.lv.world,
             facts: client.common.res.facts(),
             collision: client.common.collision,
             player: None,

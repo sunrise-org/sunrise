@@ -14,10 +14,10 @@ fn compass_criterion_sees_two_compasses_before_the_block_takes_one() {
     mod_platform::testing::with_mods(mods, || {
         with_interaction_server_game(|game| {
             install_criteria(game, &[1, 2], "minecraft:compass");
-            Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
+            Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:lodestone").unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             game.common.inventory[game.common.selected] =
                 Some(ItemStack::new("minecraft:compass", 2));
@@ -48,11 +48,11 @@ fn the_item_phase_criterion_sees_the_stack_from_before_the_block_phase() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_server_game(|game| {
-            Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
+            Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
             install_criteria(game, &[1, 2], "minecraft:stick");
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             game.common.inventory[game.common.selected] =
                 Some(ItemStack::new("minecraft:stick", 2));
@@ -100,7 +100,7 @@ fn tnt_reads_the_hand_the_block_phase_listener_left() {
                 .registry
                 .default_state("minecraft:tnt")
                 .unwrap();
-            game.world.set(0, 64, 0, tnt).unwrap();
+            game.lv.world.set(0, 64, 0, tnt).unwrap();
             game.set_test_forced_hit(Some(hit()));
             game.common.inventory[game.common.selected] =
                 Some(ItemStack::new("minecraft:fire_charge", 1));
@@ -110,8 +110,8 @@ fn tnt_reads_the_hand_the_block_phase_listener_left() {
             };
             use_block(game);
             assert!(game.held().is_none(), "the listener took the fire charge");
-            assert!(game.entities.tnts.is_empty(), "nothing primed");
-            assert_eq!(game.world.block(0, 64, 0), tnt);
+            assert!(game.lv.entities.tnts.is_empty(), "nothing primed");
+            assert_eq!(game.lv.world.block(0, 64, 0), tnt);
         });
     });
 }

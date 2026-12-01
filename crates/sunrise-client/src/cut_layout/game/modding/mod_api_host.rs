@@ -45,9 +45,9 @@ mod attachment_membership_tests {
                     assert_membership(game, id);
                 }};
             }
-            summon!("pig", entities.mobs; core);
-            summon!("item_frame", entities.item_frames);
-            summon!("painting", entities.paintings);
+            summon!("pig", lv.entities.mobs; core);
+            summon!("item_frame", lv.entities.item_frames);
+            summon!("painting", lv.entities.paintings);
             for name in ["marker", "leash_knot"] {
                 game.summon_with_nbt(&format!("minecraft:{name}"), [0.5, 70.0, 0.5], "{}")
                     .unwrap();
@@ -55,28 +55,28 @@ mod attachment_membership_tests {
                 let id = game.test_last_other_id();
                 assert_membership(game, id);
             }
-            summon!("area_effect_cloud", entities.breath_clouds);
-            summon!("end_crystal", entities.crystals);
-            summon!("cushion", entities.cushions);
+            summon!("area_effect_cloud", lv.entities.breath_clouds);
+            summon!("end_crystal", lv.entities.crystals);
+            summon!("cushion", lv.entities.cushions);
             game.add_fangs([0.5, 70.0, 0.5], 0.0, 0, 0);
-            let id = game.entities.fangs.list[0].id;
+            let id = game.lv.entities.fangs.list[0].id;
             assert_membership(game, id);
             game.add_ominous_item_spawner(
                 sunrise_items::items::ItemStack::new("minecraft:stone", 1),
                 [0.5, 70.0, 0.5],
                 60,
             );
-            let id = game.entities.ominous_spawners[0].id;
+            let id = game.lv.entities.ominous_spawners[0].id;
             assert_membership(game, id);
             let fence = [0, 70, 0];
             game.tie_knot(fence);
-            let mob = game.entities.mobs[0].core.id;
+            let mob = game.lv.entities.mobs[0].core.id;
             assert!(game.set_leash(
                 Target::Mob(mob),
                 sunrise_sim::mobs::leash::Holder::Knot(fence),
                 None
             ));
-            let id = game.entities.knots[0].id;
+            let id = game.lv.entities.knots[0].id;
             assert_membership(game, id);
             // Also cover a player-tied natural knot, besides the explicitly summoned knot.
             let natural_fence = [3, 70, 3];
@@ -86,7 +86,7 @@ mod attachment_membership_tests {
                 None
             ));
             assert!(game.use_knot(natural_fence, false));
-            let id = game.server.knot_state.knot_ids[&natural_fence];
+            let id = game.server.lv.knot_state.knot_ids[&natural_fence];
             assert_membership(game, id);
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 880;
@@ -105,7 +105,7 @@ mod attachment_membership_tests {
                 game.attachment_slot(mod_api::Holder::Entity(900), AttachmentAccess::Existing)
                     .is_ok()
             );
-            game.persist.removals.push(Target::Hook(900));
+            game.lv.persist.removals.push(Target::Hook(900));
             assert_membership(game, 900);
         });
     }
@@ -148,7 +148,8 @@ mod attachment_membership_tests {
         with_game(|game| {
             game.reset_entity_residency();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(410, kind, Vec3::ZERO, 0.0));
             let check = |game: &sunrise_gameplay::game::ServerGame<'_>| {
@@ -161,7 +162,8 @@ mod attachment_membership_tests {
                 }
             };
             check(game);
-            game.entities
+            game.lv
+                .entities
                 .paintings
                 .push(sunrise_sim::entities::Painting {
                     attachment_lifetime: Default::default(),
@@ -176,7 +178,7 @@ mod attachment_membership_tests {
                     check_interval: 0,
                     ticks: 0,
                 });
-            game.persist.removals.push(Target::Painting(420));
+            game.lv.persist.removals.push(Target::Painting(420));
             assert_eq!(
                 game.attachment_entity_exists(420),
                 old_membership(game, 420)
@@ -189,29 +191,29 @@ mod attachment_membership_tests {
                 game.attachment_slot(mod_api::Holder::Entity(420), AttachmentAccess::Store)
                     .is_err()
             );
-            let join = game.entities.mobs[0].join_seq();
-            let taken = game.entities.mobs.extract(join).unwrap();
+            let join = game.lv.entities.mobs[0].join_seq();
+            let taken = game.lv.entities.mobs.extract(join).unwrap();
             assert!(matches!(
                 game.attachment_slot(mod_api::Holder::Entity(410), AttachmentAccess::Existing),
                 Err(mod_api::AttachmentError::HolderBusy)
             ));
-            game.entities.mobs.put_back(0, taken);
+            game.lv.entities.mobs.put_back(0, taken);
             let mut dragon =
                 sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = 500;
-            game.entities.dragon.replace(dragon);
+            game.lv.entities.dragon.replace(dragon);
             for id in 500..=508 {
                 assert_eq!(game.attachment_entity_exists(id), old_membership(game, id));
             }
-            game.persist.removals.push(Target::Dragon(500));
+            game.lv.persist.removals.push(Target::Dragon(500));
             for id in 500..=508 {
                 assert_eq!(game.attachment_entity_exists(id), old_membership(game, id));
             }
-            game.persist.removals.push(Target::Mob(410));
+            game.lv.persist.removals.push(Target::Mob(410));
             check(game);
-            game.persist.destroying_vehicles.insert(Target::Mob(410));
+            game.lv.persist.destroying_vehicles.insert(Target::Mob(410));
             check(game);
-            game.entities.mobs.update(0, |mob| mob.removed = true);
+            game.lv.entities.mobs.update(0, |mob| mob.removed = true);
             check(game);
             game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
@@ -242,9 +244,10 @@ mod attachment_membership_tests {
             game.reset_entity_residency();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             for population in [300, 3000, 10000] {
-                while game.entities.mobs.len() < population {
-                    let id = game.entities.mobs.len() as u32 + 100;
-                    game.entities
+                while game.lv.entities.mobs.len() < population {
+                    let id = game.lv.entities.mobs.len() as u32 + 100;
+                    game.lv
+                        .entities
                         .mobs
                         .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
                 }

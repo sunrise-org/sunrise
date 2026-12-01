@@ -14,13 +14,13 @@ impl crate::game::ServerGame<'_> {
             ..
         } = trample;
         let at = [pos.x, pos.y, pos.z];
-        let dimension = self.common.dim;
+        let dimension = self.common.lv.dim;
         let still = |game: &Self| {
-            game.dim == dimension
+            game.lv.dim == dimension
                 && !game.server.world_debug
-                && game.world.is_loaded_at(pos.x, pos.y, pos.z)
-                && !game.world.carrier_fences.locks_cell(&at)
-                && game.world.block(pos.x, pos.y, pos.z) == state
+                && game.lv.world.is_loaded_at(pos.x, pos.y, pos.z)
+                && !game.lv.world.carrier_fences.locks_cell(&at)
+                && game.lv.world.block(pos.x, pos.y, pos.z) == state
         };
         if !still(self) {
             return;

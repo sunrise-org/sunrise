@@ -58,7 +58,8 @@ fn a_random_tick_part_reads_a_neighbours_weathering_facts_through_the_level() {
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let state = |game: &mut sunrise_gameplay::game::ServerGame<'_>, name: &str| {
@@ -66,8 +67,8 @@ fn a_random_tick_part_reads_a_neighbours_weathering_facts_through_the_level() {
             };
             let stone = state(game, "minecraft:stone");
             let exposed = state(game, "minecraft:exposed_copper");
-            game.world.set(0, 64, 0, stone).unwrap();
-            game.world.set(1, 64, 0, exposed).unwrap();
+            game.lv.world.set(0, 64, 0, stone).unwrap();
+            game.lv.world.set(1, 64, 0, exposed).unwrap();
             let mut handled = false;
             game.as_guest(12, |game| {
                 game.with_level(|_, level, ticks| {

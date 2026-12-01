@@ -52,15 +52,15 @@ pub(crate) mod tests {
             for z in 0..16 {
                 for y in 56..74 {
                     let i = ((x * 7 + y * 3 + z * 5) as usize) % states.len();
-                    game.world.set(x, y, z, states[i]).unwrap();
+                    game.lv.world.set(x, y, z, states[i]).unwrap();
                 }
             }
         }
         let center = [8.3, 64.6, 7.9];
         for (radius, resists) in [(4.0, None), (6.0, None), (4.0, Some(([8, 64, 8], 1200.0)))] {
-            game.world.random.set_seed(7);
+            game.lv.world.random.set_seed(7);
             let expected = exploded_positions_stepwise(game, center, radius, resists);
-            game.world.random.set_seed(7);
+            game.lv.world.random.set_seed(7);
             let start = ExplosionStart::from(mod_api::__private::built::ExplosionStart {
                 dimension: mod_api::DimensionKey::OVERWORLD,
                 center,
@@ -86,7 +86,7 @@ pub(crate) mod tests {
             .expect("set SUNRISE_EXPLOSION_ITEMS_FIXTURE to the fixture directory");
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -116,7 +116,8 @@ mod shulker_lock_drop_tests {
         let game = fixture.game_mut();
         game.build_registries();
         game.set_allow_commands(true);
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
             .unwrap();
         assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
@@ -129,7 +130,7 @@ mod shulker_lock_drop_tests {
         game.creative = false;
         game.selected = 0;
         game.inventory[0] = Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let mut missing = Vec::new();
         for (x, z, kind, locked, route) in [
             (3, 3, "shulker_box", true, "command"),
@@ -155,16 +156,17 @@ mod shulker_lock_drop_tests {
             let pos = [x, 200, z];
             let key = (x, 200, z);
             assert_eq!(
-                &*game.res.facts().get(game.world.block(x, 199, z)).name,
+                &*game.res.facts().get(game.lv.world.block(x, 199, z)).name,
                 "minecraft:stone",
                 "positive floor"
             );
-            let actual_lock = game.world.block_lock(key).cloned();
+            let actual_lock = game.lv.world.block_lock(key).cloned();
             assert_eq!(actual_lock.is_some(), locked, "actual external source lock");
             if locked {
                 assert!(matches!(&actual_lock,Some(Tag::Compound(c)) if !c.is_empty()));
             }
             let entity = game
+                .lv
                 .world
                 .block_entities
                 .get(&key)
@@ -187,11 +189,11 @@ mod shulker_lock_drop_tests {
                 assert_eq!(slots[0].as_ref().unwrap().count, 3);
                 assert_eq!(slots[26].as_ref().unwrap().count, 5);
                 assert_eq!(
-                    game.world.block_names.get(&key),
+                    game.lv.world.block_names.get(&key),
                     Some(&Tag::String("Box".into()))
                 );
             }
-            let start = game.entities.dropped.len();
+            let start = game.lv.entities.dropped.len();
             match route {
                 "command" => {
                     assert!(game.run_command(&format!("setblock {x} 200 {z} air destroy")))
@@ -209,16 +211,16 @@ mod shulker_lock_drop_tests {
             }
             game.flush_spill();
             assert!(
-                game.res.facts().is_air(game.world.block(x, 200, z)),
+                game.res.facts().is_air(game.lv.world.block(x, 200, z)),
                 "actual destruction occurred: {route}"
             );
-            assert!(!game.world.block_entities.contains_key(&key));
+            assert!(!game.lv.world.block_entities.contains_key(&key));
             assert!(
-                game.world.block_lock(key).is_none(),
+                game.lv.world.block_lock(key).is_none(),
                 "actual external source was removed"
             );
             let item_id = format!("minecraft:{kind}");
-            let drops: Vec<_> = game.entities.dropped[start..]
+            let drops: Vec<_> = game.lv.entities.dropped[start..]
                 .iter()
                 .filter(|d| *d.stack.item == item_id)
                 .collect();
@@ -256,7 +258,7 @@ mod shulker_lock_drop_tests {
                     "non-shulker/unlocked policy unchanged"
                 );
             }
-            assert_eq!(game.world.game_time, clock, "zero observation ticks");
+            assert_eq!(game.lv.world.game_time, clock, "zero observation ticks");
         }
         assert!(
             missing.is_empty(),
@@ -274,7 +276,7 @@ mod explicit_source_tests {
     #[ignore = "daily"]
     fn explicit_sources_keep_names_without_inventing_kill_credit() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -285,16 +287,19 @@ mod explicit_source_tests {
             for mode in 0..5 {
                 let nested = mode == 4;
                 game.server.combat.0 = Default::default();
-                game.entities.mobs.clear();
-                game.entities.orbs.clear();
-                game.entities.dropped.clear();
+                game.lv.entities.mobs.clear();
+                game.lv.entities.orbs.clear();
+                game.lv.entities.dropped.clear();
                 game.player = Some(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 8.5)));
                 let kind = game.res.mob_types().get("minecraft:husk").unwrap().clone();
                 let species = kind.species;
                 if mode == 2 || nested {
-                    game.entities
-                        .mobs
-                        .push(Mob::new(43, kind, Vec3::new(40.0, 64.0, 40.0), 0.0));
+                    game.lv.entities.mobs.push(Mob::new(
+                        43,
+                        kind,
+                        Vec3::new(40.0, 64.0, 40.0),
+                        0.0,
+                    ));
                 }
                 // An enclosing blast must not leak its owner into an explicit source.
                 game.server.combat.0.explosion_owner = Some(99);
@@ -387,7 +392,7 @@ mod explicit_source_tests {
                     ))
                 );
                 assert_eq!(
-                    game.server.combat.0.kill_credit(game.world.game_time),
+                    game.server.combat.0.kill_credit(game.lv.world.game_time),
                     (mode == 2).then_some(43)
                 );
                 if mode == 1 || mode == 3 || nested {

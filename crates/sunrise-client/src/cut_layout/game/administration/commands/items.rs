@@ -13,7 +13,8 @@ pub(crate) mod stand_equip_event_tests {
     };
 
     fn candidate(game: &sunrise_gameplay::game::ServerGame<'_>) -> Option<Info> {
-        let Some(BlockEntity::Sculk(sensor)) = game.world.block_entities.get(&(9, 200, 10)) else {
+        let Some(BlockEntity::Sculk(sensor)) = game.lv.world.block_entities.get(&(9, 200, 10))
+        else {
             panic!("actual sensor must be registered")
         };
         sensor.vibration.selector.current.map(|(info, _)| info)
@@ -58,16 +59,17 @@ pub(crate) mod stand_equip_event_tests {
         let sensor = registry.default_state("minecraft:sculk_sensor").unwrap();
         let mut chunk = Chunk::empty(0, 0);
         chunk.set(9, 200, 10, sensor.0);
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.block_ticks
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
         assert!(game.run_command("summon armor_stand 6.5 200 10.5 {UUID:[I;130,0,0,1],NoGravity:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.1d}]}"));
-        let id = game.entities.armor_stands[0].core.id;
+        let id = game.lv.entities.armor_stands[0].core.id;
         assert_eq!(game.uuid_for(id), [130, 0, 0, 1]);
         assert!(
-            game.entities.armor_stands[0].speed_instance,
+            game.lv.entities.armor_stands[0].speed_instance,
             "a loaded attribute is not firstTick"
         );
         game.sculk_prepare();
@@ -91,7 +93,8 @@ pub(crate) mod stand_equip_event_tests {
             ("armor.head", "air", None),
             ("weapon.mainhand", "stick", Some("minecraft:unequip")),
         ] {
-            let Some(BlockEntity::Sculk(sensor)) = game.world.block_entities.get_mut(&(9, 200, 10))
+            let Some(BlockEntity::Sculk(sensor)) =
+                game.lv.world.block_entities.get_mut(&(9, 200, 10))
             else {
                 unreachable!()
             };
@@ -160,10 +163,12 @@ pub(crate) mod mob_equipment_command_tests {
         game.build_registries();
         game.set_allow_commands(true);
 
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("difficulty normal"));
@@ -184,10 +189,11 @@ pub(crate) mod mob_equipment_command_tests {
         let lines = std::mem::replace(&mut game.server.chat_capture, prev).unwrap_or_default();
         assert!(ok, "{kind}/{n}: {lines:?}");
         let mob = game
+            .lv
             .entities
             .mobs
             .iter()
-            .find(|m| game.persist.uuid_of(m.core.id) == Some([25, 0, 0, n]))
+            .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([25, 0, 0, n]))
             .unwrap();
         assert!(mob.no_ai);
         (uuid, mob.core.id)
@@ -206,7 +212,13 @@ pub(crate) mod mob_equipment_command_tests {
                 assert!(
                     game.run_command(&format!("item replace entity {uuid} {slot} with {item}"))
                 );
-                let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+                let mob = game
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                    .unwrap();
                 let actual = if slot == "armor.body" {
                     &mob.extra.equipment[sunrise_items::equipment::BODY]
                 } else {
@@ -228,7 +240,13 @@ pub(crate) mod mob_equipment_command_tests {
                     )),
                     "body must reject a chest item"
                 );
-                let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+                let mob = game
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                    .unwrap();
                 assert!(
                     mob.extra
                         .slot_stack(sunrise_items::equipment::BODY)
@@ -323,6 +341,7 @@ pub(crate) mod mob_equipment_command_tests {
             assert!(game.run_command("summon sulfur_cube 4.5 200 4.5 {NoAI:1b,Tags:[\"cube\"]}"));
             let body = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 let m = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -482,10 +501,12 @@ pub(crate) mod mob_equipment_stack_tests {
         game.build_registries();
         game.set_allow_commands(true);
 
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("difficulty normal"));
@@ -506,10 +527,11 @@ pub(crate) mod mob_equipment_stack_tests {
         let lines = std::mem::replace(&mut game.server.chat_capture, prev).unwrap_or_default();
         assert!(ok, "{kind}/{n}: {lines:?}");
         let mob = game
+            .lv
             .entities
             .mobs
             .iter()
-            .find(|m| game.persist.uuid_of(m.core.id) == Some([23, 0, 0, n]))
+            .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([23, 0, 0, n]))
             .unwrap();
         assert!(mob.no_ai);
         (uuid, mob.core.id)
@@ -538,7 +560,13 @@ pub(crate) mod mob_equipment_stack_tests {
             assert!(game.run_command(&format!(
                 "item replace entity {uuid} weapon.offhand with stick[custom_data={{audit:7}}] 3"
             )));
-            let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+            let mob = game
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .unwrap();
             assert_eq!(mob.extra.off_hand_id(), Some("minecraft:stick"));
             let adopted = finalize::item_stack(mob, finalize::OFFHAND).unwrap();
             assert_eq!(
@@ -592,7 +620,13 @@ pub(crate) mod mob_equipment_stack_tests {
             let (uuid, id) = actor(game, "husk", 2);
             assert!(game.run_command("setblock 4 200 4 chest"));
             assert!(game.run_command(&format!("item replace entity {uuid} armor.head with iron_helmet[damage=3,custom_data={{audit:8}}]")));
-            let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+            let mob = game
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .unwrap();
             let stacks = mob.equipment_stacks();
             let adopted = stacks[5].as_ref().unwrap();
             assert_eq!(
@@ -658,17 +692,18 @@ pub(crate) mod builtin_component_delivery_tests {
     fn h283_actual_command_inventory_bridge_encodes_four_builtin_components() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             game.build_registries();
             game.set_allow_commands(true);
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-            assert!(game.world.loaded(8, 8));
+            assert!(game.lv.world.loaded(8, 8));
             game.lan_host(
                 sunrise_gameplay::game::lan::LanSettings {
                     port: 0,
@@ -720,7 +755,7 @@ pub(crate) mod builtin_component_delivery_tests {
             guest.selected = 1;
             guest.permission = 2;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let root =
                 std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
             let registries: serde_json::Value =
@@ -876,7 +911,7 @@ pub(crate) mod builtin_component_delivery_tests {
                         .position,
                     [8.5, 200.0, 8.5]
                 );
-                assert_eq!(game.world.game_time, clock);
+                assert_eq!(game.lv.world.game_time, clock);
             }
             assert!(
                 failures.is_empty(),
@@ -940,7 +975,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
         );
         let game = fixture.game_mut();
         let before = game.block_entity_nbt([0, 100, 0]).unwrap();
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         count(game, 3); // Higher-priority pack overrides the same id.
         std::fs::write(&file, r#"{"type":"minecraft:limit_slots","limit":2,"slot_source":{"type":"minecraft:slot_range","slots":"container.*"}}"#).unwrap();
         count(game, 3); // Disk edits do not change the loaded snapshot.
@@ -955,7 +990,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
         count(game, 2); // A refused reload keeps the loaded data (ReloadableServerRegistries).
         assert!(!game.run_command("execute if slots block 0 100 0 first_three"));
         assert_eq!(game.block_entity_nbt([0, 100, 0]).as_ref(), Some(&before));
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
     }
     /// SlotSources.CODEC is a holder codec: a quoted id is the same reference
     /// as an unquoted one, and so is a group's single quoted term.
@@ -972,7 +1007,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
         );
         let game = fixture.game_mut();
         let before = game.block_entity_nbt([0, 100, 0]).unwrap();
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         count(game, 3);
         for source in [
             r#""parity:first_three""#,
@@ -1001,7 +1036,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
             );
         }
         assert_eq!(game.block_entity_nbt([0, 100, 0]).as_ref(), Some(&before));
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
     }
     /// `Codec.INT` gives `limit:1b` and `limit:2.5d` their `Number.intValue()`:
     /// a read counts that many slots and a write changes that many.

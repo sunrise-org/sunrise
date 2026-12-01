@@ -52,10 +52,12 @@ pub(crate) fn game<'a>(
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     game
@@ -65,7 +67,7 @@ pub(crate) fn game<'a>(
 pub(crate) fn portal_on(game: &mut sunrise_gameplay::game::ServerGame<'_>, floor: &str) {
     assert!(game.run_command(&format!("setblock 0 63 0 minecraft:{floor}")));
     assert!(game.run_command("setblock 0 64 0 minecraft:nether_portal"));
-    let state = game.world.block(0, 64, 0);
+    let state = game.lv.world.block(0, 64, 0);
     assert_eq!(
         &*game.res.facts().get(state).name,
         "minecraft:nether_portal",
@@ -74,7 +76,8 @@ pub(crate) fn portal_on(game: &mut sunrise_gameplay::game::ServerGame<'_>, floor
 }
 
 pub(crate) fn spawned(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<String> {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter()
         .map(|m| m.kind.id.clone())

@@ -106,6 +106,7 @@ impl crate::game::ServerGame<'_> {
         match self.timer_read_target(entity)? {
             Target::Mob(id) => Some(
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -127,6 +128,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 match self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -155,7 +157,7 @@ impl crate::game::ServerGame<'_> {
     /// window. `(false, 0)` where its data has neither.
     pub(in crate::game::server_side) fn saved_invulnerability(&self, id: u32) -> (bool, i32) {
         use sunrise_core::nbt::Tag;
-        match self.common.persist.raw.get(&id) {
+        match self.common.lv.persist.raw.get(&id) {
             Some(Tag::Compound(map)) => (
                 matches!(map.get(&"Invulnerable".into()), Some(Tag::Byte(1))),
                 match map.get(&"invulnerable_time".into()) {
@@ -243,12 +245,16 @@ impl crate::game::ServerGame<'_> {
             Target::Stand(id) | Target::Dragon(id) | Target::Item(id) => id,
             _ => return false,
         };
-        let mut compound = match self.common.persist.raw.get(&id) {
+        let mut compound = match self.common.lv.persist.raw.get(&id) {
             Some(Tag::Compound(map)) => map.clone(),
             _ => sunrise_core::nbt::Compound::new(),
         };
         compound.insert("invulnerable_time".into(), Tag::Int(ticks.max(0)));
-        self.common.persist.raw.insert(id, Tag::Compound(compound));
+        self.common
+            .lv
+            .persist
+            .raw
+            .insert(id, Tag::Compound(compound));
         true
     }
     /// `Entity.baseTick`'s countdown of a non-mob kind's saved
@@ -262,12 +268,16 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let ticks = ticks - 1;
-        let mut compound = match self.common.persist.raw.get(&id) {
+        let mut compound = match self.common.lv.persist.raw.get(&id) {
             Some(Tag::Compound(map)) => map.clone(),
             _ => sunrise_core::nbt::Compound::new(),
         };
         compound.insert("invulnerable_time".into(), Tag::Int(ticks));
-        self.common.persist.raw.insert(id, Tag::Compound(compound));
+        self.common
+            .lv
+            .persist
+            .raw
+            .insert(id, Tag::Compound(compound));
     }
 
     /// `Entity.hurtServer` of `amount` from a source of `damage_type`
@@ -320,7 +330,13 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(entity)? else {
             return None;
         };
-        let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let m = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)?;
         Some(self.mob_query_invulnerable(m, damage_type))
     }
 
@@ -333,7 +349,7 @@ impl crate::game::ServerGame<'_> {
         ));
         let vanilla = mob.refuses_damage(&source);
         sunrise_sim::health::query_invulnerability(
-            &self.common.world,
+            &self.common.lv.world,
             self.common.pack.assets.registry,
             Some(world_items!(self)),
             Some(&self.common.pack.block_registries),
@@ -409,6 +425,7 @@ impl crate::game::ServerGame<'_> {
         match self.native_entity_target(entity)? {
             Target::Mob(id) => Some(
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -437,6 +454,7 @@ impl crate::game::ServerGame<'_> {
         match self.timer_read_target(entity)? {
             Target::Mob(id) => Some(
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -455,6 +473,7 @@ impl crate::game::ServerGame<'_> {
         match t {
             Target::Mob(id) => match self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

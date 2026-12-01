@@ -66,18 +66,20 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
             let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
             let base = game.server.next_entity;
             game.server.next_entity += 2;
-            game.entities.mobs.push(Mob::new(
+            game.lv.entities.mobs.push(Mob::new(
                 base + 1,
                 cow.clone(),
                 Vec3::new(0.0, 64.0, 0.0),
                 0.0,
             ));
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(base + 2, cow, Vec3::new(1.0, 64.0, 0.0), 0.0));
             game.native_joins_skip();
             let warm = game.world_variants().cow.lookup("minecraft:warm").unwrap();
             let parent = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -97,7 +99,8 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
             );
             assert_eq!(child, Some(base + 3));
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == base + 3)
@@ -107,7 +110,8 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                 -24000
             );
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == base + 1)
@@ -117,7 +121,8 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                 6000
             );
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == base + 2)
@@ -134,7 +139,8 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                 ]
             );
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == base + 3)
@@ -144,7 +150,8 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                 Some(warm)
             );
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == base + 1)
@@ -157,13 +164,14 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
             let fox = game.res.mob_types().get("minecraft:fox").unwrap().clone();
             let fox_base = game.server.next_entity;
             game.server.next_entity += 2;
-            game.entities.mobs.push(Mob::new(
+            game.lv.entities.mobs.push(Mob::new(
                 fox_base + 1,
                 fox.clone(),
                 Vec3::new(0.0, 64.0, 0.0),
                 0.0,
             ));
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(fox_base + 2, fox, Vec3::new(1.0, 64.0, 0.0), 0.0));
             game.native_joins_skip();
@@ -184,6 +192,7 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
             );
             assert_eq!(fox_child, Some(fox_base + 3));
             let fox_child = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -200,6 +209,7 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
             joins.lock().unwrap().clear();
             let next = game.server.next_entity;
             let parent = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -224,7 +234,8 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
             // veto keeps the number vanilla's constructor took but spawns nothing.
             assert_eq!(game.server.next_entity, next + 1);
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == base + 1)
@@ -245,7 +256,7 @@ pub(crate) fn tick_breeding(
     seed: i64,
     mob_drops: bool,
 ) -> Bred {
-    game.entities.mobs.clear();
+    game.lv.entities.mobs.clear();
     game.ui.rules.set(
         "mob_drops",
         sunrise_game_data::gamerules::Value::Bool(mob_drops),
@@ -328,9 +339,10 @@ pub(crate) fn tick_breeding(
     }
     let experience = experience.expect("the goal must breed");
     let tick_random = parent.random.state();
-    game.entities.mobs.extend([parent, partner]);
+    game.lv.entities.mobs.extend([parent, partner]);
     game.handle_mob_events(events).unwrap();
     let parent = game
+        .lv
         .entities
         .mobs
         .iter_mut()
@@ -343,6 +355,7 @@ pub(crate) fn tick_breeding(
     );
     let next_random = parent.random.next_int();
     let child = game
+        .lv
         .entities
         .mobs
         .iter()

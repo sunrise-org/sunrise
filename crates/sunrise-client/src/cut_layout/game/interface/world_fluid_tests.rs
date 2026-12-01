@@ -61,7 +61,8 @@ fn a_mods_fluid_is_placed_flows_is_collected_and_saved() {
             // A floor wider than any spread looks: an edge would be a way down to flow to.
             for cx in -1..=1 {
                 for cz in -1..=1 {
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
                 }
@@ -81,11 +82,11 @@ fn a_mods_fluid_is_placed_flows_is_collected_and_saved() {
             };
             for x in -16..32 {
                 for z in -16..32 {
-                    game.world.set(x, 63, z, stone).unwrap();
+                    game.lv.world.set(x, 63, z, stone).unwrap();
                 }
             }
             let fluid_at = |game: &sunrise_gameplay::game::ServerGame<'_>, x, z| {
-                game.res.behaviours().fluid(game.world.block(x, 64, z))
+                game.res.behaviours().fluid(game.lv.world.block(x, 64, z))
             };
 
             // The block is a fluid of its own, in both forms, and water is still water.
@@ -113,30 +114,30 @@ fn a_mods_fluid_is_placed_flows_is_collected_and_saved() {
                 b.bucket_empty(level, ticks, at, None, content, sound, false, false)
             });
             assert_eq!(placed, Some(at));
-            assert_eq!(game.world.block(4, 64, 4), oil);
+            assert_eq!(game.lv.world.block(4, 64, 4), oil);
 
             // It flows by what it declares: 2 lost per block, where water loses 1.
             game.with_level(|b, level, ticks| b.scheduled_fluid_tick(level, ticks, at));
             let beside = fluid_at(game, 5, 4);
             assert_eq!(beside.kind().name(), "oily:flowing_oil");
             assert_eq!(beside.amount(), 6);
-            game.world.set(4, 64, 12, water).unwrap();
+            game.lv.world.set(4, 64, 12, water).unwrap();
             let pool = BlockPos::new(4, 64, 12);
             game.with_level(|b, level, ticks| b.scheduled_fluid_tick(level, ticks, pool));
             assert_eq!(fluid_at(game, 5, 12).kind(), FluidKind::FlowingWater);
             assert_eq!(fluid_at(game, 5, 12).amount(), 7);
 
             // Its part answers where it asks to: twice that in one row.
-            game.world.set(4, 64, THICK_ROW, oil).unwrap();
+            game.lv.world.set(4, 64, THICK_ROW, oil).unwrap();
             let thick = BlockPos::new(4, 64, THICK_ROW);
             game.with_level(|b, level, ticks| b.scheduled_fluid_tick(level, ticks, thick));
             assert_eq!(fluid_at(game, 5, THICK_ROW).amount(), 4);
             assert_eq!(fluid_at(game, 4, THICK_ROW + 1).amount(), 6);
 
             // Two sources make no third unless it declares so.
-            game.world.set(9, 64, 2, oil).unwrap();
-            game.world.set(11, 64, 2, oil).unwrap();
-            game.world.set(10, 64, 2, flowing).unwrap();
+            game.lv.world.set(9, 64, 2, oil).unwrap();
+            game.lv.world.set(11, 64, 2, oil).unwrap();
+            game.lv.world.set(10, 64, 2, flowing).unwrap();
             let between = BlockPos::new(10, 64, 2);
             game.with_level(|b, level, ticks| b.scheduled_fluid_tick(level, ticks, between));
             assert!(!fluid_at(game, 10, 2).is_source());
@@ -149,13 +150,13 @@ fn a_mods_fluid_is_placed_flows_is_collected_and_saved() {
             let filled =
                 game.with_level(|b, level, ticks| b.bucket_pickup(level, ticks, at, false));
             assert_eq!(filled, Some("oily:oil_bucket"));
-            assert_eq!(game.world.block(4, 64, 4), air);
+            assert_eq!(game.lv.world.block(4, 64, 4), air);
 
             // A save keeps both forms, by name.
-            game.world.set(1, 64, 1, oil).unwrap();
-            game.world.set(2, 64, 1, flowing).unwrap();
+            game.lv.world.set(1, 64, 1, oil).unwrap();
+            game.lv.world.set(2, 64, 1, flowing).unwrap();
             let biomes = game.res.biomes().clone();
-            let chunk = game.world.chunks.get(&(0, 0)).unwrap();
+            let chunk = game.lv.world.chunks.get(&(0, 0)).unwrap();
             let saved = sunrise_sim::save::encode(chunk, registry, &biomes, &Default::default());
             let loaded = sunrise_sim::save::decode(&saved, registry, &biomes).unwrap();
             assert_eq!(loaded.block(1, 64, 1), oil);

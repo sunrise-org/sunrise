@@ -13,7 +13,8 @@ mod namespace_review_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             let mut kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
             Arc::make_mut(&mut kind).id = "example:mob".into();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(151, kind, Vec3::ZERO, 0.0));
             let tag = game.mob_tree_nbt(0);

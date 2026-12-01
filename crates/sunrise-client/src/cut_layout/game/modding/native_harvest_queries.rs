@@ -155,7 +155,7 @@ pub(crate) mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let stone = (game as &dyn mod_api::Host)
                     .block_state_id("minecraft:stone")
                     .unwrap();
@@ -291,7 +291,8 @@ pub(crate) mod tests {
         let mods = vec![mod_api::ModEntry::new("parts", Box::new(PartsMod))].into();
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let state = |game: &sunrise_gameplay::game::ServerGame<'_>, name: &str| {
@@ -304,9 +305,9 @@ pub(crate) mod tests {
                     (3, "minecraft:torch"),
                 ] {
                     let below = state(game, below);
-                    game.world.set(x, 64, 0, below).unwrap();
+                    game.lv.world.set(x, 64, 0, below).unwrap();
                     let torch = state(game, "minecraft:torch");
-                    game.world.set(x, 65, 0, torch).unwrap();
+                    game.lv.world.set(x, 65, 0, torch).unwrap();
                 }
                 game.server
                     .lan

@@ -64,7 +64,7 @@ fn pass(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32, packet: S)
         })
         .unwrap();
     complete_sender_tick(game);
-    let world_clock = game.world.game_time;
+    let world_clock = game.lv.world.game_time;
     println!("actual sender completion conn={conn} world_clock={world_clock}");
     assert!(
         game.server
@@ -84,7 +84,7 @@ fn complete_sender_tick(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     // Already registered connections: this is a second level pass, without polling sockets.
     game.server.level_pass.first = false;
     game.server.level_pass.packets_drained = false;
-    let clock_before = game.world.game_time;
+    let clock_before = game.lv.world.game_time;
     game.tick_lan_packets();
     // tick_lan_packets has ended its Holding scope; production flushes these senders later.
     sunrise_sim::lan::flush_all(
@@ -98,7 +98,7 @@ fn complete_sender_tick(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
             .map(|g| &g.sender),
     );
     assert_eq!(
-        game.world.game_time, clock_before,
+        game.lv.world.game_time, clock_before,
         "sender completion adds no world tick"
     );
     assert!(

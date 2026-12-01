@@ -9,7 +9,7 @@ pub(crate) mod off_level_tests {
     #[ignore = "daily"]
     fn power_does_not_prime_a_frozen_sulfur_cube() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -26,7 +26,7 @@ pub(crate) mod off_level_tests {
                 .unwrap()
                 .clone();
             for (id, x, mount) in [(73, 1, Some(72)), (74, 4, None)] {
-                game.world.set(x, 79, 1, power).unwrap();
+                game.lv.world.set(x, 79, 1, power).unwrap();
                 let mut m = sunrise_sim::mobs::Mob::new(
                     id,
                     kind.clone(),
@@ -38,10 +38,10 @@ pub(crate) mod off_level_tests {
                     game.motion.attributes().create(&m.kind.id).map(Box::new);
                 sulfur_cube::adopt_body(&mut m);
                 m.extra.mount = mount;
-                game.entities.mobs.push(m);
+                game.lv.entities.mobs.push(m);
             }
             let ghost = sunrise_sim::mobs::Mob::new(72, kind, Vec3::ZERO, 0.0);
-            game.persist.off_level.insert(
+            game.lv.persist.off_level.insert(
                 72,
                 sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(ghost),
             );

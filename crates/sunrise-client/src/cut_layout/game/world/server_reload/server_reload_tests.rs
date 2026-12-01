@@ -1666,12 +1666,13 @@ fn data_maps_updated_fires_for_each_registry_on_first_open_and_every_reload() {
             // removes the prediction.
             let registry = client.pack.assets.registry;
             client
+                .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let andesite = registry.default_state("minecraft:andesite").unwrap();
             let cobblestone = registry.default_state("minecraft:cobblestone").unwrap();
-            client.world.set(2, 64, 2, andesite).unwrap();
+            client.lv.world.set(2, 64, 2, andesite).unwrap();
             let shovel = sunrise_items::items::ItemStack::new("minecraft:iron_shovel", 1);
             let hit = sunrise_gameplay_common::game::Hit {
                 pos: [2, 64, 2],

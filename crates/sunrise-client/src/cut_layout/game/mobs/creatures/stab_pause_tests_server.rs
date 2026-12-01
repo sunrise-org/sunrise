@@ -22,7 +22,8 @@ fn with_stab_world(test: impl FnOnce(&mut ServerGame<'_>)) {
         game.server.world_root = root.clone();
         game.enter_level(Dim::Overworld).unwrap();
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         test(game);
@@ -73,11 +74,12 @@ fn a_mob_stab_slows_the_attacker_before_it_moves() {
                 let mut target =
                     floating(game, 72, "minecraft:villager", Vec3::new(0.5, 80.0, 2.1));
                 target.no_ai = true;
-                game.entities.mobs.push(attacker);
-                game.entities.mobs.push(target);
+                game.lv.entities.mobs.push(attacker);
+                game.lv.entities.mobs.push(target);
                 game.tick_mobs().unwrap();
                 let mob = |game: &ServerGame<'_>, id| {
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .iter()
                         .find(|m| m.core.id == id)
@@ -179,9 +181,9 @@ fn discard_on_dismount_case(game: &mut ServerGame<'_>, discard: bool) {
     let mut pig = floating(game, 73, "minecraft:pig", Vec3::new(0.5, 80.0, 2.1));
     target.no_ai = true;
     pig.no_ai = true;
-    game.entities.mobs.push(attacker);
-    game.entities.mobs.push(target);
-    game.entities.mobs.push(pig);
+    game.lv.entities.mobs.push(attacker);
+    game.lv.entities.mobs.push(target);
+    game.lv.entities.mobs.push(pig);
     assert!(game.try_mount_mob(72, 73));
     let seated = game.mob_object_mut(72).unwrap();
     seated.previous = seated.core.position;
@@ -190,7 +192,7 @@ fn discard_on_dismount_case(game: &mut ServerGame<'_>, discard: bool) {
     assert!(target.health < 20.0, "the stab hurt the villager");
     assert_eq!(target.extra.mount, None, "the stab unseated the villager");
     assert_eq!(
-        game.entities.mobs.iter().any(|m| m.core.id == 71),
+        game.lv.entities.mobs.iter().any(|m| m.core.id == 71),
         !discard,
         "a discarded attacker leaves the level"
     );

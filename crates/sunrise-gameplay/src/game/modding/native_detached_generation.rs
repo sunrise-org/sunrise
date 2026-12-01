@@ -280,7 +280,7 @@ impl ServerGame<'_> {
         }
         let world = self.native_level_world(level)?;
         let dim = dim_of(level.dimension());
-        let terrain = if dim == self.common.dim {
+        let terrain = if dim == self.common.lv.dim {
             self.common.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
@@ -374,8 +374,8 @@ mod tests {
                 .expect("detached generator available");
 
             let before = (
-                game.common.world.chunks.len(),
-                game.server.streaming.pending(),
+                game.common.lv.world.chunks.len(),
+                game.server.lv.streaming.pending(),
             );
             let bedrock_key = mod_api::__private::block_key("minecraft:bedrock").unwrap();
             let dirt_key = mod_api::__private::block_key("minecraft:dirt").unwrap();
@@ -450,13 +450,13 @@ mod tests {
             assert_eq!(
                 before,
                 (
-                    game.common.world.chunks.len(),
-                    game.server.streaming.pending()
+                    game.common.lv.world.chunks.len(),
+                    game.server.lv.streaming.pending()
                 )
             );
 
             // Closing the level immediately invalidates handles and drops all pooled workers.
-            let dim = game.common.dim;
+            let dim = game.common.lv.dim;
             game.close_detached_generators_for_dim(dim);
             assert_eq!(
                 generator
@@ -654,11 +654,11 @@ mod tests {
                 )
                 .expect("nether terrain"),
             );
-            let back = game.common.dim;
+            let back = game.common.lv.dim;
             game.enter_level(Dim::Nether).unwrap();
             game.common.end.set_locator(Some(nether_terrain));
             game.enter_level(back).unwrap();
-            assert_eq!(game.common.dim, Dim::Overworld);
+            assert_eq!(game.common.lv.dim, Dim::Overworld);
 
             let nether = game.level("minecraft:the_nether").unwrap();
             let nether_gen = nether

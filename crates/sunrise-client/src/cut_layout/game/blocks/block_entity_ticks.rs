@@ -45,7 +45,7 @@ pub(crate) mod jukebox_stop_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -54,7 +54,7 @@ pub(crate) mod jukebox_stop_tests {
             .assets
             .registry
             .default_state("minecraft:jukebox")?;
-        game.world.set(0, 64, 0, jukebox).unwrap();
+        game.lv.world.set(0, 64, 0, jukebox).unwrap();
         let disc = ItemStack::new("minecraft:music_disc_cat", 1);
         sunrise_gameplay::game::dispense_fixture::start_recording();
         f(&mut game, &disc);
@@ -80,7 +80,7 @@ pub(crate) mod jukebox_stop_tests {
             assert!(
                 game.use_jukebox(
                     [0, 64, 0],
-                    game.world.block(0, 64, 0),
+                    game.lv.world.block(0, 64, 0),
                     Some(disc),
                     sunrise_world::level::UseBranch::ItemOn,
                 ) == Some(mod_api::InteractionResult::Success),
@@ -89,7 +89,7 @@ pub(crate) mod jukebox_stop_tests {
             assert!(
                 game.use_jukebox(
                     [0, 64, 0],
-                    game.world.block(0, 64, 0),
+                    game.lv.world.block(0, 64, 0),
                     None,
                     sunrise_world::level::UseBranch::WithoutItem,
                 ) == Some(mod_api::InteractionResult::Success),
@@ -109,7 +109,7 @@ pub(crate) mod jukebox_stop_tests {
             assert!(
                 game.use_jukebox(
                     [0, 64, 0],
-                    game.world.block(0, 64, 0),
+                    game.lv.world.block(0, 64, 0),
                     Some(disc),
                     sunrise_world::level::UseBranch::ItemOn,
                 ) == Some(mod_api::InteractionResult::Success),
@@ -117,7 +117,7 @@ pub(crate) mod jukebox_stop_tests {
             );
             for _ in 0..40_000 {
                 let playing = matches!(
-                    game.world.block_entities.get(&(0, 64, 0)),
+                    game.lv.world.block_entities.get(&(0, 64, 0)),
                     Some(sunrise_level::containers::BlockEntity::Jukebox(j)) if j.playing
                 );
                 if !playing {
@@ -130,7 +130,7 @@ pub(crate) mod jukebox_stop_tests {
             assert!(
                 game.use_jukebox(
                     [0, 64, 0],
-                    game.world.block(0, 64, 0),
+                    game.lv.world.block(0, 64, 0),
                     None,
                     sunrise_world::level::UseBranch::WithoutItem,
                 ) == Some(mod_api::InteractionResult::Success),
@@ -151,7 +151,7 @@ pub(crate) mod jukebox_stop_tests {
             assert!(
                 game.use_jukebox(
                     [0, 64, 0],
-                    game.world.block(0, 64, 0),
+                    game.lv.world.block(0, 64, 0),
                     Some(disc),
                     sunrise_world::level::UseBranch::ItemOn,
                 ) == Some(mod_api::InteractionResult::Success),
@@ -310,12 +310,13 @@ pub(crate) mod add_blocks_tests {
             root.prepared().to_path_buf(),
             |game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let registry = game.pack.assets.registry;
                 let state = registry.default_state(BLOCK).unwrap();
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 assert!(
                     game.level_set_block(level, [1, 64, 1], state, BlockUpdateFlags::NONE)
                         .unwrap()
@@ -329,21 +330,22 @@ pub(crate) mod add_blocks_tests {
                     Some(BlockEntity::Vault(_))
                 ));
                 if case == "quiet" {
-                    assert!(game.world.block_entities.get(&(1, 64, 1)).is_none());
+                    assert!(game.lv.world.block_entities.get(&(1, 64, 1)).is_none());
                     return;
                 }
                 let states = game.ticking_states();
                 assert_eq!(states[state.0 as usize], Ticking::Yes);
                 game.bind_server_ticking_states();
                 assert!(
-                    game.world
+                    game.lv
+                        .world
                         .block_entity_tickers()
                         .iter()
                         .any(|slot| slot.0 == (1, 64, 1))
                 );
-                game.world.game_time = 100;
+                game.lv.world.game_time = 100;
                 game.tick_vault((1, 64, 1)).unwrap();
-                let entity = game.world.block_entities.get(&(1, 64, 1)).unwrap();
+                let entity = game.lv.world.block_entities.get(&(1, 64, 1)).unwrap();
                 let BlockEntity::Vault(vault) = entity else {
                     panic!("must create vanilla vault")
                 };
@@ -379,7 +381,7 @@ pub(crate) mod add_blocks_tests {
                         .unwrap()
                 );
                 assert!(
-                    matches!(game.world.block_entities.get(&(3, 64, 1)), Some(BlockEntity::Mod(entity)) if entity.id() == "add_blocks_test:own")
+                    matches!(game.lv.world.block_entities.get(&(3, 64, 1)), Some(BlockEntity::Mod(entity)) if entity.id() == "add_blocks_test:own")
                 );
                 assert_eq!(
                     sunrise_game_data::block_entity_types::valid(BLOCK, "minecraft:vault"),
@@ -453,8 +455,8 @@ pub(crate) mod furnace_changed_tests {
             .default_state("minecraft:furnace")
             .unwrap();
         let pos = (8, 64, 8);
-        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+        game.lv.world.block_entities.insert(
             pos,
             BlockEntity::Furnace(Furnace {
                 kind: FurnaceKind::Furnace,
@@ -471,11 +473,11 @@ pub(crate) mod furnace_changed_tests {
                 recipes_used: HashMap::new(),
             }),
         );
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
 
         game.tick_furnace(pos).expect("the furnace ticks");
 
-        let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get(&pos) else {
             panic!("no furnace");
         };
         assert_eq!(
@@ -484,7 +486,7 @@ pub(crate) mod furnace_changed_tests {
             "the smelt completed"
         );
         assert!(
-            game.world.modified.contains(&(0, 0)),
+            game.lv.world.modified.contains(&(0, 0)),
             "a finished smelt left the chunk unmarked"
         );
     }
@@ -511,8 +513,8 @@ pub(crate) mod furnace_changed_tests {
             lit.properties.insert("lit".into(), "true".into());
             let state = registry.resolve(&lit).unwrap();
             let pos = (8, 64, 8);
-            game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+            game.lv.world.block_entities.insert(
                 pos,
                 BlockEntity::Furnace(Furnace {
                     kind: FurnaceKind::Furnace,
@@ -529,18 +531,18 @@ pub(crate) mod furnace_changed_tests {
                     recipes_used: HashMap::new(),
                 }),
             );
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
 
             game.tick_furnace(pos).expect("the furnace ticks");
-            assert_eq!(game.world.block(pos.0, pos.1, pos.2), state);
+            assert_eq!(game.lv.world.block(pos.0, pos.1, pos.2), state);
 
-            let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get(&pos) else {
+            let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get(&pos) else {
                 panic!("no furnace");
             };
             assert_eq!(f.items[1].as_ref().map(|s| s.count), Some(1), "fuel used");
             assert!(f.items[2].is_none(), "nothing smelted");
             assert!(
-                game.world.modified.contains(&(0, 0)),
+                game.lv.world.modified.contains(&(0, 0)),
                 "a refuel left the chunk unmarked"
             );
             let expected = [([8, 64, 8], "minecraft:coal".to_owned())];
@@ -580,13 +582,13 @@ pub(crate) mod furnace_changed_tests {
                 .registry
                 .default_state("minecraft:furnace")
                 .unwrap();
-            game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+            game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
             let fuel = |duration| {
                 sunrise_items::item_data::parse_stack(&format!(
                 r#"{{id:"minecraft:coal",count:2,components:{{"minecraft:cooking_fuel":{{burn_time:{duration},speed_multiplier:1.0f}}}}}}"#,
             )).unwrap()
             };
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 pos,
                 BlockEntity::Furnace(Furnace {
                     kind: FurnaceKind::Furnace,
@@ -599,36 +601,36 @@ pub(crate) mod furnace_changed_tests {
                     recipes_used: HashMap::new(),
                 }),
             );
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
             game.tick_furnace(pos).unwrap();
-            assert!(!game.world.modified.contains(&(0, 0)));
+            assert!(!game.lv.world.modified.contains(&(0, 0)));
             assert!(seen.lock().unwrap().is_empty());
-            let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get_mut(&pos) else {
+            let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get_mut(&pos) else {
                 panic!("no furnace");
             };
             assert_eq!(f.items[1], fuel(0));
             f.items[1] = fuel(-5);
             for _ in 0..2 {
                 game.tick_furnace(pos).unwrap();
-                let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get(&pos) else {
+                let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get(&pos) else {
                     panic!("no furnace");
                 };
                 assert_eq!(f.lit_remaining, -5);
                 assert_eq!(f.items[1], fuel(-5));
-                assert!(!game.world.modified.contains(&(0, 0)));
+                assert!(!game.lv.world.modified.contains(&(0, 0)));
                 assert!(seen.lock().unwrap().is_empty());
             }
-            let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get_mut(&pos) else {
+            let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get_mut(&pos) else {
                 panic!("no furnace");
             };
             f.items[1] = fuel(31);
             game.tick_furnace(pos).unwrap();
-            let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get(&pos) else {
+            let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get(&pos) else {
                 panic!("no furnace");
             };
             assert_eq!(f.lit_remaining, 31);
             assert_eq!(f.items[1].as_ref().map(|s| s.count), Some(1));
-            assert!(game.world.modified.contains(&(0, 0)));
+            assert!(game.lv.world.modified.contains(&(0, 0)));
             assert_eq!(
                 &*seen.lock().unwrap(),
                 &[([8, 64, 8], "minecraft:coal".to_owned())]
@@ -707,7 +709,8 @@ pub(crate) mod furnace_changed_tests {
                 .iter()
                 .any(|name| name == "file/furnace")
         );
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let state = game
@@ -733,9 +736,9 @@ pub(crate) mod furnace_changed_tests {
                 ("minecraft:cooking/time_coal", "test:pack_only"),
             ]) {
                 let pos = (x, 64, 8);
-                game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
                 let fuel = parse_stack(&format!(r#"{{id:"minecraft:diamond",count:1,components:{{"minecraft:cooking_fuel":{{burn_time:"{burn}",speed_multiplier:"{speed}"}}}}}}"#)).unwrap();
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     pos,
                     BlockEntity::Furnace(Furnace {
                         kind: FurnaceKind::Furnace,
@@ -749,7 +752,7 @@ pub(crate) mod furnace_changed_tests {
                     }),
                 );
                 game.tick_furnace(pos).unwrap();
-                let Some(BlockEntity::Furnace(furnace)) = game.world.block_entities.get(&pos)
+                let Some(BlockEntity::Furnace(furnace)) = game.lv.world.block_entities.get(&pos)
                 else {
                     panic!("no furnace");
                 };
@@ -878,8 +881,9 @@ pub(crate) mod slot_mutation_tests {
 
     fn place(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: Pos, block: &str) {
         let state = game.pack.assets.registry.default_state(block).unwrap();
-        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-        game.world
+        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(pos, BlockEntity::for_block(block).unwrap());
     }
@@ -914,7 +918,7 @@ pub(crate) mod slot_mutation_tests {
         game.spawn_item(ItemStack::new("minecraft:stone", 1), at, [0.0; 3], 0);
     }
     fn hopper_count(game: &sunrise_gameplay::game::ServerGame<'_>, pos: Pos) -> u32 {
-        match game.world.block_entities.get(&pos) {
+        match game.lv.world.block_entities.get(&pos) {
             Some(BlockEntity::Chest(items)) => items.iter().flatten().map(|s| s.count).sum(),
             other => panic!("no hopper at {pos:?}: {other:?}"),
         }
@@ -929,7 +933,7 @@ pub(crate) mod slot_mutation_tests {
             &[(A, "minecraft:hopper"), (B, "minecraft:hopper")],
             |game| {
                 let mut slot = Mutate::new(|tick| {
-                    tick.game.world.block_entities.remove(&tick.pos);
+                    tick.game.lv.world.block_entities.remove(&tick.pos);
                 });
                 game.tick_block_entities_with(&mut slot).unwrap();
                 assert_eq!(slot.before, [A, B]);
@@ -949,17 +953,17 @@ pub(crate) mod slot_mutation_tests {
                 stone_above(game, A);
                 let mut slot = Mutate::new(|tick| {
                     let furnace = BlockEntity::for_block("minecraft:furnace").unwrap();
-                    tick.game.world.block_entities.insert(tick.pos, furnace);
+                    tick.game.lv.world.block_entities.insert(tick.pos, furnace);
                 });
                 game.tick_block_entities_with(&mut slot).unwrap();
                 assert_eq!(slot.before, [A, B]);
                 assert_eq!(slot.after, [B]);
                 assert!(matches!(
-                    game.world.block_entities.get(&A),
+                    game.lv.world.block_entities.get(&A),
                     Some(BlockEntity::Furnace(_))
                 ));
                 assert_eq!(
-                    game.entities.dropped.len(),
+                    game.lv.entities.dropped.len(),
                     1,
                     "no hopper tick took the item"
                 );
@@ -1024,7 +1028,7 @@ pub(crate) mod slot_mutation_tests {
                     1,
                     "the outer pass's hopper took the item"
                 );
-                assert!(game.entities.dropped.is_empty());
+                assert!(game.lv.entities.dropped.is_empty());
                 assert_eq!(game.spawner_tick_positions, [B]);
                 assert!(game.server.item_columns.is_none());
             },

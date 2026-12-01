@@ -13,7 +13,7 @@ pub struct ClientCrack {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub fn expire_client_cracks(&mut self) {
-        let now = self.common.world.game_time;
+        let now = self.common.lv.world.game_time;
         if now % 20 != 0 {
             return;
         }
@@ -39,7 +39,7 @@ impl crate::game::ClientGame<'_> {
         self.client.destroying.clear();
         self.client.mining_crack = None;
         self.common.mining = None;
-        self.common.world = world;
+        self.common.lv.world = world;
     }
 
     /// Preserve the stage's stored display answer across prediction updates.
@@ -79,7 +79,7 @@ impl crate::game::ClientGame<'_> {
         self.client.mining_crack = Some(ClientCrack {
             pos,
             stage,
-            updated_at: self.common.world.game_time,
+            updated_at: self.common.lv.world.game_time,
             positions: Vec::new(),
         });
         self.with_break_progress_positions(pos, stage, |game, positions| {

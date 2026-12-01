@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(pos[0], pos[1], pos[2]))
+            .get(self.common.lv.world.block(pos[0], pos[1], pos[2]))
             .name
             != BLOCK
         {
@@ -128,6 +128,7 @@ impl crate::game::ServerGame<'_> {
         }
         let entity = self
             .common
+            .lv
             .world
             .block_entities
             .get_or_insert_with((pos[0], pos[1], pos[2]), || {
@@ -146,7 +147,7 @@ impl crate::game::ServerGame<'_> {
         let key = (pos[0], pos[1], pos[2]);
         self.journal_block_entity(key);
         let Some(BlockEntity::ChiseledBookshelf(b)) =
-            self.common.world.block_entities.get_mut(&key)
+            self.common.lv.world.block_entities.get_mut(&key)
         else {
             return;
         };
@@ -154,7 +155,7 @@ impl crate::game::ServerGame<'_> {
         let occupied: Vec<bool> = b.items.iter().map(Option::is_some).collect();
         let registry = self.common.pack.assets.registry;
         let Some(mut state) = registry
-            .state(self.common.world.block(pos[0], pos[1], pos[2]))
+            .state(self.common.lv.world.block(pos[0], pos[1], pos[2]))
             .cloned()
         else {
             return;
@@ -176,6 +177,7 @@ impl crate::game::ServerGame<'_> {
             self.journal_set_block(pos, new);
         }
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -186,7 +188,7 @@ impl crate::game::ServerGame<'_> {
     /// occupancy no longer matches the block state is the one `setItem` or
     /// `removeItem` updated.
     pub(in crate::game) fn chiseled_bookshelf_synced(&mut self, pos: (i32, i32, i32)) {
-        let Some(BlockEntity::ChiseledBookshelf(b)) = self.common.world.block_entities.get(&pos)
+        let Some(BlockEntity::ChiseledBookshelf(b)) = self.common.lv.world.block_entities.get(&pos)
         else {
             return;
         };
@@ -195,7 +197,7 @@ impl crate::game::ServerGame<'_> {
             .pack
             .assets
             .registry
-            .state(self.common.world.block(pos.0, pos.1, pos.2))
+            .state(self.common.lv.world.block(pos.0, pos.1, pos.2))
         else {
             return;
         };

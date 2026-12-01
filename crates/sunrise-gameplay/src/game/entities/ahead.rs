@@ -36,12 +36,12 @@ pub(in crate::game) struct ItemTables<'a> {
 impl<'w> crate::game::ServerGame<'w> {
     pub(in crate::game::server_side) fn item_tables(&self) -> ItemTables<'_> {
         ItemTables {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             facts: self.common.res.facts(),
             collision: self.common.collision,
             motion: self.common.res.motion(),
             registry: self.common.pack.assets.registry,
-            border: self.common.border.geometry(),
+            border: self.common.lv.border.geometry(),
             context: &self.common.loop_context,
             side: game_side!(self),
         }
@@ -258,7 +258,7 @@ impl Moves {
         {
             return Self {
                 planned: Vec::new(),
-                revision: game.common.world.revision,
+                revision: game.common.lv.world.revision,
             };
         }
         let todo: Vec<usize> = (0..items.len())
@@ -297,7 +297,7 @@ impl Moves {
         }
         Self {
             planned: moves,
-            revision: game.common.world.revision,
+            revision: game.common.lv.world.revision,
         }
     }
     /// Take the planned move only if the world revision and item state still match.

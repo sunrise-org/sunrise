@@ -30,16 +30,17 @@ fn campfire_game<'a>(
         .registry
         .default_state("minecraft:campfire")
         .unwrap();
-    game.world.set(pos[0], pos[1], pos[2], state).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
     // A FULL read of this hand-made column (the advancement's block read) finds it ready.
     std::sync::Arc::make_mut(
-        game.world
+        game.lv
+            .world
             .chunks
             .get_mut(&(pos[0] >> 4, pos[2] >> 4))
             .unwrap(),
     )
     .lit = true;
-    game.world.block_entities.insert(
+    game.lv.world.block_entities.insert(
         (pos[0], pos[1], pos[2]),
         BlockEntity::Campfire(Box::default()),
     );
@@ -71,7 +72,7 @@ fn campfire_game<'a>(
 
 /// The campfire's four cooking slots.
 fn slots(game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) -> usize {
-    match game.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
+    match game.lv.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
         Some(BlockEntity::Campfire(c)) => c.items.iter().filter(|i| i.is_some()).count(),
         _ => panic!("no campfire block entity at {pos:?}"),
     }

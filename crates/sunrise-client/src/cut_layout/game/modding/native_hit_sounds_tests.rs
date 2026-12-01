@@ -130,7 +130,7 @@ fn check(
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: game.dim.id().to_owned(),
+                    dimension: game.lv.dim.id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 2,
@@ -145,15 +145,19 @@ fn check(
             game.set_game_mode(GameMode::Survival);
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             for id in [300, 301, 302] {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
             }
             if attacker != 7 && !(300..=302).contains(&(attacker as u32)) {
                 // The level allocates unsigned ids; one above `i32::MAX` still names this body.
-                game.entities
-                    .mobs
-                    .push(Mob::new(attacker as u32, kind.clone(), Vec3::ZERO, 0.0));
+                game.lv.entities.mobs.push(Mob::new(
+                    attacker as u32,
+                    kind.clone(),
+                    Vec3::ZERO,
+                    0.0,
+                ));
             }
             let epoch = game.entity(7).unwrap().epoch();
             {
@@ -171,7 +175,8 @@ fn check(
             let mut attacker_random = if attacker == 7 {
                 (*game.player.as_ref().unwrap().random).clone()
             } else {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id as i32 == attacker)
@@ -189,7 +194,7 @@ fn check(
                 .unwrap()
                 .hub
                 .set_sound_seeds(LegacyRandom::new(0x5eed));
-            let mut level_random = game.world.random.clone();
+            let mut level_random = game.lv.world.random.clone();
             game.server.pending_native_sounds.clear();
 
             hit(game);
@@ -210,7 +215,8 @@ fn check(
             let after = if attacker == 7 {
                 game.player.as_mut().unwrap().random.next_int()
             } else {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter_mut()
                     .find(|m| m.core.id as i32 == attacker)
@@ -219,7 +225,7 @@ fn check(
                     .next_int()
             };
             assert_eq!(after, attacker_random.next_int());
-            assert_eq!(game.world.random.next_int(), level_random.next_int());
+            assert_eq!(game.lv.world.random.next_int(), level_random.next_int());
             // The hook view itself names the causer by the level's unsigned id, high bit intact.
             assert_eq!(handles.lock().unwrap().causing, Some(attacker as u32));
             // A mob the hit does not lend, and a handle of another open, refuse and queue nothing.

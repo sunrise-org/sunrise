@@ -28,8 +28,10 @@ pub(crate) fn scene<'a>(
             chunk.set(x, 99, z, stone);
         }
     }
-    g.world.chunks.insert((0, 0), Arc::new(chunk));
-    g.block_ticks.add_empty_chunk(ChunkPos::new(0, 0)).unwrap();
+    g.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+    g.lv.block_ticks
+        .add_empty_chunk(ChunkPos::new(0, 0))
+        .unwrap();
     assert!(g.run_command("forceload add 0 0"));
     assert!(g.run_command("tick freeze"));
     assert!(g.run_command("summon oak_boat .5 100 2.5 {UUID:[I;7,7,7,7]}"));

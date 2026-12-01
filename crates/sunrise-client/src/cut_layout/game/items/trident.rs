@@ -65,7 +65,7 @@ pub(crate) mod tests {
         assert!(game.using.is_some());
         game.held_mut().as_mut().unwrap().damage = 9;
         game.release_trident(10);
-        assert!(game.entities.tridents.is_empty());
+        assert!(game.lv.entities.tridents.is_empty());
         assert_eq!(game.held().unwrap().damage, 9);
         game.using = None;
 
@@ -77,16 +77,19 @@ pub(crate) mod tests {
         assert!(game.use_trident(&stack));
         assert!(game.using.is_some());
         game.release_trident(9);
-        assert!(game.entities.tridents.is_empty());
+        assert!(game.lv.entities.tridents.is_empty());
         assert_eq!(game.held().unwrap().damage, 249);
         game.release_trident(10);
-        assert_eq!(game.entities.tridents.len(), 1);
-        assert_eq!(game.entities.tridents[0].stack.damage, 250);
+        assert_eq!(game.lv.entities.tridents.len(), 1);
+        assert_eq!(game.lv.entities.tridents[0].stack.damage, 250);
         assert!(game.held().is_none());
-        assert_eq!(game.entities.tridents[0].pickup, Pickup::Allowed);
-        assert_eq!(game.entities.tridents[0].owner_uuid, game.level.player_uuid);
-        assert!(!game.entities.tridents[0].has_been_shot);
-        assert!(!game.entities.tridents[0].left_owner);
+        assert_eq!(game.lv.entities.tridents[0].pickup, Pickup::Allowed);
+        assert_eq!(
+            game.lv.entities.tridents[0].owner_uuid,
+            game.level.player_uuid
+        );
+        assert!(!game.lv.entities.tridents[0].has_been_shot);
+        assert!(!game.lv.entities.tridents[0].left_owner);
 
         game.creative = true;
         game.using = None;
@@ -94,7 +97,7 @@ pub(crate) mod tests {
         *game.held_mut() = Some(stack.clone());
         assert!(game.use_trident(&stack));
         game.release_trident(10);
-        assert_eq!(game.entities.tridents[1].pickup, Pickup::CreativeOnly);
+        assert_eq!(game.lv.entities.tridents[1].pickup, Pickup::CreativeOnly);
         assert!(game.held().is_some());
     }
     /// `TridentItem.releaseUsing` launches a Riptide III player along the float look vector
@@ -140,7 +143,7 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -150,7 +153,7 @@ pub(crate) mod tests {
             .registry
             .default_state("minecraft:water")
             .unwrap();
-        game.world.set(4, 200, 4, water).unwrap();
+        game.lv.world.set(4, 200, 4, water).unwrap();
         let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5));
         player.velocity = Vec3::new(0.1, 0.2, 0.3);
         game.player = Some(player);
@@ -179,14 +182,15 @@ pub(crate) mod tests {
             use std::sync::Arc;
             use sunrise_level::chunk::Chunk;
             use sunrise_sim::motion::PlayerMotion;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
             let water = registry.default_state("minecraft:water").unwrap();
-            game.world.set(0, 63, 0, stone).unwrap();
-            game.world.set(0, 64, 0, water).unwrap();
+            game.lv.world.set(0, 63, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, water).unwrap();
             let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
             player.ground.on_ground = true;
             game.player = Some(player);

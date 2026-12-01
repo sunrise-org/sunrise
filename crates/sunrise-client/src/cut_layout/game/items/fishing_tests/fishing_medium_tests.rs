@@ -82,7 +82,8 @@ fn mods(probes: &[(&'static str, &Arc<Mutex<Probe>>)]) -> mod_api::Mods {
 /// A server's caster (UUID 7, entity 20) at `FEET` over an empty chunk of air, rod in hand,
 /// with the server's loot tables loaded.
 fn caster(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     game.player = Some(PlayerMotion::new(
@@ -176,13 +177,13 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
             // Its catch rolls the junk table, which has no fish (vanilla's mostly does).
             let rod = ItemStack::new("minecraft:fishing_rod", 1);
             let mut hook = game.hook.extract().unwrap();
-            let before = game.entities.dropped.len();
+            let before = game.lv.entities.dropped.len();
             for _ in 0..6 {
                 hook.nibble = 1;
                 game.retrieve_hook_extracted(&rod, &mut hook);
             }
             game.hook.put_back(hook);
-            let caught: Vec<String> = game.entities.dropped[before..]
+            let caught: Vec<String> = game.lv.entities.dropped[before..]
                 .iter()
                 .map(|item| item.stack.item.to_string())
                 .collect();
@@ -259,7 +260,8 @@ fn a_client_keeps_only_the_surface_and_draws_the_bobber_floating() {
             let (client, _server) = sunrise_protocol::connection::Pipe::pair();
             game.connect_local(client, "Fisher").unwrap();
             game.client.remote.as_mut().unwrap().logged_in = true;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let feet = Vec3::new(FEET[0], FEET[1], FEET[2]);

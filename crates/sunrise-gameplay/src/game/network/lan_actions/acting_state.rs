@@ -191,7 +191,7 @@ impl ServerGame<'_> {
         );
         let key = (pos[0], pos[1], pos[2]);
         let has_book = matches!(
-            self.world.block_entities.get(&key),
+            self.lv.world.block_entities.get(&key),
             Some(BlockEntity::Lectern(l)) if l.book.is_some()
         );
         if !has_book {
@@ -214,7 +214,7 @@ impl ServerGame<'_> {
         if self.common.command_block(pos).is_none() {
             return;
         }
-        let state = self.common.world.block(pos.0, pos.1, pos.2);
+        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
         if self.common.pack.assets.registry.state(state).is_none() {
             return;
         }
@@ -228,7 +228,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_request_mount_menu called on Client role"
         );
-        let Some(m) = self.common.entities.mobs.get(index) else {
+        let Some(m) = self.common.lv.entities.mobs.get(index) else {
             return;
         };
         if !has_mount_menu(m.species()) {
@@ -255,6 +255,7 @@ impl ServerGame<'_> {
         };
         let Some(index) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -262,7 +263,7 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         if !has_mount_menu(m.species()) || !m.extra.tame || !m.alive() {
             return false;
         }

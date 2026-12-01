@@ -20,7 +20,8 @@ fn items_fall_to_each_dimensions_own_void_floor() {
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 70.0, 8.5)));
     for x in -2..=2 {
         for z in -2..=2 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
         }
@@ -33,10 +34,10 @@ fn items_fall_to_each_dimensions_own_void_floor() {
         (Dim::Nether, -64.0),
         (Dim::End, -64.0),
     ] {
-        game.dim = dim;
-        game.world.shape = dim.shape();
+        game.lv.dim = dim;
+        game.lv.world.shape = dim.shape();
         for (y, survives) in [(floor + 0.5, true), (floor - 0.5, false)] {
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
             game.spawn_item(
                 ItemStack::new("minecraft:stone", 1),
                 [8.5, y, 8.5],
@@ -46,7 +47,7 @@ fn items_fall_to_each_dimensions_own_void_floor() {
             game.server.ticked_entities_through = u32::MAX;
             game.tick_items();
             assert_eq!(
-                !game.entities.dropped.is_empty(),
+                !game.lv.entities.dropped.is_empty(),
                 survives,
                 "{dim:?}: an item at y {y}, against the floor {floor}"
             );

@@ -41,6 +41,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let bounds = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -48,6 +49,7 @@ impl crate::game::ServerGame<'_> {
             .map(|c| c.bounds())
             .or_else(|| {
                 self.common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -65,7 +67,7 @@ impl crate::game::ServerGame<'_> {
         g.menu.as_ref().is_none_or(|m| {
             m.still_valid_for(
                 &host.hub.loop_context,
-                &self.common.world,
+                &self.common.lv.world,
                 &self.live_guest_view(g),
             ) && !matches!(m.slots, Slots::Block((_, y, id))
                     if y == sunrise_gameplay_common::game::minecarts::CART_KEY_Y
@@ -109,7 +111,7 @@ impl crate::game::ServerGame<'_> {
         if spectator || !self.container_openers_changed_for(pos, partner, open) {
             return;
         }
-        let state = self.common.world.block(pos.0, pos.1, pos.2);
+        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
         let name = &self.common.res.facts().get(state).name;
         let shulker = sunrise_gameplay_common::chests::is_shulker_box(name);
         // Resolve the sound before the game event; its listener can replace the block.

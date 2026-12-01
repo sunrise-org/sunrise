@@ -233,12 +233,12 @@ fn failed_join_placement_does_not_populate_user_cache() {
                 game.server.lan.as_mut().unwrap().hub.guests.push(guest);
 
                 // Force `lan_guest_joined` to fail opening the fallback level so placement aborts.
-                let saved_dim = game.common.dim;
+                let saved_dim = game.common.lv.dim;
                 let saved_resources =
                     std::mem::replace(&mut game.common.options.resources, root.to_path_buf());
                 let saved_test_terrain =
                     std::mem::replace(&mut game.common.options.test_terrain, false);
-                game.common.dim = Dim::Nether;
+                game.common.lv.dim = Dim::Nether;
 
                 let host = game.server.lan.take().unwrap();
                 game.server.lan = game.lan_process_events(
@@ -272,7 +272,7 @@ fn failed_join_placement_does_not_populate_user_cache() {
                 assert!(game.players().profile_by_name("Unplaced").is_none());
 
                 // Once the target level is active, the join places the guest and populates the cache.
-                game.common.dim = saved_dim;
+                game.common.lv.dim = saved_dim;
                 game.common.options.resources = saved_resources;
                 game.common.options.test_terrain = saved_test_terrain;
                 let host = game.server.lan.take().unwrap();

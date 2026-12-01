@@ -82,7 +82,8 @@ fn with_client(name: &str, test: impl FnOnce(&mut ClientGame<'_>)) {
             game.player = Some(player);
             game.inventory[0] = Some(ItemStack::new("minecraft:diamond_shovel", 1));
             game.selected = 0;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let state = |game: &ClientGame<'_>, name: &str| {
@@ -93,7 +94,7 @@ fn with_client(name: &str, test: impl FnOnce(&mut ClientGame<'_>)) {
                 state(game, "minecraft:dirt"),
             );
             for (at, block) in [(STONE_AT, stone), (DIRT_A, dirt), (DIRT_B, dirt)] {
-                game.world.set(at[0], at[1], at[2], block).unwrap();
+                game.lv.world.set(at[0], at[1], at[2], block).unwrap();
             }
             heard();
             test(game);

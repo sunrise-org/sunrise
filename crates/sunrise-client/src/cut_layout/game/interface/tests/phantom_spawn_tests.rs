@@ -66,18 +66,19 @@ fn game<'a>(
     assert!(game.run_command("difficulty hard"));
     for x in -1..=0 {
         for z in -1..=0 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
         }
     }
     // `getCurrentDifficultyAt`: an old chunk is harder, so every attempt
     // passes `isHarderThan(random * 3)` and the seed decides only the spawn.
-    game.world.inhabited.insert((0, 0), 3_600_000);
-    game.world.day_time = 18000;
+    game.lv.world.inhabited.insert((0, 0), 3_600_000);
+    game.lv.world.day_time = 18000;
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 99.0, 2.5)));
     game.stats.custom("time_since_rest", i32::MAX);
-    game.world.random.set_seed(0x5EED);
+    game.lv.world.random.set_seed(0x5EED);
     game
 }
 
@@ -104,8 +105,8 @@ fn attempt(
     ];
     let lights = light_chunk(&region, tables, true);
     apply_lighting(&mut chunk, lights);
-    game.world.chunks.insert((0, 0), Arc::new(chunk));
-    game.entities.mobs.clear();
+    game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+    game.lv.entities.mobs.clear();
     let mut spawned = Vec::new();
     // `random.nextInt(timeSinceRest) >= 72000` almost always passes at
     // `i32::MAX`; 64 attempts leave no room for the draw to decide the test.
@@ -113,6 +114,7 @@ fn attempt(
         game.stats.set_phantom_tick(0);
         game.spawn_phantoms();
         spawned = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -123,7 +125,7 @@ fn attempt(
             break;
         }
     }
-    (i32::from(game.world.light(2, 99, 2) >> 4), spawned)
+    (i32::from(game.lv.world.light(2, 99, 2) >> 4), spawned)
 }
 
 #[test]

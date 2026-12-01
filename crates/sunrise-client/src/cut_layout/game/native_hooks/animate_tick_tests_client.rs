@@ -64,7 +64,7 @@ fn sampled_picks_reach_the_parts_of_their_block_only() {
         for x in -8..24 {
             for z in -8..24 {
                 let state = if x == 8 { stone } else { glass };
-                game.world.set(x, 64, z, state).unwrap();
+                game.lv.world.set(x, 64, z, state).unwrap();
             }
         }
         for _ in 0..4 {
@@ -139,13 +139,13 @@ fn rain_precedes_animation_and_the_part_runs_before_its_fluid() {
         let rod: BlockStateId = registry.resolve(&descriptor).unwrap();
         for x in -8..24 {
             for z in -8..24 {
-                game.world.set(x, 64, z, rod).unwrap();
+                game.lv.world.set(x, 64, z, rod).unwrap();
             }
         }
         // Thundering, and late enough in the 200-tick cycle that every topmost rod sparks.
-        game.world.weather.rain_level = (1.0, 1.0);
-        game.world.weather.thunder_level = (1.0, 1.0);
-        game.world.game_time = 199;
+        game.lv.world.weather.rain_level = (1.0, 1.0);
+        game.lv.world.weather.thunder_level = (1.0, 1.0);
+        game.lv.world.game_time = 199;
         // The empty chunks' biome, made a rainy one.
         let mut biomes = sunrise_level::biome::Biomes::clone(game.res.biomes());
         biomes.list[0].precipitation = true;

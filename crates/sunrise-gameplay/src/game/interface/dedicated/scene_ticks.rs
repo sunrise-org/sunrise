@@ -89,20 +89,21 @@ impl SceneTicks {
                 }
                 ["scene-warm", dimension] => {
                     let dim = Dim::from_id(dimension);
-                    let back = game.common.dim;
+                    let back = game.common.lv.dim;
                     game.enter_level(dim)?;
                     let deadline = Instant::now() + Duration::from_secs(120);
                     game.wait_for_ticket_chunks(deadline);
                     loop {
                         game.server_update_world();
-                        let streaming = &mut game.server.streaming;
+                        let streaming = &mut game.server.lv.streaming;
                         if Instant::now() >= deadline {
                             return Err(format!(
                                 "scene-warm: chunks did not settle in {dimension}"
                             )
                             .into());
                         }
-                        if !streaming.busy() && !streaming.has_pending_light(&game.common.world) {
+                        if !streaming.busy() && !streaming.has_pending_light(&game.common.lv.world)
+                        {
                             break;
                         }
                         streaming.wait(Duration::from_millis(5));

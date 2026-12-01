@@ -64,13 +64,14 @@ fn fixture(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Fixture {
         .update(1, |g| g.sender = PlayerSender::new(tx13, Arc::default()));
     hub.set_sound_seeds(LegacyRandom::new(STREAM_SEED));
     let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-    game.entities
+    game.lv
+        .entities
         .mobs
         .push(Mob::new(40, kind, Vec3::new(3.0, 64.0, 4.0), 0.0));
     Fixture {
         rx12,
         rx13,
-        level: game.level(game.dim.id()).unwrap(),
+        level: game.level(game.lv.dim.id()).unwrap(),
         player13: game.player(13).unwrap(),
         cow: game.entity(40).unwrap(),
         stream: LegacyRandom::new(STREAM_SEED),

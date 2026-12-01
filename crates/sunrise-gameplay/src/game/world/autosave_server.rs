@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
                                 "advancement selector model raw: {}",
                                 serde_json::json!({"conn":g.conn,"name":g.name,
                                     "uuid":sunrise_protocol::crypto::uuid_string(g.uuid),
-                                    "game_time":self.common.world.game_time,
+                                    "game_time":self.common.lv.world.game_time,
                                     "progress":g.advancements.to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)})
                             );
                         }

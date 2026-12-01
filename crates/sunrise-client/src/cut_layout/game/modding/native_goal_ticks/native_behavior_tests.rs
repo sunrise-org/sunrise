@@ -118,7 +118,7 @@ fn with_mob_world(
     drive: impl FnOnce(&mut Mob, &MobWorld<'_>, &mut DamageLevel<'_>),
 ) {
     game.options.dedicated = Some(Vec::new());
-    let mut mobs = game.entities.mobs.lift();
+    let mut mobs = game.lv.entities.mobs.lift();
     let snapshot: Vec<_> = mobs
         .iter()
         .map(|m| creatures::seen(m, game.level.player_uuid, game.items()))
@@ -128,7 +128,8 @@ fn with_mob_world(
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut level = test_level.level();
     drive(&mut mobs[0], &w, &mut level);
-    game.entities
+    game.lv
+        .entities
         .mobs
         .restore(mobs, RestoreOrder::SurvivorsFirst);
 }
@@ -397,8 +398,8 @@ fn villager(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, at: [f64
         .clone();
     let mut m = Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
     m.ground.on_ground = true;
-    game.entities.mobs.push(m);
-    let join = game.entities.mobs.last().unwrap().core.join;
+    game.lv.entities.mobs.push(m);
+    let join = game.lv.entities.mobs.last().unwrap().core.join;
     game.flush_resident_mob_parts(id, join);
 }
 
@@ -415,9 +416,9 @@ fn with_villager_tick(
     f: impl FnOnce(&mut Mob, &MobWorld<'_>, &mut DamageLevel<'_>, &mut Vec<mobs::MobEvent>),
 ) {
     game.options.dedicated = Some(Vec::new());
-    game.world.game_time = game_time;
-    game.world.day_time = day_time;
-    let mut mobs = game.entities.mobs.lift();
+    game.lv.world.game_time = game_time;
+    game.lv.world.day_time = day_time;
+    let mut mobs = game.lv.entities.mobs.lift();
     let snapshot: Vec<_> = mobs
         .iter()
         .map(|m| creatures::seen(m, game.level.player_uuid, game.items()))
@@ -428,7 +429,8 @@ fn with_villager_tick(
     let index = mobs.iter().position(|m| m.core.id == id).unwrap();
     f(&mut mobs[index], &w, level, &mut events);
     let join = mobs[index].core.join;
-    game.entities
+    game.lv
+        .entities
         .mobs
         .restore(mobs, RestoreOrder::SurvivorsFirst);
     game.flush_resident_mob_parts(id, join);
@@ -442,7 +444,7 @@ fn villager_tick(
     day_time: i64,
     level: &mut DamageLevel<'_>,
 ) {
-    if let Some(m) = game.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+    if let Some(m) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
         mobs::villager_brain::ensure_brain(m, game_time, day_time);
         let join = m.core.join;
         game.flush_resident_mob_parts(id, join);
@@ -466,10 +468,11 @@ fn random_states(
     id: u32,
     level: &mut DamageLevel<'_>,
 ) -> ((u64, Option<f64>), (u64, Option<f64>)) {
-    let mobs = game.entities.mobs.lift();
+    let mobs = game.lv.entities.mobs.lift();
     let mob = mobs.iter().find(|m| m.core.id == id).unwrap();
     let mob_state = (&mob.random).into();
-    game.entities
+    game.lv
+        .entities
         .mobs
         .restore(mobs, RestoreOrder::SurvivorsFirst);
     (mob_state, (&*level.random()).into())
@@ -495,7 +498,12 @@ fn behaviors_join_after_vanilla_of_their_priority_and_activity() {
         let mut level = test_level.level();
         villager_tick(game, 8, 100, 3000, &mut level);
         let keys = mobs::villager_brain::entry_keys(
-            game.entities.mobs.iter().find(|m| m.core.id == 8).unwrap(),
+            game.lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == 8)
+                .unwrap(),
         )
         .unwrap();
         let mods: Vec<_> = keys.iter().enumerate().filter(|(_, k)| k.2).collect();
@@ -715,7 +723,7 @@ fn a_villager_without_mod_behaviors_draws_what_a_parts_free_one_does() {
             villager_tick(game, 8, 100 + i, 3000, &mut level);
         }
         let states = random_states(game, 8, &mut level);
-        game.entities.mobs.clear();
+        game.lv.entities.mobs.clear();
         states
     }
     // Phase A: no parts at all (each game resolves whatever is installed as
@@ -747,8 +755,8 @@ fn mob_of(game: &mut sunrise_gameplay::game::ServerGame<'_>, kind: &str, id: u32
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let mut m = Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
     m.ground.on_ground = true;
-    game.entities.mobs.push(m);
-    let join = game.entities.mobs.last().unwrap().core.join;
+    game.lv.entities.mobs.push(m);
+    let join = game.lv.entities.mobs.last().unwrap().core.join;
     game.flush_resident_mob_parts(id, join);
 }
 
@@ -760,7 +768,7 @@ fn animal_tick(
     day_time: i64,
     level: &mut DamageLevel<'_>,
 ) {
-    if let Some(m) = game.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+    if let Some(m) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
         mobs::animal_brain::ensure_brain(m);
         let join = m.core.join;
         game.flush_resident_mob_parts(id, join);
@@ -833,7 +841,12 @@ fn animal_behaviors_join_after_vanilla_of_their_priority() {
             animal_tick(game, 8, 100, 3000, &mut level);
             bare = Some(
                 mobs::animal_brain::entry_keys(
-                    game.entities.mobs.iter().find(|m| m.core.id == 8).unwrap(),
+                    game.lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == 8)
+                        .unwrap(),
                 )
                 .unwrap(),
             );
@@ -847,7 +860,12 @@ fn animal_behaviors_join_after_vanilla_of_their_priority() {
         let mut level = test_level.level();
         animal_tick(game, 8, 100, 3000, &mut level);
         let joined = mobs::animal_brain::entry_keys(
-            game.entities.mobs.iter().find(|m| m.core.id == 8).unwrap(),
+            game.lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == 8)
+                .unwrap(),
         )
         .unwrap();
         let vanilla: Vec<_> = joined.iter().filter(|k| !k.2).cloned().collect();
@@ -893,9 +911,10 @@ fn grown_up_stops_a_running_ghastling_behavior() {
     with_game(|game| {
         mob_of(game, "minecraft:happy_ghast", 8, [3.5, 70.0, 3.5]);
         {
-            let mut mobs = game.entities.mobs.lift();
+            let mut mobs = game.lv.entities.mobs.lift();
             mobs::finalize::set_baby(&mut mobs[0], true);
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .restore(mobs, RestoreOrder::SurvivorsFirst);
         }
@@ -945,7 +964,7 @@ fn monster_tick(
     day_time: i64,
     level: &mut DamageLevel<'_>,
 ) {
-    if let Some(m) = game.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+    if let Some(m) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
         mobs::monster_brain::ensure_brain(m);
         let join = m.core.join;
         game.flush_resident_mob_parts(id, join);
@@ -970,7 +989,7 @@ fn warden_tick(
     day_time: i64,
     level: &mut DamageLevel<'_>,
 ) {
-    if let Some(m) = game.entities.mobs.iter().find(|m| m.core.id == id) {
+    if let Some(m) = game.lv.entities.mobs.iter().find(|m| m.core.id == id) {
         let join = m.core.join;
         game.flush_resident_mob_parts(id, join);
     }
@@ -1033,9 +1052,10 @@ fn warden_behaviors_join_after_vanilla_of_their_priority() {
         with_game(|game| {
             mob_of(game, "minecraft:warden", 8, [3.5, 65.0, 3.5]);
             {
-                let mut mobs = game.entities.mobs.lift();
+                let mut mobs = game.lv.entities.mobs.lift();
                 mobs::warden::register(&mut mobs[0]);
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .restore(mobs, RestoreOrder::SurvivorsFirst);
             }
@@ -1044,7 +1064,12 @@ fn warden_behaviors_join_after_vanilla_of_their_priority() {
             warden_tick(game, 8, 100, 3000, &mut level);
             bare = Some(
                 mobs::warden_brain::entry_keys(
-                    game.entities.mobs.iter().find(|m| m.core.id == 8).unwrap(),
+                    game.lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == 8)
+                        .unwrap(),
                 )
                 .unwrap(),
             );
@@ -1056,9 +1081,10 @@ fn warden_behaviors_join_after_vanilla_of_their_priority() {
     with_game(|game| {
         mob_of(game, "minecraft:warden", 8, [3.5, 65.0, 3.5]);
         {
-            let mut mobs = game.entities.mobs.lift();
+            let mut mobs = game.lv.entities.mobs.lift();
             mobs::warden::register(&mut mobs[0]);
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .restore(mobs, RestoreOrder::SurvivorsFirst);
         }
@@ -1066,7 +1092,12 @@ fn warden_behaviors_join_after_vanilla_of_their_priority() {
         let mut level = test_level.level();
         warden_tick(game, 8, 100, 3000, &mut level);
         let joined = mobs::warden_brain::entry_keys(
-            game.entities.mobs.iter().find(|m| m.core.id == 8).unwrap(),
+            game.lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == 8)
+                .unwrap(),
         )
         .unwrap();
         let vanilla: Vec<_> = joined.iter().filter(|k| !k.2).cloned().collect();

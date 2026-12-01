@@ -10,7 +10,7 @@ pub(in crate::game) use sunrise_client_gameplay::particle_culling::{
 macro_rules! section_scene {
     ($game:expr) => {
         sunrise_client_gameplay::section_scene::SectionScene {
-            world: &$game.world,
+            world: &$game.lv.world,
             facts: $game.res.facts(),
             renderer: $game.client.renderer.0.as_deref(),
             streaming: &$game.client.streaming,
@@ -30,7 +30,7 @@ impl ClientGame<'_> {
             self.common
                 .res
                 .facts()
-                .get(self.common.world.block(at[0], at[1], at[2])),
+                .get(self.common.lv.world.block(at[0], at[1], at[2])),
         );
         let mode = if self.model_packs_are_vanilla()
             && self.common.player.is_some()
@@ -53,6 +53,6 @@ impl ClientGame<'_> {
             .async_particle_culler
             .0
             .borrow_mut()
-            .finish_frame(&self.common.world, self.common.res.facts());
+            .finish_frame(&self.common.lv.world, self.common.res.facts());
     }
 }

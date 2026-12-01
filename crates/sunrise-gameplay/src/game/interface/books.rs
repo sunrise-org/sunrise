@@ -27,12 +27,13 @@ pub(in crate::game) mod lectern_signal_tests {
             .properties
             .insert("has_book".into(), has_book.to_string());
         let state: BlockStateId = registry.id(&state).unwrap();
-        game.world.set(key.0, key.1, key.2, state).unwrap();
-        game.world
+        game.lv.world.set(key.0, key.1, key.2, state).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(key, BlockEntity::Lectern(Lectern { book, page }));
         let pos = BlockPos::new(key.0, key.1, key.2);
-        lectern_signal(&game.world, registry, state, pos).unwrap()
+        lectern_signal(&game.lv.world, registry, state, pos).unwrap()
     }
 
     /// `LecternBlock.getAnalogOutputSignal` reads the block entity only while
@@ -50,8 +51,8 @@ pub(in crate::game) mod lectern_signal_tests {
             .registry
             .default_state("minecraft:lectern")
             .unwrap();
-        game.world.set(key.0, key.1, key.2, state).unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.set(key.0, key.1, key.2, state).unwrap();
+        game.lv.world.block_entities.insert(
             key,
             BlockEntity::Lectern(Lectern {
                 book: Some(ItemStack::new("minecraft:writable_book", 1)),
@@ -78,7 +79,7 @@ pub(in crate::game) mod lectern_signal_tests {
             .properties
             .insert("has_book".into(), "true".into());
         let with_book = registry.id(&with_book).unwrap();
-        game.world.set(key.0, key.1, key.2, with_book).unwrap();
+        game.lv.world.set(key.0, key.1, key.2, with_book).unwrap();
         assert_eq!(
             signal(game, with_book),
             15,

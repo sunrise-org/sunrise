@@ -120,9 +120,9 @@ macro_rules! acting_equipment {
 macro_rules! game_side {
     ($s:expr) => {
         $crate::game::native_surface::GameSide {
-            dim: $s.dim,
+            dim: $s.lv.dim,
             level: $s.native_lifecycle.epoch().and_then(|epoch| {
-                let key = $s.dim.key();
+                let key = $s.lv.dim.key();
                 let id = mod_api::__private::dimension_id(key)?;
                 Some(mod_api::LevelRef::with_generation(
                     epoch,
@@ -194,7 +194,7 @@ macro_rules! game_side {
         let (player_uuid, level, _session_lock): (Option<u128>, Option<mod_api::LevelRef>, bool) =
             $meta;
         $crate::game::native_surface::GameSide {
-            dim: $s.dim,
+            dim: $s.lv.dim,
             level,
             facts: $s.res.facts(),
             tables: $crate::game::native_block_tables::BlockTables::new(&$s.res, &$s.pack),
@@ -1620,7 +1620,7 @@ pub struct CommonGame<'a> {
     pub health_resources: sunrise_sim::health::HealthResources,
     pub damage_tag_generation: u64,
     pub pack: PackResources,
-    pub world: World,
+    pub lv: Box<CommonLevel>,
     /// The biome table the world plays with: the game's own with the world's
     /// packs over it (`Biomes::with_packs`), `None` before a world opens.
     pub world_biomes: Option<Arc<Biomes>>,
@@ -1668,7 +1668,6 @@ pub struct CommonGame<'a> {
     pub native_settings: native_hooks::mod_settings::SharedSettings,
     /// The native damage hooks every level of this game lends to its hits.
     pub damage_hooks: sunrise_sim::health::DamageHooks,
-    pub entities: entity_store::EntityStore,
     /// `mobs` by network id, for the packets that name one (`game/mobs/mob_index.rs`).
     pub mob_index: mob_index::MobIndex,
     pub creatures: creatures::Creatures,
@@ -1710,15 +1709,12 @@ pub struct CommonGame<'a> {
     /// The head of the bed while sleeping; the visual timer also survives waking.
     pub sleeping: Option<[i32; 3]>,
     pub sleep_timer: i32,
-    pub dim: Dim,
     pub server_items: Option<Arc<Items>>,
     /// The world is superflat (`ServerLevel.isFlat`, for every dimension).
     pub world_flat: bool,
     pub portal_player: sunrise_sim::nether_portal::PortalState,
     pub portal_sections: sunrise_sim::portal_sections::PortalSections,
     pub end: end_state::EndState,
-    pub block_ticks: Ticks,
-    pub level_events: Vec<LevelEvent>,
     pub painting_variants: sunrise_gameplay_common::painting_variants::PaintingVariants,
     pub maps: maps::Maps,
     /// The boat the player rides.
@@ -1760,7 +1756,6 @@ pub struct CommonGame<'a> {
     pub events: events_common::Events,
     /// The overworld's last `sky_darken` and its inputs (time, rain, thunder).
     sky_darken_memo: std::cell::Cell<Option<((Dim, i64, u32, u32), i32)>>,
-    pub persist: entity_memory::EntityMemory,
     pub entity_attachments: native_collider_state::EntityMaps,
     pub collider_placements: native_collider_state::Placements,
     /// Typed per-level membership follows dimensions, not the temporary world swap.
@@ -1780,9 +1775,19 @@ pub struct CommonGame<'a> {
     pub mount: mounts_common::MountState,
     pub stats: sunrise_gameplay_common::stats::Stats,
     pub score: scoreboard_common::ScoreState,
-    pub border: sunrise_level::worldborder::WorldBorder,
     pub adv: advancements_common::AdvState,
 }
+/// The state of one level: what a level exchange moves as a whole.
+pub struct CommonLevel {
+    pub world: World,
+    pub entities: entity_store::EntityStore,
+    pub dim: Dim,
+    pub block_ticks: Ticks,
+    pub level_events: Vec<LevelEvent>,
+    pub persist: entity_memory::EntityMemory,
+    pub border: sunrise_level::worldborder::WorldBorder,
+}
+
 /// The open world's dimensions past vanilla's three. One per process, as a window
 /// and its server thread name the same dimensions.
 pub static EXTRA_DIMS: std::sync::RwLock<Vec<mod_api::DimensionKey>> =
@@ -2167,7 +2172,7 @@ impl crate::game::CommonGame<'_> {
     /// ceiling) and the End, which vanilla names by id. Every rain, thunder
     /// and lightning rule asks this, never the dimension's id.
     fn level_key(&self) -> sunrise_core::LevelKey {
-        sunrise_core::LevelKey::builtin_or_overworld(self.dim.id())
+        sunrise_core::LevelKey::builtin_or_overworld(self.lv.dim.id())
     }
     pub fn dimension_type_of(
         &self,
@@ -2268,10 +2273,11 @@ impl crate::game::CommonGame<'_> {
             }
             None => (None, None),
         };
-        let levels = self.world.weather.levels(1.0);
+        let levels = self.lv.world.weather.levels(1.0);
         // Level.canHaveWeather: sky light, no ceiling and not the End.
-        let can_have_weather =
-            self.world.shape.sky_light && !self.world.shape.has_ceiling && self.dim != Dim::End;
+        let can_have_weather = self.lv.world.shape.sky_light
+            && !self.lv.world.shape.has_ceiling
+            && self.lv.dim != Dim::End;
         let (raining, thundering) = weather::loot_weather(levels, can_have_weather);
         sunrise_world::loot::LootPlace {
             origin: Some(origin),
@@ -2279,9 +2285,9 @@ impl crate::game::CommonGame<'_> {
             block_components,
             storage: Some(self.score.storage.snapshot()),
             level: Some(sunrise_world::loot::LootLevel {
-                dimension: self.dim.id().to_owned(),
-                game_time: self.world.game_time,
-                day_time: self.world.day_time,
+                dimension: self.lv.dim.id().to_owned(),
+                game_time: self.lv.world.game_time,
+                day_time: self.lv.world.day_time,
                 raining,
                 thundering,
                 clocks: self.loot_clock_ticks(),
@@ -2292,7 +2298,8 @@ impl crate::game::CommonGame<'_> {
     /// before those its hooks spawned meanwhile (`addFreshEntity` appends).
     /// They keep their join numbers; the spawned ones got theirs on joining.
     pub fn put_back_dropped(&mut self, items: sunrise_sim::join_seq::JoinList<ItemEntity>) {
-        self.entities
+        self.lv
+            .entities
             .dropped
             .restore(items, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
     }
@@ -2315,23 +2322,23 @@ impl crate::game::CommonGame<'_> {
     }
     /// A column whose surface is a full solid, non-fluid, non-leaf block open to the sky.
     pub fn land_column(&self, x: i32, z: i32) -> Option<i32> {
-        if self.dim == Dim::Nether {
+        if self.lv.dim == Dim::Nether {
             // Below the bedrock ceiling: a solid floor with two air blocks above.
             for y in (32..120).rev() {
-                let floor = self.res.facts().get(self.world.block(x, y - 1, z));
+                let floor = self.res.facts().get(self.lv.world.block(x, y - 1, z));
                 if floor.full_collision
                     && floor.fluid == Fluid::None
-                    && self.res.facts().is_air(self.world.block(x, y, z))
-                    && self.res.facts().is_air(self.world.block(x, y + 1, z))
+                    && self.res.facts().is_air(self.lv.world.block(x, y, z))
+                    && self.res.facts().is_air(self.lv.world.block(x, y + 1, z))
                 {
                     return Some(y);
                 }
             }
             return None;
         }
-        let mut y = self.world.top_y() - 1;
-        while y > self.world.bottom_y() {
-            let s = self.world.block(x, y, z);
+        let mut y = self.lv.world.top_y() - 1;
+        while y > self.lv.world.bottom_y() {
+            let s = self.lv.world.block(x, y, z);
             if !self.res.facts().is_air(s) {
                 let f = self.res.facts().get(s);
                 let ok = f.full_collision
@@ -2357,18 +2364,18 @@ impl crate::game::CommonGame<'_> {
     /// (`CauldronInteractions.isUnderWater`).
     pub fn cauldron_at(&self, pos: [i32; 3]) -> Option<(sunrise_world::chunk::BlockState, bool)> {
         let registry = self.pack.assets.registry;
-        let id = self.world.block(pos[0], pos[1], pos[2]);
+        let id = self.lv.world.block(pos[0], pos[1], pos[2]);
         let state = registry
             .state(id)
             .filter(|s| cauldron_interactions::snapshot().contains_block(&s.name))
             .cloned()?;
-        let above = self.world.block(pos[0], pos[1] + 1, pos[2]);
+        let above = self.lv.world.block(pos[0], pos[1] + 1, pos[2]);
         let under_water = cauldrons::is_under_water(self.res.facts(), above);
         Some((state, under_water))
     }
 
     pub fn bed_facing(&self, head: [i32; 3]) -> i32 {
-        let state = self.world.block(head[0], head[1], head[2]);
+        let state = self.lv.world.block(head[0], head[1], head[2]);
         let facing = self
             .pack
             .assets
@@ -2381,30 +2388,30 @@ impl crate::game::CommonGame<'_> {
 
     /// Clear all entity collections shared by server and client games.
     pub fn clear_shared_entities(&mut self) {
-        self.entities.mobs.clear();
-        self.entities.dropped.clear();
-        self.entities.orbs.clear();
-        self.entities.projectiles.clear();
-        self.entities.falling.clear();
-        self.entities.tnts.clear();
-        self.entities.boats.clear();
-        self.entities.carts.clear();
-        self.entities.armor_stands.clear();
-        self.entities.cushions.clear();
-        self.entities.item_frames.clear();
-        self.entities.paintings.clear();
-        self.entities.dragon.discard();
-        self.entities.crystals.clear();
-        self.entities.breath_clouds.clear();
-        self.entities.tridents.clear();
-        self.entities.rockets.clear();
-        self.entities.bolts.clear();
-        self.entities.ominous_spawners.clear();
-        self.entities.fangs.list.clear();
+        self.lv.entities.mobs.clear();
+        self.lv.entities.dropped.clear();
+        self.lv.entities.orbs.clear();
+        self.lv.entities.projectiles.clear();
+        self.lv.entities.falling.clear();
+        self.lv.entities.tnts.clear();
+        self.lv.entities.boats.clear();
+        self.lv.entities.carts.clear();
+        self.lv.entities.armor_stands.clear();
+        self.lv.entities.cushions.clear();
+        self.lv.entities.item_frames.clear();
+        self.lv.entities.paintings.clear();
+        self.lv.entities.dragon.discard();
+        self.lv.entities.crystals.clear();
+        self.lv.entities.breath_clouds.clear();
+        self.lv.entities.tridents.clear();
+        self.lv.entities.rockets.clear();
+        self.lv.entities.bolts.clear();
+        self.lv.entities.ominous_spawners.clear();
+        self.lv.entities.fangs.list.clear();
         self.potions.clear_thrown();
         self.end.clear_remote_eyes();
         self.riding = None;
-        self.persist = Default::default();
+        self.lv.persist = Default::default();
         self.entity_attachments.clear();
     }
 
@@ -2415,7 +2422,7 @@ impl crate::game::CommonGame<'_> {
         for y in lo[1]..=hi[1] {
             for z in lo[2]..=hi[2] {
                 for x in lo[0]..=hi[0] {
-                    let state = self.world.block(x, y, z);
+                    let state = self.lv.world.block(x, y, z);
                     if self.res.facts().is_air(state) {
                         continue;
                     }
@@ -2461,7 +2468,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let level = remote
             .map(|(name, _)| name)
             .filter(|level| !level.is_empty())
-            .unwrap_or_else(|| self.dim.id());
+            .unwrap_or_else(|| self.lv.dim.id());
         self.dimension_facts_for(
             sunrise_core::LevelKey::parse(level).unwrap_or(sunrise_core::LevelKey::OVERWORLD),
         )
@@ -2493,7 +2500,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// A block's outline boxes in world space (`getShape` plus the random offset).
     fn outline_boxes(&self, pos: [i32; 3]) -> Vec<[f64; 6]> {
-        self.outline_boxes_in_context(&self.world, self.side_state().shulkers(), pos, true)
+        self.outline_boxes_in_context(&self.lv.world, self.side_state().shulkers(), pos, true)
     }
     fn outline_boxes_in_context(
         &self,
@@ -2528,8 +2535,13 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let facts = self.res.facts().get(state);
         let cached = self.collision.cached_shapes();
         use native_state_shapes::Outline;
-        let (outline, offset) =
-            self.selected_outline(&self.world, state, self.side_state().shulkers(), pos, true);
+        let (outline, offset) = self.selected_outline(
+            &self.lv.world,
+            state,
+            self.side_state().shulkers(),
+            pos,
+            true,
+        );
         let boxes: Cow<'_, [Aabb]> = match outline {
             Outline::Published(shape) | Outline::Declared(shape, _) => Cow::Borrowed(shape.boxes()),
             Outline::Dynamic(b) => Cow::Owned(vec![Aabb::new(
@@ -2600,7 +2612,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn closest_space_nudge(&self) -> [Option<f64>; 2] {
         match self.player.as_ref() {
             Some(p) if !p.spectator && self.riding.is_none() => {
-                closest_space_nudge(p, &self.world, self.collision, self.level_suffocation())
+                closest_space_nudge(p, &self.lv.world, self.collision, self.level_suffocation())
             }
             _ => [None; 2],
         }
@@ -2745,8 +2757,9 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// ends two thousand moves at once.
     fn sync_moving_pistons(&mut self) {
         use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
-        let previous = std::mem::take(&mut self.world.moving_pistons);
+        let previous = std::mem::take(&mut self.lv.world.moving_pistons);
         let current: Vec<_> = self
+            .lv
             .block_ticks
             .moving_pistons
             .iter()
@@ -2762,7 +2775,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         // A finished piston stays drawn until the chunk mesh shows the block
         // it placed, however many ticks that takes. Pistons share a few
         // sections, so each section is asked once.
-        let older = std::mem::take(&mut self.world.moving_piston_fallback);
+        let older = std::mem::take(&mut self.lv.world.moving_piston_fallback);
         let mut pending: FxHashMap<(i32, i32, i32), bool> = FxHashMap::default();
         for (pos, piston) in older {
             if drawn.contains(&pos) {
@@ -2779,8 +2792,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 fallback.push((pos, piston));
             }
         }
-        self.world.moving_piston_fallback = fallback;
-        self.world.moving_pistons = current;
+        self.lv.world.moving_piston_fallback = fallback;
+        self.lv.world.moving_pistons = current;
     }
     /// `DecoratedPotBlock.playerWillDestroy`: a pot mined with an item in
     /// `breaks_decorated_pots`, unless an enchantment prevents shattering, is
@@ -2830,7 +2843,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(index) = self.mob_interaction_target(target) else {
             return false;
         };
-        let mob = &self.entities.mobs[index];
+        let mob = &self.lv.entities.mobs[index];
         if mob.removed || !mob.alive() {
             return false;
         }
@@ -2898,7 +2911,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 with_entity,
             } => {
                 // A cancelled change put the block back: nothing happened.
-                let current = self.world.block(position.x, position.y, position.z);
+                let current = self.lv.world.block(position.x, position.y, position.z);
                 let cancelled = match kind {
                     LandingEvent::BlockChange => current != state,
                     LandingEvent::BlockDestroy => current == state,
@@ -2927,7 +2940,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             _ => return None,
         };
         if self.landing_change_cancelled(player, position, from, to) {
-            self.world
+            self.lv
+                .world
                 .set(position.x, position.y, position.z, from)
                 .ok();
             return None;
@@ -2975,7 +2989,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let (eye, dir) = self.aim()?;
         let mut nearest = f64::INFINITY;
         let mut best: Option<(usize, f64, [f64; 3])> = None;
-        for (i, m) in self.entities.mobs.iter().enumerate() {
+        for (i, m) in self.lv.entities.mobs.iter().enumerate() {
             if m.removed || Some(m.core.id) == source {
                 continue;
             }
@@ -3031,7 +3045,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             // `BlockGetter.traverseBlocks` visits the block the ray starts in
             // first: the eyes' own water, under water (#3787).
             if first || b != last {
-                let state = self.world.block(b[0], b[1], b[2]);
+                let state = self.lv.world.block(b[0], b[1], b[2]);
                 let f = self.res.facts().get(state);
                 let face = [last[0] - b[0], last[1] - b[1], last[2] - b[2]];
                 if f.fluid != Fluid::None
@@ -3048,7 +3062,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                             inside: false,
                         });
                     }
-                    let above = self.world.block(b[0], b[1] + 1, b[2]);
+                    let above = self.lv.world.block(b[0], b[1] + 1, b[2]);
                     let same_above = self.res.facts().get(above).fluid == f.fluid;
                     if let Some((face, point)) =
                         clip_start_source(origin, dir, self.reach(), b, same_above)
@@ -3096,7 +3110,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         String,
         TransformKind,
     )> {
-        let mut random = self.world.random.clone();
+        let mut random = self.lv.world.random.clone();
         self.block_transform_with_random(stack, hit, sneaking, &mut random)
     }
 
@@ -3125,7 +3139,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             stack,
             hit,
             TransformContext {
-                world: &self.world,
+                world: &self.lv.world,
                 player: self.player.is_some().then(|| self.own_entity_id() as u32),
                 hand: self.hand,
                 blocking,
@@ -3229,7 +3243,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             world,
             registry,
             pos,
-            sea_level: self.dim.sea_level(),
+            sea_level: self.lv.dim.sea_level(),
         };
         let fallback;
         let transformers = match self.side_transformers() {
@@ -3299,7 +3313,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     fn set_state_named(&mut self, pos: [i32; 3], name: &str, keep: &[&str]) -> Result<bool> {
         let registry = &self.pack.assets.registry;
-        let old = self.world.block(pos[0], pos[1], pos[2]);
+        let old = self.lv.world.block(pos[0], pos[1], pos[2]);
         let Some(default) = registry.default_state(name) else {
             return Ok(false);
         };
@@ -3392,21 +3406,95 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let look = wp.options.look;
         let yaw = look.map_or(wp.level.rotation[0], |l| l.0);
         let pitch = look.map_or(wp.level.rotation[1], |l| l.1);
+        let collision = res.collision();
+        let motion = res.motion();
+        let health_resources = res.motion().health.clone();
+        let pack = wp.pack;
+        let world = wp.world;
+        let options = wp.options;
+        let clock = wp.clock;
+        let craft_grid = vec![None; 9];
+        let potions = Default::default();
+        let mode = if creative {
+            sunrise_command::args::GameMode::Creative
+        } else {
+            sunrise_command::args::GameMode::Survival
+        };
+        let previous = wp.now;
+        let level = wp.level;
+        let loop_context = Self::build_loop_context(res, loop_side);
+        let tick = wp.tick;
+        let native_settings = mod_sources.settings.clone();
+        let damage_hooks = native_hooks::DAMAGE_HOOKS;
+        let entities = Default::default();
+        let mob_index = Default::default();
+        let creatures = Default::default();
+        let use_start = Default::default();
+        let equipment = Default::default();
+        let hand = Hand::Main;
+        let cooldowns = Default::default();
+        let experience = Experience::default();
+        let swing = Default::default();
+        let clicks = Default::default();
+        let dim = Dim::Overworld;
+        let portal_player = Default::default();
+        let portal_sections = Default::default();
+        let end = Default::default();
+        let block_ticks = Ticks::new(0);
+        let painting_variants = wp.painting_variants;
+        let maps = maps::Maps::default();
+        let pending = Default::default();
+        let hook = Default::default();
+        let transactions = Default::default();
+        let loop_states = Default::default();
+        let item_features = wp.item_features;
+        let creative_contents = Default::default();
+        let entity_initialization = Default::default();
+        let kinetic_feedback = HashMap::new();
+        let events = Default::default();
+        let mods = mod_sources;
+        let recipe_tables = Default::default();
+        let native_lifecycle = Default::default();
+        let resident_entities = Default::default();
+        let config_root = mod_api::__private::RegistrationData::resolved_config_dir();
+        let native_configs = Default::default();
+        let native_net = Default::default();
+        let sky_darken_memo = Default::default();
+        let persist = Default::default();
+        let entity_attachments = Default::default();
+        let collider_placements = Default::default();
+        let attachment_indexes = Default::default();
+        let passages = Default::default();
+        let player_state = Default::default();
+        let ui = wp.ui;
+        let mount = Default::default();
+        let stats = Default::default();
+        let score = Default::default();
+        let border = Default::default();
+        let adv = Default::default();
         CommonGame {
             world_biomes: None,
             world_biomes_base: None,
             res: res.clone(),
             rest_loader: None,
-            collision: res.collision(),
-            motion: res.motion(),
-            health_resources: res.motion().health.clone(),
+            collision,
+            motion,
+            health_resources,
             damage_tag_generation: 1,
-            pack: wp.pack,
-            world: wp.world,
-            options: wp.options,
+            pack,
+            lv: Box::new(CommonLevel {
+                world,
+                entities,
+                dim,
+                block_ticks,
+                level_events: Vec::new(),
+                persist,
+                border,
+            }),
+            options,
             player: None,
             spawn: None,
-            clock: wp.clock,
+            clock,
             previous_position: Vec3::ZERO,
             eye: 1.62,
             yaw,
@@ -3414,96 +3502,86 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             inventory,
             selected: 0,
             carried: None,
-            craft_grid: vec![None; 9],
+            craft_grid,
             craft_size: 2,
             container: None,
             station: None,
-            potions: Default::default(),
+            potions,
             scratch_slot: None,
             mining: None,
             use_delay: 0,
             creative,
-            mode: if creative {
-                sunrise_command::args::GameMode::Creative
-            } else {
-                sunrise_command::args::GameMode::Survival
-            },
+            mode,
             pause: false,
-            previous: wp.now,
+            previous,
             ticks: 0,
             error: None,
-            level: wp.level,
-            loop_context: Self::build_loop_context(res, loop_side),
-            tick: wp.tick,
-            native_settings: mod_sources.settings.clone(),
-            damage_hooks: native_hooks::DAMAGE_HOOKS,
-            entities: Default::default(),
-            mob_index: Default::default(),
-            creatures: Default::default(),
+            level,
+            loop_context,
+            tick,
+            native_settings,
+            damage_hooks,
+            mob_index,
+            creatures,
             using: None,
             use_duration: 0,
-            use_start: Default::default(),
+            use_start,
             armor: [None, None, None, None],
             offhand: None,
-            equipment: Default::default(),
-            hand: Hand::Main,
-            cooldowns: Default::default(),
+            equipment,
+            hand,
+            cooldowns,
             autosaving: false,
-            experience: Experience::default(),
+            experience,
             player_score: 0,
-            swing: Default::default(),
+            swing,
             swings_started: 0,
-            clicks: Default::default(),
+            clicks,
             flash: 0,
             sleeping: None,
             sleep_timer: 0,
-            dim: Dim::Overworld,
             world_flat: false,
-            portal_player: Default::default(),
-            portal_sections: Default::default(),
-            end: Default::default(),
-            block_ticks: Ticks::new(0),
-            level_events: Vec::new(),
-            painting_variants: wp.painting_variants,
-            maps: maps::Maps::default(),
+            portal_player,
+            portal_sections,
+            end,
+            painting_variants,
+            maps,
             riding: None,
             posed_rider: None,
-            pending: Default::default(),
-            hook: Default::default(),
-            transactions: Default::default(),
+            pending,
+            hook,
+            transactions,
             spawner_tick_positions: Vec::new(),
             trial_spawner_tick_positions: Vec::new(),
-            loop_states: Default::default(),
-            item_features: wp.item_features,
-            creative_contents: Default::default(),
-            entity_initialization: Default::default(),
-            kinetic_feedback: HashMap::new(),
+            loop_states,
+            item_features,
+            creative_contents,
+            entity_initialization,
+            kinetic_feedback,
             control: None,
-            events: Default::default(),
-            mods: mod_sources,
-            recipe_tables: Default::default(),
-            native_lifecycle: Default::default(),
-            resident_entities: Default::default(),
-            config_root: mod_api::__private::RegistrationData::resolved_config_dir(),
-            native_configs: Default::default(),
-            native_net: Default::default(),
-            sky_darken_memo: Default::default(),
-            persist: Default::default(),
-            entity_attachments: Default::default(),
-            collider_placements: Default::default(),
-            attachment_indexes: Default::default(),
-            passages: Default::default(),
+            events,
+            mods,
+            recipe_tables,
+            native_lifecycle,
+            resident_entities,
+            config_root,
+            native_configs,
+            native_net,
+            sky_darken_memo,
+            entity_attachments,
+            collider_placements,
+            attachment_indexes,
+            passages,
             previous_mode: None,
             entity_reach: 3.0,
             block_reach: 4.5,
-            player_state: Default::default(),
+            player_state,
             server_items: None,
-            ui: wp.ui,
-            mount: Default::default(),
-            stats: Default::default(),
-            score: Default::default(),
-            border: Default::default(),
-            adv: Default::default(),
+            ui,
+            mount,
+            stats,
+            score,
+            adv,
         }
     }
 }
@@ -3697,15 +3775,16 @@ pub mod test_neighbourhood {
         pub fn load_ticking_neighbourhood(&mut self, cx: i32, cz: i32) {
             for z in cz - 2..=cz + 2 {
                 for x in cx - 2..=cx + 2 {
-                    if self.world.chunks.contains_key(&(x, z)) {
+                    if self.lv.world.chunks.contains_key(&(x, z)) {
                         continue;
                     }
-                    self.world.chunks.insert(
+                    self.lv.world.chunks.insert(
                         (x, z),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(x, z)),
                     );
                     // A chunk that is already registered keeps its ticks.
                     let _ = self
+                        .lv
                         .block_ticks
                         .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, z));
                 }
@@ -4041,7 +4120,7 @@ pub trait GameGameExt3<'__sg>: crate::game::SideGame<'__sg> {
         {
             return false;
         }
-        if dimension == self.dim.key() {
+        if dimension == self.lv.dim.key() {
             return !self.target_removed(&target);
         }
         let dim = match dimension {

@@ -27,7 +27,7 @@ fn a_mod_keeps_one_source_from_counting() {
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -43,20 +43,24 @@ fn a_mod_keeps_one_source_from_counting() {
             // Two pools: sources at x 0 and 2 around flowing water at 1, and
             // at x 10 and 12 around 11.
             for x in 0..=12 {
-                game.world.set(x, 63, 0, stone).unwrap();
+                game.lv.world.set(x, 63, 0, stone).unwrap();
             }
             for base in [0, 10] {
-                game.world.set(base, 64, 0, source).unwrap();
-                game.world.set(base + 1, 64, 0, flowing).unwrap();
-                game.world.set(base + 2, 64, 0, source).unwrap();
+                game.lv.world.set(base, 64, 0, source).unwrap();
+                game.lv.world.set(base + 1, 64, 0, flowing).unwrap();
+                game.lv.world.set(base + 2, 64, 0, source).unwrap();
             }
             game.with_level(|behaviours, level, ticks| {
                 for x in [1, 11] {
                     behaviours.scheduled_fluid_tick(level, ticks, BlockPos::new(x, 64, 0));
                 }
             });
-            assert_ne!(game.world.block(1, 64, 0), source, "one counted source");
-            assert_eq!(game.world.block(11, 64, 0), source, "two counted sources");
+            assert_ne!(game.lv.world.block(1, 64, 0), source, "one counted source");
+            assert_eq!(
+                game.lv.world.block(11, 64, 0),
+                source,
+                "two counted sources"
+            );
             let heard = HEARD.lock().unwrap();
             for asked in [(0, 64, 0, true), (2, 64, 0, true), (10, 64, 0, true)] {
                 assert!(heard.contains(&asked), "{asked:?} in {heard:?}");

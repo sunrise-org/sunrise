@@ -34,7 +34,7 @@ fn stale(player: PlayerRef) -> PlayerRef {
 /// A fake player: no connection, not in the server's list.
 fn fake(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> PlayerRef {
     game.server.next_entity = 100;
-    let level = game.level(game.dim.id()).unwrap();
+    let level = game.level(game.lv.dim.id()).unwrap();
     game.fake_player(level, 1234, "machine").unwrap()
 }
 
@@ -113,10 +113,10 @@ fn a_block_is_shown_to_one_player() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        let before = game.world.block(1, 70, 1);
+        let before = game.lv.world.block(1, 70, 1);
         let shown_state = api_state(game, "minecraft:stone");
         assert_eq!(b.show_block(game, [1, 70, 1], shown_state), Ok(()));
-        assert_eq!(game.world.block(1, 70, 1), before);
+        assert_eq!(game.lv.world.block(1, 70, 1), before);
         let mut shown = Vec::new();
         while let Ok(sunrise_sim::lan::Out::Packet(body)) = rx.try_recv() {
             let mut r = sunrise_protocol::buf::Reader::new(&body);
@@ -334,7 +334,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             .registry
             .default_state("minecraft:stone_slab")
             .unwrap();
-        game.world.set(0, 64, 0, slab).unwrap();
+        game.lv.world.set(0, 64, 0, slab).unwrap();
     }
     fn land<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(game: &mut G) {
         // The player's centre is over air. Only the edge overlaps the slab.
@@ -345,8 +345,9 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
 
     with_guests(|game| {
         game.server
+            .lv
             .streaming
-            .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+            .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
         setup(game);
         let player = game.player(12).unwrap();
         assert!(game.command_guest(12).unwrap().motion.is_none());
@@ -373,7 +374,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             .registry
             .default_state("minecraft:air")
             .unwrap();
-        game.world.set(0, 64, 0, air).unwrap();
+        game.lv.world.set(0, 64, 0, air).unwrap();
         assert_eq!(player.supporting_block(game), Ok(Some(slab)));
         assert_eq!(player.on_block(game), Ok(Some(slab)));
         assert_eq!(player.entity().on_block(game), Some([0, 64, 0]));
@@ -412,7 +413,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
         game.player = Some(body);
         game.client
             .streaming
-            .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+            .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
         setup(game);
         land(game);
 

@@ -55,10 +55,12 @@ pub(crate) fn game<'a>(
     game.build_registries();
     game.set_allow_commands(true);
     for x in 0..2 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(x, 0))
             .unwrap();
     }
@@ -89,6 +91,7 @@ pub(crate) fn step(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
 pub(crate) fn mob(game: &mut sunrise_gameplay::game::ServerGame<'_>, uuid: &str) -> usize {
     match game.target_with_uuid(sunrise_sim::save::uuid_from_text(uuid).unwrap()) {
         Some(super::Target::Mob(id)) => game
+            .lv
             .entities
             .mobs
             .iter()
@@ -135,7 +138,7 @@ fn two_leads_on_one_fence_share_one_knot() {
     for uuid in [PIG, OTHER_PIG] {
         let i = mob(&mut game, uuid);
         assert_eq!(
-            game.entities.mobs[i].extra.leash,
+            game.lv.entities.mobs[i].extra.leash,
             Some(Holder::Knot([8, 201, 0]))
         );
     }
@@ -145,7 +148,7 @@ fn two_leads_on_one_fence_share_one_knot() {
     let id = knots(&game)[0];
     let uuid = knot_uuid(&mut game);
     let other = mob(&mut game, OTHER_PIG);
-    let other = game.entities.mobs[other].core.id;
+    let other = game.lv.entities.mobs[other].core.id;
     game.break_leash(other, false, false);
     assert_eq!(knots(&game), [id]);
     assert_eq!(knot_uuid(&mut game), uuid);
@@ -161,7 +164,7 @@ fn a_knot_tied_again_after_its_last_lead_is_a_new_entity() {
     let first = knots(&game)[0];
     let first_uuid = knot_uuid(&mut game);
     let pig = mob(&mut game, PIG);
-    let pig = game.entities.mobs[pig].core.id;
+    let pig = game.lv.entities.mobs[pig].core.id;
     game.break_leash(pig, false, false);
     assert!(knots(&game).is_empty(), "no lead holds it: gone");
     assert!(!game.run_command(&format!("execute if entity {AT_FENCE}")));
@@ -172,7 +175,7 @@ fn a_knot_tied_again_after_its_last_lead_is_a_new_entity() {
     assert!(game.use_knot([8, 201, 0], false));
     let i = mob(&mut game, PIG);
     assert_eq!(
-        game.entities.mobs[i].extra.leash,
+        game.lv.entities.mobs[i].extra.leash,
         Some(Holder::Knot([8, 201, 0]))
     );
     let [second] = knots(&game)[..] else {
@@ -188,12 +191,13 @@ fn the_same_fence_position_in_another_level_is_another_knot() {
     let mut resources = None;
     let mut game = game(&mut resources);
     game.enter_command_level(Dim::Nether);
-    assert_eq!(game.dim, Dim::Nether);
+    assert_eq!(game.lv.dim, Dim::Nether);
     for x in 0..2 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        let _ = game.block_ticks.add_empty_chunk(ChunkPos::new(x, 0));
+        let _ = game.lv.block_ticks.add_empty_chunk(ChunkPos::new(x, 0));
     }
     for command in [
         "forceload add 0 0 31 15",
@@ -204,13 +208,13 @@ fn the_same_fence_position_in_another_level_is_another_knot() {
         assert!(game.run_command(command), "{command}");
     }
     game.enter_command_level(Dim::Overworld);
-    assert_eq!(game.dim, Dim::Overworld);
+    assert_eq!(game.lv.dim, Dim::Overworld);
     summon_pig(&mut game, 1, 16.5);
     step(&mut game);
     // The server tick leaves its first active level in place (the Nether, whose chunks are
     // forced), not the one the test was in: name the Overworld again before reading its knot.
     game.enter_command_level(Dim::Overworld);
-    assert_eq!(game.dim, Dim::Overworld);
+    assert_eq!(game.lv.dim, Dim::Overworld);
     let here = knots(&game);
     game.enter_command_level(Dim::Nether);
     let there = knots(&game);
@@ -220,7 +224,7 @@ fn the_same_fence_position_in_another_level_is_another_knot() {
     };
     let (here, there) = (*here, *there);
     assert_ne!(here, there, "two entities");
-    assert_ne!(game.persist.uuids.get(&here), None);
+    assert_ne!(game.lv.persist.uuids.get(&here), None);
     // Each level's selector finds its own knot, by its own UUID (a selector
     // with a position looks in the source's level only).
     let uuid_here = knot_uuid(&mut game);
@@ -259,7 +263,7 @@ fn commands_that_would_move_or_remove_a_natural_knot_fail() {
     assert_eq!(knots(&game), [id], "the knot is still there");
     let i = mob(&mut game, PIG);
     assert_eq!(
-        game.entities.mobs[i].extra.leash,
+        game.lv.entities.mobs[i].extra.leash,
         Some(Holder::Knot([8, 201, 0]))
     );
     let at = sunrise_sim::mobs::leash::knot_state([8, 201, 0]).position;

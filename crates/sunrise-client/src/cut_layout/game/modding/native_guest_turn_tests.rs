@@ -400,7 +400,8 @@ fn a_players_move_by_stops_at_a_boat() {
             .unwrap();
         game.server.next_entity += 1;
         let id = game.server.next_entity;
-        game.entities
+        game.lv
+            .entities
             .boats
             .push(sunrise_gameplay_common::game::boats_common::Boat::new(
                 id,
@@ -487,7 +488,8 @@ fn a_players_move_by_falls_through_a_happy_ghast_that_is_not_held_still() {
             .get("minecraft:happy_ghast")
             .unwrap()
             .clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(id, kind, Vec3::new(x, y, z), 0.0));
         let up = game
@@ -700,7 +702,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
         assert!(living.knockback(game, 1.0, [0.0, 1.0]));
         let b_body = game.command_guest(13).unwrap().motion.as_ref().unwrap();
         assert_eq!(b_body.velocity, Vec3::new(-1.0, 0.0, 0.0));
-        assert_eq!(game.dim, sunrise_gameplay_common::game::Dim::Nether);
+        assert_eq!(game.lv.dim, sunrise_gameplay_common::game::Dim::Nether);
         // A direction too short to normalise is retried from the player's own random
         // (`Entity.random`), never the level's.
         use sunrise_core::random::RandomSource;
@@ -711,6 +713,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
             .0
             .parked_mut(sunrise_gameplay_common::game::Dim::Overworld)
             .unwrap()
+            .lv
             .world
             .random
             .clone();
@@ -735,6 +738,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                 .0
                 .parked_mut(sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap()
+                .lv
                 .world
                 .random
                 .clone()
@@ -1042,11 +1046,11 @@ fn another_guests_live_merchant_session_is_visible_during_a_turn() {
         let mut live = offer("minecraft:coal", "minecraft:diamond");
         // Opening the screen recomputes the special price for this guest.
         live.special_price_diff = 0;
-        game.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+        game.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
             offers: vec![old],
             ..Trader::default()
         }));
-        game.entities.mobs[0].extra.flag2 = true;
+        game.lv.entities.mobs[0].extra.flag2 = true;
         let mut session = Session::new(vec![live.clone()], true);
         session.xp = 17;
         session.level = 2;
@@ -1089,7 +1093,8 @@ fn another_guest_follows_a_vehicle_teleported_during_a_turn() {
             .update_guest(13, |guest| guest.vehicle = Some(42))
             .unwrap();
         let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(42, horse, Vec3::new(3.0, 64.0, 5.0), 0.0));
         // Boarding publishes the seat back to the hub after positioning the body.
@@ -1128,7 +1133,8 @@ fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
 
     with_guests(|game| {
         let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(42, horse, Vec3::new(3.0, 64.0, 5.0), 0.0));
         // Ordinary seating sends no teleport. A passenger transition does,
@@ -1372,7 +1378,7 @@ fn canonical_permissions_preserve_owner_and_fake_player_reads() {
         assert_eq!(owner.can_use_game_master_blocks(game), Some(false));
 
         game.server.next_entity = 100;
-        let level = NativeEntityRefsCommonGameExt1::level(game, game.dim.id()).unwrap();
+        let level = NativeEntityRefsCommonGameExt1::level(game, game.lv.dim.id()).unwrap();
         let fake = game.fake_player(level, 1234, "machine").unwrap();
         assert!(!game.players().server_players().contains(&fake));
         assert_eq!(game.players().player_by_name("machine"), None);
@@ -1462,7 +1468,7 @@ fn level_players_exclude_fake_players() {
             sunrise_gameplay::game::server_side::integrated::tests::install_serving(game, false);
         place_host(game);
         game.server.next_entity = 100;
-        let level = NativeEntityRefsCommonGameExt1::level(game, game.dim.id()).unwrap();
+        let level = NativeEntityRefsCommonGameExt1::level(game, game.lv.dim.id()).unwrap();
         let fake = game.fake_player(level, 1234, "machine").unwrap();
         let conn = game
             .server
@@ -1628,14 +1634,14 @@ fn a_vetoed_drop_gives_the_stack_back() {
         with_guests(|game| {
             let player = NativeServerGameExt1::player(game, 13).unwrap();
             let stone = ItemStack::new("minecraft:stone", 3);
-            let before = game.entities.dropped.len();
+            let before = game.lv.entities.dropped.len();
             assert_eq!(
                 player.drop_stack(game, stone.try_into_api().unwrap(), true),
                 Ok(Some(stone.try_into_api().unwrap())),
                 "a vetoed toss comes back whole"
             );
             assert_eq!(
-                game.entities.dropped.len(),
+                game.lv.entities.dropped.len(),
                 before,
                 "and makes no item entity"
             );

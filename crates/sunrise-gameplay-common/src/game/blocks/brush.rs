@@ -9,7 +9,7 @@ pub trait BrushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn set_dusted(&mut self, pos: [i32; 3], dusted: i32) {
         let registry = self.pack.assets.registry;
         let Some(mut state) = registry
-            .state(self.world.block(pos[0], pos[1], pos[2]))
+            .state(self.lv.world.block(pos[0], pos[1], pos[2]))
             .cloned()
         else {
             return;

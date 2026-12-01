@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn test_instance_at(&self, pos: Pos) -> Option<&TestInstanceBlock> {
-        match self.common.world.block_entities.get(&pos)? {
+        match self.common.lv.world.block_entities.get(&pos)? {
             BlockEntity::TestInstanceBlock(b) => Some(b),
             _ => None,
         }
@@ -119,7 +119,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         pos: Pos,
     ) -> Option<&mut TestInstanceBlock> {
-        match self.common.world.block_entities.get_mut(&pos)? {
+        match self.common.lv.world.block_entities.get_mut(&pos)? {
             BlockEntity::TestInstanceBlock(b) => Some(b),
             _ => None,
         }
@@ -305,7 +305,7 @@ impl crate::game::ServerGame<'_> {
             .registry
             .default_state("minecraft:barrier");
         for at in self.structure_boundary(pos) {
-            if Some(self.common.world.block(at.0, at.1, at.2)) == barrier {
+            if Some(self.common.lv.world.block(at.0, at.1, at.2)) == barrier {
                 self.set_test_block_state(at, "minecraft:air", flags::UPDATE_ALL);
             }
         }
@@ -414,8 +414,8 @@ impl crate::game::ServerGame<'_> {
             BlockPos::new(bounds.min[0], bounds.min[1], bounds.min[2]),
             BlockPos::new(bounds.max[0], bounds.max[1], bounds.max[2]),
         );
-        self.common.block_ticks.blocks.clear_area(area);
-        self.common.block_ticks.retain_block_events(|e| {
+        self.common.lv.block_ticks.blocks.clear_area(area);
+        self.common.lv.block_ticks.retain_block_events(|e| {
             !(bounds.min[0]..=bounds.max[0]).contains(&e.pos.x)
                 || !(bounds.min[1]..=bounds.max[1]).contains(&e.pos.y)
                 || !(bounds.min[2]..=bounds.max[2]).contains(&e.pos.z)
@@ -495,7 +495,7 @@ impl crate::game::ServerGame<'_> {
             &[Text::literal(key.clone())],
         ));
         let id = self.server.game_tests.0.next_id();
-        let info = Info::new(id, key, def, Some(pos), self.common.dim, rotation);
+        let info = Info::new(id, key, def, Some(pos), self.common.lv.dim, rotation);
         self.track_and_start_runner(vec![info], false, None, false);
     }
 }

@@ -19,11 +19,11 @@ impl BlockEntityClientReadAccess for ClientDataReadAccess<'_, '_> {
         let target = self.subject.fields();
         let pos = (target.position[0], target.position[1], target.position[2]);
         if self.game.native_client_level() != Some(target.level)
-            || self.game.world.block_entities.generation(&pos) != Some(target.generation)
+            || self.game.lv.world.block_entities.generation(&pos) != Some(target.generation)
         {
             return None;
         }
-        match self.game.world.block_entities.get(&pos) {
+        match self.game.lv.world.block_entities.get(&pos) {
             Some(BlockEntity::Mod(entity)) => Some(entity.id()),
             _ => None,
         }
@@ -39,20 +39,21 @@ impl BlockEntityClientReadAccess for ClientDataReadAccess<'_, '_> {
         let [x, y, z] = target.position;
         let pos = (x, y, z);
         if self.game.native_client_level() != Some(target.level)
-            || !self.game.world.loaded(x, z)
-            || self.game.world.block_entities.generation(&pos) != Some(target.generation)
+            || !self.game.lv.world.loaded(x, z)
+            || self.game.lv.world.block_entities.generation(&pos) != Some(target.generation)
         {
             return;
         }
-        let Some(BlockEntity::Mod(entity)) = self.game.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = self.game.lv.world.block_entities.get(&pos) else {
             return;
         };
-        let state_id = self.game.world.block(x, y, z);
+        let state_id = self.game.lv.world.block(x, y, z);
         let Ok(state) = state_id.try_into_api() else {
             return;
         };
         let slot_count = self
             .game
+            .lv
             .world
             .block_entities
             .mod_container(state_id.0)
@@ -82,8 +83,8 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let (Some(BlockEntity::Mod(entity)), Some(generation)) = (
-            self.common.world.block_entities.get(&key),
-            self.common.world.block_entities.generation(&key),
+            self.common.lv.world.block_entities.get(&key),
+            self.common.lv.world.block_entities.generation(&key),
         ) else {
             return;
         };

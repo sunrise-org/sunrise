@@ -18,6 +18,7 @@ impl crate::game::ClientGame<'_> {
     fn client_walk_entity(&self, id: u32) -> Option<EntityHandle> {
         if let Some(i) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -27,6 +28,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -36,6 +38,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -45,6 +48,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -54,6 +58,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -63,6 +68,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -72,6 +78,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .falling
             .iter()
@@ -81,6 +88,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .orbs
             .iter()
@@ -90,6 +98,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -99,6 +108,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -108,6 +118,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -116,6 +127,7 @@ impl crate::game::ClientGame<'_> {
             return Some(EntityHandle::Trident(i));
         }
         self.common
+            .lv
             .entities
             .general
             .rows
@@ -145,25 +157,47 @@ impl crate::game::ClientGame<'_> {
                 .is_some_and(|r| r.tracked_entity(id).is_some() || r.general.rows.contains_key(&id))
             || self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
                 .is_some_and(|d| d.id == uid)
             || self.resident_dragon_part(uid).is_some()
-            || self.common.entities.crystals.iter().any(|c| c.id == uid)
-            || self.common.entities.cushions.iter().any(|c| c.id == uid)
-            || self.common.entities.item_frames.iter().any(|f| f.id == uid)
-            || self.common.entities.paintings.iter().any(|p| p.id == uid)
-            || self.common.entities.fangs.list.iter().any(|f| f.id == uid)
-            || self.common.entities.bolts.iter().any(|b| b.id == uid)
+            || self.common.lv.entities.crystals.iter().any(|c| c.id == uid)
+            || self.common.lv.entities.cushions.iter().any(|c| c.id == uid)
             || self
                 .common
+                .lv
+                .entities
+                .item_frames
+                .iter()
+                .any(|f| f.id == uid)
+            || self
+                .common
+                .lv
+                .entities
+                .paintings
+                .iter()
+                .any(|p| p.id == uid)
+            || self
+                .common
+                .lv
+                .entities
+                .fangs
+                .list
+                .iter()
+                .any(|f| f.id == uid)
+            || self.common.lv.entities.bolts.iter().any(|b| b.id == uid)
+            || self
+                .common
+                .lv
                 .entities
                 .breath_clouds
                 .iter()
                 .any(|c| c.id == uid)
             || self
                 .common
+                .lv
                 .entities
                 .ominous_spawners
                 .iter()
@@ -199,8 +233,20 @@ impl crate::game::ClientGame<'_> {
             return Ok(());
         }
         if self.resident_dragon_part(uid).is_some()
-            || self.common.entities.item_frames.iter().any(|f| f.id == uid)
-            || self.common.entities.paintings.iter().any(|p| p.id == uid)
+            || self
+                .common
+                .lv
+                .entities
+                .item_frames
+                .iter()
+                .any(|f| f.id == uid)
+            || self
+                .common
+                .lv
+                .entities
+                .paintings
+                .iter()
+                .any(|p| p.id == uid)
         {
             return Err(MoveWriteError::Unavailable);
         }
@@ -222,11 +268,11 @@ impl crate::game::ClientGame<'_> {
         if let Some(handle) = self.client_walk_entity(uid) {
             match handle {
                 EntityHandle::Mob(i)
-                    if self.common.entities.mobs[i].species()
+                    if self.common.lv.entities.mobs[i].species()
                         == sunrise_sim::mobs::Species::Shulker =>
                 {
                     sunrise_sim::mobs::shulker::client_set_pos(
-                        &mut self.common.entities.mobs[i],
+                        &mut self.common.lv.entities.mobs[i],
                         pos[0],
                         pos[1],
                         pos[2],
@@ -235,12 +281,20 @@ impl crate::game::ClientGame<'_> {
                 _ => with_entity_mut!(self.common, handle, e => *e.position_mut() = v),
             }
             updated = true;
-        } else if let Some(d) = self.common.entities.dragon.as_mut().filter(|d| d.id == uid) {
+        } else if let Some(d) = self
+            .common
+            .lv
+            .entities
+            .dragon
+            .as_mut()
+            .filter(|d| d.id == uid)
+        {
             d.position = v;
             self.common.place_dragon_parts();
             updated = true;
         } else if let Some(c) = self
             .common
+            .lv
             .entities
             .crystals
             .iter_mut()
@@ -250,6 +304,7 @@ impl crate::game::ClientGame<'_> {
             updated = true;
         } else if let Some(c) = self
             .common
+            .lv
             .entities
             .cushions
             .iter_mut()
@@ -260,34 +315,54 @@ impl crate::game::ClientGame<'_> {
             updated = true;
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .fangs
             .list
             .iter()
             .position(|f| f.id == uid)
         {
-            self.common.entities.fangs.list.update(i, |f| f.pos = pos);
-            updated = true;
-        } else if let Some(i) = self.common.entities.bolts.iter().position(|b| b.id == uid) {
-            self.common.entities.bolts.update(i, |b| b.at = pos);
+            self.common
+                .lv
+                .entities
+                .fangs
+                .list
+                .update(i, |f| f.pos = pos);
             updated = true;
         } else if let Some(i) = self
             .common
+            .lv
+            .entities
+            .bolts
+            .iter()
+            .position(|b| b.id == uid)
+        {
+            self.common.lv.entities.bolts.update(i, |b| b.at = pos);
+            updated = true;
+        } else if let Some(i) = self
+            .common
+            .lv
             .entities
             .breath_clouds
             .iter()
             .position(|c| c.id == uid)
         {
-            self.common.entities.breath_clouds.update(i, |c| c.at = pos);
+            self.common
+                .lv
+                .entities
+                .breath_clouds
+                .update(i, |c| c.at = pos);
             updated = true;
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .ominous_spawners
             .iter()
             .position(|s| s.id == uid)
         {
             self.common
+                .lv
                 .entities
                 .ominous_spawners
                 .update(i, |s| s.position = pos);
@@ -401,11 +476,11 @@ impl crate::game::ClientGame<'_> {
         let moved = pushed_movement(
             &mut gate,
             SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: living.as_ref().map(|(_, s)| *s),
             },
-            self.common.border.geometry(),
+            self.common.lv.border.geometry(),
             [body.position.x, body.position.z],
             body.bounds,
             wanted,
@@ -436,7 +511,7 @@ impl crate::game::ClientGame<'_> {
             let context = BodyMotion::entity_context(entity_id, at);
             if let Some(ground) = e.ground_state_mut() {
                 let motion = BodyMotion {
-                    world: &self.common.world,
+                    world: &self.common.lv.world,
                     collision: self.common.collision,
                     facts: self.common.res.facts(),
                     blocks: Some(&self.common.res.motion().blocks),
@@ -609,7 +684,7 @@ impl crate::game::ClientGame<'_> {
             subject.leather_boots =
                 sunrise_gameplay_common::worn_boots::leather_boots(&self.common.armor);
             let mut scene = SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: Some(subject),
             };
@@ -637,7 +712,7 @@ impl crate::game::ClientGame<'_> {
                     .unwrap_or_else(|| self.common.res.items())
                     .entity_type_tags;
                 match e.update_retained_ground(
-                    &self.common.world,
+                    &self.common.lv.world,
                     self.common.collision,
                     entity_type_tags,
                     on_ground,
@@ -652,7 +727,7 @@ impl crate::game::ClientGame<'_> {
             let (at, bounds, mut ground) = (h.position, h.bounds(), h.ground);
             ground.on_ground = on_ground;
             let mut scene = SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             };
@@ -740,7 +815,7 @@ impl crate::game::ClientGame<'_> {
                 return Some(corners(i.bounds()));
             }
             Target::DragonPart(id) => {
-                let dragon = self.common.entities.dragon.as_ref()?;
+                let dragon = self.common.lv.entities.dragon.as_ref()?;
                 let part =
                     sunrise_gameplay_common::game::dragon_common::dragon_part_index(dragon.id, id)?;
                 return DragonPartRef::new(id, dragon, part)
@@ -748,7 +823,13 @@ impl crate::game::ClientGame<'_> {
                     .map(corners);
             }
             Target::Crystal(id) => {
-                let c = self.common.entities.crystals.iter().find(|c| c.id == id)?;
+                let c = self
+                    .common
+                    .lv
+                    .entities
+                    .crystals
+                    .iter()
+                    .find(|c| c.id == id)?;
                 return Some(corners(self.client_copy_box(
                     id,
                     c.projected_position(),
@@ -803,7 +884,7 @@ mod tests {
         with_client_game(|game| {
             let _server = logged_client(game);
             let id = 901;
-            game.common.entities.paintings.push(Painting {
+            game.common.lv.entities.paintings.push(Painting {
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
                 id,
@@ -844,6 +925,7 @@ mod tests {
             );
             let (lo, hi) = game
                 .common
+                .lv
                 .entities
                 .paintings
                 .iter()

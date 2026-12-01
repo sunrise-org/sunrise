@@ -18,10 +18,11 @@ pub(crate) mod nested_spawn_tests {
         taken_pass_tests::in_both_dimensions(|game, balance| {
             let mut heart = CreakingHeart::default();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(70, kind, Vec3::new(0.5, 80.0, 0.5), 0.0));
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -49,7 +50,7 @@ pub(crate) mod nested_spawn_tests {
                     .unwrap();
                 });
                 assert_eq!(
-                    game.world.block(at[0], at[1], at[2]),
+                    game.lv.world.block(at[0], at[1], at[2]),
                     stone,
                     "heart event was not applied after restoring the pass"
                 );

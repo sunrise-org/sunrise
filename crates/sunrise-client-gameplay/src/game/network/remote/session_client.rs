@@ -7,7 +7,8 @@ use sunrise_protocol::packets::configuration::Transfer;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn client_refresh_infiniburn(&mut self) {
-        self.common.world.infiniburn = Some(self.resolve_level_infiniburn(self.dimension_type()));
+        self.common.lv.world.infiniburn =
+            Some(self.resolve_level_infiniburn(self.dimension_type()));
     }
     /// Close the transport before finishing any pack feedback, but keep the pack manager's
     /// prompt state until that feedback has been processed.
@@ -145,12 +146,12 @@ impl crate::game::ClientGame<'_> {
         self.client_clear_entities();
         self.common.score.board = Default::default();
         self.client.tab_list.0 = Default::default();
-        self.common.border = Default::default();
+        self.common.lv.border = Default::default();
         self.set_screen(Screen::Playing);
         self.common.container = None;
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {
-            r.clear_sections(self.common.world.layout());
+            r.clear_sections(self.common.lv.world.layout());
         }
         let saves = std::env::current_dir().unwrap_or_default().join("saves");
         let mut title = self
@@ -270,7 +271,7 @@ impl crate::game::ClientGame<'_> {
                     spawn.seed,
                 );
             world.shape = format.shape;
-            world.game_time = self.common.world.game_time;
+            world.game_time = self.common.lv.world.game_time;
             r.constructing_level = Some(ConstructingClientLevel {
                 handle,
                 world,
@@ -303,7 +304,7 @@ impl crate::game::ClientGame<'_> {
         r.synced_type = format.synced_type;
         r.dimension = dimension;
         r.resolve_clocks();
-        self.common.world.day_time = r.clock_time(r.default_clock);
+        self.common.lv.world.day_time = r.clock_time(r.default_clock);
         r.level = spawn.dimension.clone();
         r.level_key = level_key;
         if new_logical_player {
@@ -336,7 +337,7 @@ impl crate::game::ClientGame<'_> {
         r.position_sender = Default::default();
         r.predictions.clear();
         self.set_local_mode_with_previous(mode, previous);
-        self.common.dim = Dim::from_id(&spawn.dimension);
+        self.common.lv.dim = Dim::from_id(&spawn.dimension);
         self.build_level_environments();
         self.sync_timeline_registries();
         // ClientPacketListener.handleLogin / handleRespawn: the server's
@@ -357,24 +358,25 @@ impl crate::game::ClientGame<'_> {
             // SpawnInfo already carries the hashed seed the client's BiomeManager holds.
             streaming.biome_zoom = sunrise_core::biome::BiomeZoom::new(spawn.seed);
             self.client.streaming = streaming;
-            level.world.day_time = self.common.world.day_time;
+            level.world.day_time = self.common.lv.world.day_time;
             self.install_client_world(level.world);
             if let Some(remote) = self.client.remote.as_ref() {
                 self.common
+                    .lv
                     .world
                     .chunks
                     .track_connection_groups(remote.group_count.clone());
             }
             // The border and weather belong to this ClientLevel, not the connection.
-            self.common.border = Default::default();
+            self.common.lv.border = Default::default();
             // A same-level respawn keeps the level; a replacement retires the
             // old handles and adopts the epoch already given to Load listeners.
             self.native_lifecycle_open_at(level.handle.epoch());
             self.native_lifecycle_world_ready();
-            self.common.entities.mobs.clear();
+            self.common.lv.entities.mobs.clear();
             self.clear_remote_objects();
             self.clear_remote_projectiles();
-            self.common.entities.dropped.clear();
+            self.common.lv.entities.dropped.clear();
             self.clear_client_level_particles();
             let old_dim = self
                 .client
@@ -409,7 +411,7 @@ impl crate::game::ClientGame<'_> {
             }
             self.client.pending_uploads.0.clear();
             if let Some(renderer) = self.client.renderer.0.as_mut() {
-                renderer.clear_sections(self.common.world.layout());
+                renderer.clear_sections(self.common.lv.world.layout());
             }
             // Minecraft.setLevel -> updateLevelInEngines, after the old-level unload.
             self.stop_sounds_for_new_level();
@@ -524,6 +526,7 @@ impl crate::game::ClientGame<'_> {
         self.reset_client_world(0);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         self.common
+            .lv
             .world
             .chunks
             .track_connection_groups(group_count.clone());
@@ -536,14 +539,14 @@ impl crate::game::ClientGame<'_> {
         self.remove_local_player_body();
         self.common.spawn = None;
         self.common.level.world_spawn_dimension = None;
-        self.common.entities.mobs.clear();
+        self.common.lv.entities.mobs.clear();
         self.clear_remote_objects();
         self.clear_remote_projectiles();
-        self.common.entities.projectiles.clear();
-        self.common.entities.dropped.clear();
+        self.common.lv.entities.projectiles.clear();
+        self.common.lv.entities.dropped.clear();
         self.clear_client_level_particles();
-        self.common.entities.orbs.clear();
-        self.common.entities.falling.clear();
+        self.common.lv.entities.orbs.clear();
+        self.common.lv.entities.falling.clear();
         self.set_client_mining(None);
         self.common.container = None;
         self.common.carried = None;
@@ -560,10 +563,10 @@ impl crate::game::ClientGame<'_> {
         self.client.chat_ui.chat.clear();
         self.set_screen(Screen::Playing);
         self.client.title.0 = None;
-        self.common.dim = Dim::Overworld;
+        self.common.lv.dim = Dim::Overworld;
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {
-            r.clear_sections(self.common.world.layout());
+            r.clear_sections(self.common.lv.world.layout());
         }
         self.apply_settings();
         self.clear_waypoints();
@@ -643,6 +646,7 @@ impl crate::game::ClientGame<'_> {
         self.reset_client_world(0);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         self.common
+            .lv
             .world
             .chunks
             .track_connection_groups(group_count.clone());
@@ -655,13 +659,13 @@ impl crate::game::ClientGame<'_> {
         self.remove_local_player_body();
         self.common.spawn = None;
         self.common.level.world_spawn_dimension = None;
-        self.common.entities.mobs.clear();
+        self.common.lv.entities.mobs.clear();
         self.clear_remote_objects();
         self.clear_remote_projectiles();
-        self.common.entities.projectiles.clear();
-        self.common.entities.dropped.clear();
+        self.common.lv.entities.projectiles.clear();
+        self.common.lv.entities.dropped.clear();
         self.clear_client_level_particles();
-        self.common.entities.falling.clear();
+        self.common.lv.entities.falling.clear();
         self.set_client_mining(None);
         self.common.container = None;
         self.common.carried = None;
@@ -684,10 +688,10 @@ impl crate::game::ClientGame<'_> {
         self.client.chat_ui.chat.clear();
         self.set_screen(Screen::Playing);
         self.hide_title();
-        self.common.dim = Dim::Overworld;
+        self.common.lv.dim = Dim::Overworld;
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {
-            r.clear_sections(self.common.world.layout());
+            r.clear_sections(self.common.lv.world.layout());
         }
         self.apply_settings();
         self.clear_waypoints();

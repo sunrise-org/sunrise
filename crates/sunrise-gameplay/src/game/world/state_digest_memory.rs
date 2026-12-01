@@ -51,7 +51,7 @@ fn entity(h: &mut DefaultHasher, e: &impl Entity, random: &LegacyRandom) {
 }
 
 fn retained(game: &ServerGame<'_>, shared: &mut EntityGroups, items: &Items) -> Group {
-    let p = &game.common.persist;
+    let p = &game.common.lv.persist;
     let mut group = Group::default();
     p.off_level.len().hash(&mut group.hash);
     for (&id, body) in ordered(p.off_level.iter()) {
@@ -108,7 +108,7 @@ fn retained(game: &ServerGame<'_>, shared: &mut EntityGroups, items: &Items) -> 
 }
 
 fn saved(game: &ServerGame<'_>, shared: &EntityGroups) -> Group {
-    let p = &game.common.persist;
+    let p = &game.common.lv.persist;
     let mut group = Group::default();
     let h = &mut group.hash;
     sorted(p.transient.iter()).hash(h);
@@ -153,7 +153,11 @@ fn saved(game: &ServerGame<'_>, shared: &EntityGroups) -> Group {
         vec3(h, *at);
         tag(h, value);
     }
-    let colliders = sorted(game.common.entity_attachments.colliders_in(game.common.dim));
+    let colliders = sorted(
+        game.common
+            .entity_attachments
+            .colliders_in(game.common.lv.dim),
+    );
     colliders.len().hash(h);
     for id in colliders {
         id.hash(h);

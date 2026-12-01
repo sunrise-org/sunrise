@@ -44,10 +44,12 @@ fn block_items_notify_after_setup_and_before_consumption() {
         .to_path_buf();
     with_game_at(root, |game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
             .unwrap();
         let stone = game
@@ -59,7 +61,7 @@ fn block_items_notify_after_setup_and_before_consumption() {
         let air = game.res.facts().air;
         for x in 0..16 {
             for z in 0..16 {
-                game.world.set(x, 63, z, stone).unwrap();
+                game.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
@@ -73,13 +75,13 @@ fn block_items_notify_after_setup_and_before_consumption() {
         probe.cancel.store(true, Ordering::SeqCst);
         place(game, [2, 64, 2], crate_stack());
         assert!(probe.notices.lock().unwrap().is_empty());
-        assert_eq!(game.world.block(2, 64, 2), air);
-        assert!(game.world.block_entities.get(&(2, 64, 2)).is_none());
+        assert_eq!(game.lv.world.block(2, 64, 2), air);
+        assert!(game.lv.world.block_entities.get(&(2, 64, 2)).is_none());
         assert_eq!(game.held().unwrap().count, 3);
 
         probe.cancel.store(false, Ordering::SeqCst);
         place(game, [2, 64, 2], crate_stack());
-        let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&(2, 64, 2)) else {
+        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&(2, 64, 2)) else {
             panic!("placed mod entity missing");
         };
         assert_eq!(
@@ -90,9 +92,9 @@ fn block_items_notify_after_setup_and_before_consumption() {
         assert_eq!(game.held().unwrap().count, 2);
 
         // A refused bed (blocked head) never notifies, while a successful bed notifies only its foot.
-        game.world.set(8, 64, 3, stone).unwrap();
+        game.lv.world.set(8, 64, 3, stone).unwrap();
         place(game, [8, 64, 2], ItemStack::new("minecraft:red_bed", 2));
-        assert_eq!(game.world.block(8, 64, 2), air);
+        assert_eq!(game.lv.world.block(8, 64, 2), air);
         assert_eq!(game.held().unwrap().count, 2);
         assert_eq!(probe.notices.lock().unwrap().len(), 1);
         place(game, [6, 64, 2], ItemStack::new("minecraft:red_bed", 2));
@@ -147,9 +149,9 @@ fn block_items_notify_after_setup_and_before_consumption() {
             .unwrap()
             .unwrap();
         assert_eq!(left.count, 4);
-        assert_eq!(game.world.block(10, 64, 8), air);
+        assert_eq!(game.lv.world.block(10, 64, 8), air);
         probe.cancel.store(false, Ordering::SeqCst);
-        game.world.set(10, 64, 10, stone).unwrap();
+        game.lv.world.set(10, 64, 10, stone).unwrap();
         let left = game
             .dispense_item((9, 64, 10), Direction::East, shulker_stack())
             .unwrap()
@@ -157,10 +159,10 @@ fn block_items_notify_after_setup_and_before_consumption() {
             .unwrap()
             .unwrap();
         assert_eq!(left.count, 4);
-        assert_eq!(game.world.block(10, 64, 10), stone);
+        assert_eq!(game.lv.world.block(10, 64, 10), stone);
         // An unrelated item still places normally without dispatching any Part.
         place(game, [4, 64, 2], ItemStack::new("minecraft:stone", 2));
-        assert_eq!(game.world.block(4, 64, 2), stone);
+        assert_eq!(game.lv.world.block(4, 64, 2), stone);
         assert_eq!(game.held().unwrap().count, 1);
         assert_eq!(probe.notices.lock().unwrap().len(), 3);
 
@@ -182,9 +184,9 @@ fn block_items_notify_after_setup_and_before_consumption() {
             (11, 65, soul),
             (10, 64, soul),
         ] {
-            game.world.set(x, y, 12, state).unwrap();
+            game.lv.world.set(x, y, 12, state).unwrap();
         }
-        let before = game.entities.mobs.len();
+        let before = game.lv.entities.mobs.len();
         sunrise_gameplay::game::dispense_fixture::start_recording();
         place(game, [10, 66, 12], ItemStack::new(SKULL, 1));
         let effects = sunrise_gameplay::game::dispense_fixture::stop_recording();
@@ -201,7 +203,7 @@ fn block_items_notify_after_setup_and_before_consumption() {
             .position(|line| line == "G 10,66,12 minecraft:block_place")
             .unwrap();
         assert!(cleared < notice && notice < placed, "{effects:?}");
-        assert_eq!(game.entities.mobs.len(), before + 1);
+        assert_eq!(game.lv.entities.mobs.len(), before + 1);
         assert_eq!(game.held(), None);
     });
 }

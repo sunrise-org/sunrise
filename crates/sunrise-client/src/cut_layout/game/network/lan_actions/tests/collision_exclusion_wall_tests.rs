@@ -8,7 +8,7 @@ use sunrise_core::geometry::Vec3;
 fn walled(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
     chunk.lit = true;
-    game.world.chunks.insert((0, 0), Arc::new(chunk));
+    game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
     let stone = game
         .pack
         .assets
@@ -17,7 +17,7 @@ fn walled(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .unwrap();
     for y in 64..=65 {
         for (x, z) in [(3, 5), (2, 5), (3, 4), (3, 6)] {
-            game.world.set(x, y, z, stone).unwrap();
+            game.lv.world.set(x, y, z, stone).unwrap();
         }
     }
 }
@@ -72,7 +72,7 @@ fn a_block_in_a_players_exclusions_does_not_push_it_out() {
                      body: &sunrise_sim::motion::PlayerMotion| {
             sunrise_gameplay_common::game::closest_space_nudge(
                 body,
-                &game.world,
+                &game.lv.world,
                 game.collision,
                 game.level_suffocation(),
             )

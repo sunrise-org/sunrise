@@ -86,7 +86,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     fn weather_sea_level(&self) -> i32 {
         self.side_state()
             .side_remote_sea_level()
-            .unwrap_or_else(|| self.dim.sea_level())
+            .unwrap_or_else(|| self.lv.dim.sea_level())
     }
 
     /// `Level.isDarkOutside`.
@@ -95,14 +95,17 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn can_have_weather(&self) -> bool {
-        self.world.shape.can_have_weather(self.dim == Dim::End)
+        self.lv
+            .world
+            .shape
+            .can_have_weather(self.lv.dim == Dim::End)
     }
 
     /// The rain and thunder levels (`Level.getRainLevel`, `getThunderLevel`):
     /// the world's, where the level can have weather, else none.
     fn weather_levels(&self, partial: f32) -> (f32, f32) {
         if self.can_have_weather() {
-            self.world.weather.levels(partial)
+            self.lv.world.weather.levels(partial)
         } else {
             (0.0, 0.0)
         }
@@ -115,7 +118,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
         let environment = match self
             .side_state()
             .side_remote_environment()
-            .filter(|_| dimension == self.dim)
+            .filter(|_| dimension == self.lv.dim)
         {
             Some(own) => own,
             None => {
@@ -130,10 +133,10 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
         let (rain, thunder) = crate::game::mod_api_host_common::weather_for_level(
             world.shape,
             dimension == Dim::End,
-            self.world.weather.levels(1.0),
+            self.lv.world.weather.levels(1.0),
         );
         let clock = |name: &str| {
-            if dimension == self.dim
+            if dimension == self.lv.dim
                 && let Some(time) = self.side_state().side_remote_named_clock_time(name)
             {
                 time
@@ -145,10 +148,10 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn sky_darken(&self) -> i32 {
-        if self.dim == Dim::Nether {
+        if self.lv.dim == Dim::Nether {
             return 11;
         }
-        if self.dim == Dim::End {
+        if self.lv.dim == Dim::End {
             let clock = |name: &str| {
                 self.side_state()
                     .side_remote_named_clock_time(name)
@@ -164,8 +167,8 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
         let (rain, thunder) = self.weather_levels(1.0);
         // Sampled once per (dimension, time, weather): every mob asks each tick.
         let key = (
-            self.dim,
-            self.world.day_time,
+            self.lv.dim,
+            self.lv.world.day_time,
             rain.to_bits(),
             thunder.to_bits(),
         );
@@ -174,7 +177,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
         {
             return darken;
         }
-        let darken = self.sky_darken_in(&self.world, self.dim);
+        let darken = self.sky_darken_in(&self.lv.world, self.lv.dim);
         self.sky_darken_memo.set(Some((key, darken)));
         darken
     }
@@ -183,7 +186,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     /// (`sunrise_world::level::weather::precipitation_at`) is rain.
     fn raining_at(&self, p: BlockPos) -> bool {
         let reads = GamePrecipitation {
-            world: &self.world,
+            world: &self.lv.world,
             properties: &self.pack.assets.properties,
             biomes: || world_biomes!(self).as_ref(),
             biome_zoom: || self.side_state().streaming_state().biome_zoom,
@@ -198,7 +201,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     /// highest block in `blocks_motion_in_heightmap` or holding a fluid.
     fn rain_height(&self, x: i32, z: i32) -> i32 {
         crate::game::weather_height::motion_blocking_height(
-            &self.world,
+            &self.lv.world,
             &self.pack.assets.properties,
             x,
             z,

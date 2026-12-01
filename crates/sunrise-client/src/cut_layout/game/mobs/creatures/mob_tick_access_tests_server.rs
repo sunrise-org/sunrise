@@ -40,8 +40,9 @@ fn a_mob_moved_in_one_arrows_post_is_hit_by_the_next_arrow() {
             ] {
                 assert!(game.run_command(command), "{command}");
             }
-            first.store(game.entities.projectiles[0].core.id, Ordering::Relaxed);
+            first.store(game.lv.entities.projectiles[0].core.id, Ordering::Relaxed);
             let health = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -50,7 +51,13 @@ fn a_mob_moved_in_one_arrows_post_is_hit_by_the_next_arrow() {
                 .health;
             game.server.ticked_entities_through = u32::MAX;
             game.tick_projectiles().unwrap();
-            let pig = game.entities.mobs.iter().find(|m| m.core.id == 72).unwrap();
+            let pig = game
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == 72)
+                .unwrap();
             assert_eq!(
                 pig.core.position.z, 5.5,
                 "the first arrow's Post moved the pig"
@@ -81,25 +88,25 @@ fn a_mob_outside_the_entity_tick_list_checks_no_despawn() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_two_pigs(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
-            game.entities.mobs[1].core.position = Vec3::new(24.5, 80.0, 0.5);
+            game.lv.entities.mobs[1].core.position = Vec3::new(24.5, 80.0, 0.5);
             // Only chunk (0, 0) is forced: (1, 0) is loaded at the next level out.
-            game.server
-                .chunk_ticking
-                .tickets
-                .update(Some(sunrise_sim::ticket_levels::Sources {
+            game.server.lv.chunk_ticking.tickets.update(Some(
+                sunrise_sim::ticket_levels::Sources {
                     forced: vec![(0, 0)],
                     ..Default::default()
-                }));
+                },
+            ));
             assert!(game.entity_tick_listed_area()(1, 0));
-            assert!(game.world.loaded(24, 0) && !game.entity_tick_listed_area()(24, 0));
+            assert!(game.lv.world.loaded(24, 0) && !game.entity_tick_listed_area()(24, 0));
             game.tick_creature_entities().unwrap();
             let heard: Vec<u32> = records.lock().unwrap().0.iter().map(|r| r.0).collect();
             assert_eq!(heard, [71], "only the listed mob checks despawning");
             assert!(
-                game.entities.mobs.iter().any(|mob| mob.core.id == 72),
+                game.lv.entities.mobs.iter().any(|mob| mob.core.id == 72),
                 "the unlisted mob stays, though its listener would allow the despawn"
             );
         });
@@ -129,7 +136,8 @@ fn item_lifetime_edit_in_the_item_tick_still_lands() {
             game.server.world_root = root.clone();
             game.enter_level(Dim::Overworld).unwrap();
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.push_item_entity(
@@ -139,13 +147,14 @@ fn item_lifetime_edit_in_the_item_tick_still_lands() {
                 0,
                 None,
             );
-            let id = game.entities.dropped.last().unwrap().core.id;
+            let id = game.lv.entities.dropped.last().unwrap().core.id;
             named.store(id, Ordering::Relaxed);
             game.server.ticked_entities_through = id;
-            game.entities.dropped.last_mut().unwrap().age = 6000;
+            game.lv.entities.dropped.last_mut().unwrap().age = 6000;
             let mut round = game.native_tick_round();
             game.tick_dropped_items(&mut round);
             let item = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -189,6 +198,7 @@ fn named_projectiles_hear_each_their_own_pre_and_post() {
                 )));
             }
             ids = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -232,7 +242,8 @@ pub(crate) fn with_two_pigs(test: impl FnOnce(&mut sunrise_gameplay::game::Serve
         game.server.world_root = root.clone();
         game.enter_level(Dim::Overworld).unwrap();
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         assert!(
@@ -245,7 +256,7 @@ pub(crate) fn with_two_pigs(test: impl FnOnce(&mut sunrise_gameplay::game::Serve
             mob.no_ai = true;
             mob.no_gravity = true;
             mob.ground.on_ground = true;
-            game.entities.mobs.push(mob);
+            game.lv.entities.mobs.push(mob);
         }
         test(game);
     });

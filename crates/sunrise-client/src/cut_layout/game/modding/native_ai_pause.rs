@@ -19,7 +19,7 @@ mod tests {
         for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
             let mut chunk = Chunk::empty(x, z);
             chunk.lit = true;
-            game.world.chunks.insert((x, z), Arc::new(chunk));
+            game.lv.world.chunks.insert((x, z), Arc::new(chunk));
         }
         let stone = game
             .pack
@@ -29,7 +29,7 @@ mod tests {
             .unwrap();
         for x in 0..16 {
             for z in 0..16 {
-                game.world.set(x, 64, z, stone).unwrap();
+                game.lv.world.set(x, 64, z, stone).unwrap();
             }
         }
         game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
@@ -45,13 +45,18 @@ mod tests {
         let kind = game.res.mob_types().get(name).unwrap().clone();
         let mut m = Mob::new(id, kind, at, 0.0);
         m.ground.on_ground = true;
-        game.entities.mobs.push(m);
+        game.lv.entities.mobs.push(m);
         game.mob(game.entity(id).unwrap()).unwrap()
     }
 
     fn mob<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>, handle: MobRef) -> &'a Mob {
         let id = handle.entity().id();
-        game.entities.mobs.iter().find(|m| m.core.id == id).unwrap()
+        game.lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+            .unwrap()
     }
 
     fn mob_mut<'a>(
@@ -59,7 +64,8 @@ mod tests {
         handle: MobRef,
     ) -> &'a mut Mob {
         let id = handle.entity().id();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter_mut()
             .find(|m| m.core.id == id)
@@ -68,7 +74,7 @@ mod tests {
 
     fn tick(game: &mut sunrise_gameplay::game::ServerGame<'_>, ticks: u32) {
         for _ in 0..ticks {
-            game.world.game_time += 1;
+            game.lv.world.game_time += 1;
             game.tick_mobs().unwrap();
         }
     }
@@ -241,7 +247,7 @@ mod tests {
                 .registry
                 .default_state("minecraft:note_block")
                 .unwrap();
-            game.world.set(NOTE[0], NOTE[1], NOTE[2], note).unwrap();
+            game.lv.world.set(NOTE[0], NOTE[1], NOTE[2], note).unwrap();
             let m = mob_mut(game, paused[0]);
             allay::hear_noteblock(m, "minecraft:overworld", NOTE);
             m.extra.allay.as_mut().unwrap().inventory = Some(ItemStack {
@@ -398,13 +404,14 @@ mod tests {
             assert_eq!(pig.set_ai_paused(game, true), Ok(()));
             let reload = |game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32| {
                 let index = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|m| m.core.id == id)
                     .unwrap();
                 let saved = game.mob_tree_nbt(index);
-                game.entities.mobs.remove(index);
+                game.lv.entities.mobs.remove(index);
                 game.forget_entity(id);
                 let id = game.load_mob(saved.clone(), None).unwrap();
                 (saved, game.mob(game.entity(id).unwrap()).unwrap())
@@ -463,7 +470,7 @@ mod tests {
 
             let mut dragon = Dragon::new(Vec3::new(8.0, 80.0, 8.0), 0.0, 0);
             dragon.id = 50;
-            game.entities.dragon.replace(dragon);
+            game.lv.entities.dragon.replace(dragon);
             refused(
                 game,
                 MobRef::new(EntityRef::new(epoch, 50)),

@@ -44,6 +44,7 @@ impl ClientGame<'_> {
             })
         } else {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()

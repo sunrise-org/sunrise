@@ -164,28 +164,32 @@ pub(crate) mod tests {
         let kind = game.res.mob_types()["minecraft:pig"].clone();
         let (unidentified, identified) = (12500, 12501);
         for id in [unidentified, identified] {
-            game.common.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                id,
-                kind.clone(),
-                sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
-                0.0,
-            ));
+            game.common
+                .lv
+                .entities
+                .mobs
+                .push(sunrise_sim::mobs::Mob::new(
+                    id,
+                    kind.clone(),
+                    sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
+                    0.0,
+                ));
         }
         let mob_context = |id| ComputeContext {
             target: Some(Target::Mob(id)),
             ..ComputeContext::default()
         };
-        assert_eq!(game.persist.uuids.get(&unidentified), None);
+        assert_eq!(game.lv.persist.uuids.get(&unidentified), None);
         assert_eq!(
             game.provider_int(&five_points, &mob_context(unidentified)),
             Ok(0)
         );
-        assert_eq!(game.persist.uuids.get(&unidentified), None);
+        assert_eq!(game.lv.persist.uuids.get(&unidentified), None);
         assert_eq!(
             game.provider_int(&empty_scores, &mob_context(unidentified)),
             Ok(1)
         );
-        assert_eq!(game.persist.uuids.get(&unidentified), None);
+        assert_eq!(game.lv.persist.uuids.get(&unidentified), None);
 
         let uuid = game.uuid_for(identified);
         let holder = sunrise_sim::save::uuid_text(uuid);

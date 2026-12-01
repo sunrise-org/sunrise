@@ -74,6 +74,7 @@ pub(in crate::game) fn run_local_player_and_camera_entity_draw_like_the_real_cli
             };
             game.sleeping = (f[2] == "1").then_some([0, 64, 0]);
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

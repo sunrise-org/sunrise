@@ -116,6 +116,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(flight) = self.client.flight.0.as_mut().filter(|flight| flight.raw) {
             let visited = self
                 .common
+                .lv
                 .world
                 .block_entities
                 .take_column_unload_entries();
@@ -771,7 +772,7 @@ impl crate::game::ClientGame<'_> {
                         .ask(|reply| OwnerRequest::Control(ControlRequest::Simulation(reply)))
                         .ok_or(NO_ANSWER)?
                 } else {
-                    json!({ "game_time": self.world.game_time, "projectiles": self.client_projectiles_status() })
+                    json!({ "game_time": self.lv.world.game_time, "projectiles": self.client_projectiles_status() })
                 };
                 Ok(Some(value))
             }
@@ -1076,7 +1077,7 @@ impl crate::game::ClientGame<'_> {
             }
             "time" => {
                 let time: i64 = arg(1)?.parse()?;
-                self.common.world.day_time = time;
+                self.common.lv.world.day_time = time;
                 // Single player's clock is its server thread's.
                 if let Some(server) = &self.client.integrated {
                     server
@@ -1348,6 +1349,7 @@ impl crate::game::ClientGame<'_> {
                 let raw = words.get(9) == Some(&"raw");
                 if raw {
                     self.common
+                        .lv
                         .world
                         .block_entities
                         .take_column_unload_entries();
@@ -1602,7 +1604,11 @@ impl crate::game::ClientGame<'_> {
             })
         });
         let target = self.pick().map(|hit| {
-            let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+            let state = self
+                .common
+                .lv
+                .world
+                .block(hit.pos[0], hit.pos[1], hit.pos[2]);
             json!({ "pos": hit.pos, "block": &*self.res.facts().get(state).name })
         });
         let renderer = self.client.renderer.0.as_ref().map(|r| {
@@ -1676,7 +1682,7 @@ impl crate::game::ClientGame<'_> {
                 "pause_on_lost_focus": self.client.settings.file.bool("pauseOnLostFocus"),
                 "clipboard": self.client.clipboard.0.copied(),
             },
-            "dimension": self.dim.id(),
+            "dimension": self.lv.dim.id(),
             "creative": self.creative,
             "player": player,
             "yaw": self.yaw,
@@ -1690,25 +1696,25 @@ impl crate::game::ClientGame<'_> {
             "fps": self.client.fps,
             "frames": self.client.frames,
             "ticks": self.ticks,
-            "day_time": self.world.day_time,
+            "day_time": self.lv.world.day_time,
             "music": self.client.music.current(&self.client.audio.0.engine),
             "sounds": self.client.audio.0.census(),
-            "tridents": self.entities.tridents.len(),
-            "rockets": self.entities.rockets.len(),
+            "tridents": self.lv.entities.tridents.len(),
+            "rockets": self.lv.entities.rockets.len(),
             // A client of a server (single player's server thread) knows the
             // carts it was sent.
-            "carts": self.remote_carts().unwrap_or_else(|| self.entities.carts.iter().map(|c| serde_json::json!({"kind": c.kind.id(), "position": [c.core.position.x, c.core.position.y, c.core.position.z], "velocity": [c.core.velocity.x, c.core.velocity.y, c.core.velocity.z]})).collect::<Vec<_>>()),
+            "carts": self.remote_carts().unwrap_or_else(|| self.lv.entities.carts.iter().map(|c| serde_json::json!({"kind": c.kind.id(), "position": [c.core.position.x, c.core.position.y, c.core.position.z], "velocity": [c.core.velocity.x, c.core.velocity.y, c.core.velocity.z]})).collect::<Vec<_>>()),
             "riding": self.riding,
             "using": self.using,
             "render_distance": self.client.streaming.radius,
-            "chunks": self.world.chunks.len(),
-            "mobs": self.entities.mobs.len(),
-            "block_entities": self.world.block_entities.len(),
+            "chunks": self.lv.world.chunks.len(),
+            "mobs": self.lv.entities.mobs.len(),
+            "block_entities": self.lv.world.block_entities.len(),
             "pending_chunks": self.client.streaming.pending() + self.client.pending_uploads.0.len() + self.remote_backlog(),
             "generated_chunks": self.client.streaming.generated_total,
             "meshed_sections": self.client.streaming.meshed_total,
             "streaming": self.client.streaming.stages().into_iter().map(|(k, v)| (k.to_string(), v.into())).collect::<serde_json::Map<_, _>>(),
-            "dirty_light": self.world.dirty_light.len(),
+            "dirty_light": self.lv.world.dirty_light.len(),
             "renderer": renderer,
             "display": self.client.window.0.as_deref().and_then(sunrise_client::monitor::of).map(|m| json!({
                 "width": m.size().width,
@@ -1735,7 +1741,7 @@ impl crate::game::ClientGame<'_> {
                 (
                     self.common.hook_status(),
                     json!({
-                        "dragon": self.entities.dragon.as_ref().map(|d| json!({
+                        "dragon": self.lv.entities.dragon.as_ref().map(|d| json!({
                             "id": d.id,
                             "position": [d.position.x, d.position.y, d.position.z],
                             "health": d.health,
@@ -1744,12 +1750,12 @@ impl crate::game::ClientGame<'_> {
                             "strafing": Value::Null,
                         })),
                         "players": 0,
-                        "crystals": self.entities.crystals.len(),
-                        "crystal_list": self.entities.crystals.iter().map(|c| json!({
+                        "crystals": self.lv.entities.crystals.len(),
+                        "crystal_list": self.lv.entities.crystals.iter().map(|c| json!({
                             "id": c.id,
                             "position": [c.position.x, c.position.y, c.position.z],
                         })).collect::<Vec<_>>(),
-                        "alive_crystals": self.entities.crystals.len(),
+                        "alive_crystals": self.lv.entities.crystals.len(),
                         "killed": false,
                         "exit_portal": Value::Null,
                         "respawn": Value::Null,
@@ -1768,7 +1774,7 @@ impl crate::game::ClientGame<'_> {
         status["stopped_sounds"] = json!(self.client.audio.0.stopped);
         // Boats, minecarts, armor stands, item frames and paintings.
         status["objects"] = json!(self.objects_status());
-        status["lightning"] = json!({"bolts": self.entities.bolts.len(), "struck": self.client.lightning_seen[0],
+        status["lightning"] = json!({"bolts": self.lv.entities.bolts.len(), "struck": self.client.lightning_seen[0],
             "flashes": self.client.lightning_seen[1], "flash": self.flash});
         // Primed TNT, falling blocks, projectiles, tridents and end crystals.
         status["projectiles"] = json!(self.client_projectiles_status());
@@ -1781,7 +1787,8 @@ impl crate::game::ClientGame<'_> {
         // The pickup particles made so far, by what was taken.
         status["pickups"] = json!(self.client.pickups.0.made());
         // The world border this side knows of.
-        status["border"] = json!({ "center": self.border.center(), "size": self.border.size() });
+        status["border"] =
+            json!({ "center": self.lv.border.center(), "size": self.lv.border.size() });
         // The scoreboard sidebar the HUD shows.
         status["sidebar"] = self.sidebar_status();
         // Who caused the input, and whether a repro recording runs.

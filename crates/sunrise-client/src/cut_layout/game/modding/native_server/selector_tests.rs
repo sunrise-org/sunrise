@@ -143,10 +143,10 @@ fn entity_selection_has_no_additional_count_cap() {
                         for id in (1000..1300).rev() {
                             let x = id - 1000 + 4;
                             sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
-                                &mut game.world,
+                                &mut game.lv.world,
                                 ((x >> 4) as i32, 0),
                             );
-                            game.entities.mobs.push(Mob::new(
+                            game.lv.entities.mobs.push(Mob::new(
                                 id,
                                 cow.clone(),
                                 Vec3::new(f64::from(x), 64.0, 5.0),

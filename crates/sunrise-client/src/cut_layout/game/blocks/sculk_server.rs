@@ -31,7 +31,7 @@ pub(crate) mod tests {
             let at = |x| sunrise_core::geometry::Vec3::new(x, 100.0, 0.0);
             let post = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                 game.post_game_event("minecraft:explode", [0.5, 100.5, 0.5], Context::default());
-                let later = game.world.game_time + 1;
+                let later = game.lv.world.game_time + 1;
                 let heard = |m: &mut Mob| {
                     let warden = m.extra.warden.as_mut()?;
                     let heard = warden.vibration.selector.chosen_candidate(later);
@@ -39,6 +39,7 @@ pub(crate) mod tests {
                     heard
                 };
                 let mut ids: Vec<u32> = game
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -50,36 +51,40 @@ pub(crate) mod tests {
             assert_eq!(post(game), [0u32; 0], "nobody to hear it");
             assert_eq!(post(game), [0u32; 0]);
 
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(1, zombie.clone(), at(1.0), 0.0));
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(2, warden.clone(), at(2.0), 0.0));
             assert_eq!(post(game), [2], "one that joined since");
             assert_eq!(post(game), [2], "and again with nothing changed");
 
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .insert(0, Mob::new(3, warden.clone(), at(3.0), 0.0));
             assert_eq!(post(game), [2, 3], "the slots moved");
 
-            let level = game.entities.mobs.lift();
+            let level = game.lv.entities.mobs.lift();
             assert_eq!(post(game), [0u32; 0], "another level's list");
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .restore(level, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
             assert_eq!(post(game), [2, 3], "this level's again");
 
-            game.entities.mobs.retain(|m| m.core.id != 3);
+            game.lv.entities.mobs.retain(|m| m.core.id != 3);
             assert_eq!(post(game), [2], "one that left");
 
             // A write that keeps every slot and makes the zombie's a listener.
-            game.entities.mobs[0] = Mob::new(1, warden, at(1.0), 0.0);
+            game.lv.entities.mobs[0] = Mob::new(1, warden, at(1.0), 0.0);
             assert_eq!(post(game), [1, 2], "one replaced in its slot");
 
-            game.entities.mobs[0].removed = true;
-            game.entities.mobs[0].health = 0.0;
+            game.lv.entities.mobs[0].removed = true;
+            game.lv.entities.mobs[0].health = 0.0;
             assert_eq!(post(game), [2], "the dead hear nothing");
         });
     }
@@ -99,7 +104,7 @@ pub(crate) mod command_damage_listener_tests {
         game: &sunrise_gameplay::game::ServerGame<'_>,
         key: (i32, i32, i32),
     ) -> Option<(Info, i64)> {
-        let Some(BlockEntity::Sculk(sensor)) = game.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Sculk(sensor)) = game.lv.world.block_entities.get(&key) else {
             panic!("actual command-created sensor must be registered");
         };
         sensor.vibration.selector.current
@@ -141,17 +146,19 @@ pub(crate) mod command_damage_listener_tests {
         game.build_registries();
         game.set_allow_commands(true);
         for x in 0..=2 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(x, 0))
                 .unwrap();
         }
         assert!(game.run_command("forceload add 0 0 47 15"));
         assert!(game.run_command("fill 0 199 0 47 199 15 stone"));
         assert_eq!(
-            game.world.block(4, 199, 4),
+            game.lv.world.block(4, 199, 4),
             game.pack
                 .assets
                 .registry
@@ -171,6 +178,7 @@ pub(crate) mod command_damage_listener_tests {
                 index + 1, if accepted {0} else {1},
             )));
             let id = game
+                .lv
                 .entities
                 .mobs
                 .last()
@@ -187,8 +195,14 @@ pub(crate) mod command_damage_listener_tests {
             game.tick_mob_sculk_events();
             assert!(selected(&game, origin).is_none());
             assert!(selected(&game, destination).is_none());
-            let before = game.world.game_time;
-            let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+            let before = game.lv.world.game_time;
+            let mob = game
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .unwrap();
             assert_eq!(mob.species(), Species::Pig);
             assert_eq!(mob.health, 10.0);
             assert!(mob.no_ai && mob.no_gravity);
@@ -197,7 +211,13 @@ pub(crate) mod command_damage_listener_tests {
                 game.run_command(&format!("damage {uuid} 2 minecraft:cactus")),
                 accepted
             );
-            let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+            let mob = game
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .unwrap();
             assert_eq!(mob.health, if accepted { 8.0 } else { 10.0 });
             if accepted {
                 let (event, tick) =
@@ -218,9 +238,10 @@ pub(crate) mod command_damage_listener_tests {
                 assert!(!game.server.sculk.damaged.contains_key(&id));
             }
             assert!(game.run_command(&format!("tp {uuid} 36.5 200 4.5")));
-            assert_eq!(game.world.game_time, before);
+            assert_eq!(game.lv.world.game_time, before);
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id)
@@ -233,7 +254,7 @@ pub(crate) mod command_damage_listener_tests {
             if accepted {
                 assert_eq!(selected(&game, origin).unwrap().0.pos, [4.5, 200.0, 4.5]);
             }
-            game.world.game_time += 1;
+            game.lv.world.game_time += 1;
             game.tick_mob_sculk_events();
             assert!(
                 selected(&game, destination).is_none(),

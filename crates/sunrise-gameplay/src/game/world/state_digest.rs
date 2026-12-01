@@ -223,10 +223,10 @@ impl crate::game::ServerGame<'_> {
 
         let extra = groups::level(self, &mut shared, detail.then_some(&mut details));
         let mut block_entities = hasher();
-        let tickers = self.common.world.block_entities.ticker_slots();
+        let tickers = self.common.lv.world.block_entities.ticker_slots();
         let mut be_count = 0u64;
         for &(pos, slot) in tickers.iter() {
-            let Some(e) = self.common.world.block_entities.get(&pos) else {
+            let Some(e) = self.common.lv.world.block_entities.get(&pos) else {
                 continue;
             };
             let name = self.common.data_block_name([pos.0, pos.1, pos.2]);
@@ -249,11 +249,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
 
-        let level_random = random_words(&self.common.world.random);
+        let level_random = random_words(&self.common.lv.world.random);
         let next_join = relative(JoinSeq::upcoming().get());
         let mut ticks = hasher();
-        let block_ticks = sorted_ticks(&self.common.block_ticks.blocks);
-        let fluid_ticks = sorted_ticks(&self.common.block_ticks.fluids);
+        let block_ticks = sorted_ticks(&self.common.lv.block_ticks.blocks);
+        let fluid_ticks = sorted_ticks(&self.common.lv.block_ticks.fluids);
         block_ticks.hash(&mut ticks);
         fluid_ticks.hash(&mut ticks);
 
@@ -261,7 +261,7 @@ impl crate::game::ServerGame<'_> {
             "tick={} dim={} run={} entities={count}:{:016x} randoms={with_random}:{:016x} {extra} entity_identity={:016x} entity_shared={:016x} \
              block_entities={be_count}:{:016x} level_random={:012x}/{:?}/{} counters={}/{} \
              scheduled={}/{}:{:016x}{}\n",
-            self.common.world.game_time,
+            self.common.lv.world.game_time,
             dim.id(),
             match running {
                 Some(true) => "1",
@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
             block_entities.finish(),
             level_random.0,
             level_random.1,
-            self.common.block_ticks.random_tick_value,
+            self.common.lv.block_ticks.random_tick_value,
             self.server.next_entity,
             next_join,
             block_ticks.len(),
@@ -304,7 +304,7 @@ impl crate::game::ServerGame<'_> {
         let (u, e, s) = (num(u)?, num(e)?, num(s)?);
         sunrise_level::random_source::set_thread_uniquifier(u)?;
         self.server.next_entity = u32::try_from(e).map_err(|err| err.to_string())?;
-        sunrise_core::random::RandomSource::set_seed(&mut self.common.world.random, s);
+        sunrise_core::random::RandomSource::set_seed(&mut self.common.lv.world.random, s);
         JOIN_BASE.store(JoinSeq::upcoming().get(), Ordering::Relaxed);
         Ok(())
     }

@@ -112,7 +112,7 @@ impl crate::game::ServerGame<'_> {
         if self.hanging_place_cancelled("minecraft:painting", pos) {
             return true;
         }
-        self.common.persist.raw.insert(candidate.id, raw);
+        self.common.lv.persist.raw.insert(candidate.id, raw);
         let (lo, hi) = candidate.bounds();
         let at = [
             (lo[0] + hi[0]) / 2.0,
@@ -124,8 +124,9 @@ impl crate::game::ServerGame<'_> {
         // added; ItemStack.useOn then counts the use.
         let ctx = self.player_context(None);
         self.post_game_event("minecraft:entity_place", at, ctx);
-        self.common.entities.paintings.push(candidate);
+        self.common.lv.entities.paintings.push(candidate);
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -219,8 +220,8 @@ impl crate::game::ServerGame<'_> {
         by_player: bool,
     ) -> Option<(Painting, [f64; 3])> {
         let (id, pos) = (
-            self.common.entities.paintings[index].id,
-            self.common.entities.paintings[index].pos,
+            self.common.lv.entities.paintings[index].id,
+            self.common.lv.entities.paintings[index].pos,
         );
         if self.hanging_break_cancelled("minecraft:painting", pos, by_player) {
             return None;
@@ -228,12 +229,13 @@ impl crate::game::ServerGame<'_> {
         // Found again by id after the listener: gone, nothing is removed.
         let index = self
             .common
+            .lv
             .entities
             .paintings
             .iter()
             .position(|p| p.id == id)?;
-        let p = self.common.entities.paintings.remove(index);
-        crate::game::record_departure!(self.common.dim, p.id, "minecraft:painting", None);
+        let p = self.common.lv.entities.paintings.remove(index);
+        crate::game::record_departure!(self.common.lv.dim, p.id, "minecraft:painting", None);
         let (lo, hi) = p.bounds();
         let at = [
             (lo[0] + hi[0]) / 2.0,
@@ -241,6 +243,7 @@ impl crate::game::ServerGame<'_> {
             (lo[2] + hi[2]) / 2.0,
         ];
         self.common
+            .lv
             .world
             .modified
             .insert((p.pos[0] >> 4, p.pos[2] >> 4));
@@ -257,6 +260,7 @@ impl crate::game::ServerGame<'_> {
         // the paintings that were there when it began, each found again by its join.
         let joins: Option<Vec<_>> = round.told_listening().then(|| {
             self.common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -271,20 +275,20 @@ impl crate::game::ServerGame<'_> {
             }
             if joins.is_some() {
                 let Some(&join) = turns.next() else { break };
-                let Some(at) = self.common.entities.paintings.locate(join) else {
+                let Some(at) = self.common.lv.entities.paintings.locate(join) else {
                     continue;
                 };
                 i = at;
-            } else if i >= self.common.entities.paintings.len() {
+            } else if i >= self.common.lv.entities.paintings.len() {
                 break;
             }
-            let (lo, hi) = self.common.entities.paintings[i].bounds();
+            let (lo, hi) = self.common.lv.entities.paintings[i].bounds();
             let centre = [0, 2].map(|k| ((lo[k] + hi[k]) / 2.0).floor() as i32);
             if !ticking(centre[0], centre[1]) {
                 i += 1;
                 continue;
             }
-            let id = self.common.entities.paintings[i].id;
+            let id = self.common.lv.entities.paintings[i].id;
             // ServerLevel.tick skips an entity that `isRemoved`, here one whose removal is queued.
             let target = super::commands::Target::Painting(id);
             if self.target_removed(&target)
@@ -300,6 +304,7 @@ impl crate::game::ServerGame<'_> {
             }
             if self
                 .common
+                .lv
                 .entities
                 .paintings
                 .get(i)
@@ -307,6 +312,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let Some(now) = self
                     .common
+                    .lv
                     .entities
                     .paintings
                     .iter()
@@ -317,14 +323,14 @@ impl crate::game::ServerGame<'_> {
                 i = now;
             }
             told = Some(id);
-            crate::game::record_turn!(self.common.dim, id, "minecraft:painting", None);
+            crate::game::record_turn!(self.common.lv.dim, id, "minecraft:painting", None);
             // `Entity.tickCount` is raised before the rest of the tick, and is not saved.
-            self.common.entities.paintings[i].ticks =
-                self.common.entities.paintings[i].ticks.saturating_add(1);
-            self.common.entities.paintings[i].check_interval += 1;
-            if self.common.entities.paintings[i].check_interval >= 100 {
-                self.common.entities.paintings[i].check_interval = 0;
-                let p = self.common.entities.paintings[i].clone();
+            self.common.lv.entities.paintings[i].ticks =
+                self.common.lv.entities.paintings[i].ticks.saturating_add(1);
+            self.common.lv.entities.paintings[i].check_interval += 1;
+            if self.common.lv.entities.paintings[i].check_interval >= 100 {
+                self.common.lv.entities.paintings[i].check_interval = 0;
+                let p = self.common.lv.entities.paintings[i].clone();
                 if !self.common.painting_survives(&p) && self.discard_painting(i) {
                     continue;
                 }

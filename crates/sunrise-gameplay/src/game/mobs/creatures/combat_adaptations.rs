@@ -63,6 +63,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()

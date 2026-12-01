@@ -266,9 +266,12 @@ fn a_bundle_applies_its_column_and_orders_main_network_and_close() {
         };
         // The same packets handed individually to the vanilla-order handlers.
         game.handle_packet(column(-1, 0)).unwrap();
-        assert_eq!(game.world.block(-13, 70, 5).0, 1);
+        assert_eq!(game.lv.world.block(-13, 70, 5).0, 1);
         game.handle_packet(block(-13)).unwrap();
-        let expected = [game.world.block(-13, 70, 5), game.world.block(-13, 71, 5)];
+        let expected = [
+            game.lv.world.block(-13, 70, 5),
+            game.lv.world.block(-13, 71, 5),
+        ];
         assert_eq!(expected.map(|state| state.0), [0, 1]);
         let delimiter = C::BundleDelimiter(Empty);
         let payload = |channel: &str, x| {
@@ -298,10 +301,10 @@ fn a_bundle_applies_its_column_and_orders_main_network_and_close() {
         // nor any payload handler on the network thread.
         wait_for_bundle(game);
         assert!(witness.order.lock().unwrap().is_empty());
-        assert!(!game.world.loaded(0, 0));
+        assert!(!game.lv.world.loaded(0, 0));
         game.poll_remote_events(true).unwrap();
         assert_eq!(
-            [game.world.block(3, 70, 5), game.world.block(3, 71, 5)],
+            [game.lv.world.block(3, 70, 5), game.lv.world.block(3, 71, 5)],
             expected
         );
         assert_eq!(*witness.order.lock().unwrap(), ["main", "network", "work"]);
@@ -528,22 +531,22 @@ fn a_grouped_column_split_across_tcp_reads_is_adopted_as_one_bundle() {
         writer.write_raw(prefix).unwrap();
         wait_bytes(prefix.len());
         game.poll_remote_events(false).unwrap();
-        assert!(!game.world.loaded(0, 0));
+        assert!(!game.lv.world.loaded(0, 0));
 
         writer.write_raw(suffix).unwrap();
         wait_bytes(frames.len());
         game.poll_remote_events(false).unwrap();
         assert!(
-            !game.world.loaded(0, 0),
+            !game.lv.world.loaded(0, 0),
             "no adoption before the closing delimiter"
         );
 
         writer.send(&delimiter).unwrap();
         wait_for_bundle(game);
         game.poll_remote_events(true).unwrap();
-        assert!(game.world.loaded(0, 0));
-        assert_eq!(game.world.block(3, 70, 5).0, 1);
-        assert_eq!(game.world.connection_group(3, 70, 5), Some(78));
+        assert!(game.lv.world.loaded(0, 0));
+        assert_eq!(game.lv.world.block(3, 70, 5).0, 1);
+        assert_eq!(game.lv.world.connection_group(3, 70, 5), Some(78));
     });
 }
 

@@ -93,7 +93,7 @@ fn rectangular_recipe_for_preserves_two_custom_remainder_cells() {
                     stack("minecraft:stick", 1),
                 ],
             };
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let recipe = level
                 .recipe_for(
                     game,

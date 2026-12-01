@@ -83,6 +83,7 @@ impl crate::game::ServerGame<'_> {
             }
             _ => self
                 .common
+                .lv
                 .world
                 .random
                 .next_int_between_inclusive(min, max),

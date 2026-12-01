@@ -90,7 +90,7 @@ impl ServerGame<'_> {
         let _nested = NestedBreak::enter()?;
         let mut canceled = None;
         self.native_as_player_handle(player, |game| {
-            if game.acting_in_level_in_place() && game.world.loaded(pos[0], pos[2]) {
+            if game.acting_in_level_in_place() && game.lv.world.loaded(pos[0], pos[2]) {
                 canceled = game
                     .break_block_allowed(pos)
                     .inspect_err(|e| log::warn!("a mod's break ask at {pos:?} failed: {e}"))
@@ -122,10 +122,10 @@ impl ServerGame<'_> {
         let mut canceled = None;
         self.native_as_player_handle(player, |game| {
             if game.acting_in_level_in_place()
-                && game.world.loaded(pos[0], pos[2])
-                && game.world.loaded(against[0], against[2])
+                && game.lv.world.loaded(pos[0], pos[2])
+                && game.lv.world.loaded(against[0], against[2])
             {
-                let placed_against = game.world.block(against[0], against[1], against[2]);
+                let placed_against = game.lv.world.block(against[0], against[1], against[2]);
                 let mut placing = false;
                 game.native_entity_place(
                     Some(player.entity()),
@@ -158,7 +158,7 @@ impl ServerGame<'_> {
             .server
             .lan_acting_uuid
             .map(sunrise_world::level::LevelEventPlayer);
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let block_entity = self.removed_block_entity_data(pos, state);
         let removed = self.with_level(|b, level, ticks| {
             b.player_destroy_block(

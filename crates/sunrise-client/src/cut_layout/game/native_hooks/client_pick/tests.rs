@@ -157,7 +157,7 @@ fn unchanged_attack_listener_preserves_the_committed_point_through_a_wall() {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(1, 2, 0, stone).unwrap();
+                game.lv.world.set(1, 2, 0, stone).unwrap();
                 let target = CrosshairTarget::Entity {
                     entity,
                     point: [2.25, 2.6, 0.5],
@@ -198,7 +198,7 @@ fn attack_range_indicator_obeys_block_and_miss_replacements() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(4, 2, 0, stone).unwrap();
+            game.lv.world.set(4, 2, 0, stone).unwrap();
             game.refresh_client_pick(1.0);
             assert!(matches!(
                 game.crosshair_target(),
@@ -319,7 +319,7 @@ pub(crate) fn with_picked_cushion(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_pick_game("minecraft:cushion", 2.5, |game, server| {
-            game.entities.cushions.update(0, |c| c.position.y = 2.5);
+            game.lv.entities.cushions.update(0, |c| c.position.y = 2.5);
             game.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
             let stone = game
                 .pack
@@ -327,7 +327,7 @@ pub(crate) fn with_picked_cushion(
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(3, 2, 0, stone).unwrap();
+            game.lv.world.set(3, 2, 0, stone).unwrap();
             let target = CrosshairTarget::Entity {
                 entity: game.entity(31).unwrap(),
                 point: [2.5, 2.6, 0.5],
@@ -344,7 +344,8 @@ pub(crate) fn with_picked_cushion(
 #[ignore = "daily"]
 fn a_click_on_a_cushion_at_a_non_finite_position_is_refused() {
     with_picked_cushion(|game, server, target| {
-        game.entities
+        game.lv
+            .entities
             .cushions
             .update(0, |c| c.position.x = f64::NAN);
         game.refresh_client_pick(1.0);
@@ -437,14 +438,14 @@ fn tick_pick_survives_creative_break_then_use_until_the_next_pick() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(2, 2, 0, stone).unwrap();
-            game.world.set(3, 2, 0, stone).unwrap();
+            game.lv.world.set(2, 2, 0, stone).unwrap();
+            game.lv.world.set(3, 2, 0, stone).unwrap();
             game.creative = true;
             game.refresh_client_pick(1.0);
             assert_eq!(game.pick().unwrap().pos, [2, 2, 0]);
             game.remote_start_attack();
             assert!(
-                game.res.facts().is_air(game.world.block(2, 2, 0)),
+                game.res.facts().is_air(game.lv.world.block(2, 2, 0)),
                 "creative break is predicted"
             );
             assert_eq!(
@@ -486,8 +487,8 @@ fn paused_ticks_pick_and_the_frame_can_overwrite_the_tick_target() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(2, 2, 0, stone).unwrap();
-            game.world.set(2, 2, 2, stone).unwrap();
+            game.lv.world.set(2, 2, 0, stone).unwrap();
+            game.lv.world.set(2, 2, 2, stone).unwrap();
             game.previous_position = Vec3::new(0.5, 1.0, 2.5);
             game.pause = true;
             game.client_tick_steps(2, None).unwrap();
@@ -549,6 +550,7 @@ fn pick_origin_is_the_eye_used_for_each_pick_and_isolated_per_listener() {
             game.refresh_client_pick(0.25);
 
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -638,7 +640,7 @@ fn rider_pick_refuses_a_camera_changed_by_its_listener() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(3, 2, 0, stone).unwrap();
+            game.lv.world.set(3, 2, 0, stone).unwrap();
             game.refresh_client_pick(1.0);
             assert_eq!(*calls.lock().unwrap(), 1);
             assert_eq!(game.pick_camera_id(), Some(31));
@@ -680,7 +682,7 @@ fn client_pick_listener_can_select_pig_occluded_by_closer_block() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(1, 2, 0, stone).unwrap();
+            game.lv.world.set(1, 2, 0, stone).unwrap();
             game.refresh_client_pick(1.0);
             assert!(
                 matches!(
@@ -691,7 +693,7 @@ fn client_pick_listener_can_select_pig_occluded_by_closer_block() {
             );
             assert_eq!(
                 game.mob_hit()
-                    .map(|(i, _, _)| game.entities.mobs[i].core.id),
+                    .map(|(i, _, _)| game.lv.entities.mobs[i].core.id),
                 Some(31)
             );
         });

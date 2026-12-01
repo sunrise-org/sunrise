@@ -20,15 +20,15 @@ impl ClientGame<'_> {
     /// Queues section `(cx, section_y, cz)` (vanilla section coordinates) for remeshing when its
     /// column is loaded and the level holds that height. Whether it was queued.
     fn mark_section_dirty(&mut self, cx: i32, section_y: i32, cz: i32) -> bool {
-        let layout = self.common.world.layout();
+        let layout = self.common.lv.world.layout();
         let sy = section_y - (layout.min_y() >> 4);
         if sy < 0
             || sy >= layout.sections() as i32
-            || !self.common.world.chunks.contains_key(&(cx, cz))
+            || !self.common.lv.world.chunks.contains_key(&(cx, cz))
         {
             return false;
         }
-        self.common.world.dirty_sections.insert((cx, sy, cz));
+        self.common.lv.world.dirty_sections.insert((cx, sy, cz));
         true
     }
 
@@ -64,7 +64,7 @@ impl ClientGame<'_> {
     /// by one block on each side, so a box that touches a section's edge also marks the section
     /// across it.
     pub(in crate::game) fn set_blocks_dirty(&mut self, min: [i32; 3], max: [i32; 3]) {
-        let layout = self.common.world.layout();
+        let layout = self.common.lv.world.layout();
         let lo = layout.min_y() >> 4;
         let hi = lo + layout.sections() as i32 - 1;
         // `min - 1` and `max + 1` in `i64`, so corners at the ends of `i32` cannot overflow; the
@@ -80,6 +80,7 @@ impl ClientGame<'_> {
         // The loaded columns, so a box of any size costs what is loaded.
         let columns: Vec<_> = self
             .common
+            .lv
             .world
             .chunks
             .keys()
@@ -109,31 +110,31 @@ mod tests {
             "game::client_side::native_section_dirty::tests::host_marks_only_loaded_sections_dirty",
             || {
                 with_client_game(|game| {
-                    game.common.world.chunks.clear();
-                    game.common.world.chunks.insert(
+                    game.common.lv.world.chunks.clear();
+                    game.common.lv.world.chunks.insert(
                         (0, 0),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
-                    let min_section = game.common.world.bottom_y() >> 4;
-                    let sections = game.common.world.layout().sections() as i32;
+                    let min_section = game.common.lv.world.bottom_y() >> 4;
+                    let sections = game.common.lv.world.layout().sections() as i32;
                     // The sections of column (0, 0) queued, as vanilla section Ys.
                     let marked = |game: &mut crate::game::ClientGame<'_>| {
-                        assert!(!game.common.world.dirty_sections.contains(&(1, 0, 0)));
+                        assert!(!game.common.lv.world.dirty_sections.contains(&(1, 0, 0)));
                         let marked: Vec<i32> = (0..sections)
-                            .filter(|&sy| game.common.world.dirty_sections.contains(&(0, sy, 0)))
+                            .filter(|&sy| game.common.lv.world.dirty_sections.contains(&(0, sy, 0)))
                             .map(|sy| sy + min_section)
                             .collect();
-                        game.common.world.dirty_sections.clear();
+                        game.common.lv.world.dirty_sections.clear();
                         marked
                     };
-                    game.common.world.dirty_sections.clear();
+                    game.common.lv.world.dirty_sections.clear();
 
                     assert!(!ClientRenderClientHost::set_section_dirty(
                         game,
                         [1, 4, 0],
                         false
                     ));
-                    assert!(game.common.world.dirty_sections.is_empty());
+                    assert!(game.common.lv.world.dirty_sections.is_empty());
                     // An unloaded centre: its loaded neighbours are still marked, as vanilla marks all 27.
                     assert!(!ClientRenderClientHost::set_section_dirty(
                         game,

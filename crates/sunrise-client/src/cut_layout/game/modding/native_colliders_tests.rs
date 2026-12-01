@@ -37,7 +37,7 @@ fn stand_with_id(
     ]
     .into_iter()
     .collect();
-    let level = game.level(game.dim.id()).expect("level");
+    let level = game.level(game.lv.dim.id()).expect("level");
     let entity = game
         .level_summon(level, "minecraft:pig", at, nbt)
         .expect("summon write")
@@ -151,7 +151,7 @@ fn a_collider_is_set_read_refused_saved_and_loaded() {
 fn drop_item(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]) -> u32 {
     game.server.next_entity += 1;
     let id = game.server.next_entity;
-    game.entities.dropped.push(ItemEntity::new(
+    game.lv.entities.dropped.push(ItemEntity::new(
         id,
         ItemStack::new("minecraft:stone", 1),
         Vec3::new(at[0], at[1] + 2.0, at[2]),
@@ -162,7 +162,8 @@ fn drop_item(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]) ->
 }
 
 fn item_y(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> Option<f64> {
-    game.entities
+    game.lv
+        .entities
         .dropped
         .iter()
         .find(|i| i.core.id == id)
@@ -209,10 +210,11 @@ fn each_level_collides_with_its_own_colliders() {
         overworld.set_collider(game, Some(deck())).unwrap();
         game.enter_level(Dim::Nether).unwrap();
         game.native_level_opened(Dim::Nether);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         let nether = stand(game, other);
         nether.set_collider(game, Some(deck())).unwrap();
         // The nether's items: one over its own collider, one over the overworld's place.
@@ -257,10 +259,11 @@ fn a_call_into_another_level_reads_that_levels_colliders_and_restores_the_caller
         stand(game, spot).set_collider(game, Some(deck())).unwrap();
         game.enter_level(Dim::Nether).unwrap();
         game.native_level_opened(Dim::Nether);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         stand(game, other).set_collider(game, Some(deck())).unwrap();
         // Each level ticks once, so each has recorded its colliders.
         tick_level(game);
@@ -302,10 +305,11 @@ fn with_world(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     super::native_entity_refs::tests::with_game(|game| {
         game.options.dedicated = Some(Vec::new());
         game.native_level_opened(Dim::Overworld);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         game.native_joins_skip();
         test(game);
     });
@@ -335,16 +339,17 @@ fn tick_level_moving(
 #[ignore = "daily"]
 fn a_collider_travels_with_its_entity() {
     with_world(|game| {
-        let source = game.dim;
+        let source = game.lv.dim;
         let (id, entity) = stand_with_id(game, [1.5, 70.0, 1.5]);
         entity.set_collider(game, Some(deck())).unwrap();
         let want = entity.collider(game);
         game.enter_level(Dim::Nether).unwrap();
         game.native_level_opened(Dim::Nether);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         game.adapter_installed_arrive_vehicle(source, id, Vec3::new(1.5, 70.0, 1.5), 0.0);
         for _ in 0..3 {
             tick_level(game);
@@ -425,7 +430,8 @@ fn an_item_falls_through_its_own_collider_and_a_stranger_lands_on_it() {
     with_world(|game| {
         // A holder that stays where it is, with the deck's top at y = 70, and a stranger over it.
         let fixed = drop_item(game, [1.5, 70.0, 1.5]);
-        game.entities
+        game.lv
+            .entities
             .dropped
             .iter_mut()
             .find(|i| i.core.id == fixed)
@@ -541,7 +547,7 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
         let before = items(game);
         let open = time(game, 40, None);
         for id in &before {
-            game.entities.dropped.retain(|i| i.core.id != *id);
+            game.lv.entities.dropped.retain(|i| i.core.id != *id);
         }
         // A large collider: a 32 x 32 x 32 lump, its top at the holder's feet.
         let boxes = (0..SIDE * SIDE * SIDE)
@@ -570,13 +576,15 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
         assert_eq!(rests(game), 200);
         // The collider moves every tick: its placement is rebuilt each time.
         let index = game
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == holder)
             .unwrap();
         let mut step = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .update(index, |m| m.core.position.x += 0.001);
         };
@@ -588,7 +596,9 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
         let began = Instant::now();
         for _ in 0..40 {
             tick_level_moving(game, |g| {
-                g.entities.mobs.update(index, |m| m.core.position.x += 0.05);
+                g.lv.entities
+                    .mobs
+                    .update(index, |m| m.core.position.x += 0.05);
             });
         }
         let carried = began.elapsed().as_secs_f64() * 1000.0 / 40.0;
@@ -610,7 +620,8 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
 
 /// Where an item is.
 fn item_at(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> Vec3 {
-    game.entities
+    game.lv
+        .entities
         .dropped
         .iter()
         .find(|i| i.core.id == id)
@@ -622,7 +633,7 @@ fn item_at(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> Vec3 {
 fn drop_dirt(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]) -> u32 {
     game.server.next_entity += 1;
     let id = game.server.next_entity;
-    game.entities.dropped.push(ItemEntity::new(
+    game.lv.entities.dropped.push(ItemEntity::new(
         id,
         ItemStack::new("minecraft:dirt", 1),
         Vec3::new(at[0], at[1] + 2.0, at[2]),
@@ -635,12 +646,13 @@ fn drop_dirt(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]) ->
 /// Moves the pig that holds a collider, as a mod's own tick would.
 fn shift_stand(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, by: Vec3) {
     let index = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id)
         .expect("a pig");
-    game.entities.mobs.update(index, |m| {
+    game.lv.entities.mobs.update(index, |m| {
         m.core.position = Vec3::new(
             m.core.position.x + by.x,
             m.core.position.y + by.y,
@@ -796,7 +808,7 @@ fn a_carried_body_stops_at_a_wall_and_the_collider_goes_on() {
             .unwrap();
         for y in 70..=72 {
             for z in 6..=10 {
-                game.world.set(10, y, z, stone).unwrap();
+                game.lv.world.set(10, y, z, stone).unwrap();
             }
         }
         let (holder, holder_ref) = stand_with_id(game, [8.0, 70.0, 8.0]);
@@ -810,6 +822,7 @@ fn a_carried_body_stops_at_a_wall_and_the_collider_goes_on() {
         assert!(at.x < 10.0, "never through the wall: {at:?}");
         assert!(at.x > 9.8, "carried up to it: {at:?}");
         let moved = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -962,19 +975,21 @@ fn a_carried_vehicle_takes_its_passengers_and_theirs_with_it() {
                       id: u32,
                       f: &dyn Fn(&mut sunrise_sim::mobs::Mob)| {
             let at = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == id)
                 .expect("a pig");
-            game.entities.mobs.update(at, |m| f(m));
+            game.lv.entities.mobs.update(at, |m| f(m));
         };
         update(game, vehicle, &|m| m.ground.on_ground = true);
         update(game, middle, &|m| m.extra.mount = Some(vehicle));
         update(game, top, &|m| m.extra.mount = Some(middle));
         game.position_riders();
         let position = |game: &sunrise_gameplay::game::ServerGame<'_>, id: u32| {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
@@ -1008,7 +1023,8 @@ fn the_level_records_its_colliders_as_each_tick_begins() {
         let (holder, holder_ref) = stand_with_id(game, [8.0, 70.0, 8.0]);
         holder_ref.set_collider(game, Some(deck())).unwrap();
         let x_of = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == holder)
@@ -1074,6 +1090,7 @@ fn a_body_standing_on_a_collider_turning_about_a_far_pivot_is_carried_along_the_
             });
         }
         let item = game
+            .lv
             .entities
             .dropped
             .iter()
@@ -1117,6 +1134,7 @@ fn a_tilting_collider_with_a_step_height_zero_body_does_not_embed_it() {
         let collider = &placed.placed().find(|p| p.id == holder).unwrap().collider;
         for id in [on_edge, at_pivot] {
             let item = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -1164,14 +1182,15 @@ fn teleport_to_and_set_collider_pose_in_one_tick_sweep_and_carry_in_either_order
             // Bystander sitting in the swept volume of the shifting + turning deck (not on top).
             let bystander = game.server.next_entity + 1;
             game.server.next_entity = bystander;
-            game.entities.dropped.push(ItemEntity::new(
+            game.lv.entities.dropped.push(ItemEntity::new(
                 bystander,
                 ItemStack::new("minecraft:dirt", 1),
                 Vec3::new(5.6, 69.5, 4.8),
                 Vec3::ZERO,
                 0.0,
             ));
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter_mut()
                 .find(|i| i.core.id == bystander)
@@ -1191,12 +1210,14 @@ fn teleport_to_and_set_collider_pose_in_one_tick_sweep_and_carry_in_either_order
             let placed = game.placed_moving_colliders();
             let collider = &placed.placed().find(|p| p.id == holder).unwrap().collider;
             let after_rider = game
+                .lv
                 .entities
                 .dropped
                 .iter()
                 .find(|i| i.core.id == rider)
                 .unwrap();
             let after_bystander = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -1299,7 +1320,8 @@ fn a_client_collider_turning_before_the_tick_carries_the_local_player() {
                     finish_login(game, &mut wire);
                     game.client.title.0 = None;
                     game.client.screen = Screen::Playing;
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
 
@@ -1429,7 +1451,8 @@ fn a_client_descending_collider_carries_the_local_player_without_sideways_drift(
                         finish_login(game, &mut wire);
                         game.client.title.0 = None;
                         game.client.screen = Screen::Playing;
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
 
@@ -1526,7 +1549,7 @@ fn a_client_descending_collider_carries_the_local_player_without_sideways_drift(
                         let nudge = sunrise_world::moving_colliders::in_level(placed, || {
                             sunrise_gameplay_common::closest_space::closest_space_nudge(
                                 &dipped,
-                                &game.world,
+                                &game.lv.world,
                                 game.collision,
                                 game.level_suffocation(),
                             )

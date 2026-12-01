@@ -768,14 +768,29 @@ impl crate::game::ClientGame<'_> {
     /// client `skipAttackInteraction` hurts it and stops the attack there.
     pub fn remote_attacked_object(&self, id: i32) -> Option<(String, bool)> {
         let id = id as u32;
-        if let Some(b) = self.common.entities.boats.iter().find(|b| b.core.id == id) {
+        if let Some(b) = self
+            .common
+            .lv
+            .entities
+            .boats
+            .iter()
+            .find(|b| b.core.id == id)
+        {
             return Some((b.entity_type(), false));
         }
-        if let Some(c) = self.common.entities.carts.iter().find(|c| c.core.id == id) {
+        if let Some(c) = self
+            .common
+            .lv
+            .entities
+            .carts
+            .iter()
+            .find(|c| c.core.id == id)
+        {
             return Some((c.kind.id().to_owned(), false));
         }
         if self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -784,6 +799,7 @@ impl crate::game::ClientGame<'_> {
             return Some(("minecraft:armor_stand".to_owned(), true));
         }
         self.common
+            .lv
             .entities
             .crystals
             .iter()

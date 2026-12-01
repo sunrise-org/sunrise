@@ -72,6 +72,7 @@ fn converted_mobs_keep_command_tags_at_the_new_id_and_on_save() {
         let old_id = game.load_mob(raw, None).unwrap();
         assert_eq!(game.tags_of(Target::Mob(old_id)), ["subject", from]);
         let source = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -94,6 +95,7 @@ fn converted_mobs_keep_command_tags_at_the_new_id_and_on_save() {
             "converted ID must keep tags"
         );
         let index = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -107,7 +109,7 @@ fn converted_mobs_keep_command_tags_at_the_new_id_and_on_save() {
         );
         assert_ne!(sunrise_sim::entity_nbt::uuid(&saved), Some(uuid));
         assert!(saved.get("sunrise:old_entity_only").is_none());
-        game.entities.mobs.remove(index);
+        game.lv.entities.mobs.remove(index);
         let reloaded = game.load_mob(saved, None).unwrap();
         assert_eq!(game.tags_of(Target::Mob(reloaded)), ["subject", from]);
     }

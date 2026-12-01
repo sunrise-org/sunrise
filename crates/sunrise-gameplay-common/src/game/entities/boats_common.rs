@@ -35,7 +35,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> RayWorld
     type Block = BlockStateId;
     type Fluid = Option<(f32, bool, Fluid)>;
     fn block_state(&mut self, p: BlockPos) -> io::Result<BlockStateId> {
-        Ok(self.0.world.block(p.x, p.y, p.z))
+        Ok(self.0.lv.world.block(p.x, p.y, p.z))
     }
     fn fluid_state(&mut self, p: BlockPos) -> io::Result<Self::Fluid> {
         Ok(self
@@ -48,7 +48,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> RayWorld
                     self.0
                         .res
                         .facts()
-                        .get(self.0.world.block(p.x, p.y, p.z))
+                        .get(self.0.lv.world.block(p.x, p.y, p.z))
                         .fluid,
                 )
             }))
@@ -117,14 +117,14 @@ impl crate::game::CommonGame<'_> {
         z: i32,
         fluid: Option<Fluid>,
     ) -> Option<(f32, bool)> {
-        let f = self.res.facts().get(self.world.block(x, y, z));
+        let f = self.res.facts().get(self.lv.world.block(x, y, z));
         if f.fluid == Fluid::None || fluid.is_some_and(|want| f.fluid != want) {
             return None;
         }
         let above = self
             .res
             .facts()
-            .get(self.world.block(x, y.wrapping_add(1), z));
+            .get(self.lv.world.block(x, y.wrapping_add(1), z));
         // FluidState.getHeight: 1 under the same fluid, else amount / 9.
         let height = if above.fluid == f.fluid {
             1.0
@@ -173,12 +173,16 @@ impl crate::game::CommonGame<'_> {
         let to = from.add_vector(moved.normalize().scale(length.sqrt().min(8.0)));
         let hit = sunrise_core::geometry::traverse_blocks(from, to, 1_000_000, |p| {
             // A tagged block clips as a full block, not its collider.
-            let name = &self.res.facts().get(self.world.block(p.x, p.y, p.z)).name;
+            let name = &self
+                .res
+                .facts()
+                .get(self.lv.world.block(p.x, p.y, p.z))
+                .name;
             if reset.contains(&**name) && VoxelShape::block().clip(from, to, p).is_some() {
                 return Some(());
             }
             // The water's shape, through the shared fluid shape cache.
-            sunrise_sim::entities::water_clip(&self.world, fluids, from, to, p).then_some(())
+            sunrise_sim::entities::water_clip(&self.lv.world, fluids, from, to, p).then_some(())
         });
         if matches!(hit, Ok(Some(()))) {
             0.0
@@ -196,7 +200,7 @@ impl crate::game::CommonGame<'_> {
             return 0.0;
         }
         if moved_y < 0.0 {
-            let below = self.res.facts().get(self.world.block(
+            let below = self.res.facts().get(self.lv.world.block(
                 b.core.position.x.floor() as i32,
                 (b.core.position.y.floor() as i32).wrapping_sub(1),
                 b.core.position.z.floor() as i32,
@@ -211,18 +215,19 @@ impl crate::game::CommonGame<'_> {
     /// Refuse a removed tick target before carrying its slot into the clone.
     pub fn store_boat_back(&mut self, index: usize, boat: Boat) -> bool {
         if self
+            .lv
             .persist
             .removals
             .contains(&crate::game::commands_common::Target::Boat(boat.core.id))
         {
             return false;
         }
-        self.entities.boats.store_back(index, boat)
+        self.lv.entities.boats.store_back(index, boat)
     }
 
     /// `BubbleColumnBlock.entityInside`: the bubble columns boat `i` touches.
     pub fn boat_bubble_columns(&self, i: usize) -> Vec<BubbleColumn> {
-        let b = self.entities.boats[i].bounds().deflate(Vec3::new(
+        let b = self.lv.entities.boats[i].bounds().deflate(Vec3::new(
             f64::from(1.0e-5f32),
             f64::from(1.0e-5f32),
             f64::from(1.0e-5f32),
@@ -233,7 +238,7 @@ impl crate::game::CommonGame<'_> {
             for y in lo.y.floor() as i32..=hi.y.floor() as i32 {
                 for z in lo.z.floor() as i32..=hi.z.floor() as i32 {
                     if let Some(column) = bubble_column_at(
-                        &self.world,
+                        &self.lv.world,
                         self.pack.assets.registry,
                         self.res.facts(),
                         self.collision,
@@ -249,8 +254,8 @@ impl crate::game::CommonGame<'_> {
 
     /// `AbstractBoat.onAboveBubbleColumn`: whether the splash comes up, 1 in 100 above water.
     pub fn boat_splash_roll(&mut self, i: usize) -> bool {
-        !self.entities.boats[i].under_water()
-            && self.world.random.next_int_bound(100).unwrap_or(1) == 0
+        !self.lv.entities.boats[i].under_water()
+            && self.lv.world.random.next_int_bound(100).unwrap_or(1) == 0
     }
 
     /// `Entity.makeStuckInBlock` from powder snow and cobweb cells a boat reaches into.
@@ -268,7 +273,7 @@ impl crate::game::CommonGame<'_> {
             let name = &*self
                 .res
                 .facts()
-                .get(self.world.block(cell[0], cell[1], cell[2]))
+                .get(self.lv.world.block(cell[0], cell[1], cell[2]))
                 .name;
             b.stuck = match name {
                 "minecraft:powder_snow" => powder_snow_stuck(),
@@ -282,7 +287,7 @@ impl crate::game::CommonGame<'_> {
     /// Whether the player rides a chest boat (`HasCustomInventoryScreen`).
     pub fn riding_chest_boat(&self) -> bool {
         self.riding
-            .and_then(|id| self.entities.boats.iter().find(|b| b.core.id == id))
+            .and_then(|id| self.lv.entities.boats.iter().find(|b| b.core.id == id))
             .is_some_and(|b| b.chest)
     }
 }
@@ -324,13 +329,13 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn boat_lerp_target_fits(&self, boat: &Boat, target: Vec3) -> bool {
         let bounds = boat.bounds_at(target);
         let scene = SceneCollisions {
-            world: &self.world,
+            world: &self.lv.world,
             binding: self.collision,
             subject: None,
         };
         let mut collisions = EntityCollisions::with_border(
             scene,
-            self.border.geometry(),
+            self.lv.border.geometry(),
             [boat.core.position.x, boat.core.position.z],
         );
         let e = sunrise_core::geometry::COLLISION_EPSILON;
@@ -349,7 +354,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Entity.recordMovement` for a both-side lid push: move an active
     /// interpolation target by the displacement, if the boat fits there.
     fn record_driven_boat_lid_movement(&mut self, i: usize, delta: Vec3) -> bool {
-        let boat = &self.entities.boats[i];
+        let boat = &self.lv.entities.boats[i];
         let Some(mut lerp) = boat.lerp else {
             return false;
         };
@@ -359,7 +364,10 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         // The next step measures any *other* move since the last pose.
         lerp.last.0 = lerp.last.0.add_vector(delta);
-        self.entities.boats.update(i, |boat| boat.lerp = Some(lerp));
+        self.lv
+            .entities
+            .boats
+            .update(i, |boat| boat.lerp = Some(lerp));
         true
     }
 
@@ -407,9 +415,12 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         // `Entity.baseTick`: the boat is immersed and pushed by the current it
         // sits in (`isPushedByFluid`), before `floatBoat` scales the velocity.
         // updateFluidInteraction: in water the fall resets.
-        if b.push_by_fluid(&self.world, &self.res.motion().fluids, &self.loop_context)
-            .0
-            > 0.0
+        if b.push_by_fluid(
+            &self.lv.world,
+            &self.res.motion().fluids,
+            &self.loop_context,
+        )
+        .0 > 0.0
         {
             b.fall_distance = 0.0;
         }
@@ -420,7 +431,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let inv_friction: f32;
         let obstacles = self.boat_move_obstacles(&b);
         let mut scene = SceneCollisions {
-            world: &self.world,
+            world: &self.lv.world,
             binding: self.collision,
             subject: None,
         };
@@ -515,7 +526,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             blocks: scene,
             entities: &obstacles,
             border: Some((
-                self.border.geometry(),
+                self.lv.border.geometry(),
                 [b.core.position.x, b.core.position.z],
             )),
         };
@@ -545,7 +556,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             );
             let side = game_side!(self, self.side_game_side_fields());
             let motion = sunrise_sim::motion::BodyMotion {
-                world: &self.world,
+                world: &self.lv.world,
                 collision: self.collision,
                 facts: self.res.facts(),
                 blocks: Some(&self.motion.blocks),
@@ -608,20 +619,21 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Entity.handleOnInsideBubbleColumn`.
     fn boat_inside_bubble_column(&mut self, i: usize, column: BubbleColumn) {
-        if !self.boat_can_simulate_movement(self.entities.boats[i].core.id) {
+        if !self.boat_can_simulate_movement(self.lv.entities.boats[i].core.id) {
             return;
         }
-        self.entities
+        self.lv
+            .entities
             .boats
             .update(i, |b| column.push(&mut b.core.velocity));
     }
 
     /// `AbstractBoat.handleBubbleColumnEffect`: up at 0.6, down by -0.7.
     fn handle_bubble_column_effect(&mut self, i: usize, drag_down: bool) {
-        if !self.boat_can_simulate_movement(self.entities.boats[i].core.id) {
+        if !self.boat_can_simulate_movement(self.lv.entities.boats[i].core.id) {
             return;
         }
-        self.entities.boats.update(i, |b| {
+        self.lv.entities.boats.update(i, |b| {
             if drag_down {
                 b.core.velocity.y += -0.7;
             } else {
@@ -645,7 +657,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The second `applyEffectsFromBlocks` of `AbstractBoat.tick` uses the movement left by the first.
     fn boat_second_step(&mut self, i: usize) -> bool {
-        let b = &self.entities.boats[i];
+        let b = &self.lv.entities.boats[i];
         if b.ground.on_ground {
             let mut velocity = b.core.velocity;
             let (id, kind, footprint, ground) = (
@@ -656,7 +668,8 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             );
             let writes = self.body_step_on((id, &kind), footprint, &ground, &mut velocity);
             let (writes, hurts) = split_boat_contact_hurts(writes);
-            self.entities
+            self.lv
+                .entities
                 .boats
                 .update(i, |b| b.apply_step_writes(velocity, writes));
             self.side_queue_boat_contact_hurts(id, hurts);
@@ -688,7 +701,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Vec3::new(hi.x - e, hi.y - e, hi.z - e),
         );
         let mut scene = SceneCollisions {
-            world: &self.world,
+            world: &self.lv.world,
             binding: self.collision,
             subject: None,
         };
@@ -1384,7 +1397,7 @@ pub trait BoatStatusGameExt<'g>: crate::game::SideGame<'g> {
         );
         let slab = VoxelShape::from_box(ground).unwrap_or_else(|_| VoxelShape::empty());
         let mut scene = SceneCollisions {
-            world: &self.world,
+            world: &self.lv.world,
             binding: self.collision,
             subject: None,
         };
@@ -1399,7 +1412,7 @@ pub trait BoatStatusGameExt<'g>: crate::game::SideGame<'g> {
                     if edges == 1 && (y == y0 || y == y1 - 1) {
                         continue;
                     }
-                    let state = self.world.block(x, y, z);
+                    let state = self.lv.world.block(x, y, z);
                     let f = self.res.facts().get(state);
                     if f.name.as_ref() == "minecraft:air" || f.has_class("LilyPadBlock") {
                         continue;
@@ -1436,13 +1449,13 @@ pub trait BoatStatusGameExt<'g>: crate::game::SideGame<'g> {
     fn refresh_boat_status(&mut self, i: usize) {
         let (mut water_level, mut land_friction) = (0.0, 0.0);
         let status = self.boat_status(
-            &self.entities.boats[i],
+            &self.lv.entities.boats[i],
             &mut water_level,
             &mut land_friction,
         );
-        self.entities.boats.update(i, |b| b.status = status);
-        self.entities.boats.update(i, |b| b.status_known = true);
-        self.entities.boats.update(i, Boat::tick_submersion);
+        self.lv.entities.boats.update(i, |b| b.status = status);
+        self.lv.entities.boats.update(i, |b| b.status_known = true);
+        self.lv.entities.boats.update(i, Boat::tick_submersion);
     }
 }
 impl<'g, G: crate::game::SideGame<'g>> BoatStatusGameExt<'g> for G {}

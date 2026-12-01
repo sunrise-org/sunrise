@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
                 let area = template.bounding_box(at, rotation, local_pivot, mirror);
                 for cx in area.min[0] >> 4..=area.max[0] >> 4 {
                     for cz in area.min[2] >> 4..=area.max[2] >> 4 {
-                        if !game.common.world.chunks.contains_key(&(cx, cz)) {
+                        if !game.common.lv.world.chunks.contains_key(&(cx, cz)) {
                             return Err(StructureTemplateError::UnloadedChunk { chunk: [cx, cz] });
                         }
                     }
@@ -348,7 +348,7 @@ mod tests {
             &game.options,
             &Default::default(),
         );
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -366,7 +366,7 @@ mod tests {
 
         with_game(|game| {
             ready_chunked_game(game);
-            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.dim.key());
+            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.lv.dim.key());
             let registry = game.pack.assets.registry;
             let at = [2, 64, 2];
             let placed = game.level_place_template(
@@ -392,19 +392,20 @@ mod tests {
                     .unwrap_or_else(|| format!("no state {}", state.0))
             };
             assert_eq!(
-                name(game.world.block(at[0], at[1], at[2])),
+                name(game.lv.world.block(at[0], at[1], at[2])),
                 "minecraft:stone"
             );
             assert_eq!(
-                name(game.world.block(at[0], at[1], at[2] + 1)),
+                name(game.lv.world.block(at[0], at[1], at[2] + 1)),
                 "minecraft:chest"
             );
             assert_eq!(
-                name(game.world.block(at[0] + 1, at[1], at[2])),
+                name(game.lv.world.block(at[0] + 1, at[1], at[2])),
                 "minecraft:air"
             );
             // The block entity came with the block, its data with it.
             let entity = game
+                .lv
                 .world
                 .block_entities
                 .get(&(at[0], at[1], at[2] + 1))
@@ -417,7 +418,8 @@ mod tests {
             // And the template's own entity is in the level, where vanilla's
             // placement of a relative (0.5, 0, 0.5) puts it.
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .any(|mob| mob.species() == Species::Pig),
@@ -433,7 +435,7 @@ mod tests {
 
         with_game(|game| {
             ready_chunked_game(game);
-            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.dim.key());
+            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.lv.dim.key());
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
             // A 17x1x1 box from `at`: its first column is in chunk (0, 0), which
@@ -462,7 +464,8 @@ mod tests {
             let bytes = nbt::write_named(&named, Limits::templates()).unwrap();
             let at = [10, 64, 2];
             // The loaded column holds stone the placement would overwrite.
-            game.world
+            game.lv
+                .world
                 .set(at[0], at[1], at[2], stone)
                 .expect("a write in the loaded chunk");
             let refused = game.level_place_template(
@@ -478,7 +481,7 @@ mod tests {
                 Err(StructureTemplateError::UnloadedChunk { chunk: [1, 0] })
             );
             assert_eq!(
-                game.world.block(at[0], at[1], at[2]),
+                game.lv.world.block(at[0], at[1], at[2]),
                 stone,
                 "the checked box refused the whole placement, the loaded part included"
             );

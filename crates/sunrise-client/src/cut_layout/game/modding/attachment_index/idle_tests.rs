@@ -32,22 +32,26 @@ fn idle_tick_does_no_index_work_with_ten_thousand_bound_holders() {
             ]);
             game.load_painting(entity, Some(uuid), (0, 0));
         }
-        assert_eq!(game.entities.paintings.len(), 10_000);
+        assert_eq!(game.lv.entities.paintings.len(), 10_000);
         let index = game.attachment_indexes[&Dim::Overworld].clone();
         let before = index.lock().unwrap().snapshot_named("idle", "value");
         assert_eq!(before.len(), 10_000);
         let work = index.lock().unwrap().work_count();
         let tick = game.ticks;
-        let time = game.world.game_time;
+        let time = game.lv.world.game_time;
         game.tick().unwrap();
         assert_eq!(game.ticks, tick + 1);
-        assert_eq!(game.world.game_time, time + 1, "the world was not frozen");
+        assert_eq!(
+            game.lv.world.game_time,
+            time + 1,
+            "the world was not frozen"
+        );
         assert_eq!(
             index.lock().unwrap().work_count(),
             work,
             "idle tick touched the index"
         );
-        assert_eq!(game.entities.paintings.len(), 10_000);
+        assert_eq!(game.lv.entities.paintings.len(), 10_000);
         let after = index.lock().unwrap().snapshot_named("idle", "value");
         assert!(Arc::ptr_eq(&before, &after));
     });

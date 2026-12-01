@@ -98,6 +98,7 @@ pub(crate) fn run_a_mob_saves_its_live_portal_cooldown() {
             panic!("{pig:?}")
         };
         let i = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -108,7 +109,7 @@ pub(crate) fn run_a_mob_saves_its_live_portal_cooldown() {
             saved.get("PortalCooldown"),
             Some(&Tag::Int(expected.after_chunk_reload))
         );
-        game.entities.mobs.retain(|m| m.core.id != id);
+        game.lv.entities.mobs.retain(|m| m.core.id != id);
         game.forget_entity(id);
         let reloaded = Target::Mob(game.load_mob(saved, None).unwrap());
         assert_eq!(

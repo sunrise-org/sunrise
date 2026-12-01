@@ -371,7 +371,7 @@ fn setup_common_with<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     count: u32,
     before_event_reset: impl FnOnce(&mut G),
 ) {
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         Arc::new({
             let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
@@ -387,7 +387,7 @@ fn setup_common_with<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
             .collect(),
     };
     let id = game.pack.assets.registry.resolve(&state).unwrap();
-    game.world.set(0, 64, 0, id).unwrap();
+    game.lv.world.set(0, 64, 0, id).unwrap();
     game.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::ZERO,
@@ -421,7 +421,7 @@ pub(crate) fn state<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
         .pack
         .assets
         .registry
-        .state(game.world.block(0, 64, 0))
+        .state(game.lv.world.block(0, 64, 0))
         .unwrap();
     (state.name.clone(), state.properties.get("level").cloned())
 }
@@ -435,7 +435,7 @@ pub(crate) fn unchanged<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(game
     let held = game.inventory[0].as_ref().unwrap();
     assert_eq!((&*held.item, held.count), ("test:syrup_bottle", 2));
     assert_eq!(seen.drops.load(Ordering::SeqCst), 0);
-    assert_eq!(game.entities.dropped.len(), 0);
+    assert_eq!(game.lv.entities.dropped.len(), 0);
     assert_eq!(
         game.inventory
             .iter()
@@ -514,7 +514,7 @@ fn cauldron_syrup_applies_once() {
             .registry
             .default_state("minecraft:cauldron")
             .unwrap();
-        game.world.set(POS[0], POS[1], POS[2], empty).unwrap();
+        game.lv.world.set(POS[0], POS[1], POS[2], empty).unwrap();
         assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
         assert_eq!(game.inventory[0].as_ref().unwrap().count, 2);
         assert_eq!(bottles(game), 1);
@@ -577,11 +577,11 @@ fn cauldron_transfer_awards_two_statistics_once() {
             ("test:syrup_cauldron".into(), Some("1".into()))
         );
         assert_eq!(seen.drops.load(Ordering::SeqCst), 1);
-        assert_eq!(game.entities.dropped.len(), 1);
+        assert_eq!(game.lv.entities.dropped.len(), 1);
         assert_eq!(
             (
-                &*game.entities.dropped[0].stack.item,
-                game.entities.dropped[0].stack.count
+                &*game.lv.entities.dropped[0].stack.item,
+                game.lv.entities.dropped[0].stack.count
             ),
             ("minecraft:glass_bottle", 1)
         );

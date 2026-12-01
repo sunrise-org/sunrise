@@ -46,7 +46,7 @@ pub(crate) mod tests {
                         game.native_lifecycle.world_open_ready().unwrap();
                         let dir = tempfile::tempdir().unwrap();
                         game.server.world_root = dir.path().to_path_buf();
-                        game.server.save.0 = Arc::new(SaveDir::new(
+                        game.server.lv.save.0 = Arc::new(SaveDir::new(
                             game.server.world_root.clone(),
                             LevelShape::OVERWORLD,
                             Some(Default::default()),
@@ -63,21 +63,21 @@ pub(crate) mod tests {
                             let mut chunk = sunrise_level::chunk::Chunk::with_layout(
                                 key.0,
                                 key.1,
-                                game.world.layout(),
+                                game.lv.world.layout(),
                             );
                             let invalid = (0..=DISK_WRITE_NESTING_GUARD)
                                 .fold(Tag::Int(0), |nested, _| Tag::List(vec![nested]));
                             Arc::make_mut(chunk.saved.get_or_insert_with(Default::default))
                                 .root
                                 .insert("test:invalid".into(), invalid);
-                            game.world.chunks.insert(key, Arc::new(chunk));
-                            game.world.modified.insert(key);
+                            game.lv.world.chunks.insert(key, Arc::new(chunk));
+                            game.lv.world.modified.insert(key);
                         };
                         for phase in ["startup fixture", "pause fixture"] {
                             fail_next_save(game);
                             assert_eq!(game.save_dedicated_checkpoint(phase).unwrap(), 1);
                         }
-                        assert_eq!(game.server.save.0.record_save_failures(), 2);
+                        assert_eq!(game.server.lv.save.0.record_save_failures(), 2);
                         assert_eq!(game.save_dedicated_checkpoint("no new edits").unwrap(), 0);
 
                         fail_next_save(game);
@@ -87,7 +87,7 @@ pub(crate) mod tests {
                             .unwrap_err();
                         assert!(error.to_string().contains(cause));
                         assert_eq!(*events.lock().unwrap(), 1);
-                        assert_eq!(game.server.save.0.record_save_failures(), 3);
+                        assert_eq!(game.server.lv.save.0.record_save_failures(), 3);
 
                         let blocked = dir.path().join("level.dat_new");
                         std::fs::create_dir(&blocked).unwrap();

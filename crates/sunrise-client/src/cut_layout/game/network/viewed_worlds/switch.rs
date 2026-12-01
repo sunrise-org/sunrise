@@ -31,7 +31,7 @@ mod tests {
 
     /// The player's columns, sorted.
     fn own(game: &sunrise_client_gameplay::game::ClientGame<'_>) -> Vec<(i32, i32)> {
-        let mut keys: Vec<_> = game.world.chunks.keys().copied().collect();
+        let mut keys: Vec<_> = game.lv.world.chunks.keys().copied().collect();
         keys.sort_unstable();
         keys
     }
@@ -218,8 +218,8 @@ mod tests {
         assert!(!loading(&game), "no loading screen");
         assert_eq!(own(&game), vec![(5, 5), (6, 5)]);
         assert!(game.client.streaming.is_lit(5, 5) && game.client.streaming.is_lit(6, 5));
-        assert_eq!(game.world.block(83, 70, 85), AIR);
-        assert_eq!(game.world.block(83, 71, 85), STONE);
+        assert_eq!(game.lv.world.block(83, 70, 85), AIR);
+        assert_eq!(game.lv.world.block(83, 71, 85), STONE);
         // The `swap` bound the Overworld to the Nether's slot, 1.
         assert_eq!(r.viewed.len(), 1);
         let overworld = r.viewed.get(1).expect("the Overworld, viewed");
@@ -231,7 +231,7 @@ mod tests {
         game.handle_packet(run(1, &[block(3, 70, 5, AIR)])).unwrap();
         game.handle_packet(block(84, 70, 85, AIR)).unwrap();
         assert_eq!(viewed(&game, 1).unwrap().block(3, 70, 5), AIR);
-        assert_eq!(game.world.block(84, 70, 85), AIR);
+        assert_eq!(game.lv.world.block(84, 70, 85), AIR);
         assert_eq!(viewed(&game, 1).unwrap().block(3, 71, 5), STONE);
     }
 
@@ -246,18 +246,18 @@ mod tests {
         let overworld_chest = column_with_a_chest(&game, 0, 0);
         let nether_chest = column_with_a_chest(&game, 5, 5);
         game.handle_packet(overworld_chest).unwrap();
-        assert!(game.world.block_entities.contains_key(&(3, 70, 5)));
+        assert!(game.lv.world.block_entities.contains_key(&(3, 70, 5)));
         game.handle_packet(open(1, NETHER)).unwrap();
         game.handle_packet(run(1, &[nether_chest])).unwrap();
         game.handle_packet(respawn(NETHER, 3)).unwrap();
         game.handle_packet(swap(1)).unwrap();
-        assert!(game.world.block_entities.contains_key(&(83, 70, 85)));
-        assert!(!game.world.block_entities.contains_key(&(3, 70, 5)));
+        assert!(game.lv.world.block_entities.contains_key(&(83, 70, 85)));
+        assert!(!game.lv.world.block_entities.contains_key(&(3, 70, 5)));
         game.handle_packet(respawn(OVERWORLD, 3)).unwrap();
         game.handle_packet(swap(1)).unwrap();
         assert_eq!(own(&game), vec![(0, 0)]);
-        assert!(game.world.block_entities.contains_key(&(3, 70, 5)));
-        assert!(!game.world.block_entities.contains_key(&(83, 70, 85)));
+        assert!(game.lv.world.block_entities.contains_key(&(3, 70, 5)));
+        assert!(!game.lv.world.block_entities.contains_key(&(83, 70, 85)));
         let nether = game.client.remote.as_ref().unwrap().viewed.get(1).unwrap();
         assert!(nether.world.block_entities.contains_key(&(83, 70, 85)));
     }
@@ -293,7 +293,7 @@ mod tests {
         game: &sunrise_client_gameplay::game::ClientGame<'_>,
         pos: (i32, i32, i32),
     ) -> Option<u32> {
-        let chest = game.world.block_entities.get(&pos).expect("a chest");
+        let chest = game.lv.world.block_entities.get(&pos).expect("a chest");
         let item = chest.slots()[3].as_ref()?;
         assert_eq!(item.item.as_ref(), "minecraft:diamond");
         Some(item.count)
@@ -420,8 +420,8 @@ mod tests {
         game.handle_packet(respawn(NETHER, 3)).unwrap();
         game.handle_packet(swap(1)).unwrap();
         for pos in [(83, 70, 85), (86, 70, 85)] {
-            assert!(!game.world.block_entities.contains_key(&pos));
-            assert_eq!(game.world.block(pos.0, pos.1, pos.2), AIR);
+            assert!(!game.lv.world.block_entities.contains_key(&pos));
+            assert_eq!(game.lv.world.block(pos.0, pos.1, pos.2), AIR);
         }
     }
 

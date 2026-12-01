@@ -170,7 +170,7 @@ impl ClientGame<'_> {
     /// through the replaceable `fog_type`.
     fn camera_fog_type_seen(&self, camera: [f64; 3]) -> FogType {
         let (world, facts, near) = (
-            &self.common.world,
+            &self.common.lv.world,
             self.common.res.facts(),
             self.near_plane(),
         );

@@ -604,7 +604,7 @@ pub(crate) mod tests {
             )
             .unwrap();
         }
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         // This is the actual pack loader. Admission must not run any line.
         game.reload_datapacks(false, &game.level.enabled_features.clone())
             .unwrap();
@@ -689,7 +689,7 @@ pub(crate) mod tests {
             game.score.board.score("forbidden", "h144").unwrap().value,
             -99
         );
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         std::fs::remove_dir_all(dir).unwrap();
     }
     /// `StringTemplate.fromString` fails a `$` line with no variable, so the
@@ -850,7 +850,7 @@ pub(crate) mod tests {
             game.execute_line(line, source).unwrap();
         };
         run(&mut game, "scoreboard objectives add h154 dummy");
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         for (name, tail) in [
             ("counter", None),
             ("zero", Some("return 0")),
@@ -894,7 +894,7 @@ pub(crate) mod tests {
                 );
             }
         }
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
     }
 }
 
@@ -969,7 +969,7 @@ mod entity_score_tests {
                 ("NoGravity", Tag::Byte(1)),
             ]);
             let id = game.load_mob(tag, None).unwrap();
-            assert_eq!(game.persist.uuids.get(&id), Some(&uuid));
+            assert_eq!(game.lv.persist.uuids.get(&id), Some(&uuid));
             let holder = game.holder_name(Target::Mob(id)).unwrap();
             assert_eq!(holder, sunrise_sim::save::uuid_text(uuid));
             if let Some(score) = score {
@@ -981,7 +981,7 @@ mod entity_score_tests {
             );
             actors.push((id, holder));
         }
-        let time = game.world.game_time;
+        let time = game.lv.world.game_time;
         let matches = |game: &mut sunrise_gameplay::game::ServerGame<'_>, id| {
             let mut source = game.player_source();
             source.entity = Some(Target::Mob(id));
@@ -1005,7 +1005,7 @@ mod entity_score_tests {
         }
         assert!(!matches(&mut game, actors[2].0));
         assert!(game.score.board.score(&actors[2].1, "pts").is_none());
-        assert_eq!(game.world.game_time, time);
+        assert_eq!(game.lv.world.game_time, time);
     }
     #[test]
     #[ignore = "daily"]
@@ -1089,7 +1089,7 @@ mod entity_score_tests {
             game.execute_line(line, source)
         };
         run(&mut game, "scoreboard objectives add h146 dummy").unwrap();
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         for reload in [false, true] {
             for (name, _, _) in cases {
                 run(
@@ -1136,7 +1136,7 @@ mod entity_score_tests {
                 );
             }
         }
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -1245,7 +1245,7 @@ mod required_tag_tests {
         run(&mut game, "scoreboard objectives add h145 dummy");
         run(&mut game, "scoreboard players set ten h145 10");
         run(&mut game, "scoreboard players set sentinel h145 73");
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         run(&mut game, "reload");
         assert_eq!(
             game.score.board.score("sentinel", "h145").unwrap().value,
@@ -1363,7 +1363,7 @@ mod required_tag_tests {
                 ));
             }
         }
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         drop(game);
         std::fs::remove_dir_all(dir).unwrap();
         assert!(
@@ -1477,14 +1477,14 @@ mod required_tag_tests {
                     ("NoGravity", Tag::Byte(1)),
                 ]);
                 let id = game.load_mob(tag, None).unwrap();
-                assert_eq!(game.persist.uuids.get(&id), Some(&uuid));
+                assert_eq!(game.lv.persist.uuids.get(&id), Some(&uuid));
                 assert_eq!(
                     game.entity_view_of(Target::Mob(id)).kind,
                     format!("minecraft:{kind}")
                 );
                 actors.push((id, sunrise_sim::save::uuid_text(uuid), kind));
             }
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             for (_, uuid, kind) in &actors {
                 let pig = *kind == "pig";
                 for (name, expected) in [
@@ -1610,7 +1610,7 @@ mod required_tag_tests {
             assert!(!game.check_predicate("minecraft:h121_canonical").unwrap());
             assert!(game.check_predicate("h121:reference").unwrap());
             game.server.command_source = previous;
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
             std::fs::remove_dir_all(dir).unwrap();
         });
     }

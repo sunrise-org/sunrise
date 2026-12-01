@@ -47,8 +47,9 @@ pub(crate) fn with_role_game(
 
     let mut center = Chunk::empty(0, 0);
     center.lit = true;
-    game.world.chunks.insert((0, 0), Arc::new(center));
-    game.block_ticks
+    game.lv.world.chunks.insert((0, 0), Arc::new(center));
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("difficulty normal"));
@@ -60,8 +61,9 @@ pub(crate) fn with_role_game(
             }
             let mut chunk = Chunk::empty(x, z);
             chunk.lit = true;
-            game.world.chunks.insert((x, z), Arc::new(chunk));
-            game.block_ticks
+            game.lv.world.chunks.insert((x, z), Arc::new(chunk));
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(x, z))
                 .unwrap();
         }
@@ -70,11 +72,12 @@ pub(crate) fn with_role_game(
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
     game.creative = true;
     assert!(game.run_command("fill 0 199 0 31 199 31 stone"));
-    game.world.random.set_seed(169);
+    game.lv.world.random.set_seed(169);
     game.update_chunk_tickets();
-    assert!(crate::game::ticking_chunk(&game.world, 0, 0));
+    assert!(crate::game::ticking_chunk(&game.lv.world, 0, 0));
     assert!(
         game.server
+            .lv
             .chunk_ticking
             .tickets
             .levels()

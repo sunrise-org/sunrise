@@ -13,18 +13,19 @@ impl crate::game::ServerGame<'_> {
 
     /// Install the block menu for a guest's use or a direct BlockEntityRef open.
     pub fn open_block_menu(&mut self, conn: u32, pos: (i32, i32, i32)) -> MenuOpen {
-        let generation = self.common.world.block_entities.generation(&pos);
+        let generation = self.common.lv.world.block_entities.generation(&pos);
         let name = &self
             .common
             .res
             .facts()
-            .get(self.common.world.block(pos.0, pos.1, pos.2))
+            .get(self.common.lv.world.block(pos.0, pos.1, pos.2))
             .name;
         let block = name.to_string();
         let (menu, slots) = if &**name == "minecraft:ender_chest" {
             // EnderChestBlock.useWithoutItem: the player's own inventory.
             ("minecraft:generic_9x3", Slots::Ender)
-        } else if let Some(BlockEntity::Furnace(f)) = self.common.world.block_entities.get(&pos) {
+        } else if let Some(BlockEntity::Furnace(f)) = self.common.lv.world.block_entities.get(&pos)
+        {
             // AbstractFurnaceBlock.openContainer: FurnaceMenu, BlastFurnaceMenu, SmokerMenu.
             let menu = match f.kind.recipe_type() {
                 "minecraft:blasting" => "minecraft:blast_furnace",
@@ -32,10 +33,12 @@ impl crate::game::ServerGame<'_> {
                 _ => "minecraft:furnace",
             };
             (menu, Slots::Block(pos))
-        } else if let Some(BlockEntity::Crafter(_)) = self.common.world.block_entities.get(&pos) {
+        } else if let Some(BlockEntity::Crafter(_)) = self.common.lv.world.block_entities.get(&pos)
+        {
             // CrafterBlock.useWithoutItem: CrafterMenu over the block entity.
             ("minecraft:crafter_3x3", Slots::Block(pos))
-        } else if let Some(BlockEntity::Brewing(_)) = self.common.world.block_entities.get(&pos) {
+        } else if let Some(BlockEntity::Brewing(_)) = self.common.lv.world.block_entities.get(&pos)
+        {
             // BrewingStandBlock.useWithoutItem: BrewingStandMenu.
             ("minecraft:brewing_stand", Slots::Block(pos))
         } else if let Some((other, right)) = self.common.chest_partner(pos) {
@@ -49,7 +52,8 @@ impl crate::game::ServerGame<'_> {
         } else if let Some(menu) = self.common.mod_menu_at(pos) {
             (menu, Slots::Block(pos))
         } else {
-            let Some(BlockEntity::Chest(items)) = self.common.world.block_entities.get(&pos) else {
+            let Some(BlockEntity::Chest(items)) = self.common.lv.world.block_entities.get(&pos)
+            else {
                 return MenuOpen::NoProvider;
             };
             let menu = match items.len() {
@@ -97,7 +101,7 @@ impl crate::game::ServerGame<'_> {
         if host
             .hub
             .guest(conn)
-            .and_then(|g| slots.read(&self.common.world, g))
+            .and_then(|g| slots.read(&self.common.lv.world, g))
             .is_none()
         {
             return MenuOpen::Refused;
@@ -254,7 +258,7 @@ impl crate::game::ServerGame<'_> {
                     .lan
                     .as_ref()
                     .and_then(|host| host.hub.guest(conn))
-                    .and_then(|g| slots.read(&game.common.world, g))
+                    .and_then(|g| slots.read(&game.common.lv.world, g))
                 else {
                     return Err(MenuOpen::Refused);
                 };
@@ -269,7 +273,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     _ => None,
                 };
-                if game.common.world.block_entities.generation(&pos) != generation {
+                if game.common.lv.world.block_entities.generation(&pos) != generation {
                     if let Some(container) = previous_window
                         && let Some(host) = game.server.lan.as_mut()
                         && super::super::native_menus::open_menu_of(host, conn).is_none()
@@ -351,6 +355,7 @@ impl crate::game::ServerGame<'_> {
     ) -> MenuOpen {
         let entity_type = if let Some(cart) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -359,6 +364,7 @@ impl crate::game::ServerGame<'_> {
             cart.kind.id().to_owned()
         } else if let Some(boat) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -392,13 +398,14 @@ impl crate::game::ServerGame<'_> {
         // nobody is looking at.
         let boat = self
             .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id as i32 == pos.2 && b.chest);
         let spectator_pending = boat.is_some_and(|i| {
             host.hub.guest(conn).is_some_and(|g| g.spectator())
-                && self.boat_loot_pending(self.common.entities.boats[i].core.id)
+                && self.boat_loot_pending(self.common.lv.entities.boats[i].core.id)
         });
         let denied = if spectator_pending {
             // ServerPlayer.openMenu: the refused spectator's action bar, red.
@@ -438,13 +445,14 @@ impl crate::game::ServerGame<'_> {
             return denied;
         }
         if let Some(i) = boat
-            && self.boat_loot_pending(self.common.entities.boats[i].core.id)
+            && self.boat_loot_pending(self.common.lv.entities.boats[i].core.id)
         {
-            let id = self.common.entities.boats[i].core.id;
+            let id = self.common.lv.entities.boats[i].core.id;
             self.unpack_boat_loot(i, true);
             // Advancement rewards can remove the boat while generating its loot.
             if !self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -458,7 +466,7 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
-            .and_then(|g| slots.read(&self.common.world, g))
+            .and_then(|g| slots.read(&self.common.lv.world, g))
         else {
             return MenuOpen::Refused;
         };
@@ -504,10 +512,10 @@ impl crate::game::ServerGame<'_> {
                 // A physical ender chest whose block entity was removed or replaced has
                 // no opener here any more: retiring it must not decrement the replacement's
                 // counter or play its close effects.
-                if menu.slots == Slots::Ender && !menu.active_chest_valid(&self.common.world) {
+                if menu.slots == Slots::Ender && !menu.active_chest_valid(&self.common.lv.world) {
                     return None;
                 }
-                let mut live = menu.live_opener_positions(&self.common.world);
+                let mut live = menu.live_opener_positions(&self.common.lv.world);
                 let first = live.next()?;
                 Some(match live.next() {
                     Some(second) if menu.pos == Some(second) => (second, Some(first)),
@@ -753,10 +761,11 @@ impl crate::game::ServerGame<'_> {
         );
         self.common.store_cart_items(key);
         if !other_viewers {
-            self.common.world.block_entities.remove(&key);
+            self.common.lv.world.block_entities.remove(&key);
         }
         let at = if let Some(b) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -765,6 +774,7 @@ impl crate::game::ServerGame<'_> {
             Some([b.core.position.x, b.core.position.y, b.core.position.z])
         } else if let Some(c) = self
             .common
+            .lv
             .entities
             .carts
             .iter()

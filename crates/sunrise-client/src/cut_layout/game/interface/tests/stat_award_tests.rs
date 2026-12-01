@@ -250,8 +250,9 @@ fn prepare_breaker(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     use sunrise_core::{geometry::Vec3, position::ChunkPos};
     use sunrise_items::items::ItemStack;
     use sunrise_sim::motion::PlayerMotion;
-    let _ = game.block_ticks.add_empty_chunk(ChunkPos::new(0, 0));
-    game.world
+    let _ = game.lv.block_ticks.add_empty_chunk(ChunkPos::new(0, 0));
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
@@ -267,12 +268,12 @@ fn break_stone(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(6, 64, 4, stone).unwrap();
+    game.lv.world.set(6, 64, 4, stone).unwrap();
     assert!(game.player_break_block([6, 64, 4], None).unwrap());
     assert_eq!(
         game.res
             .facts()
-            .get(game.world.block(6, 64, 4))
+            .get(game.lv.world.block(6, 64, 4))
             .name
             .to_string(),
         "minecraft:air"
@@ -328,7 +329,7 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                 let player = common.player.as_mut().unwrap();
                 player.ground.on_ground = true;
                 let level = common.native_lifecycle.epoch().and_then(|epoch| {
-                    let key = common.dim.key();
+                    let key = common.lv.dim.key();
                     let id = mod_api::__private::dimension_id(key)?;
                     Some(mod_api::LevelRef::with_generation(
                         epoch,
@@ -346,7 +347,7 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                     side: &side,
                     entities: &[],
                     player,
-                    scene: &mut common.world,
+                    scene: &mut common.lv.world,
                     assets: &common.pack.assets,
                     collision_binding: common.collision,
                     resources: common.motion,

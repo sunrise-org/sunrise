@@ -37,17 +37,18 @@ impl crate::game::ClientGame<'_> {
         };
         let flying: sunrise_level::fast_hash::FxHashSet<u32> = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
             .map(|p| p.core.id)
-            .chain(self.common.entities.tridents.iter().map(|t| t.core.id))
+            .chain(self.common.lv.entities.tridents.iter().map(|t| t.core.id))
             .collect();
         let told = |id: i32| {
             let id = id as u32;
             self.common
                 .mob_index
-                .get_ref(&self.common.entities.mobs, id)
+                .get_ref(&self.common.lv.entities.mobs, id)
                 .is_some()
                 || self.client.text_displays.0.contains_key(&(id as i32))
                 || flying.contains(&id)
@@ -74,7 +75,7 @@ impl crate::game::ClientGame<'_> {
         &self,
     ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = self.common.dim.key();
+            let key = self.common.lv.dim.key();
             mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(epoch, key, 0))
         });
@@ -87,12 +88,12 @@ impl crate::game::ClientGame<'_> {
         let Some(r) = self.client.remote.as_mut() else {
             return;
         };
-        let delta = self.common.world.game_time - r.clock_game_time;
-        r.clock_game_time = self.common.world.game_time;
+        let delta = self.common.lv.world.game_time - r.clock_game_time;
+        r.clock_game_time = self.common.lv.world.game_time;
         for clock in r.clocks.values_mut() {
             let _ = client_level_tick::advance_clock(clock, delta);
         }
-        self.common.world.day_time = r.clock_time(r.default_clock);
+        self.common.lv.world.day_time = r.clock_time(r.default_clock);
     }
     /// `ClientPacketListener.tick`'s `LevelLoadTracker.tickClientLoad`: the
     /// player's section is shown once the renderer has its mesh and it is 30%
@@ -142,7 +143,7 @@ impl crate::game::ClientGame<'_> {
                         .is_lit(cx.wrapping_add(dx), cz.wrapping_add(dz))
                 })
             });
-        let shape = self.common.world.shape;
+        let shape = self.common.lv.world.shape;
         let check = sunrise_client::level_loading::PlayerCheck {
             outside_build_height: camera_y < shape.min_y || camera_y >= shape.min_y + shape.height,
             spectator: player.spectator,
@@ -276,7 +277,14 @@ impl crate::game::ClientGame<'_> {
         let boat = self
             .common
             .riding
-            .and_then(|id| self.common.entities.boats.iter().find(|b| b.core.id == id))
+            .and_then(|id| {
+                self.common
+                    .lv
+                    .entities
+                    .boats
+                    .iter()
+                    .find(|b| b.core.id == id)
+            })
             .map(|b| sunrise_sim::motion::RiddenBoat {
                 under_water: b.under_water(),
                 max_y: b.bounds().max_position().y,
@@ -318,7 +326,7 @@ impl crate::game::ClientGame<'_> {
                     side: &$side,
                     entities: &entity_collisions,
                     player: $player,
-                    scene: &mut self.common.world,
+                    scene: &mut self.common.lv.world,
                     assets: &self.common.pack.assets,
                     collision_binding: self.common.collision,
                     resources: self.common.motion,
@@ -360,6 +368,7 @@ impl crate::game::ClientGame<'_> {
             if player.auto_spin_attack_ticks > 0 {
                 player.spin_targets.extend(
                     self.common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -662,8 +671,8 @@ impl crate::game::ClientGame<'_> {
     /// Humanoid held arm poses, selected at the frame's extraction from the equipment and use state
     /// the tick set (`AvatarRenderer.extractRenderState` → `getArmPose`).
     pub fn extract_remote_arm_poses(&mut self) {
-        for i in 0..self.common.entities.mobs.len() {
-            let m = &self.common.entities.mobs[i];
+        for i in 0..self.common.lv.entities.mobs.len() {
+            let m = &self.common.lv.entities.mobs[i];
             if !sunrise_sim::mobs::anim::extracts_humanoid(m) {
                 continue;
             }
@@ -679,9 +688,9 @@ impl crate::game::ClientGame<'_> {
                     .then(|| m.extra.slot_stack(slot))
                     .flatten()
                     .map_or_else(Default::default, |stack| self.item_use_animation(stack));
-                self.common.entities.mobs[i].extra.use_animation = animation;
+                self.common.lv.entities.mobs[i].extra.use_animation = animation;
             }
-            let m = &self.common.entities.mobs[i];
+            let m = &self.common.lv.entities.mobs[i];
             let poses = self.held_arm_poses(m.core.id, m);
             let charge_duration = (&*m.kind.id != "minecraft:player").then(|| {
                 let using_slot = if m.extra.using_off_hand {
@@ -693,9 +702,9 @@ impl crate::game::ClientGame<'_> {
                     sunrise_gameplay_common::game::CommonGame::charge_ticks(stack).max(1)
                 }) as i32
             });
-            self.common.entities.mobs[i].extra.held_arm_pose = poses;
+            self.common.lv.entities.mobs[i].extra.held_arm_pose = poses;
             if let Some(duration) = charge_duration {
-                self.common.entities.mobs[i].extra.ints[5] = duration;
+                self.common.lv.entities.mobs[i].extra.ints[5] = duration;
             }
         }
     }
@@ -706,7 +715,7 @@ impl crate::game::ClientGame<'_> {
         self.with_level(|b, level, ticks| {
             b.client_tick_block_entities(level, ticks);
         });
-        let pushes = std::mem::take(&mut self.common.block_ticks.piston_pushes);
+        let pushes = std::mem::take(&mut self.common.lv.block_ticks.piston_pushes);
         self.push_piston_entities(pushes);
         self.sync_moving_pistons();
     }
@@ -811,7 +820,7 @@ impl crate::game::ClientGame<'_> {
             let w = self.client_mob_world_base(&[], &side);
             let players = self.client.remote.as_ref().map(|r| &r.level_players);
             fluids.clear();
-            fluids.extend(self.common.entities.mobs.iter().map(|m| {
+            fluids.extend(self.common.lv.entities.mobs.iter().map(|m| {
                 (running
                     || players.is_some_and(|p| p.contains_key(&(m.core.id as i32)))
                     || self
@@ -822,7 +831,7 @@ impl crate::game::ClientGame<'_> {
                 .then(|| w.fluids(m.bounds(), m.eye_y()))
             }));
             rain.clear();
-            rain.extend(self.common.entities.mobs.iter().map(|m| {
+            rain.extend(self.common.lv.entities.mobs.iter().map(|m| {
                 m.species() == sunrise_sim::mobs::Species::Wolf
                     && sunrise_sim::mobs::tame::in_rain(m, &w)
             }));
@@ -830,7 +839,7 @@ impl crate::game::ClientGame<'_> {
             // cow), one hair below the feet like `Entity.getBlockStateOn`; nothing
             // without rules.
             standings.clear();
-            standings.extend(self.common.entities.mobs.iter().map(|m| {
+            standings.extend(self.common.lv.entities.mobs.iter().map(|m| {
                 sunrise_client::mobs::cem::tracks_standing(&m.kind.id).then(|| {
                     let (x, y, z) = (
                         m.core.position.x.floor() as i32,
@@ -844,27 +853,28 @@ impl crate::game::ClientGame<'_> {
         };
         // The window's own player already splashes from its motion tick.
         let own = self.client.remote.as_ref().map(|r| r.entity_id);
-        for i in 0..self.common.entities.mobs.len() {
-            let id = self.common.entities.mobs[i].core.id;
+        for i in 0..self.common.lv.entities.mobs.len() {
+            let id = self.common.lv.entities.mobs[i].core.id;
             // When Pre is subscribed, each entity takes its fluid step in its own turn after Pre.
             if round.pre() && fluids[i].is_some() && driven != Some(id) {
                 continue;
             }
             client_fluid_step(
-                &mut self.common.entities.mobs[i],
+                &mut self.common.lv.entities.mobs[i],
                 fluids[i].take(),
                 standings[i].take(),
                 own,
                 &mut water_fx,
             );
         }
-        let game_time = self.common.world.game_time;
+        let game_time = self.common.lv.world.game_time;
         // `AbstractPiglin.isConverting`: the dimension is not piglin safe.
         let nether = !self.dimension_type().piglins_zombify;
         // What a wither's side heads can look at, by network entity id: the
         // mobs and the player (position and eye height).
         let wither_targets: Vec<(i32, [f64; 3], f64)> = if self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -877,6 +887,7 @@ impl crate::game::ClientGame<'_> {
                 .zip(self.common.eye_position())
                 .map(|(r, eye)| (r.entity_id, eye, eye[1]));
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -907,6 +918,7 @@ impl crate::game::ClientGame<'_> {
                 });
             let others = self.client.remote.as_ref().into_iter().flat_map(|r| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -932,6 +944,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .map(|r| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -970,6 +983,7 @@ impl crate::game::ClientGame<'_> {
         // each slot's id so row shifts during hooks still resolve the remaining slots.
         let slots: Vec<u32> = if told {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -985,7 +999,7 @@ impl crate::game::ClientGame<'_> {
             else {
                 continue;
             };
-            let id = self.common.entities.mobs[i].core.id;
+            let id = self.common.lv.entities.mobs[i].core.id;
             let player = self
                 .client
                 .remote
@@ -1021,17 +1035,17 @@ impl crate::game::ClientGame<'_> {
                 if player {
                     TickKind::Fixed(PLAYER)
                 } else {
-                    TickKind::Mob(self.common.entities.mobs[i].kind.clone())
+                    TickKind::Mob(self.common.lv.entities.mobs[i].kind.clone())
                 }
             });
             if let Some(kind) = &kind
                 && round.pre()
             {
-                let stamp = self.common.entities.mobs.stamp();
+                let stamp = self.common.lv.entities.mobs.stamp();
                 let ticks = self.native_tick_pre_one(&mut round, id, kind.id());
-                if self.common.entities.mobs.stamp() != stamp {
+                if self.common.lv.entities.mobs.stamp() != stamp {
                     places = Some(sunrise_gameplay_common::game::native_ticks::places_of(
-                        self.common.entities.mobs.iter().map(|m| m.core.id),
+                        self.common.lv.entities.mobs.iter().map(|m| m.core.id),
                     ));
                 }
                 match sunrise_gameplay_common::game::native_ticks::slot_place(&places, &slots, slot)
@@ -1040,7 +1054,7 @@ impl crate::game::ClientGame<'_> {
                     _ => continue,
                 }
                 client_fluid_step(
-                    &mut self.common.entities.mobs[i],
+                    &mut self.common.lv.entities.mobs[i],
                     fluids[slot].take(),
                     standings[slot].take(),
                     own,
@@ -1051,8 +1065,8 @@ impl crate::game::ClientGame<'_> {
             if !passenger {
                 self.count_client_tick(id);
             }
-            let animation = if player && self.common.entities.mobs[i].extra.using_item > 0 {
-                let extra = &self.common.entities.mobs[i].extra;
+            let animation = if player && self.common.lv.entities.mobs[i].extra.using_item > 0 {
+                let extra = &self.common.lv.entities.mobs[i].extra;
                 let slot = if extra.using_off_hand {
                     sunrise_items::equipment::OFFHAND
                 } else {
@@ -1082,7 +1096,7 @@ impl crate::game::ClientGame<'_> {
                     });
             let r = self.client.remote.as_mut().unwrap();
             let stepped = &mut r.stepped;
-            let m = &mut self.common.entities.mobs[i];
+            let m = &mut self.common.lv.entities.mobs[i];
             let section_from = m.core.position;
             if player {
                 // AvatarRenderer.extractRenderState: isSpectator, from the player list.
@@ -1177,7 +1191,7 @@ impl crate::game::ClientGame<'_> {
                 self.native_player_tick_pre(mod_api::__private::PlayerTickPreCall { player });
             }
             let head_lerps = &mut self.client.remote.as_mut().unwrap().head_lerps;
-            let m = &mut self.common.entities.mobs[i];
+            let m = &mut self.common.lv.entities.mobs[i];
             // LivingEntity.baseTick's tickEffects, inside this tick (after its Pre, and a
             // player's tick Pre): its effects count down and fade.
             super::super::potions::client_tick_effects(
@@ -1324,11 +1338,11 @@ impl crate::game::ClientGame<'_> {
             if let Some(kind) = &kind
                 && round.post()
             {
-                let stamp = self.common.entities.mobs.stamp();
+                let stamp = self.common.lv.entities.mobs.stamp();
                 self.native_tick_post_one(&round, id, kind.id());
-                if self.common.entities.mobs.stamp() != stamp {
+                if self.common.lv.entities.mobs.stamp() != stamp {
                     places = Some(sunrise_gameplay_common::game::native_ticks::places_of(
-                        self.common.entities.mobs.iter().map(|m| m.core.id),
+                        self.common.lv.entities.mobs.iter().map(|m| m.core.id),
                     ));
                 }
             }
@@ -1338,11 +1352,11 @@ impl crate::game::ClientGame<'_> {
         // collisions and the pull of the nearest player between the server's
         // updates; the server removes it on pickup.
         let (world, facts, collision) = (
-            &self.common.world,
+            &self.common.lv.world,
             self.common.res.facts(),
             self.common.collision,
         );
-        let border = Some(self.common.border.geometry());
+        let border = Some(self.common.lv.border.geometry());
         let mut lava_random = None;
         let mut next_float = || {
             lava_random
@@ -1352,7 +1366,7 @@ impl crate::game::ClientGame<'_> {
         if running {
             let side_server = self.game_side_client();
             let sections = self.client.client_pick.sections.get_mut();
-            self.common.entities.orbs.retain_mut(|o| {
+            self.common.lv.entities.orbs.retain_mut(|o| {
                 let distance = |feet: &[f64; 3]| -> f64 {
                     (feet[0] - o.core.position.x).powi(2)
                         + (feet[1] - o.core.position.y).powi(2)
@@ -1469,6 +1483,7 @@ impl crate::game::ClientGame<'_> {
             // The dragon: LivingEntity's interpolation, inside its aiStep.
             let dragon_lerp = self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -1480,7 +1495,7 @@ impl crate::game::ClientGame<'_> {
                     (l.target, l.rotation.map(|r| r.0), steps)
                 });
             self.tick_remote_dragon(dragon_lerp);
-            if let Some(dragon) = self.common.entities.dragon.as_ref() {
+            if let Some(dragon) = self.common.lv.entities.dragon.as_ref() {
                 self.pick_section_move(dragon.id, dragon.position.components());
             }
             // A mod's general rows: the non-living interpolation, and no mod code.
@@ -1546,7 +1561,7 @@ impl crate::game::ClientGame<'_> {
         let Some(r) = self.client.remote.as_mut() else {
             return;
         };
-        for a in &mut self.common.entities.armor_stands {
+        for a in &mut self.common.lv.entities.armor_stands {
             if !ticks(a.core.id) {
                 continue;
             }
@@ -1582,6 +1597,7 @@ impl crate::game::ClientGame<'_> {
         looks.clear();
         looks.extend(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -1593,6 +1609,7 @@ impl crate::game::ClientGame<'_> {
                     let look = match m.ai.target.filter(|_| m.extra.flag) {
                         Some(Who::Mob(id)) => self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -1604,7 +1621,7 @@ impl crate::game::ClientGame<'_> {
                 }),
         );
         for &(i, look) in &looks {
-            guardian::look_at(&mut self.common.entities.mobs[i], look);
+            guardian::look_at(&mut self.common.lv.entities.mobs[i], look);
         }
         self.client.guardian_look_scratch = looks;
     }
@@ -1712,7 +1729,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         // ClientLevel.tick: the border's size change, while the level runs.
-        if running && let Err(error) = self.common.border.tick() {
+        if running && let Err(error) = self.common.lv.border.tick() {
             log::warn!("client world border tick refused: {error}");
         }
         self.common.player_border();

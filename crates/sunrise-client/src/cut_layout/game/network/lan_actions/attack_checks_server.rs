@@ -71,8 +71,9 @@ pub(crate) mod tests {
                 chunk.set(x, 199, z, stone);
             }
         }
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.block_ticks
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
@@ -170,7 +171,7 @@ pub(crate) mod tests {
         )];
 
         let hp = |g: &sunrise_gameplay::game::ServerGame<'_>| {
-            g.entities
+            g.lv.entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id as i32 == pig)

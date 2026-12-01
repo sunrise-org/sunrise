@@ -10,6 +10,7 @@ impl crate::game::ServerGame<'_> {
     pub fn kill_dragon(&mut self, id: u32) {
         if self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -18,12 +19,16 @@ impl crate::game::ServerGame<'_> {
             // Only the fight's own dragon (`dragonFight`) ends it.
             let fight = self.is_fight_dragon();
             let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-            if let Some(d) = self.common.entities.dragon.extract() {
+            if let Some(d) = self.common.lv.entities.dragon.extract() {
                 // remove, then gameEvent(ENTITY_DIE), before the fight hears of it.
                 self.dragon_died_event(d.id, d.position, d.alive());
-                self.common.entities.dragon.retire_extracted(d.id, d.join);
+                self.common
+                    .lv
+                    .entities
+                    .dragon
+                    .retire_extracted(d.id, d.join);
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     d.id,
                     "minecraft:ender_dragon",
                     Some("killed")

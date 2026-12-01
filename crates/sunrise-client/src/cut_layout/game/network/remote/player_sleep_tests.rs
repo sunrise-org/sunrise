@@ -57,12 +57,13 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
         let kind = remote.player_type.as_ref().unwrap().clone();
         let authoritative = Vec3::new(8.5, 70.0, 8.5);
         game.player = Some(PlayerMotion::new(game.motion, authoritative));
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(66, kind, authoritative, 0.0));
         game.client
             .streaming
-            .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+            .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
         let registry = game.pack.assets.registry;
         let air = registry.default_state("minecraft:air").unwrap();
         let stone = registry.default_state("minecraft:stone").unwrap();
@@ -87,8 +88,8 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
             ("minecraft:straw_bed", false, [37, 64, 5], None),
         ] {
             let case = (name, complete, head);
-            game.world.set(5, 64, 5, air).unwrap();
-            game.world.set(5, 64, 6, air).unwrap();
+            game.lv.world.set(5, 64, 5, air).unwrap();
+            game.lv.world.set(5, 64, 6, air).unwrap();
             if head[0] == 5 {
                 let state = if name == "minecraft:stone" {
                     stone
@@ -107,22 +108,23 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
                         })
                         .unwrap()
                 };
-                game.world.set(5, 64, 5, state).unwrap();
+                game.lv.world.set(5, 64, 5, state).unwrap();
                 if complete {
                     let mut foot = registry.state(state).unwrap().clone();
                     foot.properties.insert("part".into(), "foot".into());
-                    game.world
+                    game.lv
+                        .world
                         .set(5, 64, 6, registry.id(&foot).unwrap())
                         .unwrap();
                 }
             } else {
-                assert!(!game.world.chunks.contains_key(&(2, 0)));
+                assert!(!game.lv.world.chunks.contains_key(&(2, 0)));
             }
             deliver(game, teleport(authoritative));
             let other = game
                 .common
                 .mob_index
-                .get_mut(&mut game.common.entities.mobs, 66)
+                .get_mut(&mut game.common.lv.entities.mobs, 66)
                 .unwrap();
             other.core.position = authoritative;
             other.previous = authoritative;
@@ -141,7 +143,7 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
             let other = game
                 .common
                 .mob_index
-                .get(&game.common.entities.mobs, 66)
+                .get(&game.common.lv.entities.mobs, 66)
                 .unwrap();
             assert_eq!(other.core.position, at, "other metadata: {case:?}");
             assert_eq!(other.previous, at, "other old position: {case:?}");
@@ -164,7 +166,7 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
                 assert_eq!(
                     game.common
                         .mob_index
-                        .get(&game.common.entities.mobs, 66)
+                        .get(&game.common.lv.entities.mobs, 66)
                         .unwrap()
                         .core
                         .position,
@@ -184,7 +186,7 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
             let other = game
                 .common
                 .mob_index
-                .get(&game.common.entities.mobs, 66)
+                .get(&game.common.lv.entities.mobs, 66)
                 .unwrap();
             assert_eq!(other.core.position, at);
             assert_eq!(other.extra.ints[1], 0);

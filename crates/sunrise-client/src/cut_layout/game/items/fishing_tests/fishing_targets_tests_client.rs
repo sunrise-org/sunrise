@@ -53,7 +53,7 @@ pub(crate) fn run_case(
     let mut errors = Vec::new();
     let label = &case.target;
     reset_arena(game, &case.target);
-    game.world.random.set_seed(level_seed);
+    game.lv.world.random.set_seed(level_seed);
 
     if case.target == "dropped_item" {
         align_next_entity_mod4(game, case.target_id_mod4);
@@ -68,7 +68,7 @@ pub(crate) fn run_case(
         Vec3::new(1.0, 0.0, 0.0),
         hook_seed,
     );
-    game.world.random.set_seed(level_seed);
+    game.lv.world.random.set_seed(level_seed);
 
     let is_dragon = matches!(tracked, TrackedTarget::Dragon);
     for expected in &case.ticks {
@@ -133,18 +133,18 @@ pub(crate) fn run_extra_case(
     let mut errors = Vec::new();
     let label = format!("extra {}", case.case);
     reset_arena(game, "extra");
-    game.world.random.set_seed(level_seed);
+    game.lv.world.random.set_seed(level_seed);
 
     let (expected_hooked_id, tracked_item): (Option<u32>, Option<u32>) = match case.case.as_str() {
         "owner_vehicle_passenger" => {
             assert!(game.run_command("summon minecraft:oak_boat 2.5 64.0 4.5 {}"));
-            let boat_id = game.entities.boats.last().unwrap().core.id;
+            let boat_id = game.lv.entities.boats.last().unwrap().core.id;
             assert!(game.run_command("summon minecraft:pig 2.5 64.0 4.5 {NoAI:1b,Silent:1b}"));
-            let pig_id = game.entities.mobs.last().unwrap().core.id;
+            let pig_id = game.lv.entities.mobs.last().unwrap().core.id;
             assert!(game.start_riding_target(Target::Player, Target::Boat(boat_id), true));
             assert!(game.start_riding_target(Target::Mob(pig_id), Target::Boat(boat_id), true));
             assert!(game.run_command("summon minecraft:armor_stand 5.5 64.0 4.5 {}"));
-            let stand_id = game.entities.armor_stands.last().unwrap().core.id;
+            let stand_id = game.lv.entities.armor_stands.last().unwrap().core.id;
             game.tick_server(false).unwrap();
             spawn_test_hook(
                 game,
@@ -181,7 +181,7 @@ pub(crate) fn run_extra_case(
                     "summon minecraft:armor_stand 6.9 64.0 5.050000005 {NoGravity:1b}"
                 )
             );
-            let stand_id = game.entities.armor_stands.last().unwrap().core.id;
+            let stand_id = game.lv.entities.armor_stands.last().unwrap().core.id;
             spawn_test_hook(
                 game,
                 Vec3::new(1.5, 65.5, 4.5),
@@ -196,7 +196,7 @@ pub(crate) fn run_extra_case(
             assert!(game.run_command(
                 r#"summon minecraft:item 3.5 64.0 4.5 {Item:{id:"minecraft:diamond",count:1},Motion:[0.0d,0.0d,0.0d],PickupDelay:32767}"#
             ));
-            let item_id = game.entities.dropped.last().unwrap().core.id;
+            let item_id = game.lv.entities.dropped.last().unwrap().core.id;
             assert_eq!(item_id & 3, mod4, "same_tick_retrieve_item tick phase");
             spawn_test_hook(
                 game,
@@ -208,7 +208,7 @@ pub(crate) fn run_extra_case(
         }
         other => panic!("unexpected fishing extra case {other}"),
     };
-    game.world.random.set_seed(level_seed);
+    game.lv.world.random.set_seed(level_seed);
 
     for expected in &case.ticks {
         game.start_audio_capture();

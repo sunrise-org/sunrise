@@ -124,7 +124,7 @@ fn player_motion_values(game: &mut ServerGame<'_>) -> (f32, f32, f32) {
         side: &side,
         entities: &[],
         player,
-        scene: &mut game.common.world,
+        scene: &mut game.common.lv.world,
         assets: &game.common.pack.assets,
         collision_binding: game.common.collision,
         resources: game.common.motion,
@@ -151,7 +151,8 @@ fn with_probe(test: impl FnOnce(&mut ServerGame<'_>, &Mutex<Vec<Seen>>)) {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             // The column the fixture's mobs stand in, so their handles resolve.
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
@@ -242,7 +243,7 @@ fn heals() {
         );
 
         // Peaceful regeneration (`Player.aiStep`): one health every 20 ticks.
-        let mut rules = game.world.health_rules;
+        let mut rules = game.lv.world.health_rules;
         rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
         rules.natural_regeneration = true;
         add(game, 7, "minecraft:speed", 300, 0);
@@ -373,6 +374,7 @@ fn motion_values() {
         let jump = {
             let w = game.mob_world_base(&[]);
             let m = game
+                .lv
                 .entities
                 .mobs
                 .iter()

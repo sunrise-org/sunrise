@@ -28,13 +28,13 @@ pub use sunrise_gameplay::structure_blocks::{create_seed, template_size};
 
 impl ServerGame<'_> {
     fn structure_block_at(&self, pos: Pos) -> Option<&StructureBlock> {
-        match self.common.world.block_entities.get(&pos)? {
+        match self.common.lv.world.block_entities.get(&pos)? {
             BlockEntity::StructureBlock(b) => Some(b),
             _ => None,
         }
     }
     fn structure_block_mut(&mut self, pos: Pos) -> Option<&mut StructureBlock> {
-        match self.common.world.block_entities.get_mut(&pos)? {
+        match self.common.lv.world.block_entities.get_mut(&pos)? {
             BlockEntity::StructureBlock(b) => Some(b),
             _ => None,
         }
@@ -103,11 +103,11 @@ impl ServerGame<'_> {
             for z in 0..size[2] {
                 for x in 0..size[0] {
                     let at = (origin[0] + x, origin[1] + y, origin[2] + z);
-                    let state = self.common.world.block(at.0, at.1, at.2);
+                    let state = self.common.lv.world.block(at.0, at.1, at.2);
                     if Some(state) == void || Some(state) == air {
                         continue;
                     }
-                    let nbt = self.common.world.block_entities.get(&at).map(|entity| {
+                    let nbt = self.common.lv.world.block_entities.get(&at).map(|entity| {
                         let name = &*self.common.res.facts().get(state).name;
                         let mut tag = self.encode_live_block_entity(
                             at,
@@ -115,7 +115,7 @@ impl ServerGame<'_> {
                             name,
                             self.common.res.items(),
                         );
-                        Self::write_pending_loot(&self.common.world, at, name, &mut tag);
+                        Self::write_pending_loot(&self.common.lv.world, at, name, &mut tag);
                         let Tag::Compound(mut c) = tag else {
                             return Compound::new();
                         };
@@ -326,6 +326,7 @@ impl ServerGame<'_> {
         let area = template.bounding_box([at.x, at.y, at.z], rotation, settings.pivot, mirror);
         let keys: Vec<Pos> = self
             .common
+            .lv
             .world
             .block_entities
             .keys()
@@ -379,7 +380,7 @@ impl ServerGame<'_> {
         }
         let name = b.name.clone();
         let range = SCAN_CORNER_BLOCKS_RANGE;
-        let corners: Vec<[i32; 3]> = (&self.common.world.block_entities)
+        let corners: Vec<[i32; 3]> = (&self.common.lv.world.block_entities)
             .into_iter()
             .filter(|((x, _, z), _)| (x - pos.0).abs() <= range && (z - pos.2).abs() <= range)
             .filter_map(|(k, e)| match e {
@@ -417,7 +418,7 @@ impl ServerGame<'_> {
     /// `UPDATE_CLIENTS` and the block entity kept.
     pub(in crate::game) fn set_mode_property(&mut self, pos: Pos, block: &str, mode: &str) {
         let registry = self.common.pack.assets.registry;
-        let current = registry.state(self.common.world.block(pos.0, pos.1, pos.2));
+        let current = registry.state(self.common.lv.world.block(pos.0, pos.1, pos.2));
         let Some(current) = current.filter(|s| s.name == block) else {
             return;
         };
@@ -428,13 +429,13 @@ impl ServerGame<'_> {
         }
         if let Ok(id) = registry.resolve(&wanted) {
             // The block entity stays through the state change.
-            let entity = self.common.world.block_entities.take(&pos);
+            let entity = self.common.lv.world.block_entities.take(&pos);
             let at = BlockPos::new(pos.0, pos.1, pos.2);
             self.with_level(|b, level, ticks| {
                 b.set_block(level, ticks, at, id, flags::UPDATE_CLIENTS)
             });
             if let Some((lease, entity)) = entity {
-                self.common.world.block_entities.put(lease, entity);
+                self.common.lv.world.block_entities.put(lease, entity);
             }
             let _ = self.server_process_level_events();
         }

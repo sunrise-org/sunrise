@@ -83,22 +83,23 @@ impl ClientGame<'_> {
         // Hidden ring slots are not part of the view the server is replacing this level with.
         let mut hidden = self
             .common
+            .lv
             .world
             .chunks
             .resident_keys()
-            .filter(|key| !self.common.world.chunks.contains_key(key))
+            .filter(|key| !self.common.lv.world.chunks.contains_key(key))
             .collect();
         self.forget_remote_columns(&mut hidden, false);
-        let mut columns: Vec<(i32, i32)> = self.common.world.chunks.keys().copied().collect();
+        let mut columns: Vec<(i32, i32)> = self.common.lv.world.chunks.keys().copied().collect();
         columns.sort_unstable();
         for (x, z) in columns {
             self.client_chunk_unload(x, z, false);
         }
         // The mods' extra block models were for the player's level.
-        self.common.world.clear_extra_models();
+        self.common.lv.world.clear_extra_models();
         let air = self.common.res.facts().air;
         let world = std::mem::replace(
-            &mut self.common.world,
+            &mut self.common.lv.world,
             sunrise_gameplay_common::game::world_for_mods(air, seed),
         );
         let Some(r) = self.client.remote.as_mut() else {
@@ -121,14 +122,14 @@ impl ClientGame<'_> {
             block_entities: mut sent,
             ..
         } = entered;
-        self.common.world.weather = world.weather;
+        self.common.lv.world.weather = world.weather;
         let mut columns: Vec<(i32, i32)> = world.chunks.keys().copied().collect();
         columns.sort_unstable();
         for key in &columns {
             if let Some(chunk) = world.chunks.remove(key) {
                 self.client
                     .streaming
-                    .insert_remote(&mut self.common.world, Arc::unwrap_or_clone(chunk));
+                    .insert_remote(&mut self.common.lv.world, Arc::unwrap_or_clone(chunk));
             }
         }
         let mut kept: Vec<(i32, i32, i32)> = world.block_entities.keys().copied().collect();
@@ -137,9 +138,9 @@ impl ClientGame<'_> {
             let _load = sunrise_level::spans::raw_flight_guard("load_block_entities");
             for pos in kept {
                 if let Some(entity) = world.block_entities.remove(&pos) {
-                    self.common.world.block_entities.insert(pos, entity);
+                    self.common.lv.world.block_entities.insert(pos, entity);
                     sunrise_level::spans::note_block_entity_loads(1);
-                    let state = self.common.world.block(pos.0, pos.1, pos.2);
+                    let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
                     self.sync_block_entity(pos, None, state);
                 }
             }

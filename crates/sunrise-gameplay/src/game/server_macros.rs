@@ -34,7 +34,7 @@ macro_rules! server_world_stations {
 macro_rules! server_game_side {
     ($s:expr) => {{
         let level = $s.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = $s.common.dim.key();
+            let key = $s.common.lv.dim.key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,

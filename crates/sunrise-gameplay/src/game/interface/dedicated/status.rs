@@ -107,8 +107,8 @@ impl ServerGame<'_> {
     /// first: what the Prometheus text reports by dimension.
     fn status_levels(&self) -> Value {
         let mut levels = vec![json!({
-            "dimension": self.dim.id(),
-            "chunks": self.world.chunks.len(),
+            "dimension": self.lv.dim.id(),
+            "chunks": self.lv.world.chunks.len(),
             "entities": self.entity_count(),
         })];
         for dim in self.server.levels.0.parked_dims() {
@@ -130,24 +130,25 @@ impl ServerGame<'_> {
     /// hangings, armor stands, cushions, tridents, rockets and primed TNT.
     fn entity_count(&self) -> usize {
         self.common
+            .lv
             .entities
             .mobs
             .iter()
             .filter(|m| !m.removed)
             .count()
-            + self.common.entities.dropped.len()
-            + self.common.entities.orbs.len()
-            + self.common.entities.projectiles.len()
-            + self.common.entities.carts.len()
-            + self.common.entities.boats.len()
-            + self.common.entities.falling.len()
-            + self.common.entities.paintings.len()
-            + self.common.entities.item_frames.len()
-            + self.common.entities.armor_stands.len()
-            + self.common.entities.cushions.len()
-            + self.common.entities.tridents.len()
-            + self.common.entities.rockets.len()
-            + self.common.entities.tnts.len()
+            + self.common.lv.entities.dropped.len()
+            + self.common.lv.entities.orbs.len()
+            + self.common.lv.entities.projectiles.len()
+            + self.common.lv.entities.carts.len()
+            + self.common.lv.entities.boats.len()
+            + self.common.lv.entities.falling.len()
+            + self.common.lv.entities.paintings.len()
+            + self.common.lv.entities.item_frames.len()
+            + self.common.lv.entities.armor_stands.len()
+            + self.common.lv.entities.cushions.len()
+            + self.common.lv.entities.tridents.len()
+            + self.common.lv.entities.rockets.len()
+            + self.common.lv.entities.tnts.len()
     }
 
     fn server_status(&self, state: &ServerState) -> Value {
@@ -191,7 +192,7 @@ impl ServerGame<'_> {
             },
             "players": players,
             "max_players": max_players,
-            "chunks": self.world.chunks.len(),
+            "chunks": self.lv.world.chunks.len(),
             "levels": self.status_levels(),
             "paused": state.paused,
         })

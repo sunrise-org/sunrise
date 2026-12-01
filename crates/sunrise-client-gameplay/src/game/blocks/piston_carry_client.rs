@@ -7,10 +7,12 @@ impl ClientGame<'_> {
     /// carried: the server sends its own (`BlockEntityData`).
     pub(in crate::game::client_side) fn forget_moving_piston(&mut self, at: BlockPos) {
         self.common
+            .lv
             .block_ticks
             .moving_pistons
             .retain(|(p, _)| *p != at);
         self.common
+            .lv
             .world
             .block_entities
             .discard_carried(&(at.x, at.y, at.z));

@@ -23,7 +23,7 @@ pub trait ItemFallthroughGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             } else {
                 LogicalSide::Server
             },
-            dimension: self.dim.level(),
+            dimension: self.lv.dim.level(),
             pos,
             hand,
             stack: &snapshot,

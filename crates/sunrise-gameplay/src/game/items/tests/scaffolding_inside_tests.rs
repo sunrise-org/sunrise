@@ -5,7 +5,7 @@
 
 /// The block name at `pos`.
 pub fn name(game: &crate::game::ServerGame<'_>, pos: [i32; 3]) -> String {
-    let state = game.common.world.block(pos[0], pos[1], pos[2]);
+    let state = game.common.lv.world.block(pos[0], pos[1], pos[2]);
     game.common.res.facts().get(state).name.to_string()
 }
 

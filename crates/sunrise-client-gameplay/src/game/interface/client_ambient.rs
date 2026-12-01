@@ -27,7 +27,14 @@ impl ClientGame<'_> {
         let following = self.client.remote.is_some();
         let mut events = Vec::new();
         let random = self.client.particles.0.level_random();
-        for m in self.common.entities.mobs.iter_mut().filter(|m| !m.removed) {
+        for m in self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter_mut()
+            .filter(|m| !m.removed)
+        {
             ambient::client_ai_step(m, &mut events);
             ambient::client_particles(m, random, &mut events);
             if following && m.species() == sunrise_sim::mobs::Species::Wither {
@@ -99,7 +106,7 @@ impl ClientGame<'_> {
         // IronGolem.canSpawnSprintParticle replaces the sprinting test: one
         // tick in five while it moves at all, in water or not, drawn from the
         // golem's own random as its client copy's Entity.baseTick does.
-        for (i, m) in self.common.entities.mobs.iter_mut().enumerate() {
+        for (i, m) in self.common.lv.entities.mobs.iter_mut().enumerate() {
             if &*m.kind.id != "minecraft:iron_golem" {
                 continue;
             }
@@ -116,7 +123,7 @@ impl ClientGame<'_> {
                 ));
             }
         }
-        for (i, m) in self.common.entities.mobs.iter().enumerate() {
+        for (i, m) in self.common.lv.entities.mobs.iter().enumerate() {
             // Another player's fluids aren't known here: none where they stand.
             let feet = [
                 m.core.position.x.floor() as i32,
@@ -135,7 +142,7 @@ impl ClientGame<'_> {
                     .common
                     .res
                     .facts()
-                    .get(self.common.world.block(feet[0], feet[1], feet[2]))
+                    .get(self.common.lv.world.block(feet[0], feet[1], feet[2]))
                     .fluid_level
                     == 0
             {
@@ -148,7 +155,7 @@ impl ClientGame<'_> {
                 // the particles' random alone. The window's player has none of
                 // its own here; the particles' random stands in for it.
                 let r = match mob {
-                    Some(i) => &mut game.entities.mobs.get_mut(i)?.random,
+                    Some(i) => &mut game.lv.entities.mobs.get_mut(i)?.random,
                     None => game.client.particles.0.random(),
                 };
                 Some((r.next_double(), r.next_double()))
@@ -182,6 +189,7 @@ impl ClientGame<'_> {
                 .map(|p| [p.x, p.y, p.z]),
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -205,7 +213,7 @@ impl ClientGame<'_> {
                         &mut game
                             .common
                             .mob_index
-                            .get_mut(&mut game.common.entities.mobs, id)?
+                            .get_mut(&mut game.common.lv.entities.mobs, id)?
                             .random
                     }
                     None => game.client.particles.0.random(),
@@ -245,7 +253,7 @@ impl ClientGame<'_> {
             Some(s) => [s[0], below, s[2]],
             None => [position.x.floor() as i32, below, position.z.floor() as i32],
         };
-        let state = self.common.world.block(at[0], at[1], at[2]);
+        let state = self.common.lv.world.block(at[0], at[1], at[2]);
         if self.common.res.facts().get(state).render_shape == RenderShape::Invisible {
             return;
         }
@@ -284,7 +292,7 @@ impl ClientGame<'_> {
         // once after).
         self.ensure_item_particle_sprites();
         let level = ParticleLevel::new(
-            &self.common.world,
+            &self.common.lv.world,
             self.common.res.facts(),
             self.common.collision,
         );
@@ -311,7 +319,7 @@ impl ClientGame<'_> {
                 invisible,
             );
         }
-        for m in self.common.entities.mobs.iter() {
+        for m in self.common.lv.entities.mobs.iter() {
             // A mob with no effects swirls nothing: skipped before its size
             // is worked out, which every mob in a crowded world would pay
             // for (#14053).
@@ -407,7 +415,8 @@ mod sprint_handle_tests {
             remote.entity_id = 7;
             remote.profile = 42;
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -416,8 +425,8 @@ mod sprint_handle_tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 63, 0, stone).unwrap();
-            assert_eq!(game.world.block(0, 63, 0), stone);
+            game.lv.world.set(0, 63, 0, stone).unwrap();
+            assert_eq!(game.lv.world.block(0, 63, 0), stone);
             assert!(
                 game.particle_sprite(stone, [0, 63, 0]).is_some(),
                 "stone sprite missing"

@@ -63,7 +63,7 @@ fn join(
         START,
         2,
     );
-    guest.dimension = game.dim.id().to_owned();
+    guest.dimension = game.lv.dim.id().to_owned();
     guest.placed = true;
     guest.loaded = loaded;
     guest.load_timeout = if loaded { 0 } else { 60 };
@@ -78,7 +78,7 @@ fn packet_tick(
     conn: u32,
     packets: impl IntoIterator<Item = S>,
 ) {
-    let back = game.dim;
+    let back = game.lv.dim;
     let level = Dim::from_id(&guest(game, conn).dimension);
     game.enter_level(level).unwrap();
     game.server
@@ -97,7 +97,7 @@ fn packet_tick(
     game.server.level_pass = Default::default();
     game.tick_lan_packets();
     assert_eq!(
-        game.dim, level,
+        game.lv.dim, level,
         "packet pass did not restore its source level"
     );
     guest(game, conn).sender.flush();
@@ -137,8 +137,9 @@ fn receive(rx: &mpsc::Receiver<Out>) -> Vec<C> {
 fn credits(game: &mut sunrise_gameplay::game::ServerGame<'_>, rows: &mut Map<String, Value>) {
     game.enter_level(Dim::End).unwrap();
     game.server
+        .lv
         .streaming
-        .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
     assert!(
         game.set_state_named([0, 100, 0], "minecraft:end_portal", &[])
             .unwrap()
@@ -304,7 +305,7 @@ fn interact(game: &mut sunrise_gameplay::game::ServerGame<'_>, rows: &mut Map<St
     for (conn, shift) in [(3, true), (4, false)] {
         let _out = join(game, conn, true);
         assert!(game.as_console(|g| g.run_command("summon oak_boat 1.5 100 0.5")));
-        let boat = game.entities.boats.last().unwrap().core.id;
+        let boat = game.lv.entities.boats.last().unwrap().core.id;
         packet_tick(
             game,
             conn,
@@ -347,7 +348,7 @@ fn spectate(
         ),
     );
     assert!(game.as_console(|g| g.run_command("summon oak_boat 2.5 100 3.5")));
-    let boat = game.entities.boats.last().unwrap().core.id;
+    let boat = game.lv.entities.boats.last().unwrap().core.id;
     for active in [false, true] {
         let i = game.guest_index(VIEWER).unwrap();
         if active {
@@ -414,7 +415,7 @@ fn spectate(
         (90u128, Dim::Overworld, "overworld", 6.25),
         (10, Dim::Nether, "the_nether", 8.25),
     ] {
-        let from = game.dim;
+        let from = game.lv.dim;
         game.enter_level(dim).unwrap();
         assert!(game.as_console(|g| g.run_command(&format!(
             "summon armor_stand {x} 101 2.75 {{UUID:[I;0,0,0,{word}],Rotation:[63f,0f]}}"
@@ -442,7 +443,7 @@ fn spectate(
             "summon item_frame 7.5 100.5 3.5 {UUID:[I;0,0,0,12],block_pos:[I;7,100,3],Facing:1b,Fixed:1b}",
         ),
     ] {
-        let from = game.dim;
+        let from = game.lv.dim;
         game.enter_level(dim).unwrap();
         assert!(game.as_console(|g| g.run_command(command)));
         game.enter_level(from).unwrap();
@@ -716,13 +717,14 @@ fn crystal_round_trip(
 ) {
     let key = (1, 0);
     game.server
+        .lv
         .streaming
-        .insert_remote(&mut game.common.world, Chunk::empty(key.0, key.1));
+        .insert_remote(&mut game.common.lv.world, Chunk::empty(key.0, key.1));
     let tag = nbt::parse_snbt(
         r#"{id:"minecraft:end_crystal",UUID:[I;0,0,0,130],Pos:[18.5d,100d,0.5d],Rotation:[-132.25f,31.5f],Invulnerable:1b,beam_target:[I;0,128,0],Fire:120s,data:{marker:42}}"#,
     ).unwrap().0;
     game.spawn_loaded_entity(key, tag, None);
-    let crystal = game.entities.crystals.last_mut().unwrap();
+    let crystal = game.lv.entities.crystals.last_mut().unwrap();
     let id = crystal.id;
     let rotation = [-132.25_f32, 31.5].map(|angle| angle.to_bits() as i32);
     witness(
@@ -731,14 +733,14 @@ fn crystal_round_trip(
         json!([
             game.target_rotation(sunrise_gameplay::game::commands::Target::Crystal(id))
                 .map(|angle| angle.to_bits() as i32),
-            game.entities.crystals.last().unwrap().invulnerable,
-            game.entities.crystals.last().unwrap().beam,
-            game.entities.crystals.last().unwrap().fire,
+            game.lv.entities.crystals.last().unwrap().invulnerable,
+            game.lv.entities.crystals.last().unwrap().beam,
+            game.lv.entities.crystals.last().unwrap().fire,
         ]),
         json!([rotation, true, [0, 128, 0], 120]),
     );
     let moved_pos = Vec3::new(20.5, 102.0, 2.5);
-    let crystal = game.entities.crystals.last_mut().unwrap();
+    let crystal = game.lv.entities.crystals.last_mut().unwrap();
     crystal.position = moved_pos;
     crystal.invulnerable = false;
     crystal.beam = None;
@@ -747,7 +749,7 @@ fn crystal_round_trip(
         .entity_chunks(&HashSet::from([key]), true)
         .pop()
         .unwrap();
-    assert!(game.entities.crystals.iter().all(|c| c.id != id));
+    assert!(game.lv.entities.crystals.iter().all(|c| c.id != id));
     let tag = tags
         .into_iter()
         .find(|tag| sunrise_sim::entity_nbt::kind(tag).as_deref() == Some("minecraft:end_crystal"))
@@ -763,7 +765,7 @@ fn crystal_round_trip(
     let binary = nbt::write_network(&tag, nbt::Limits::default()).unwrap();
     let (saved, _) = nbt::read_network(&binary, nbt::Limits::default()).unwrap();
     game.spawn_loaded_entity(key, saved, None);
-    let c = game.entities.crystals.last().unwrap();
+    let c = game.lv.entities.crystals.last().unwrap();
     assert_eq!(c.position, moved_pos);
     assert_eq!(
         game.crystal_nbt(c)
@@ -848,8 +850,9 @@ fn run_witness() {
             )
             .unwrap();
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
             let rx = join(game, VIEWER, true);
             let mut rows = Map::new();
             credits(game, &mut rows);

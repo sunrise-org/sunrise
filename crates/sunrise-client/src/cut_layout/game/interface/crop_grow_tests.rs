@@ -48,7 +48,7 @@ fn a_mod_stops_one_cane_and_hears_the_other_grow() {
         ORIGINALS.lock().unwrap().clear();
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -75,11 +75,11 @@ fn a_mod_stops_one_cane_and_hears_the_other_grow() {
                 })
                 .unwrap();
             for x in [0, 2] {
-                game.world.set(x, 63, 0, sand).unwrap();
-                game.world.set(x, 64, 0, ripe).unwrap();
+                game.lv.world.set(x, 63, 0, sand).unwrap();
+                game.lv.world.set(x, 64, 0, ripe).unwrap();
             }
-            game.world.set(4, 63, 0, vine_soil).unwrap();
-            game.world.set(4, 64, 0, vine).unwrap();
+            game.lv.world.set(4, 63, 0, vine_soil).unwrap();
+            game.lv.world.set(4, 64, 0, vine).unwrap();
             let originals = game.with_level(|_, level, _| {
                 [
                     (
@@ -98,13 +98,13 @@ fn a_mod_stops_one_cane_and_hears_the_other_grow() {
                 }
             });
             assert_eq!(
-                game.world.block(0, 64, 0),
+                game.lv.world.block(0, 64, 0),
                 ripe,
                 "the stopped cane keeps its age"
             );
-            assert_ne!(game.world.block(0, 65, 0), cane);
-            assert_eq!(game.world.block(2, 65, 0), cane, "the other grows");
-            assert_eq!(game.world.block(4, 65, 0), grown_vine);
+            assert_ne!(game.lv.world.block(0, 65, 0), cane);
+            assert_eq!(game.lv.world.block(2, 65, 0), cane, "the other grows");
+            assert_eq!(game.lv.world.block(4, 65, 0), grown_vine);
             assert_eq!(*ORIGINALS.lock().unwrap(), originals);
             assert_eq!(
                 *HEARD.lock().unwrap(),

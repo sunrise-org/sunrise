@@ -80,7 +80,8 @@ fn with_client(
                 sunrise_client::level_loading::Reason::Other,
             );
             game.client.remote.as_mut().unwrap().logged_in = true;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -89,7 +90,7 @@ fn with_client(
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(1, 64, 1, stone).unwrap();
+            game.lv.world.set(1, 64, 1, stone).unwrap();
             heard();
             test(game, stone);
         });
@@ -116,7 +117,7 @@ fn server_updates_tell_each_changed_block_once() {
     with_client(
         "server_updates_tell_each_changed_block_once",
         |game, stone| {
-            let air = game.world.air;
+            let air = game.lv.world.air;
             update(game, [1, 64, 1], air);
             assert_eq!(heard(), [change([1, 64, 1], "stone", "air", false)]);
             update(game, [1, 64, 1], air);

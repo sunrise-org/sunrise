@@ -19,7 +19,11 @@ impl ServerGame<'_> {
         }
         self.with_level(|b, level, ticks| b.destroy_block(level, ticks, pos, false));
         let _ = self.server_process_level_events();
-        self.common.world.modified.insert((at[0] >> 4, at[2] >> 4));
+        self.common
+            .lv
+            .world
+            .modified
+            .insert((at[0] >> 4, at[2] >> 4));
     }
     /// `BucketItem.use` with an empty bucket on powder snow:
     /// `PowderSnowBlock.pickupBlock` (air, level event 2001), the used
@@ -34,6 +38,7 @@ impl ServerGame<'_> {
             return Ok(());
         };
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));

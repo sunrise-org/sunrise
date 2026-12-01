@@ -25,7 +25,7 @@ fn a_cancelled_update_leaves_the_lamp_unlit() {
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -35,8 +35,8 @@ fn a_cancelled_update_leaves_the_lamp_unlit() {
             // Two redstone blocks set without updates, each with an unlit
             // lamp east of it.
             for x in [0, 5] {
-                game.world.set(x, 64, 0, power).unwrap();
-                game.world.set(x + 1, 64, 0, lamp).unwrap();
+                game.lv.world.set(x, 64, 0, power).unwrap();
+                game.lv.world.set(x + 1, 64, 0, lamp).unwrap();
             }
             game.with_level(|behaviours, level, ticks| {
                 let block = behaviours.block(power);
@@ -44,9 +44,9 @@ fn a_cancelled_update_leaves_the_lamp_unlit() {
                     behaviours.update_neighbors_at(level, ticks, BlockPos::new(x, 64, 0), block);
                 }
             });
-            assert_eq!(game.world.block(1, 64, 0), lamp, "the cancelled update");
+            assert_eq!(game.lv.world.block(1, 64, 0), lamp, "the cancelled update");
             assert_ne!(
-                game.world.block(6, 64, 0),
+                game.lv.world.block(6, 64, 0),
                 lamp,
                 "the lamp that heard lights"
             );

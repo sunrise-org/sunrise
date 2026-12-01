@@ -48,10 +48,12 @@ fn game<'a>(
         .begin_open(Some(mod_api::Authority::IntegratedServer));
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     game
@@ -68,10 +70,10 @@ fn tp_moves_a_frame_and_a_painting() {
     assert!(game.run_command("summon minecraft:item_frame 0 2 2 {Facing:3b}"));
     assert!(game.run_command("tp @e[type=minecraft:painting,limit=1] 3 2 0"));
     assert!(game.run_command("tp @e[type=minecraft:item_frame,limit=1] 3 2 2"));
-    assert_eq!(game.entities.paintings.len(), 1);
-    assert_eq!(game.entities.paintings[0].pos, [3, 2, 0]);
-    assert_eq!(game.entities.item_frames.len(), 1);
-    assert_eq!(game.entities.item_frames[0].pos, [3, 2, 2]);
+    assert_eq!(game.lv.entities.paintings.len(), 1);
+    assert_eq!(game.lv.entities.paintings[0].pos, [3, 2, 0]);
+    assert_eq!(game.lv.entities.item_frames.len(), 1);
+    assert_eq!(game.lv.entities.item_frames[0].pos, [3, 2, 2]);
 }
 
 /// `Entity.teleportTo(ServerLevel, ..)` -> `teleportCrossDimension` for a
@@ -82,11 +84,12 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
     let mut resources = None;
     let mut game = game(&mut resources);
     let back = game.enter_command_level(Dim::Nether);
-    assert_eq!(game.dim, Dim::Nether);
-    game.world
+    assert_eq!(game.lv.dim, Dim::Nether);
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    let _ = game.block_ticks.add_empty_chunk(ChunkPos::new(0, 0));
+    let _ = game.lv.block_ticks.add_empty_chunk(ChunkPos::new(0, 0));
     if let Some(back) = back {
         game.enter_command_level(back);
     }
@@ -111,25 +114,29 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         assert!(game.run_command(&command), "{command}");
     }
     assert!(
-        game.entities.armor_stands.is_empty(),
+        game.lv.entities.armor_stands.is_empty(),
         "the stand left the overworld"
     );
     assert!(
-        game.entities.dropped.is_empty(),
+        game.lv.entities.dropped.is_empty(),
         "the item left the overworld"
     );
     assert!(
-        game.entities.item_frames.is_empty(),
+        game.lv.entities.item_frames.is_empty(),
         "the frame left the overworld"
     );
     assert!(
-        game.entities.projectiles.is_empty(),
+        game.lv.entities.projectiles.is_empty(),
         "the arrow left the overworld"
     );
-    assert!(game.entities.tnts.is_empty(), "the tnt left the overworld");
+    assert!(
+        game.lv.entities.tnts.is_empty(),
+        "the tnt left the overworld"
+    );
     let back = game.enter_command_level(Dim::Nether);
-    assert_eq!(game.dim, Dim::Nether);
+    assert_eq!(game.lv.dim, Dim::Nether);
     let stand = game
+        .lv
         .entities
         .armor_stands
         .iter()
@@ -143,7 +150,13 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         ],
         [10.5, 64.0, 0.5]
     );
-    let item = game.entities.dropped.iter().next().expect("item crossed");
+    let item = game
+        .lv
+        .entities
+        .dropped
+        .iter()
+        .next()
+        .expect("item crossed");
     assert_eq!(
         [
             item.core.position.x,
@@ -152,9 +165,10 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         ],
         [11.5, 64.0, 0.5]
     );
-    let frame = game.entities.item_frames.first().expect("frame crossed");
+    let frame = game.lv.entities.item_frames.first().expect("frame crossed");
     assert_eq!(frame.pos, [12, 64, 0]);
     let arrow = game
+        .lv
         .entities
         .projectiles
         .iter()
@@ -168,7 +182,7 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         ],
         [13.5, 64.0, 0.5]
     );
-    let tnt = game.entities.tnts.first().expect("tnt crossed");
+    let tnt = game.lv.entities.tnts.first().expect("tnt crossed");
     assert_eq!(
         [
             tnt.core.position.x,

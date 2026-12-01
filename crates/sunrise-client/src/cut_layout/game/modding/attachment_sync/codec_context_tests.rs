@@ -274,10 +274,11 @@ fn save_time_attachment_codecs_encode_on_server_thread_with_registry_context_and
             let keys = keys_slot.lock().unwrap().clone().expect("mod registered");
             game.options.dedicated = Some(Vec::new());
             game.native_level_opened(Dim::Overworld);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
 
             assert!(CodecContext::empty().block_state_id("stone").is_none());
             let (stairs, stone, diamond) = {
@@ -307,7 +308,7 @@ fn save_time_attachment_codecs_encode_on_server_thread_with_registry_context_and
                 "set must not encode"
             );
             assert!(
-                game.world.modified.contains(&(0, 0)),
+                game.lv.world.modified.contains(&(0, 0)),
                 "set must mark chunk holder dirty"
             );
 
@@ -348,14 +349,15 @@ fn save_time_attachment_codecs_encode_on_server_thread_with_registry_context_and
             assert_eq!(ENCODE_CALLS.load(Ordering::SeqCst), 1);
             assert_eq!(*ENCODE_THREADS.lock().unwrap(), vec![server_thread]);
 
-            game.world.chunks.remove(&(0, 0));
+            game.lv.world.chunks.remove(&(0, 0));
             let reloaded = game
                 .server
+                .lv
                 .save
                 .0
                 .load(0, 0, game.pack.assets.registry, world_biomes!(game))
                 .expect("reloaded chunk (0, 0)");
-            game.world.chunks.insert((0, 0), Arc::new(reloaded));
+            game.lv.world.chunks.insert((0, 0), Arc::new(reloaded));
             assert_eq!(
                 keys.reg
                     .get_existing(game, Holder::Chunk([0, 0]), |v| v.cloned()),
@@ -381,14 +383,15 @@ fn save_time_attachment_codecs_encode_on_server_thread_with_registry_context_and
             // 4. `Ok(None)` omits and prunes the previously saved key at save time.
             keys.optional.set(game, Holder::Chunk([0, 0]), 0).unwrap();
             game.save_level(true).unwrap();
-            game.world.chunks.remove(&(0, 0));
+            game.lv.world.chunks.remove(&(0, 0));
             let pruned = game
                 .server
+                .lv
                 .save
                 .0
                 .load(0, 0, game.pack.assets.registry, world_biomes!(game))
                 .expect("reloaded pruned chunk");
-            game.world.chunks.insert((0, 0), Arc::new(pruned));
+            game.lv.world.chunks.insert((0, 0), Arc::new(pruned));
             assert_eq!(
                 keys.optional
                     .get_existing(game, Holder::Chunk([0, 0]), |v| v.copied()),
@@ -418,14 +421,15 @@ fn save_time_attachment_codecs_encode_on_server_thread_with_registry_context_and
                 }),
                 "missing error log naming mod, attachment, and holder: {logs:?}"
             );
-            game.world.chunks.remove(&(0, 0));
+            game.lv.world.chunks.remove(&(0, 0));
             let after_fail = game
                 .server
+                .lv
                 .save
                 .0
                 .load(0, 0, game.pack.assets.registry, world_biomes!(game))
                 .expect("reloaded chunk after encode failure");
-            game.world.chunks.insert((0, 0), Arc::new(after_fail));
+            game.lv.world.chunks.insert((0, 0), Arc::new(after_fail));
             assert_eq!(
                 keys.failing
                     .get_existing(game, Holder::Chunk([0, 0]), |v| v.copied()),
@@ -529,7 +533,7 @@ fn save_time_attachment_codecs_encode_on_server_thread_with_registry_context_and
                 attachments: Attachments::from_nbt(pre_5085_nbt),
                 ..Default::default()
             }));
-            game.world.chunks.insert((1, 0), Arc::new(legacy_chunk));
+            game.lv.world.chunks.insert((1, 0), Arc::new(legacy_chunk));
             assert_eq!(
                 keys.reg
                     .get_existing(game, Holder::Chunk([1, 0]), |v| v.cloned()),

@@ -117,16 +117,16 @@ impl ServerGame<'_> {
             let Some(i) = self
                 .common
                 .mob_index
-                .find(&self.common.entities.mobs, id)
+                .find(&self.common.lv.entities.mobs, id)
                 .filter(|&i| {
-                    self.common.entities.mobs[i].core.join == join
-                        && !self.common.entities.mobs[i].removed
+                    self.common.lv.entities.mobs[i].core.join == join
+                        && !self.common.lv.entities.mobs[i].removed
                 })
             else {
                 return;
             };
             let Some(change) =
-                finalize::changed_equipment_slot(&self.common.entities.mobs[i], slot)
+                finalize::changed_equipment_slot(&self.common.lv.entities.mobs[i], slot)
             else {
                 continue;
             };
@@ -146,16 +146,16 @@ impl ServerGame<'_> {
         if let Some(i) = self
             .common
             .mob_index
-            .find(&self.common.entities.mobs, id)
+            .find(&self.common.lv.entities.mobs, id)
             .filter(|&i| {
-                self.common.entities.mobs[i].core.join == join
-                    && !self.common.entities.mobs[i].removed
+                self.common.lv.entities.mobs[i].core.join == join
+                    && !self.common.lv.entities.mobs[i].removed
             })
         {
             let catalog = self.common.motion.attributes().clone();
             let items = server_world_items!(self);
             finalize::finish_equipment_tick(
-                &mut self.common.entities.mobs[i],
+                &mut self.common.lv.entities.mobs[i],
                 &catalog,
                 items,
                 deltas,
@@ -170,7 +170,7 @@ impl ServerGame<'_> {
         }
         let catalog = self.common.motion.attributes().clone();
         let items = server_world_items!(self);
-        for a in self.common.entities.armor_stands.iter_mut() {
+        for a in self.common.lv.entities.armor_stands.iter_mut() {
             if a.equipment.is_empty() && !a.live.has_worn() {
                 continue;
             }
@@ -183,7 +183,7 @@ impl ServerGame<'_> {
             );
             warn_failed(a.core.id, "minecraft:armor_stand", changed);
         }
-        if let Some(d) = self.common.entities.dragon.as_mut()
+        if let Some(d) = self.common.lv.entities.dragon.as_mut()
             && !(d.equipment.is_empty() && !d.live.has_worn())
         {
             let changed = d.live.collect_equipment_changes(
@@ -208,6 +208,7 @@ impl ServerGame<'_> {
         }
         let mob = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -229,6 +230,7 @@ impl ServerGame<'_> {
         let items = server_world_items!(self);
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -241,7 +243,7 @@ impl ServerGame<'_> {
             && let Some(after) = snapshot(&catalog, m)
             && let Some(changes) = before.diff(&after)
         {
-            let dim = self.common.dim;
+            let dim = self.common.lv.dim;
             self.common
                 .transactions
                 .journal_modifier_changes(dim, id, changes);
@@ -462,7 +464,7 @@ impl ServerGame<'_> {
             if let (Some(before), Some(after)) = (before.as_ref(), after_write.as_ref())
                 && let Some(changes) = before.diff(after)
             {
-                let dim = self.common.dim;
+                let dim = self.common.lv.dim;
                 self.common
                     .transactions
                     .journal_modifier_changes(dim, id, changes);
@@ -471,7 +473,7 @@ impl ServerGame<'_> {
                 // The explicit write persists through abort. Earlier entries
                 // for that row must not undo it; the subsequent refresh,
                 // however, is journaled against the newly written value.
-                let dim = self.common.dim;
+                let dim = self.common.lv.dim;
                 self.common
                     .transactions
                     .keep_explicit_modifier_write(dim, id, name, &modifier);
@@ -512,6 +514,7 @@ impl ServerGame<'_> {
                     if done && name == "minecraft:knockback_resistance" {
                         let m = self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -537,6 +540,7 @@ impl ServerGame<'_> {
                 }
                 let m = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -574,6 +578,7 @@ impl ServerGame<'_> {
             if name == "minecraft:scale"
                 && let Target::Mob(id) = t
                 && let Some(m) = self
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -600,6 +605,7 @@ impl ServerGame<'_> {
             Target::Mob(id) => {
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -621,6 +627,7 @@ impl ServerGame<'_> {
             Target::Stand(id) => {
                 let Some(a) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -663,16 +670,18 @@ pub mod tests {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
-        game.entities
+        game.lv
+            .entities
             .armor_stands
             .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
         let mut dragon =
             sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
         dragon.id = 14;
-        game.entities.dragon.replace(dragon);
+        game.lv.entities.dragon.replace(dragon);
     }
 
     pub fn read(

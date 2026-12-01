@@ -101,12 +101,14 @@ impl ServerGame<'_> {
     fn mob_strike(&mut self, id: u32, who: Who) -> Option<(Vec<MobEvent>, Option<bool>)> {
         let index = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id && !m.removed)?;
         let snapshot: Vec<_> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -115,14 +117,14 @@ impl ServerGame<'_> {
         let (events, answer) = self.with_lifted_mobs(
             sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
             |game, lifted| {
-                let mut lent = sunrise_sim::health::LentLevel::take(&mut game.common.world);
+                let mut lent = sunrise_sim::health::LentLevel::take(&mut game.common.lv.world);
                 let mut w = game.mob_world_base(&snapshot);
                 let pos = lifted[index].core.position;
                 w.difficulty = game.local_difficulty([pos.x, pos.y, pos.z]);
                 let mut events = Vec::new();
                 let answer = {
                     let mut level = sunrise_sim::health::DamageLevel::lent(
-                        &game.common.world,
+                        &game.common.lv.world,
                         game.common.pack.assets.registry,
                         &mut lent,
                         Some(world_items!(game)),
@@ -130,7 +132,7 @@ impl ServerGame<'_> {
                         &game.common.damage_hooks,
                     )
                     .with_variants(world_variants!(game))
-                    .with_mob_uuids(&game.common.persist.uuids)
+                    .with_mob_uuids(&game.common.lv.persist.uuids)
                     .with_reads(crate::game::entity_server::hit_reads_of!(game));
                     let mut cx = Cx {
                         w: &w,
@@ -142,7 +144,7 @@ impl ServerGame<'_> {
                     answer
                 };
                 drop(w);
-                lent.give_back(&mut game.common.world);
+                lent.give_back(&mut game.common.lv.world);
                 (events, answer)
             },
         );
@@ -179,16 +181,20 @@ mod tests {
             // (`ServerPlayer.isInvulnerableTo`'s `hasClientLoaded`).
             let host = game.server.lan.as_mut().unwrap();
             host.hub.update_guest(conn, |g| g.load_timeout = 0);
-            game.common.world.health_rules.difficulty = Difficulty::Normal;
+            game.common.lv.world.health_rules.difficulty = Difficulty::Normal;
             let epoch = game.common.native_lifecycle.epoch().unwrap();
             let spawn = |game: &mut ServerGame<'_>, kind: &str, id: u32, x: f64| {
                 let kind = game.common.res.mob_types().get(kind).unwrap().clone();
-                game.common.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    id,
-                    kind,
-                    sunrise_core::geometry::Vec3::new(x, 64.0, 0.5),
-                    0.0,
-                ));
+                game.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(sunrise_sim::mobs::Mob::new(
+                        id,
+                        kind,
+                        sunrise_core::geometry::Vec3::new(x, 64.0, 0.5),
+                        0.0,
+                    ));
                 EntityRef::new(epoch, id)
             };
             let zombie = spawn(game, "minecraft:zombie", 5000, 1.5);
@@ -198,6 +204,7 @@ mod tests {
             let mob = |game: &ServerGame<'_>, entity| game.mob(entity).unwrap();
             let health = |game: &ServerGame<'_>, id| {
                 game.common
+                    .lv
                     .entities
                     .mobs
                     .iter()

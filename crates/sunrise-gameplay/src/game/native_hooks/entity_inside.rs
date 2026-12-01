@@ -11,12 +11,12 @@ pub mod sweep_tests {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
         for x in [1, 2] {
-            game.world.set(x, 100, 0, stone).unwrap();
+            game.lv.world.set(x, 100, 0, stone).unwrap();
         }
         if game.player.is_none() {
             game.player = Some(sunrise_sim::motion::PlayerMotion::new(
@@ -51,7 +51,7 @@ pub mod sweep_tests {
         let before = game.player.as_ref().unwrap().velocity.x;
         let effects = {
             let sunrise_gameplay_common::game::CommonGame {
-                world,
+                lv,
                 pack,
                 motion,
                 health_resources,
@@ -74,7 +74,7 @@ pub mod sweep_tests {
                         damage_hooks,
                         entities: &entities,
                         player: player.as_mut().unwrap(),
-                        scene: world,
+                        scene: &mut lv.world,
                         assets: &pack.assets,
                         collision_binding: collision,
                         resources: motion,
@@ -90,7 +90,7 @@ pub mod sweep_tests {
         game.flush_player_inside(effects);
         {
             let sunrise_gameplay_common::game::CommonGame {
-                world,
+                lv,
                 pack,
                 motion,
                 health_resources,
@@ -109,7 +109,7 @@ pub mod sweep_tests {
                 damage_hooks,
                 entities: &entities,
                 player: player.as_mut().unwrap(),
-                scene: world,
+                scene: &mut lv.world,
                 assets: &pack.assets,
                 collision_binding: collision,
                 resources: motion,
@@ -131,12 +131,12 @@ pub mod sweep_tests {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
         for x in [1, 2] {
-            game.world.set(x, 100, 0, stone).unwrap();
+            game.lv.world.set(x, 100, 0, stone).unwrap();
         }
         let mut item = sunrise_sim::entities::ItemEntity::new(
             7,

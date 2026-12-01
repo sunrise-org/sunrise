@@ -161,7 +161,7 @@ pub(super) fn scene_of(
     game.client.screen = Screen::Playing;
     game.client.chat_ui.hide_gui = true;
     game.client.screen_fx.vignette_brightness = 0.0;
-    game.world.day_time = 6000;
+    game.lv.world.day_time = 6000;
     game.pitch = 90.0;
     game.yaw = 0.0;
     game.client.view.fov_modifier = 1.0;
@@ -184,7 +184,7 @@ pub(super) fn scene_of(
             }
             game.client
                 .streaming
-                .insert_remote(&mut game.common.world, chunk);
+                .insert_remote(&mut game.common.lv.world, chunk);
         }
     }
     settle(game);

@@ -28,7 +28,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `BrushItem.spawnDustParticles`.
     pub(in crate::game::client_side) fn brush_dust(&mut self, hit: &Hit, off_hand: bool) {
-        let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let state = self
+            .common
+            .lv
+            .world
+            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let Some((sprite, tint)) = self.particle_sprite(state, hit.pos) else {
             return;
         };
@@ -82,9 +86,9 @@ impl crate::game::ClientGame<'_> {
         let _items = sunrise_level::spans::raw_flight_guard("block_entity_items");
         let reach = Reach::Default;
         sunrise_level::spans::note_block_entity_item_visits(|| {
-            self.common.world.block_entities.len() as u64
+            self.common.lv.world.block_entities.len() as u64
         });
-        for (key, entity) in &self.common.world.block_entities {
+        for (key, entity) in &self.common.lv.world.block_entities {
             let BlockEntity::Brushable(b) = entity else {
                 continue;
             };
@@ -94,7 +98,7 @@ impl crate::game::ClientGame<'_> {
             if !reach.should_render([key.0, key.1, key.2], camera, 0) {
                 continue;
             }
-            let state = self.common.world.block(key.0, key.1, key.2);
+            let state = self.common.lv.world.block(key.0, key.1, key.2);
             let progress = self
                 .common
                 .pack
@@ -128,7 +132,7 @@ impl crate::game::ClientGame<'_> {
             rotate_degrees(&mut pose, 1, 75.0);
             rotate_degrees(&mut pose, 1, if east_west { 101.0 } else { 11.0 });
             pose.scale(0.5, 0.5, 0.5);
-            let light = self.common.world.light(
+            let light = self.common.lv.world.light(
                 key.0 + adjacent[0],
                 key.1 + adjacent[1],
                 key.2 + adjacent[2],

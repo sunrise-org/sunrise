@@ -41,10 +41,12 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.build_registries();
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             for x in [4, 12] {
@@ -56,12 +58,13 @@ pub(crate) mod tests {
             }
             // Existing residents whose spawn packets were already announced.
             game.server.ordered.announced = sunrise_sim::join_seq::JoinSeq::MAX;
-            game.server.chunk_ticking.tickets.update(None);
+            game.server.lv.chunk_ticking.tickets.update(None);
             game.begin_ordered_ticks();
             game.run_ordered_ticks(sunrise_sim::join_seq::JoinSeq::MAX, false)
                 .unwrap();
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .tnts
                     .iter()
                     .map(|t| t.fuse)
@@ -69,7 +72,8 @@ pub(crate) mod tests {
                 [79, 79]
             );
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .falling
                     .iter()
                     .map(|f| f.age)
@@ -77,7 +81,12 @@ pub(crate) mod tests {
                 [2, 2]
             );
             assert_eq!(
-                game.entities.orbs.iter().map(|o| o.age).collect::<Vec<_>>(),
+                game.lv
+                    .entities
+                    .orbs
+                    .iter()
+                    .map(|o| o.age)
+                    .collect::<Vec<_>>(),
                 [1, 1]
             );
         });
@@ -98,10 +107,12 @@ pub(crate) mod tests {
             super::super::native_entity_refs::tests::with_game(|game| {
                 game.build_registries();
                 game.set_allow_commands(true);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
                 for x in [4, 12] {
@@ -109,8 +120,8 @@ pub(crate) mod tests {
                         game.run_command(&format!("summon text_display {x} 70 4 {{text:\"x\"}}"))
                     );
                 }
-                ids = game.server.others.0.iter().map(|o| o.id).collect();
-                game.server.chunk_ticking.tickets.update(None);
+                ids = game.server.lv.others.0.iter().map(|o| o.id).collect();
+                game.server.lv.chunk_ticking.tickets.update(None);
                 game.begin_ordered_ticks();
                 game.run_ordered_ticks(sunrise_sim::join_seq::JoinSeq::MAX, false)
                     .unwrap();

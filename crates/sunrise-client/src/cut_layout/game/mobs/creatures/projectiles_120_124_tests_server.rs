@@ -12,16 +12,21 @@ use sunrise_core::random::{LegacyRandom, RandomSource};
 
 pub(crate) fn alive_124(game: &sunrise_gameplay::game::ServerGame<'_>, t: Target124) -> bool {
     match t {
-        Target124::Boat(id) => game.entities.boats.iter().any(|b| b.core.id == id),
-        Target124::Cart(id) => game.entities.carts.iter().any(|c| c.core.id == id),
-        Target124::Frame(id) => game.entities.item_frames.iter().any(|f| f.id == id),
-        Target124::Painting(id) => game.entities.paintings.iter().any(|p| p.id == id),
-        Target124::Falling(id) => game.entities.falling.iter().any(|f| f.core.id == id),
-        Target124::Knot(id) => game.server.others.0.iter().any(|o| o.id == id),
-        Target124::Cushion(id) => game.entities.cushions.iter().any(|c| c.id == id),
-        Target124::Crystal(id) => game.entities.crystals.iter().any(|c| c.id == id),
-        Target124::Tnt(id) => game.entities.tnts.iter().any(|t| t.core.id == id),
-        Target124::Stand(id) => game.entities.armor_stands.iter().any(|a| a.core.id == id),
+        Target124::Boat(id) => game.lv.entities.boats.iter().any(|b| b.core.id == id),
+        Target124::Cart(id) => game.lv.entities.carts.iter().any(|c| c.core.id == id),
+        Target124::Frame(id) => game.lv.entities.item_frames.iter().any(|f| f.id == id),
+        Target124::Painting(id) => game.lv.entities.paintings.iter().any(|p| p.id == id),
+        Target124::Falling(id) => game.lv.entities.falling.iter().any(|f| f.core.id == id),
+        Target124::Knot(id) => game.server.lv.others.0.iter().any(|o| o.id == id),
+        Target124::Cushion(id) => game.lv.entities.cushions.iter().any(|c| c.id == id),
+        Target124::Crystal(id) => game.lv.entities.crystals.iter().any(|c| c.id == id),
+        Target124::Tnt(id) => game.lv.entities.tnts.iter().any(|t| t.core.id == id),
+        Target124::Stand(id) => game
+            .lv
+            .entities
+            .armor_stands
+            .iter()
+            .any(|a| a.core.id == id),
     }
 }
 
@@ -35,7 +40,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
     for case in &witness.gap_124_fireworks {
         let label = format!("124 {}", case.case);
         clear_arena(game, 10);
-        game.world.random.set_seed(witness.level_seed);
+        game.lv.world.random.set_seed(witness.level_seed);
 
         if case.case == "item_frame" || case.case == "painting" {
             let _ = game.run_command("fill 4 64 2 4 66 6 minecraft:stone");
@@ -53,14 +58,14 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
                 assert!(game.run_command("summon minecraft:oak_boat 3.5 64.0 4.5 {}"));
                 targets.insert(
                     "boat".into(),
-                    Target124::Boat(game.entities.boats.last().unwrap().core.id),
+                    Target124::Boat(game.lv.entities.boats.last().unwrap().core.id),
                 );
             }
             "minecart" => {
                 assert!(game.run_command("summon minecraft:minecart 3.5 64.0 4.5 {}"));
                 targets.insert(
                     "minecart".into(),
-                    Target124::Cart(game.entities.carts.last().unwrap().core.id),
+                    Target124::Cart(game.lv.entities.carts.last().unwrap().core.id),
                 );
             }
             "item_frame" => {
@@ -69,7 +74,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
                 ));
                 targets.insert(
                     "frame".into(),
-                    Target124::Frame(game.entities.item_frames.last().unwrap().id),
+                    Target124::Frame(game.lv.entities.item_frames.last().unwrap().id),
                 );
             }
             "painting" => {
@@ -78,7 +83,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
                 ));
                 targets.insert(
                     "painting".into(),
-                    Target124::Painting(game.entities.paintings.last().unwrap().id),
+                    Target124::Painting(game.lv.entities.paintings.last().unwrap().id),
                 );
             }
             "falling_block" => {
@@ -87,14 +92,14 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
                 ));
                 targets.insert(
                     "falling".into(),
-                    Target124::Falling(game.entities.falling.last().unwrap().core.id),
+                    Target124::Falling(game.lv.entities.falling.last().unwrap().core.id),
                 );
             }
             "leash_knot" => {
                 assert!(game.run_command("summon minecraft:leash_knot 3.5 64.375 4.5 {}"));
                 targets.insert(
                     "knot".into(),
-                    Target124::Knot(game.server.others.0.last().unwrap().id),
+                    Target124::Knot(game.server.lv.others.0.last().unwrap().id),
                 );
             }
             "cushion" => {
@@ -103,64 +108,64 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
                 ));
                 targets.insert(
                     "cushion".into(),
-                    Target124::Cushion(game.entities.cushions.last().unwrap().id),
+                    Target124::Cushion(game.lv.entities.cushions.last().unwrap().id),
                 );
             }
             "end_crystal" => {
                 assert!(game.run_command("summon minecraft:end_crystal 4.25 64.0 4.5 {}"));
                 targets.insert(
                     "crystal".into(),
-                    Target124::Crystal(game.entities.crystals.last().unwrap().id),
+                    Target124::Crystal(game.lv.entities.crystals.last().unwrap().id),
                 );
             }
             "tnt" => {
                 assert!(game.run_command("summon minecraft:tnt 3.5 64.0 4.5 {fuse:80}"));
                 targets.insert(
                     "tnt".into(),
-                    Target124::Tnt(game.entities.tnts.last().unwrap().core.id),
+                    Target124::Tnt(game.lv.entities.tnts.last().unwrap().core.id),
                 );
             }
             "armor_stand" => {
                 assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {}"));
                 targets.insert(
                     "stand".into(),
-                    Target124::Stand(game.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
                 );
             }
             "armor_stand_marker" => {
                 assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {Marker:1b}"));
                 targets.insert(
                     "stand".into(),
-                    Target124::Stand(game.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
                 );
             }
             "armor_stand_blast_nearby" => {
                 assert!(game.run_command("summon minecraft:armor_stand 5.5 64.0 4.5 {}"));
                 targets.insert(
                     "normal".into(),
-                    Target124::Stand(game.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
                 );
                 assert!(
                     game.run_command("summon minecraft:armor_stand 3.5 64.0 6.5 {Invisible:1b}")
                 );
                 targets.insert(
                     "invisible".into(),
-                    Target124::Stand(game.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
                 );
                 assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 2.5 {Marker:1b}"));
                 targets.insert(
                     "marker".into(),
-                    Target124::Stand(game.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
                 );
                 assert!(game.run_command("summon minecraft:armor_stand 7.5 64.0 4.5 {}"));
                 targets.insert(
                     "occluded".into(),
-                    Target124::Stand(game.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
                 );
                 assert!(game.run_command("summon minecraft:armor_stand 9.5 64.0 4.5 {}"));
                 targets.insert(
                     "far".into(),
-                    Target124::Stand(game.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
                 );
             }
             other => panic!("unexpected case {other}"),
@@ -186,15 +191,16 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
             )
         };
         assert!(game.run_command(&rocket_cmd), "{rocket_cmd}");
-        let idx = game.entities.rockets.len() - 1;
-        let rocket_id = game.entities.rockets[idx].core.id;
-        game.entities.rockets.update(idx, |r| {
+        let idx = game.lv.entities.rockets.len() - 1;
+        let rocket_id = game.lv.entities.rockets[idx].core.id;
+        game.lv.entities.rockets.update(idx, |r| {
             r.random = LegacyRandom::new(witness.proj_seed);
         });
 
         for exp in &case.ticks {
             let (events, sounds) = step_recording(game);
             let live = game
+                .lv
                 .entities
                 .rockets
                 .iter()
@@ -234,6 +240,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
                 break;
             }
             let mut got_drops: Vec<String> = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -293,5 +300,5 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
 }
 
 pub(crate) fn clear_others(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.server.others.0.clear();
+    game.server.lv.others.0.clear();
 }

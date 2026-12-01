@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
         if !self.native_authoritative() {
             return;
         }
-        let Some(level) = self.level(self.common.dim.id()) else {
+        let Some(level) = self.level(self.common.lv.dim.id()) else {
             return;
         };
         let Some(map) = self
@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
         let index = self
             .common
             .attachment_indexes
-            .entry(self.common.dim)
+            .entry(self.common.lv.dim)
             .or_default();
         slot.bind(
             map,
@@ -49,10 +49,12 @@ impl crate::game::ServerGame<'_> {
         };
         let index = self.common.attachment_indexes.entry(dim).or_default();
         self.common
+            .lv
             .world
             .attachments
             .bind_index(index, AttachmentHolder::Level(level));
         self.common
+            .lv
             .world
             .chunks
             .observe_attachments(Arc::new(IndexedAttachmentObserver::new(
@@ -63,6 +65,7 @@ impl crate::game::ServerGame<'_> {
                 },
             )));
         self.common
+            .lv
             .world
             .block_entities
             .observe_attachments(Arc::new(IndexedAttachmentObserver::new(

@@ -163,7 +163,7 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
                 .default_state("minecraft:stone")
                 .unwrap();
             let pos = [4, 64, 8];
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 (pos[0], pos[1], pos[2]),
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(
                     "view_observer:observer".into(),

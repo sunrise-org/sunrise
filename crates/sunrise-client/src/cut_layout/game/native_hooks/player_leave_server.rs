@@ -35,10 +35,11 @@ pub(crate) mod player_leave_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
-                game.server.world_root = game.server.save.0.root.clone();
+                game.server.world_root = game.server.lv.save.0.root.clone();
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(Dim::Overworld);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 prepare(game);

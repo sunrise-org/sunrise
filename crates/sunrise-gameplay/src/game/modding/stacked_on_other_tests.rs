@@ -219,7 +219,7 @@ fn with_local_furnace(
             guest.carried.take()
         });
         hub.open_menu_window(
-            &game.common.world,
+            &game.common.lv.world,
             12,
             "minecraft:furnace",
             sunrise_protocol::text::translatable("container.furnace", &[]),
@@ -626,7 +626,7 @@ pub(in crate::game) mod families {
     ) {
         with_mod(|| {
             with_guests(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -664,7 +664,7 @@ pub(in crate::game) mod families {
 
     fn block(game: &mut crate::game::ServerGame<'_>, name: &str, pos: (i32, i32, i32)) {
         let state = game.pack.assets.registry.default_state(name).unwrap();
-        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
     }
 
     #[test]
@@ -717,7 +717,7 @@ pub(in crate::game) mod families {
     fn the_menu_path_asks_rules_for_the_handled_replacement() {
         with_mod(|| {
             with_guests(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -762,7 +762,7 @@ pub(in crate::game) mod families {
         family(
             |game| {
                 block(game, "minecraft:furnace", (1, 64, 1));
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     (1, 64, 1),
                     BlockEntity::Furnace(Furnace {
                         kind: FurnaceKind::Furnace,
@@ -788,7 +788,7 @@ pub(in crate::game) mod families {
     fn open_furnace(game: &mut crate::game::ServerGame<'_>, items: [Option<ItemStack>; 3]) -> i32 {
         use sunrise_level::containers::{BlockEntity, Furnace, FurnaceKind};
         block(game, "minecraft:furnace", (1, 64, 1));
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             (1, 64, 1),
             BlockEntity::Furnace(Furnace {
                 kind: FurnaceKind::Furnace,
@@ -811,7 +811,7 @@ pub(in crate::game) mod families {
 
     fn furnace_items(game: &crate::game::ServerGame<'_>) -> [Option<(String, u32)>; 3] {
         use sunrise_level::containers::BlockEntity;
-        let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get(&(1, 64, 1)) else {
+        let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get(&(1, 64, 1)) else {
             panic!("the furnace is gone");
         };
         f.items
@@ -826,7 +826,7 @@ pub(in crate::game) mod families {
     fn an_outer_abort_restores_the_furnace_with_the_cursor_for_place_and_take() {
         with_mod(|| {
             with_guests(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -925,7 +925,7 @@ pub(in crate::game) mod families {
                 let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
                 let mut horse = Mob::new(60, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                 horse.extra.tame = true;
-                game.entities.mobs.push(horse);
+                game.lv.entities.mobs.push(horse);
                 game.lan_open_mount(12, 60);
                 let host = game.server.lan.as_ref().unwrap();
                 window.set(host.play[&12].mount_window.as_ref().unwrap().window);
@@ -1046,9 +1046,9 @@ pub(in crate::game) mod families {
                 let mut donkey = mount(game, 60, "minecraft:donkey");
                 donkey.extra.chested = true;
                 donkey.extra.items = vec![dirt.clone()];
-                game.entities.mobs.push(donkey);
+                game.lv.entities.mobs.push(donkey);
                 let window = open(game, 60);
-                game.world.modified.clear();
+                game.lv.world.modified.clear();
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.inventory[9] = None;
                     g.carried = stone.clone();
@@ -1056,21 +1056,21 @@ pub(in crate::game) mod families {
                 script(Script::default());
                 game.storage_scope(|game, _| {
                     game.lan_guest_packet(12, packet(window, 2));
-                    assert_eq!(game.entities.mobs[0].extra.items[0], stone);
+                    assert_eq!(game.lv.entities.mobs[0].extra.items[0], stone);
                     assert_eq!(guest_items(game), (None, dirt.clone()));
                     game.lan_guest_packet(12, packet(window, 17));
                     assert_eq!(guest_items(game), (dirt.clone(), None));
                     assert_eq!(SEEN.with(|seen| seen.borrow().clone()), [(3, 2), (2, 0)]);
-                    assert!(!game.world.modified.contains(&(0, 0)));
+                    assert!(!game.lv.world.modified.contains(&(0, 0)));
                     assert!(menu_packets().is_empty(), "no tentative click reply");
                     ((), false)
                 });
                 assert_eq!(
-                    game.entities.mobs[0].extra.items.as_slice(),
+                    game.lv.entities.mobs[0].extra.items.as_slice(),
                     std::slice::from_ref(&dirt)
                 );
                 assert_eq!(guest_items(game), (None, stone.clone()));
-                assert!(!game.world.modified.contains(&(0, 0)));
+                assert!(!game.lv.world.modified.contains(&(0, 0)));
                 assert_snapshot(
                     window,
                     &[(2, Some((dirt_id, 2))), (17, None)],
@@ -1107,7 +1107,7 @@ pub(in crate::game) mod families {
                     game.lan_guest_packet(12, packet(window, 2));
                     assert_eq!(dispatches(), 1, "an invalid answer was refused");
                     assert_eq!(
-                        game.entities.mobs[0].extra.items.as_slice(),
+                        game.lv.entities.mobs[0].extra.items.as_slice(),
                         std::slice::from_ref(&dirt)
                     );
                     assert_eq!(guest_items(game), (None, stone.clone()));
@@ -1124,8 +1124,8 @@ pub(in crate::game) mod families {
                 );
 
                 let tail = Some(ItemStack::new("minecraft:stick", 4));
-                game.entities.mobs[0].extra.items.resize(15, None);
-                game.entities.mobs[0].extra.items.push(tail.clone());
+                game.lv.entities.mobs[0].extra.items.resize(15, None);
+                game.lv.entities.mobs[0].extra.items.push(tail.clone());
                 script(Script {
                     cancel: true,
                     handled: true,
@@ -1137,17 +1137,17 @@ pub(in crate::game) mod families {
                 game.storage_scope(|game, _| {
                     game.lan_guest_packet(12, packet(window, 2));
                     assert_eq!(dispatches(), 1);
-                    assert_eq!(game.entities.mobs[0].extra.items[0], emerald);
+                    assert_eq!(game.lv.entities.mobs[0].extra.items[0], emerald);
                     assert_eq!(guest_items(game), (None, None));
                     assert!(menu_packets().is_empty());
                     ((), true)
                 });
-                assert_eq!(game.entities.mobs[0].extra.items[0], emerald);
+                assert_eq!(game.lv.entities.mobs[0].extra.items[0], emerald);
                 assert_eq!(
-                    game.entities.mobs[0].extra.items[15], tail,
+                    game.lv.entities.mobs[0].extra.items[15], tail,
                     "the menu owns only its exposed slots"
                 );
-                assert!(game.world.modified.contains(&(0, 0)));
+                assert!(game.lv.world.modified.contains(&(0, 0)));
                 assert_snapshot(window, &[(2, Some((emerald_id, 1))), (17, None)], None);
 
                 let mut horse = mount(game, 61, "minecraft:horse");
@@ -1164,10 +1164,10 @@ pub(in crate::game) mod families {
                     .push(("minecraft:unbreaking".into(), 3));
                 horse.set_saddle(Some(saddle.clone()));
                 horse.extra.set_body_stack(Some(armor.clone()));
-                game.entities.mobs.push(horse);
+                game.lv.entities.mobs.push(horse);
                 let window = open(game, 61);
                 let equipment = |game: &crate::game::ServerGame<'_>| {
-                    let horse = &game.entities.mobs[1];
+                    let horse = &game.lv.entities.mobs[1];
                     (horse.saddle_item(), horse.extra.body_stack().cloned())
                 };
                 for (slot, expected) in [(0, &saddle), (1, &armor)] {
@@ -1180,7 +1180,7 @@ pub(in crate::game) mod families {
                         assert_eq!(worn_saddle.as_ref(), (slot != 0).then_some(&saddle));
                         assert_eq!(worn_armor.as_ref(), (slot != 1).then_some(&armor));
                         assert!(
-                            game.entities.mobs[1].extra.items.is_empty(),
+                            game.lv.entities.mobs[1].extra.items.is_empty(),
                             "no chest slots"
                         );
                         assert!(menu_packets().is_empty());
@@ -1200,7 +1200,7 @@ pub(in crate::game) mod families {
                     set_clicked: Some(Some(("minecraft:stone", 1))),
                     ..Script::default()
                 });
-                game.world.modified.clear();
+                game.lv.world.modified.clear();
                 game.storage_scope(|game, _| {
                     game.lan_guest_packet(12, packet(window, 1));
                     assert_eq!(dispatches(), 1);
@@ -1218,7 +1218,7 @@ pub(in crate::game) mod families {
                     "no stale reply to the replacement window"
                 );
                 assert!(
-                    !game.world.modified.contains(&(0, 0)),
+                    !game.lv.world.modified.contains(&(0, 0)),
                     "refusal does not mark the mount dirty"
                 );
             });
@@ -1238,11 +1238,11 @@ pub(in crate::game) mod families {
         family(
             |game| {
                 spawn(game, 61, "minecraft:villager");
-                game.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+                game.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
                     offers: vec![offer("minecraft:coal", "minecraft:diamond")],
                     ..Trader::default()
                 }));
-                game.entities.mobs[0].extra.flag2 = true;
+                game.lv.entities.mobs[0].extra.flag2 = true;
                 let session =
                     Session::new(vec![offer("minecraft:coal", "minecraft:diamond")], true);
                 game.lan_open_merchant(
@@ -1285,7 +1285,7 @@ fn an_outer_abort_after_an_applied_lan_click_restores_the_guest_and_the_containe
             PLAYER.set(12);
             script(Script::default());
             let pos = (1, 64, 1);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -1295,14 +1295,14 @@ fn an_outer_abort_after_an_applied_lan_click_restores_the_guest_and_the_containe
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(pos.0, pos.1, pos.2, stone).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(pos.0, pos.1, pos.2, stone).unwrap();
+            game.lv.world.block_entities.insert(
                 pos,
                 sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
             );
             let host = game.server.lan.as_mut().unwrap();
             host.hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 12,
                 "minecraft:generic_9x3",
                 sunrise_core::nbt::Tag::String("test".into()),
@@ -1338,7 +1338,7 @@ fn an_outer_abort_after_an_applied_lan_click_restores_the_guest_and_the_containe
             let state = |game: &crate::game::ServerGame<'_>| {
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 (
-                    game.world.block_entities.get(&pos).unwrap().slots()[0]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                         .as_ref()
                         .map_or(0, |s| s.count),
                     count(&guest.carried),
@@ -1745,7 +1745,7 @@ pub mod item_part_tests {
             with_guests(|game| {
                 PLAYER.set(12);
                 let pos = (1, 64, 1);
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -1755,16 +1755,16 @@ pub mod item_part_tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, stone).unwrap();
+                game.lv.world.set(pos.0, pos.1, pos.2, stone).unwrap();
                 let mut chest = vec![None; 27];
                 chest[0] = Some(ItemStack::new("minecraft:flint", 1));
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     pos,
                     sunrise_level::containers::BlockEntity::Chest(chest.clone()),
                 );
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.open_container(
-                    &game.common.world,
+                    &game.common.lv.world,
                     12,
                     "minecraft:generic_9x3",
                     sunrise_core::nbt::Tag::String("test".into()),
@@ -1811,7 +1811,7 @@ pub mod item_part_tests {
                             .is_none()
                     );
                     assert_eq!(
-                        game.world.block_entities.get(&pos).unwrap().slots()[0]
+                        game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                             .as_ref()
                             .map(|s| (&*s.item, s.count)),
                         Some(("minecraft:emerald", 3))
@@ -1826,7 +1826,7 @@ pub mod item_part_tests {
                     Some("minecraft:stick")
                 );
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[0]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                         .as_ref()
                         .map(|s| &*s.item),
                     Some("minecraft:flint")
@@ -1982,7 +1982,7 @@ pub mod item_part_tests {
             with_guests(|game| {
                 PLAYER.set(12);
                 let pos = (1, 64, 1);
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -1992,14 +1992,14 @@ pub mod item_part_tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, stone).unwrap();
-                game.world.block_entities.insert(
+                game.lv.world.set(pos.0, pos.1, pos.2, stone).unwrap();
+                game.lv.world.block_entities.insert(
                     pos,
                     sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
                 );
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.open_container(
-                    &game.common.world,
+                    &game.common.lv.world,
                     12,
                     "minecraft:generic_9x3",
                     sunrise_core::nbt::Tag::String("test".into()),
@@ -2047,14 +2047,14 @@ pub mod item_part_tests {
                         [("stick", StackedOnOtherDirection::CarriedOnOther)]
                     );
                     assert_eq!(
-                        game.world.block_entities.get(&pos).unwrap().slots()[0]
+                        game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                             .as_ref()
                             .map(|s| (&*s.item, s.count)),
                         Some(("minecraft:diamond", 3))
                     );
                     ((), false)
                 });
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
                 assert_eq!(
                     game.server.lan.as_ref().unwrap().hub.guests[0]
                         .carried
@@ -2078,7 +2078,7 @@ pub mod item_part_tests {
                     trace().is_empty(),
                     "direct pickup during active hub drag must only reset drag"
                 );
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
                 assert_eq!(
                     game.server.lan.as_ref().unwrap().hub.guests[0]
                         .carried
@@ -2201,13 +2201,13 @@ pub mod item_part_tests {
                     };
 
                     spawn(game, 61, "minecraft:villager");
-                    game.entities.mobs[0].core.position =
+                    game.lv.entities.mobs[0].core.position =
                         sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
-                    game.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+                    game.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
                         offers: vec![offer("minecraft:coal", "minecraft:diamond")],
                         ..Trader::default()
                     }));
-                    game.entities.mobs[0].extra.flag2 = true;
+                    game.lv.entities.mobs[0].extra.flag2 = true;
                     let session =
                         Session::new(vec![offer("minecraft:coal", "minecraft:diamond")], true);
                     game.lan_open_merchant(
@@ -2405,7 +2405,7 @@ pub mod item_part_tests {
                     let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
                     let mut horse = Mob::new(62, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                     horse.extra.tame = true;
-                    game.entities.mobs.push(horse);
+                    game.lv.entities.mobs.push(horse);
                     game.lan_open_mount(12, 62);
                     let mount_win = game.server.lan.as_ref().unwrap().play[&12]
                         .mount_window
@@ -2490,7 +2490,7 @@ pub mod item_part_tests {
                     with_guests(|game| {
                         let pos = (1, 64, 1);
                         let ingot = "minecraft:iron_ingot";
-                        game.world.chunks.insert(
+                        game.lv.world.chunks.insert(
                             (0, 0),
                             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                         );
@@ -2500,8 +2500,8 @@ pub mod item_part_tests {
                             .registry
                             .default_state("minecraft:furnace")
                             .unwrap();
-                        game.world.set(pos.0, pos.1, pos.2, furnace).unwrap();
-                        game.world.block_entities.insert(
+                        game.lv.world.set(pos.0, pos.1, pos.2, furnace).unwrap();
+                        game.lv.world.block_entities.insert(
                             pos,
                             BlockEntity::Furnace(Furnace {
                                 kind: FurnaceKind::Furnace,
@@ -2549,7 +2549,7 @@ pub mod item_part_tests {
                         set_part_script(PartScript::default());
                         game.lan_guest_packet(12, click(input::QUICK_MOVE));
                         assert_eq!(
-                            game.world.block_entities.get(&pos).unwrap().slots()[2],
+                            game.lv.world.block_entities.get(&pos).unwrap().slots()[2],
                             Some(ItemStack::new(ingot, 2))
                         );
                         assert_eq!(
@@ -2570,7 +2570,7 @@ pub mod item_part_tests {
                         set_part_script(PartScript::default());
                         game.lan_guest_packet(12, click(input::SWAP));
                         assert_eq!(
-                            game.world.block_entities.get(&pos).unwrap().slots()[2],
+                            game.lv.world.block_entities.get(&pos).unwrap().slots()[2],
                             None
                         );
                         assert_eq!(
@@ -2580,7 +2580,7 @@ pub mod item_part_tests {
                         assert!(smelted_events().is_empty());
 
                         let BlockEntity::Furnace(furnace) =
-                            game.world.block_entities.get_mut(&pos).unwrap()
+                            game.lv.world.block_entities.get_mut(&pos).unwrap()
                         else {
                             unreachable!()
                         };
@@ -2609,7 +2609,7 @@ pub mod item_part_tests {
                             ]
                         );
                         assert_eq!(
-                            game.world.block_entities.get(&pos).unwrap().slots()[2],
+                            game.lv.world.block_entities.get(&pos).unwrap().slots()[2],
                             Some(ItemStack::new(ingot, 2))
                         );
                         assert_eq!(
@@ -2687,7 +2687,7 @@ pub mod item_part_tests {
                 // 3. Handled direct edit and full take on a Furnace output slot (`Role::Output`)
                 //    succeed inside the transaction and roll back on outer abort.
                 let pos = (1, 64, 1);
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -2701,7 +2701,8 @@ pub mod item_part_tests {
                     speed: 1.0,
                     recipes_used: std::collections::HashMap::new(),
                 };
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert(pos, BlockEntity::Furnace(furnace));
                 select_furnace(game);
@@ -2719,7 +2720,7 @@ pub mod item_part_tests {
                         Some(("minecraft:stick", 2))
                     );
                     assert_eq!(
-                        game.world.block_entities.get(&pos).unwrap().slots()[2]
+                        game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                             .as_ref()
                             .map(|s| (&*s.item, s.count)),
                         Some(("minecraft:diamond", 2))
@@ -2727,7 +2728,7 @@ pub mod item_part_tests {
                     ((), false)
                 });
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[2]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
                     Some(("minecraft:flint", 4))
@@ -2746,7 +2747,7 @@ pub mod item_part_tests {
                                     pos: (i32, i32, i32)| {
                     let mut recipes_used = std::collections::HashMap::new();
                     recipes_used.insert(recipe.to_owned(), 10);
-                    game.world.block_entities.insert(
+                    game.lv.world.block_entities.insert(
                         pos,
                         BlockEntity::Furnace(Furnace {
                             kind: FurnaceKind::Furnace,
@@ -2763,7 +2764,7 @@ pub mod item_part_tests {
 
                 // Local direct clear (`Set(None)`): empties output with NO XP and preserves recipes_used.
                 seed_furnace(game, pos);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
@@ -2776,12 +2777,13 @@ pub mod item_part_tests {
                     game.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:stick", 2))
                 );
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
                 assert!(
-                    game.entities.orbs.is_empty(),
+                    game.lv.entities.orbs.is_empty(),
                     "local furnace direct clear Set(None) must spawn no XP orbs"
                 );
-                let BlockEntity::Furnace(f) = game.world.block_entities.get(&pos).unwrap() else {
+                let BlockEntity::Furnace(f) = game.lv.world.block_entities.get(&pos).unwrap()
+                else {
                     panic!("expected furnace");
                 };
                 assert_eq!(
@@ -2792,7 +2794,7 @@ pub mod item_part_tests {
 
                 // Local direct count reduction (`Set(Some(iron_ingot x2))`): NO XP and preserves recipes_used.
                 seed_furnace(game, pos);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
@@ -2802,23 +2804,24 @@ pub mod item_part_tests {
                 });
                 assert!(local_menu_ops(game, &[(Some(302), 0, Input::Pickup)]));
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[2]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
                     Some(("minecraft:iron_ingot", 2))
                 );
                 assert!(
-                    game.entities.orbs.is_empty(),
+                    game.lv.entities.orbs.is_empty(),
                     "local furnace direct Set(Some) must spawn no XP orbs"
                 );
-                let BlockEntity::Furnace(f) = game.world.block_entities.get(&pos).unwrap() else {
+                let BlockEntity::Furnace(f) = game.lv.world.block_entities.get(&pos).unwrap()
+                else {
                     panic!("expected furnace");
                 };
                 assert_eq!(f.recipes_used.get(recipe), Some(&10));
 
                 // Local explicit full take (`Take(4)`): runs `safe_take` + `on_take`, spawns XP & clears recipes_used.
                 seed_furnace(game, pos);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
@@ -2831,20 +2834,26 @@ pub mod item_part_tests {
                     game.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:stick", 5))
                 );
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
                 assert_eq!(
-                    game.entities.orbs.iter().map(|o| o.points()).sum::<u32>(),
+                    game.lv
+                        .entities
+                        .orbs
+                        .iter()
+                        .map(|o| o.points())
+                        .sum::<u32>(),
                     7,
                     "local furnace explicit Take(4) must pop smelting XP orbs (10 * 0.7 = 7)"
                 );
-                let BlockEntity::Furnace(f) = game.world.block_entities.get(&pos).unwrap() else {
+                let BlockEntity::Furnace(f) = game.lv.world.block_entities.get(&pos).unwrap()
+                else {
                     panic!("expected furnace");
                 };
                 assert!(f.recipes_used.is_empty());
 
                 // Local explicit partial take (`Take(2)`): runs `remove` + `on_take`, spawns XP & clears recipes_used.
                 seed_furnace(game, pos);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
@@ -2854,24 +2863,30 @@ pub mod item_part_tests {
                 });
                 assert!(local_menu_ops(game, &[(Some(302), 0, Input::Pickup)]));
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[2]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
                     Some(("minecraft:iron_ingot", 2))
                 );
                 assert_eq!(
-                    game.entities.orbs.iter().map(|o| o.points()).sum::<u32>(),
+                    game.lv
+                        .entities
+                        .orbs
+                        .iter()
+                        .map(|o| o.points())
+                        .sum::<u32>(),
                     7,
                     "local furnace explicit Take(2) must pop smelting XP orbs"
                 );
-                let BlockEntity::Furnace(f) = game.world.block_entities.get(&pos).unwrap() else {
+                let BlockEntity::Furnace(f) = game.lv.world.block_entities.get(&pos).unwrap()
+                else {
                     panic!("expected furnace");
                 };
                 assert!(f.recipes_used.is_empty());
 
                 // A take of 0 records nothing: the cancelled click takes nothing from the slot, and the Part's host write stays.
                 seed_furnace(game, pos);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
@@ -2881,18 +2896,18 @@ pub mod item_part_tests {
                 });
                 assert!(local_menu_ops(game, &[(Some(302), 0, Input::Pickup)]));
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[2]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
                     Some(("minecraft:iron_ingot", 4))
                 );
-                assert!(game.entities.orbs.is_empty());
+                assert!(game.lv.entities.orbs.is_empty());
                 assert!(game.score.board.objective("part_pickup").is_some());
                 game.score.board.remove_objective("part_pickup");
 
                 // A take of 5 from 4 takes the 4 the slot holds (`Slot.safeTake` takes at most what is there), with the take's smelting experience.
                 seed_furnace(game, pos);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
@@ -2900,9 +2915,14 @@ pub mod item_part_tests {
                     ..PartScript::default()
                 });
                 assert!(local_menu_ops(game, &[(Some(302), 0, Input::Pickup)]));
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
                 assert_eq!(
-                    game.entities.orbs.iter().map(|o| o.points()).sum::<u32>(),
+                    game.lv
+                        .entities
+                        .orbs
+                        .iter()
+                        .map(|o| o.points())
+                        .sum::<u32>(),
                     7
                 );
                 clear_local_furnace(game);
@@ -2915,7 +2935,7 @@ pub mod item_part_tests {
             with_guests(|game| {
                 PLAYER.set(12);
                 let pos = (1, 64, 1);
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -2925,12 +2945,15 @@ pub mod item_part_tests {
                     .registry
                     .default_state("minecraft:furnace")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, furnace_state).unwrap();
+                game.lv
+                    .world
+                    .set(pos.0, pos.1, pos.2, furnace_state)
+                    .unwrap();
                 let recipe = "minecraft:iron_ingot_from_smelting_raw_iron";
                 let seed_furnace = |game: &mut crate::game::ServerGame<'_>| {
                     let mut recipes_used = std::collections::HashMap::new();
                     recipes_used.insert(recipe.to_owned(), 10);
-                    game.world.block_entities.insert(
+                    game.lv.world.block_entities.insert(
                         pos,
                         BlockEntity::Furnace(Furnace {
                             kind: FurnaceKind::Furnace,
@@ -2966,7 +2989,7 @@ pub mod item_part_tests {
 
                 // LAN guest direct clear (`Set(None)`): clears output with NO XP, preserves
                 // `recipes_used`, and fires no `item_smelted`.
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.server
                     .lan
                     .as_mut()
@@ -2987,7 +3010,7 @@ pub mod item_part_tests {
                     trace(),
                     [("stick", StackedOnOtherDirection::CarriedOnOther)]
                 );
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
                 assert_eq!(
                     game.server.lan.as_ref().unwrap().hub.guests[0]
                         .carried
@@ -2996,10 +3019,11 @@ pub mod item_part_tests {
                     Some(("minecraft:stick", 2))
                 );
                 assert!(
-                    game.entities.orbs.is_empty(),
+                    game.lv.entities.orbs.is_empty(),
                     "LAN guest direct clear Set(None) must spawn no XP orbs"
                 );
-                let BlockEntity::Furnace(f) = game.world.block_entities.get(&pos).unwrap() else {
+                let BlockEntity::Furnace(f) = game.lv.world.block_entities.get(&pos).unwrap()
+                else {
                     panic!("expected furnace");
                 };
                 assert_eq!(
@@ -3014,7 +3038,7 @@ pub mod item_part_tests {
 
                 // LAN guest direct count reduction (`Set(Some(iron_ingot x2))`): NO XP, NO hooks.
                 seed_furnace(game);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.server
                     .lan
                     .as_mut()
@@ -3032,13 +3056,14 @@ pub mod item_part_tests {
                 });
                 game.lan_guest_packet(12, click_output.clone());
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[2]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
                     Some(("minecraft:iron_ingot", 2))
                 );
-                assert!(game.entities.orbs.is_empty());
-                let BlockEntity::Furnace(f) = game.world.block_entities.get(&pos).unwrap() else {
+                assert!(game.lv.entities.orbs.is_empty());
+                let BlockEntity::Furnace(f) = game.lv.world.block_entities.get(&pos).unwrap()
+                else {
                     panic!("expected furnace");
                 };
                 assert_eq!(f.recipes_used.get(recipe), Some(&10));
@@ -3046,7 +3071,7 @@ pub mod item_part_tests {
 
                 // LAN guest explicit full take (`Take(4)`).
                 seed_furnace(game);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.server
                     .lan
                     .as_mut()
@@ -3067,7 +3092,7 @@ pub mod item_part_tests {
                     trace(),
                     [("stick", StackedOnOtherDirection::CarriedOnOther)]
                 );
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
                 assert_eq!(
                     game.server.lan.as_ref().unwrap().hub.guests[0]
                         .carried
@@ -3076,11 +3101,17 @@ pub mod item_part_tests {
                     Some(("minecraft:stick", 5))
                 );
                 assert_eq!(
-                    game.entities.orbs.iter().map(|o| o.points()).sum::<u32>(),
+                    game.lv
+                        .entities
+                        .orbs
+                        .iter()
+                        .map(|o| o.points())
+                        .sum::<u32>(),
                     7,
                     "LAN guest furnace explicit Take(4) must spawn smelting XP orbs"
                 );
-                let BlockEntity::Furnace(f) = game.world.block_entities.get(&pos).unwrap() else {
+                let BlockEntity::Furnace(f) = game.lv.world.block_entities.get(&pos).unwrap()
+                else {
                     panic!("expected furnace");
                 };
                 assert!(f.recipes_used.is_empty());
@@ -3092,7 +3123,7 @@ pub mod item_part_tests {
 
                 // LAN guest explicit partial take (`Take(2)`).
                 seed_furnace(game);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.server
                     .lan
                     .as_mut()
@@ -3110,17 +3141,23 @@ pub mod item_part_tests {
                 });
                 game.lan_guest_packet(12, click_output.clone());
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[2]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
                     Some(("minecraft:iron_ingot", 2))
                 );
                 assert_eq!(
-                    game.entities.orbs.iter().map(|o| o.points()).sum::<u32>(),
+                    game.lv
+                        .entities
+                        .orbs
+                        .iter()
+                        .map(|o| o.points())
+                        .sum::<u32>(),
                     7,
                     "LAN guest furnace explicit Take(2) must spawn smelting XP orbs"
                 );
-                let BlockEntity::Furnace(f) = game.world.block_entities.get(&pos).unwrap() else {
+                let BlockEntity::Furnace(f) = game.lv.world.block_entities.get(&pos).unwrap()
+                else {
                     panic!("expected furnace");
                 };
                 assert!(f.recipes_used.is_empty());
@@ -3133,7 +3170,7 @@ pub mod item_part_tests {
                 // Outer transaction abort on LAN guest furnace `Take(4)` restores furnace output
                 // and recipes_used without popping XP orbs or firing post-commit furnace hooks.
                 seed_furnace(game);
-                game.entities.orbs.clear();
+                game.lv.entities.orbs.clear();
                 game.server
                     .lan
                     .as_mut()
@@ -3151,24 +3188,25 @@ pub mod item_part_tests {
                 });
                 game.storage_scope(|game, _| {
                     game.lan_guest_packet(12, click_output);
-                    assert!(game.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
+                    assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
                     assert!(
-                        game.entities.orbs.is_empty(),
+                        game.lv.entities.orbs.is_empty(),
                         "XP orb award waits for root commit"
                     );
                     ((), false)
                 });
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[2]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
                     Some(("minecraft:iron_ingot", 4))
                 );
-                let BlockEntity::Furnace(f) = game.world.block_entities.get(&pos).unwrap() else {
+                let BlockEntity::Furnace(f) = game.lv.world.block_entities.get(&pos).unwrap()
+                else {
                     panic!("expected furnace");
                 };
                 assert_eq!(f.recipes_used.get(recipe), Some(&10));
-                assert!(game.entities.orbs.is_empty());
+                assert!(game.lv.entities.orbs.is_empty());
                 assert!(smelted_events().is_empty());
             });
         });
@@ -3179,11 +3217,11 @@ pub mod item_part_tests {
         with_mod(|| {
             with_local_furnace((2, 64, 2), |game, select_furnace| {
                 let pos = (2, 64, 2);
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     pos,
                     BlockEntity::Furnace(Furnace {
                         kind: FurnaceKind::Furnace,
@@ -3221,7 +3259,7 @@ pub mod item_part_tests {
                     script(bad);
                     assert!(local_menu_ops(game, &[(Some(302), 0, Input::Pickup)]));
                     assert_eq!(
-                        game.world.block_entities.get(&pos).unwrap().slots()[2]
+                        game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                             .as_ref()
                             .map(|s| (&*s.item, s.count)),
                         Some(("minecraft:flint", 4)),
@@ -3452,7 +3490,7 @@ pub mod item_part_tests {
             with_guests(|game| {
                 PLAYER.set(12);
                 let pos = (1, 64, 1);
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -3462,16 +3500,16 @@ pub mod item_part_tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, stone).unwrap();
+                game.lv.world.set(pos.0, pos.1, pos.2, stone).unwrap();
                 let mut chest = vec![None; 27];
                 chest[0] = Some(ItemStack::new("minecraft:flint", 1));
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     pos,
                     sunrise_level::containers::BlockEntity::Chest(chest.clone()),
                 );
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.open_container(
-                    &game.common.world,
+                    &game.common.lv.world,
                     12,
                     "minecraft:generic_9x3",
                     sunrise_core::nbt::Tag::String("test".into()),
@@ -3513,7 +3551,7 @@ pub mod item_part_tests {
                     "LAN hub must share real carried override outcome"
                 );
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[0]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 2))
@@ -3522,8 +3560,12 @@ pub mod item_part_tests {
                 // Non-BundleItem with default `bundle_contents` (`info.bundle == true`) on LAN
                 // hub also runs its own ItemParts and plain pickup, NOT vanilla bundle override.
                 install_default_bundle_contents_non_bundle_items(game);
-                game.world.block_entities.get_mut(&pos).unwrap().slots_mut()[0] =
-                    Some(stack_with_bundle_contents("minecraft:flint"));
+                game.lv
+                    .world
+                    .block_entities
+                    .get_mut(&pos)
+                    .unwrap()
+                    .slots_mut()[0] = Some(stack_with_bundle_contents("minecraft:flint"));
                 game.server
                     .lan
                     .as_mut()
@@ -3544,7 +3586,7 @@ pub mod item_part_tests {
                     "LAN hub must gate vanilla bundle override on BundleItem class, not info.bundle"
                 );
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[0]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                         .as_ref()
                         .map(|s| &*s.item),
                     Some("minecraft:stick")
@@ -3559,8 +3601,12 @@ pub mod item_part_tests {
 
                 // Real dyed `BundleItem` (`minecraft:red_bundle`) DOES suppress clicked Part on
                 // LAN hub primary click.
-                game.world.block_entities.get_mut(&pos).unwrap().slots_mut()[0] =
-                    Some(ItemStack::new("minecraft:flint", 1));
+                game.lv
+                    .world
+                    .block_entities
+                    .get_mut(&pos)
+                    .unwrap()
+                    .slots_mut()[0] = Some(ItemStack::new("minecraft:flint", 1));
                 game.server
                     .lan
                     .as_mut()
@@ -3580,7 +3626,7 @@ pub mod item_part_tests {
                     trace().is_empty(),
                     "real carried BundleItem must win before clicked ItemPart on LAN hub"
                 );
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
             });
         });
     }

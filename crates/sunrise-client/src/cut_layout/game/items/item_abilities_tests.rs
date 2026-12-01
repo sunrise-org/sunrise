@@ -74,8 +74,9 @@ fn field(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> tempfile::TempDir
         Some(sunrise_sim::save::SessionLock::acquire(folder.path()).unwrap());
     game.native_lifecycle
         .begin_open(Some(mod_api::Authority::IntegratedServer));
-    game.world = sunrise_level::world::World::new(game.res.facts().air, 1);
-    game.world
+    game.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     let pumpkin = game
@@ -84,25 +85,25 @@ fn field(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> tempfile::TempDir
         .registry
         .default_state("minecraft:pumpkin")
         .unwrap();
-    game.world.set(4, 64, 4, pumpkin).unwrap();
+    game.lv.world.set(4, 64, 4, pumpkin).unwrap();
     folder
 }
 
 fn block_name(game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) -> String {
-    let state = game.world.block(pos[0], pos[1], pos[2]);
+    let state = game.lv.world.block(pos[0], pos[1], pos[2]);
     game.res.facts().get(state).name.to_string()
 }
 
 fn add_sheep(game: &mut sunrise_gameplay::game::ServerGame<'_>, x: f64) -> usize {
     let kind = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
     game.server.next_entity += 1;
-    game.common.entities.mobs.push(Mob::new(
+    game.common.lv.entities.mobs.push(Mob::new(
         game.server.next_entity,
         kind,
         Vec3::new(x, 64.0, 0.5),
         0.0,
     ));
-    game.entities.mobs.len() - 1
+    game.lv.entities.mobs.len() - 1
 }
 
 /// Right click on the sheep at `index` holding `stack`.
@@ -112,7 +113,7 @@ fn click_sheep(
     stack: &ItemStack,
 ) -> bool {
     game.common.inventory[game.common.selected] = Some(stack.clone());
-    let id = game.entities.mobs[index].core.id as i32;
+    let id = game.lv.entities.mobs[index].core.id as i32;
     game.interact_mob(Some(sunrise_gameplay_common::game::InteractTarget {
         id,
         location: [0.0; 3],
@@ -224,11 +225,11 @@ fn parts_grant_and_deny_the_abilities_vanilla_asks_of_an_item_isolated() {
             let rod = ItemStack::new("minecraft:blaze_rod", 1);
             let sheep = add_sheep(game, 8.5);
             assert!(!click_sheep(game, sheep, &shears));
-            assert!(!game.entities.mobs[sheep].extra.sheared);
+            assert!(!game.lv.entities.mobs[sheep].extra.sheared);
             assert!(!click_sheep(game, sheep, &rod));
-            assert!(!game.entities.mobs[sheep].extra.sheared);
+            assert!(!game.lv.entities.mobs[sheep].extra.sheared);
             assert!(click_sheep(game, sheep, &stick));
-            assert!(game.entities.mobs[sheep].extra.sheared);
+            assert!(game.lv.entities.mobs[sheep].extra.sheared);
 
             // A dispenser at (7, 64, 0) facing a sheep at (8, 64, 0): the denied shears and the
             // rod are dropped instead of shearing it, the stick shears it.
@@ -237,12 +238,12 @@ fn parts_grant_and_deny_the_abilities_vanilla_asks_of_an_item_isolated() {
                 let _ = game
                     .dispense_item((7, 64, 0), Direction::East, held.clone())
                     .unwrap();
-                assert!(!game.entities.mobs[sheep].extra.sheared);
+                assert!(!game.lv.entities.mobs[sheep].extra.sheared);
             }
             let _ = game
                 .dispense_item((7, 64, 0), Direction::East, stick.clone())
                 .unwrap();
-            assert!(game.entities.mobs[sheep].extra.sheared);
+            assert!(game.lv.entities.mobs[sheep].extra.sheared);
         });
     });
 }
@@ -278,18 +279,18 @@ fn without_parts_the_vanilla_item_checks_stand() {
 
         let sheep = add_sheep(game, 8.5);
         assert!(!click_sheep(game, sheep, &stick));
-        assert!(!game.entities.mobs[sheep].extra.sheared);
+        assert!(!game.lv.entities.mobs[sheep].extra.sheared);
         assert!(click_sheep(game, sheep, &shears));
-        assert!(game.entities.mobs[sheep].extra.sheared);
+        assert!(game.lv.entities.mobs[sheep].extra.sheared);
         let sheep = add_sheep(game, 8.5);
         let _ = game
             .dispense_item((7, 64, 0), Direction::East, stick)
             .unwrap();
-        assert!(!game.entities.mobs[sheep].extra.sheared);
+        assert!(!game.lv.entities.mobs[sheep].extra.sheared);
         let _ = game
             .dispense_item((7, 64, 0), Direction::East, shears)
             .unwrap();
-        assert!(game.entities.mobs[sheep].extra.sheared);
+        assert!(game.lv.entities.mobs[sheep].extra.sheared);
     });
 }
 
@@ -444,12 +445,12 @@ fn parts_answer_the_abilities_at_every_site_isolated() {
             // A blaze rod crops a cave vine's tip to its top age; a stick does nothing.
             let registry = game.pack.assets.registry;
             let vine = registry.default_state("minecraft:cave_vines").unwrap();
-            game.world.set(2, 64, 2, vine).unwrap();
+            game.lv.world.set(2, 64, 2, vine).unwrap();
             let stick = ItemStack::new("minecraft:stick", 1);
             assert!(!game.shears_crop([2, 64, 2], &stick).unwrap());
             let rod = ItemStack::new("minecraft:blaze_rod", 1);
             assert!(game.shears_crop([2, 64, 2], &rod).unwrap());
-            let cropped = registry.state(game.world.block(2, 64, 2)).unwrap();
+            let cropped = registry.state(game.lv.world.block(2, 64, 2)).unwrap();
             assert_eq!(cropped.properties["age"], "25");
 
             // Flint and steel lights an unlit campfire through `block_tool_modification`; the
@@ -467,7 +468,7 @@ fn parts_answer_the_abilities_at_every_site_isolated() {
                 inside: false,
             };
             for pos in [[6, 64, 6], REFUSED] {
-                game.world.set(pos[0], pos[1], pos[2], unlit).unwrap();
+                game.lv.world.set(pos[0], pos[1], pos[2], unlit).unwrap();
             }
             HEARD.lock().unwrap().clear();
             let flint = ItemStack::new("minecraft:flint_and_steel", 1);
@@ -488,11 +489,11 @@ fn parts_answer_the_abilities_at_every_site_isolated() {
                 None
             );
             // A dispenser's flint and steel lights through the same hook, with no player.
-            game.world.set(10, 64, 6, unlit).unwrap();
+            game.lv.world.set(10, 64, 6, unlit).unwrap();
             let _ = game
                 .dispense_item((9, 64, 6), Direction::East, flint)
                 .unwrap();
-            let dispensed = registry.state(game.world.block(10, 64, 6)).unwrap();
+            let dispensed = registry.state(game.lv.world.block(10, 64, 6)).unwrap();
             assert_eq!(dispensed.properties["lit"], "true");
             let light = mod_api::ToolAbility::FirestarterLight;
             assert_eq!(

@@ -4,7 +4,7 @@ impl crate::game::ClientGame<'_> {
         if sections.is_empty() || !self.client.client_pack.context.chunk.light.any_dynamic() {
             return;
         }
-        let Some(chunk) = self.common.world.chunks.get(&key) else {
+        let Some(chunk) = self.common.lv.world.chunks.get(&key) else {
             return;
         };
         let cells = self

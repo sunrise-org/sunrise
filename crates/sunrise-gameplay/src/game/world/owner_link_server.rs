@@ -95,7 +95,7 @@ impl crate::game::ServerGame<'_> {
             }
             ControlRequest::Simulation(reply) => {
                 let _ = reply.send(self.in_owner_level(|g| {
-                    json!({ "game_time": g.world.game_time, "projectiles": g.projectiles_status() })
+                    json!({ "game_time": g.lv.world.game_time, "projectiles": g.projectiles_status() })
                 }));
             }
             ControlRequest::HoldServer { held, done } => {
@@ -106,7 +106,7 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(self.owner_console_command(&command));
             }
             ControlRequest::SetDayTime { time, done } => {
-                self.common.world.day_time = time;
+                self.common.lv.world.day_time = time;
                 let _ = done.send(());
             }
             ControlRequest::Summon {

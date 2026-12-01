@@ -1404,8 +1404,8 @@ mod tests {
                 biomes.clone(),
                 &overrides,
                 None,
-                game.server.save.0.chunk_reports().clone(),
-                game.server.save.0.save_failure_reporter().clone(),
+                game.server.lv.save.0.chunk_reports().clone(),
+                game.server.lv.save.0.save_failure_reporter().clone(),
             );
             if invalid {
                 let Err(error) = built else {
@@ -1606,8 +1606,8 @@ mod tests {
                 game.res.biomes().clone(),
                 &overrides,
                 None,
-                game.server.save.0.chunk_reports().clone(),
-                game.server.save.0.save_failure_reporter().clone(),
+                game.server.lv.save.0.chunk_reports().clone(),
+                game.server.lv.save.0.save_failure_reporter().clone(),
             );
             if debug {
                 let (_, _, _, generator_type) = built.unwrap();
@@ -1719,8 +1719,8 @@ mod tests {
                 biomes.clone(),
                 &overrides,
                 None,
-                game.server.save.0.chunk_reports().clone(),
-                game.server.save.0.save_failure_reporter().clone(),
+                game.server.lv.save.0.chunk_reports().clone(),
+                game.server.lv.save.0.save_failure_reporter().clone(),
             )
             .unwrap();
             if let Some(locator) = locator {
@@ -1809,8 +1809,8 @@ mod tests {
                 biomes.clone(),
                 &overrides,
                 None,
-                game.server.save.0.chunk_reports().clone(),
-                game.server.save.0.save_failure_reporter().clone(),
+                game.server.lv.save.0.chunk_reports().clone(),
+                game.server.lv.save.0.save_failure_reporter().clone(),
             )
             .unwrap();
             let mut world = World::new(game.res.facts().air, 7);
@@ -2431,15 +2431,17 @@ mod tests {
             game.load_world(request).unwrap();
             assert!(world_biomes!(game).contains("test:present"));
             game.server
+                .lv
                 .streaming
-                .set_forced_loaded(&mut game.common.world, 8, 8, true);
-            let chunk = &game.world.chunks[&(8, 8)];
+                .set_forced_loaded(&mut game.common.lv.world, 8, 8, true);
+            let chunk = &game.lv.world.chunks[&(8, 8)];
             let id = chunk.biome(4, 16, 8);
             assert_eq!(world_biomes!(game).saved_name(id), "gone_mod:highland");
-            game.world.modified.insert((8, 8));
+            game.lv.world.modified.insert((8, 8));
             game.save_level(true).unwrap();
             let reloaded = game
                 .server
+                .lv
                 .save
                 .0
                 .load(8, 8, game.pack.assets.registry, world_biomes!(game))

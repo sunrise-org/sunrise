@@ -55,7 +55,7 @@ impl crate::game::ServerGame<'_> {
         keys.sort_unstable();
         let chunks: Vec<_> = keys
             .iter()
-            .filter_map(|key| self.common.world.chunks.get(key).cloned())
+            .filter_map(|key| self.common.lv.world.chunks.get(key).cloned())
             .collect();
         let operations = ROUNDS * chunks.len() as u64;
         let mut saved = Vec::new();

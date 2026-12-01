@@ -24,7 +24,8 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
     // campfire are left alone, and glass strips to a stripped oak log.
     mod_platform::__private::part_tests::tool_modified_state_game_thread();
     native_guest_turn_tests::with_guests(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let registry = game.pack.assets.registry;
@@ -39,7 +40,7 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
             .guests
             .update(0, |g| g.inventory[0] = value);
         let player = game.player(12).unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         // (block, what the axe makes of it, None for nothing, and whether a part answers)
         let cases = [
             // Replaced: vanilla strips an oak log to a stripped oak log; the part says spruce.
@@ -62,11 +63,12 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
         ];
         for (index, (block, made, part)) in cases.into_iter().enumerate() {
             let pos = [2 * index as i32, 64, 0];
-            game.world
+            game.lv
+                .world
                 .set(pos[0], pos[1], pos[2], state(block))
                 .unwrap();
             let at = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.world.block(pos[0], pos[1], pos[2])
+                game.lv.world.block(pos[0], pos[1], pos[2])
             };
             // The preview answers as the action will, and changes nothing.
             let native = BlockHit::new(hit_on(pos).point, [0, 1, 0], false);
@@ -135,7 +137,7 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
             Transformers::build([("minecraft:axe", &rotated_axe)], registry).unwrap();
         game.common.res.set_transformers(Arc::new(transformers));
         let birch_pos = [2, 64, 0];
-        let mut expected = game.world.random.clone();
+        let mut expected = game.lv.world.random.clone();
         expected.next_int_bound(6).unwrap();
         let acted = game.as_guest(12, |game| {
             game.use_block_transformer(&axe, &hit_on(birch_pos))
@@ -144,7 +146,9 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
         game.common.res.set_transformers(previous_transformers);
         assert!(!acted.unwrap(), "birch_log rotated veto: acted");
         assert_eq!(
-            game.world.block(birch_pos[0], birch_pos[1], birch_pos[2]),
+            game.lv
+                .world
+                .block(birch_pos[0], birch_pos[1], birch_pos[2]),
             state("minecraft:birch_log"),
             "birch_log rotated veto: block unchanged"
         );
@@ -154,7 +158,7 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
             "birch_log rotated veto: part heard real action"
         );
         assert_eq!(
-            game.world.random.state(),
+            game.lv.world.random.state(),
             expected.state(),
             "level random must advance by exactly the rotation draw when the part vetoes the action"
         );
@@ -167,14 +171,15 @@ fn a_block_part_can_deny_a_shovel_putting_out_a_campfire() {
     // The fixture's parts: a campfire is left alone by every tool.
     mod_platform::__private::part_tests::tool_modified_state_game_thread();
     native_guest_turn_tests::with_guests(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let registry = game.pack.assets.registry;
         let state = |name: &str| registry.default_state(name).unwrap();
         let shovel = ItemStack::new("minecraft:iron_shovel", 1);
         let is_lit = |game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3], block: &str| {
-            let id = game.world.block(pos[0], pos[1], pos[2]);
+            let id = game.lv.world.block(pos[0], pos[1], pos[2]);
             let state = game.pack.assets.registry.state(id).unwrap();
             assert_eq!(&*state.name, block);
             state.properties.get("lit").map(String::as_str) == Some("true")
@@ -185,7 +190,8 @@ fn a_block_part_can_deny_a_shovel_putting_out_a_campfire() {
             ("minecraft:soul_campfire", true),
         ] {
             let pos = [if doused { 2 } else { 0 }, 64, 0];
-            game.world
+            game.lv
+                .world
                 .set(pos[0], pos[1], pos[2], state(block))
                 .unwrap();
             assert!(is_lit(game, pos, block), "{block} starts lit");
@@ -207,7 +213,8 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
     use sunrise_sim::block_transform::Transformers;
 
     native_guest_turn_tests::with_guests(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let registry = game.pack.assets.registry;
@@ -271,10 +278,22 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
             .update(0, |g| g.inventory[0] = Some(stack.clone()));
 
         // Place target blocks with a solid stone neighbor to the east (+X).
-        game.world.set(4, 64, 0, state("minecraft:stone")).unwrap();
-        game.world.set(5, 64, 0, state("minecraft:stone")).unwrap();
-        game.world.set(0, 64, 0, state("minecraft:dirt")).unwrap();
-        game.world.set(1, 64, 0, state("minecraft:stone")).unwrap();
+        game.lv
+            .world
+            .set(4, 64, 0, state("minecraft:stone"))
+            .unwrap();
+        game.lv
+            .world
+            .set(5, 64, 0, state("minecraft:stone"))
+            .unwrap();
+        game.lv
+            .world
+            .set(0, 64, 0, state("minecraft:dirt"))
+            .unwrap();
+        game.lv
+            .world
+            .set(1, 64, 0, state("minecraft:stone"))
+            .unwrap();
 
         // 1. update_from_neighbors=true, consume_on_use=true: fence connects east, stack shrinks 4 -> 3.
         game.as_guest(12, |game| {
@@ -286,7 +305,7 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
             assert_eq!(game.common.inventory[0].as_ref().map(|s| s.count), Some(3));
         })
         .unwrap();
-        let connected = registry.state(game.world.block(4, 64, 0)).unwrap();
+        let connected = registry.state(game.lv.world.block(4, 64, 0)).unwrap();
         assert_eq!(connected.name, "minecraft:oak_fence");
         assert_eq!(
             connected.properties.get("east").map(String::as_str),
@@ -303,7 +322,7 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
             assert_eq!(game.common.inventory[0].as_ref().map(|s| s.count), Some(3));
         })
         .unwrap();
-        let disconnected = registry.state(game.world.block(0, 64, 0)).unwrap();
+        let disconnected = registry.state(game.lv.world.block(0, 64, 0)).unwrap();
         assert_eq!(disconnected.name, "minecraft:oak_fence");
         assert_eq!(
             disconnected.properties.get("east").map(String::as_str),
@@ -312,7 +331,10 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
 
         // 3. Non-stackable damageable tool (iron_axe) with consume_on_use=false still takes
         //    configured item_damage_per_use=2.
-        game.world.set(0, 64, 0, state("minecraft:dirt")).unwrap();
+        game.lv
+            .world
+            .set(0, 64, 0, state("minecraft:dirt"))
+            .unwrap();
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.inventory[0] = Some(ItemStack::new("minecraft:iron_axe", 1))
         });
@@ -329,7 +351,10 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
         .unwrap();
 
         // 4. Non-stackable non-damageable item (saddle) with consume_on_use=true is NOT consumed.
-        game.world.set(4, 64, 0, state("minecraft:stone")).unwrap();
+        game.lv
+            .world
+            .set(4, 64, 0, state("minecraft:stone"))
+            .unwrap();
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.inventory[0] = Some(ItemStack::new("minecraft:saddle", 1))
         });
@@ -347,7 +372,10 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
 
         // 5. Off-hand break: an iron axe in the off hand with 1 durability left breaks on
         //    transform, clearing offhand and leaving main-hand slot 0 untouched.
-        game.world.set(0, 64, 0, state("minecraft:dirt")).unwrap();
+        game.lv
+            .world
+            .set(0, 64, 0, state("minecraft:dirt"))
+            .unwrap();
         let max_damage = game
             .common
             .server_items

@@ -118,8 +118,8 @@ pub(crate) mod tests {
         )]);
         install(mods);
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
-            fixture_resident_column(&mut game.world, (6, 6));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (6, 6));
             let piglin_type = game
                 .res
                 .mob_types()
@@ -145,7 +145,8 @@ pub(crate) mod tests {
                 .unwrap();
             assert!(game.entity(old.core.id).is_none());
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == converted)
@@ -156,7 +157,7 @@ pub(crate) mod tests {
             let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             game.server.next_entity += 1;
             let pig_id = game.server.next_entity;
-            game.entities.mobs.push(Mob::new(
+            game.lv.entities.mobs.push(Mob::new(
                 pig_id,
                 pig_type.clone(),
                 Vec3::new(0.0, 64.0, 0.0),
@@ -175,7 +176,7 @@ pub(crate) mod tests {
             for (x, player) in [(5, true), (10, false)] {
                 game.server.next_entity += 1;
                 let id = game.server.next_entity;
-                game.entities.mobs.push(Mob::new(
+                game.lv.entities.mobs.push(Mob::new(
                     id,
                     mushroom_type.clone(),
                     Vec3::new(f64::from(x) + 0.5, 64.0, 0.5),
@@ -207,12 +208,12 @@ pub(crate) mod tests {
             game.server.next_entity += 1;
             let old_id = game.server.next_entity;
             let old = Mob::new(old_id, mushroom_type, Vec3::new(15.0, 64.0, 0.0), 0.0);
-            game.entities.mobs.push(old.clone());
+            game.lv.entities.mobs.push(old.clone());
             game.server.next_entity += 1;
             let rider_id = game.server.next_entity;
             let mut rider = Mob::new(rider_id, pig_type, Vec3::new(15.0, 64.0, 0.0), 0.0);
             rider.extra.mount = Some(old_id);
-            game.entities.mobs.push(rider);
+            game.lv.entities.mobs.push(rider);
             assert!(
                 game.convert_to(
                     &old,
@@ -224,7 +225,8 @@ pub(crate) mod tests {
                 .is_none()
             );
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == rider_id)
@@ -235,6 +237,7 @@ pub(crate) mod tests {
             );
             assert!(
                 !game
+                    .lv
                     .entities
                     .mobs
                     .iter()

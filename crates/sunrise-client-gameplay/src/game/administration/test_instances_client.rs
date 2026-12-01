@@ -43,7 +43,7 @@ impl ClientGame<'_> {
             .collect();
         let render_distance = self.effective_render_distance();
         // Test instance blocks show a box: `boxes` lists them without a scan of every block entity.
-        for (pos, entity) in self.common.world.block_entities.boxes() {
+        for (pos, entity) in self.common.lv.world.block_entities.boxes() {
             let BlockEntity::TestInstanceBlock(b) = entity else {
                 continue;
             };

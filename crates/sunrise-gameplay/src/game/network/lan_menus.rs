@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
         let dim = super::Dim::from_id(&guest.dimension);
-        if dim == self.common.dim {
+        if dim == self.common.lv.dim {
             return Some(run(self));
         }
         let back = self.enter_command_level(dim)?;
@@ -88,7 +88,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.transactions.is_empty() {
             if let Some(host) = self.server.lan.as_mut() {
                 host.hub
-                    .inventory_clicked(conn, packet, &self.common.world, &changed);
+                    .inventory_clicked(conn, packet, &self.common.lv.world, &changed);
             }
         } else {
             self.reply_menu_click(conn, ClickReply::Predicted(packet.clone(), changed));
@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
                 let window = host.hub.guests[i].menu.as_ref().map_or(0, |m| m.window);
                 if packet.container == window {
                     host.hub
-                        .inventory_clicked(conn, &packet, &self.common.world, &changed);
+                        .inventory_clicked(conn, &packet, &self.common.lv.world, &changed);
                 }
             }
             ClickReply::Resend(window) => {

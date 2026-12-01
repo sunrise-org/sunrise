@@ -29,7 +29,7 @@ fn property(
     pos: [i32; 3],
     key: &str,
 ) -> Option<String> {
-    let state = game.world.block(pos[0], pos[1], pos[2]);
+    let state = game.lv.world.block(pos[0], pos[1], pos[2]);
     game.pack
         .assets
         .registry
@@ -56,7 +56,7 @@ fn a_block_state_component_does_not_update_neighbours() {
         .registry
         .default_state("minecraft:redstone_lamp")
         .unwrap();
-    game.world.set(LAMP[0], LAMP[1], LAMP[2], lamp).unwrap();
+    game.lv.world.set(LAMP[0], LAMP[1], LAMP[2], lamp).unwrap();
     // The lever goes onto the lamp's west face: a powered lever powers every
     // neighbour, so only the write's flags decide whether the lamp lights.
     let hit = Hit {
@@ -92,7 +92,7 @@ fn a_block_state_component_does_not_update_neighbours() {
     };
     *game.held_mut() = Some(ItemStack::new("minecraft:redstone_block", 1));
     assert!(game.use_hand(Some(&beside)).unwrap());
-    let placed = game.world.block(BESIDE[0], BESIDE[1], BESIDE[2]);
+    let placed = game.lv.world.block(BESIDE[0], BESIDE[1], BESIDE[2]);
     assert_eq!(
         &*game.res.facts().get(placed).name,
         "minecraft:redstone_block",

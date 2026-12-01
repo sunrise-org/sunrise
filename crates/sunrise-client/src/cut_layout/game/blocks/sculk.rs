@@ -50,40 +50,42 @@ pub(crate) mod shriek_capture_tests {
         .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
         assert!(game.run_command("setblock 4 200 4 sculk_shrieker[waterlogged=false] strict"));
         assert!(game.run_command("setblock 7 200 4 sculk_shrieker[waterlogged=true] strict"));
         assert_eq!(
-            game.state_property(game.world.block(4, 200, 4), "waterlogged"),
+            game.state_property(game.lv.world.block(4, 200, 4), "waterlogged"),
             Some("false")
         );
         assert_eq!(
-            game.state_property(game.world.block(7, 200, 4), "waterlogged"),
+            game.state_property(game.lv.world.block(7, 200, 4), "waterlogged"),
             Some("true")
         );
-        let clock = game.world.game_time;
-        let mut world_random = game.world.random.clone();
+        let clock = game.lv.world.game_time;
+        let mut world_random = game.lv.world.random.clone();
         let effect = "minecraft:block.sculk_shrieker.shriek";
         let before = "minecraft:block.note_block.pling";
         let after = "minecraft:block.amethyst_block.chime";
-        let dry_state = game.world.block(4, 200, 4);
-        let wet_state = game.world.block(7, 200, 4);
+        let dry_state = game.lv.world.block(4, 200, 4);
+        let wet_state = game.lv.world.block(7, 200, 4);
         // Server role: does not play 3007 locally or record it into pending_sounds.
         game.start_audio_capture();
         game.server_play_sound_on(4, before, [1.5, 200.0, 4.5], 1.0, 1.0);
-        game.level_events.push(LevelEvent::LevelEvent {
+        game.lv.level_events.push(LevelEvent::LevelEvent {
             source: None,
             id: 3007,
             pos: BlockPos::new(4, 200, 4),
             data: 0,
         });
-        game.level_events.push(LevelEvent::LevelEvent {
+        game.lv.level_events.push(LevelEvent::LevelEvent {
             source: None,
             id: 3007,
             pos: BlockPos::new(7, 200, 4),
@@ -91,9 +93,9 @@ pub(crate) mod shriek_capture_tests {
         });
         game.server_process_level_events().unwrap();
         game.server_play_sound_on(4, after, [2.5, 200.0, 4.5], 0.5, 1.25);
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         assert_eq!(
-            game.world.random.next_long(),
+            game.lv.world.random.next_long(),
             world_random.next_long(),
             "level random continuation"
         );
@@ -151,17 +153,18 @@ pub(crate) mod shriek_capture_tests {
         )
         .unwrap();
         client
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        client.world.set(4, 200, 4, dry_state).unwrap();
-        client.world.set(7, 200, 4, wet_state).unwrap();
+        client.lv.world.set(4, 200, 4, dry_state).unwrap();
+        client.lv.world.set(7, 200, 4, wet_state).unwrap();
         client.client.particles.0.requested = Some(Vec::new());
         client.client.particles.0.seed_randoms(6500, 6501, 6502);
         client.client.audio.0.capture = Some(Vec::new());
         let mut random = LegacyRandom::new(6500);
-        let mut client_world_random = client.world.random.clone();
-        client.level_events.push(LevelEvent::LevelEvent {
+        let mut client_world_random = client.lv.world.random.clone();
+        client.lv.level_events.push(LevelEvent::LevelEvent {
             source: None,
             id: 3007,
             pos: BlockPos::new(4, 200, 4),
@@ -179,7 +182,7 @@ pub(crate) mod shriek_capture_tests {
             random.next_long(),
             "dry random continuation"
         );
-        client.level_events.push(LevelEvent::LevelEvent {
+        client.lv.level_events.push(LevelEvent::LevelEvent {
             source: None,
             id: 3007,
             pos: BlockPos::new(7, 200, 4),
@@ -205,7 +208,7 @@ pub(crate) mod shriek_capture_tests {
             assert_eq!(*velocity, [0.0; 3]);
         }
         assert_eq!(
-            client.world.random.next_long(),
+            client.lv.world.random.next_long(),
             client_world_random.next_long(),
             "client level random untouched"
         );

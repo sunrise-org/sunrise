@@ -32,13 +32,14 @@ fn a_pour_is_heard_by_bucket_empty_alone_and_a_pickup_by_fill_bucket_alone() {
     mod_platform::testing::with_mods(mods, || {
         crate::game::native_entity_refs::tests::with_game(|game| {
             crate::game::native_item_places::tests::open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let state = |name: &str| registry.default_state(name).unwrap();
             let (stone, water) = (state("minecraft:stone"), state("minecraft:water"));
-            game.world.set(6, 63, 5, stone).unwrap();
+            game.lv.world.set(6, 63, 5, stone).unwrap();
             game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
             game.as_guest(1, |game| {
                 game.creative = false;
@@ -56,7 +57,7 @@ fn a_pour_is_heard_by_bucket_empty_alone_and_a_pickup_by_fill_bucket_alone() {
                     poured,
                     sunrise_sim::first_person_sim::UseResult::Success { .. }
                 ));
-                assert_eq!(game.world.block(6, 64, 5), water);
+                assert_eq!(game.lv.world.block(6, 64, 5), water);
                 assert_eq!(*heard.0.lock().unwrap(), ["bucket_empty"]);
                 heard.0.lock().unwrap().clear();
 
@@ -75,7 +76,7 @@ fn a_pour_is_heard_by_bucket_empty_alone_and_a_pickup_by_fill_bucket_alone() {
                     picked,
                     sunrise_sim::first_person_sim::UseResult::Success { .. }
                 ));
-                assert_eq!(game.world.block(6, 64, 5), state("minecraft:air"));
+                assert_eq!(game.lv.world.block(6, 64, 5), state("minecraft:air"));
                 assert_eq!(*heard.0.lock().unwrap(), ["fill_bucket"]);
             })
             .unwrap();

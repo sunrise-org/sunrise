@@ -5,15 +5,16 @@ use mod_api::{BlockEntityScope, BlockEntitySideScope};
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_fire_pending_block_entity_loads(&mut self) {
         self.fire_pending_block_entity_data_loads();
-        if !self.common.world.block_entities.has_pending_on_load() {
+        if !self.common.lv.world.block_entities.has_pending_on_load() {
             return;
         }
-        let Some(level) = self.level(self.common.dim.id()) else {
+        let Some(level) = self.level(self.common.lv.dim.id()) else {
             return;
         };
-        let mut remaining = self.common.world.block_entities.pending_on_load_len();
+        let mut remaining = self.common.lv.world.block_entities.pending_on_load_len();
         while let Some((pos, generation)) = self
             .common
+            .lv
             .world
             .block_entities
             .next_on_load_in_batch(&mut remaining)
@@ -21,7 +22,8 @@ impl crate::game::ServerGame<'_> {
             if !mod_api::__private::has_part_hook(mod_api::HookId::BlockEntityOnLoad) {
                 continue;
             }
-            let Some(BlockEntity::Mod(entity)) = self.common.world.block_entities.get(&pos) else {
+            let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos)
+            else {
                 continue;
             };
             let Some(id) = mod_api::__private::block_entity_type_key(entity.id()) else {
@@ -47,17 +49,17 @@ impl crate::game::ServerGame<'_> {
     /// Returns whether the resident ticker was dispatched.
     pub fn tick_mod_block_entity(&mut self, pos: Pos) -> bool {
         if mod_api::__private::any_mod_disabled()
-            && let Some(BlockEntity::Mod(entity)) = self.common.world.block_entities.get(&pos)
+            && let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos)
             && mod_api::__private::block_entity_owner_disabled(entity.id())
         {
             return false;
         }
-        if self.common.world.block_entities.has_pending_on_load()
-            || self.common.world.block_entities.has_pending_data_load()
+        if self.common.lv.world.block_entities.has_pending_on_load()
+            || self.common.lv.world.block_entities.has_pending_data_load()
         {
-            let generation = self.common.world.block_entities.generation(&pos);
+            let generation = self.common.lv.world.block_entities.generation(&pos);
             self.fire_pending_block_entity_loads();
-            if self.common.world.block_entities.generation(&pos) != generation {
+            if self.common.lv.world.block_entities.generation(&pos) != generation {
                 return false;
             }
         }

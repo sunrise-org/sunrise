@@ -35,12 +35,12 @@ impl ServerGame<'_> {
             .map(|(id, _)| id)
             .or(self.server.combat.0.explosion_source);
         let mut entities = self
-            .level(self.common.dim.id())
+            .level(self.common.lv.dim.id())
             .and_then(|level| self.level_entities_in(level, min, max))
             .unwrap_or_default();
         entities.retain(|entity| Some(entity.id()) != source);
         self.append_blast_specials(&mut entities, source, min, max);
-        let dimension = self.common.dim.id();
+        let dimension = self.common.lv.dim.id();
         self.native_explosion_detonate(dimension, center, blocks, &mut entities);
         entities.retain(|entity| self.native_entity_target(*entity).is_some());
         self.server.combat.0.blast_hit_ids = entities.iter().map(|entity| entity.id()).collect();
@@ -68,19 +68,19 @@ impl ServerGame<'_> {
                 entities.push(EntityRef::new(epoch, id));
             }
         };
-        for frame in self.common.entities.item_frames.iter() {
+        for frame in self.common.lv.entities.item_frames.iter() {
             let (lo, hi) = frame.bounds();
             listed(frame.id, lo, hi, entities);
         }
-        for painting in self.common.entities.paintings.iter() {
+        for painting in self.common.lv.entities.paintings.iter() {
             let (lo, hi) = painting.bounds();
             listed(painting.id, lo, hi, entities);
         }
-        for cushion in self.common.entities.cushions.iter() {
+        for cushion in self.common.lv.entities.cushions.iter() {
             let (lo, hi) = cushion.bounds();
             listed(cushion.id, lo, hi, entities);
         }
-        for crystal in self.common.entities.crystals.iter() {
+        for crystal in self.common.lv.entities.crystals.iter() {
             let bounds = crystal.bounds();
             let lo = [
                 bounds.min(sunrise_core::geometry::Axis::X),
@@ -103,6 +103,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn blast_handle(&self, id: u32) -> Option<EntityHandle> {
         if let Some(i) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -112,6 +113,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -121,6 +123,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -130,6 +133,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -139,6 +143,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -148,6 +153,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -157,6 +163,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .falling
             .iter()
@@ -166,6 +173,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .orbs
             .iter()
@@ -175,6 +183,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -184,6 +193,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -193,6 +203,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -202,6 +213,7 @@ impl ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .general
             .rows

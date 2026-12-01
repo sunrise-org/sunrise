@@ -64,7 +64,8 @@ fn a_declared_interaction_runs_after_vanillas_and_a_veto_stops_it() {
         game.options.dedicated = Some(Vec::new());
         for cx in -1..=1 {
             for cz in -1..=1 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
             }
@@ -81,7 +82,7 @@ fn a_declared_interaction_runs_after_vanillas_and_a_veto_stops_it() {
         let (obsidian, stone) = (state("minecraft:obsidian"), state("minecraft:stone"));
         for x in -16..32 {
             for z in -16..32 {
-                game.world.set(x, 63, z, stone).unwrap();
+                game.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
         game.install_fluid_interactions().unwrap();
@@ -89,13 +90,13 @@ fn a_declared_interaction_runs_after_vanillas_and_a_veto_stops_it() {
         // its neighbours, as a block set does.
         let meet_with =
             |game: &mut sunrise_gameplay::game::ServerGame<'_>, z: i32, liquid, beside| {
-                game.world.set(4, 64, z, liquid).unwrap();
-                game.world.set(5, 64, z, beside).unwrap();
+                game.lv.world.set(4, 64, z, liquid).unwrap();
+                game.lv.world.set(5, 64, z, beside).unwrap();
                 let at = BlockPos::new(5, 64, z);
                 game.with_level(|b, level, ticks| {
                     b.update_neighbours_on_block_set(level, ticks, at, air)
                 });
-                game.world.block(4, 64, z)
+                game.lv.world.block(4, 64, z)
             };
 
         let meet = |game: &mut sunrise_gameplay::game::ServerGame<'_>, z: i32, beside| {
@@ -118,7 +119,8 @@ fn a_declared_interaction_runs_after_vanillas_and_a_veto_stops_it() {
         // blue ice, glass beside the mod's fluid.
         let cobblestone = state("minecraft:cobblestone");
         assert_eq!(meet_with(game, 22, flowing_lava, water), cobblestone);
-        game.world
+        game.lv
+            .world
             .set(4, 63, 26, state("minecraft:soul_soil"))
             .unwrap();
         assert_eq!(
@@ -293,7 +295,8 @@ fn a_native_handler_tests_and_acts_in_its_place_and_a_panicking_one_does_not_app
         game.options.dedicated = Some(Vec::new());
         for cx in -1..=1 {
             for cz in -1..=1 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
             }
@@ -308,18 +311,18 @@ fn a_native_handler_tests_and_acts_in_its_place_and_a_panicking_one_does_not_app
         );
         for x in -16..32 {
             for z in -16..32 {
-                game.world.set(x, 63, z, stone).unwrap();
+                game.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
         game.install_fluid_interactions().unwrap();
         let meet = |game: &mut sunrise_gameplay::game::ServerGame<'_>, z: i32, beside| {
-            game.world.set(4, 64, z, lava).unwrap();
-            game.world.set(5, 64, z, beside).unwrap();
+            game.lv.world.set(4, 64, z, lava).unwrap();
+            game.lv.world.set(5, 64, z, beside).unwrap();
             let at = BlockPos::new(5, 64, z);
             game.with_level(|b, level, ticks| {
                 b.update_neighbours_on_block_set(level, ticks, at, air)
             });
-            game.world.block(4, 64, z)
+            game.lv.world.block(4, 64, z)
         };
         let glass = state("minecraft:glass");
         // The handler's own write, with no fizz or veto in between.

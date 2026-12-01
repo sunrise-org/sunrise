@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
             r.core.position,
             r.core.position.y + f64::from(0.2125_f32),
             &mut r.core.velocity,
-            &self.common.world,
+            &self.common.lv.world,
             &self.common.res.motion().fluids,
             &self.common.loop_context,
         );
@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
             // getHitResultOnMoveVector before the move.
             hit = self.rocket_struck(r, r.next_motion(), owner);
             let mut scene = SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             };
@@ -119,6 +119,7 @@ impl crate::game::ServerGame<'_> {
         let (flight, explosions) = fireworks_of(stack);
         let id = self.take_entity_id();
         self.common
+            .lv
             .persist
             .uuids
             .insert(id, sunrise_sim::save::insecure_uuid(own));
@@ -175,7 +176,7 @@ impl crate::game::ServerGame<'_> {
         let mut rocket = self.new_rocket(at, stack, true, &mut random_source::entity());
         rocket.owner = Some(Who::Player);
         rocket.guest = self.server.lan_acting;
-        self.common.entities.rockets.push(rocket);
+        self.common.lv.entities.rockets.push(rocket);
         if !self.common.creative {
             self.consume_held();
         }
@@ -253,7 +254,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             }
-            for m in self.common.entities.mobs.iter() {
+            for m in self.common.lv.entities.mobs.iter() {
                 if !m.removed && m.bounds().intersects(reach) {
                     candidates.push((
                         sunrise_sim::projectiles::TargetOrder::entity(
@@ -264,7 +265,13 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
             }
-            if let Some(d) = self.common.entities.dragon.as_ref().filter(|d| d.alive())
+            if let Some(d) = self
+                .common
+                .lv
+                .entities
+                .dragon
+                .as_ref()
+                .filter(|d| d.alive())
                 && d.body_bounds().intersects(reach)
             {
                 candidates.push((
@@ -272,7 +279,7 @@ impl crate::game::ServerGame<'_> {
                     SplashTarget::Dragon,
                 ));
             }
-            for a in self.common.entities.armor_stands.iter() {
+            for a in self.common.lv.entities.armor_stands.iter() {
                 if a.bounds().intersects(reach) {
                     candidates.push((
                         sunrise_sim::projectiles::TargetOrder::entity(
@@ -307,6 +314,7 @@ impl crate::game::ServerGame<'_> {
                         let hit = {
                             let world = self.mob_world_base(&[]);
                             self.common
+                                .lv
                                 .entities
                                 .mobs
                                 .iter()
@@ -344,7 +352,13 @@ impl crate::game::ServerGame<'_> {
                                         .hub
                                         .guest(conn)
                                         .is_some_and(|guest| guest.participates_online())
-                                    && self.common.entities.mobs.iter().any(|m| m.core.id == hit.0)
+                                    && self
+                                        .common
+                                        .lv
+                                        .entities
+                                        .mobs
+                                        .iter()
+                                        .any(|m| m.core.id == hit.0)
                                 {
                                     host.mob_players.insert(hit.0, conn);
                                 }
@@ -363,6 +377,7 @@ impl crate::game::ServerGame<'_> {
                         let sees = {
                             let world = self.mob_world_base(&[]);
                             self.common
+                                .lv
                                 .entities
                                 .armor_stands
                                 .iter()
@@ -423,7 +438,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .lan_acting
             .filter(|_| owner == Some(Who::Player));
-        self.common.entities.rockets.push(rocket);
+        self.common.lv.entities.rockets.push(rocket);
     }
     /// `FireworkRocketItem.useOn`: launch from the clicked point.
     pub fn launch_firework(&mut self, hit: &Hit, stack: &ItemStack) -> bool {
@@ -440,7 +455,7 @@ impl crate::game::ServerGame<'_> {
         let mut rocket = self.new_rocket(at, stack, false, &mut random_source::entity());
         rocket.owner = Some(Who::Player);
         rocket.guest = self.server.lan_acting;
-        self.common.entities.rockets.push(rocket);
+        self.common.lv.entities.rockets.push(rocket);
         if !self.common.creative {
             self.consume_held();
         }
@@ -524,9 +539,13 @@ impl crate::game::ServerGame<'_> {
             let causing = self.causer_id(attacker);
             let decision = crate::game::entity_server::causer_decision!(self, causing);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-            if let Some(index) = self.common.mob_index.find(&self.common.entities.mobs, id) {
-                let before = self.common.entities.mobs[index].health;
-                let join = self.common.entities.mobs[index].core.join;
+            if let Some(index) = self
+                .common
+                .mob_index
+                .find(&self.common.lv.entities.mobs, id)
+            {
+                let before = self.common.lv.entities.mobs[index].health;
+                let join = self.common.lv.entities.mobs[index].core.join;
                 let (victim, lend) =
                     crate::game::entity_server::victim_and_causer!(self, index, causing, decision);
                 let hurt = victim.damage(
@@ -538,16 +557,22 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 };
                 // LivingEntity.actuallyHurt posts after health loss, before death settlement.
-                if self.common.entities.mobs[index].health < before {
-                    let pos = self.common.entities.mobs[index].core.position.components();
+                if self.common.lv.entities.mobs[index].health < before {
+                    let pos = self.common.lv.entities.mobs[index]
+                        .core
+                        .position
+                        .components();
                     let ctx = self.who_context(Some(Who::Mob(id)), None);
                     self.post_game_event("minecraft:entity_damage", pos, ctx);
                 }
                 // LivingEntity.hurtServer: a player's rocket makes them the
                 // last player to hurt it (`setLastHurtByPlayer`), so its death
                 // message names them and their item.
-                if let Some(index) = self.common.mob_index.find(&self.common.entities.mobs, id)
-                    && self.common.entities.mobs[index].core.join == join
+                if let Some(index) = self
+                    .common
+                    .mob_index
+                    .find(&self.common.lv.entities.mobs, id)
+                    && self.common.lv.entities.mobs[index].core.join == join
                 {
                     if hurt && attacker == Some(Who::Player) {
                         self.remember_mob_player_credit(id);
@@ -643,7 +668,7 @@ impl crate::game::ServerGame<'_> {
         );
         let length = moved.length_squared();
         let recorded = length > 1.0e-7 || wanted.length_squared() - length < 1.0e-7;
-        let (world, facts) = (&self.common.world, self.common.res.facts());
+        let (world, facts) = (&self.common.lv.world, self.common.res.facts());
         let (registry, collision) = (self.common.pack.assets.registry, self.common.collision);
         let mut tops = Vec::new();
         let rocket = Rocket::bounds_at;
@@ -769,10 +794,11 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         !self
             .common
+            .lv
             .persist
             .removals
             .contains(&super::commands::Target::Rocket(rocket.core.id))
-            && self.common.entities.rockets.store_back(index, rocket)
+            && self.common.lv.entities.rockets.store_back(index, rocket)
     }
     /// One tick of `r`, a clone of the resident rocket at `index`. Returns whether the
     /// rocket stays in the list; one that explodes or was removed has left it.
@@ -784,7 +810,7 @@ impl crate::game::ServerGame<'_> {
         let (id, join) = (r.core.id, r.core.join);
         let hit = self.with_entity_held_out(id, |game| game.advance_rocket(&mut r));
         let deflected = matches!(hit, ProjectileHit::Entity { who: Who::Mob(id), .. }
-            if self.entities.mobs.iter().any(|m| m.core.id == id && m.alive() && m.species() == Species::Breeze));
+            if self.lv.entities.mobs.iter().any(|m| m.core.id == id && m.alive() && m.species() == Species::Breeze));
         let canceled =
             if !deflected && !matches!(hit, ProjectileHit::None) && self.native_hears_impacts() {
                 let Some((rocket, canceled)) = self.rocket_impact(index, r, hit) else {
@@ -805,7 +831,7 @@ impl crate::game::ServerGame<'_> {
         let terminal = explodes_on_hit || r.life + 1 > r.lifetime;
         let _save_lease = terminal.then(sunrise_sim::join_seq::visibility::PassLease::enter);
         if terminal {
-            let Some(mut owner) = self.common.entities.rockets.extract(join) else {
+            let Some(mut owner) = self.common.lv.entities.rockets.extract(join) else {
                 return false;
             };
             sunrise_sim::join_seq::store_back(&mut owner, r);
@@ -875,9 +901,9 @@ impl crate::game::ServerGame<'_> {
             if !explodes_on_hit {
                 self.explode_rocket(&r);
             }
-            self.common.entities.rockets.retire_extracted(id, join);
+            self.common.lv.entities.rockets.retire_extracted(id, join);
             crate::game::record_departure!(
-                self.common.dim,
+                self.common.lv.dim,
                 id,
                 "minecraft:firework_rocket",
                 Some("discarded")
@@ -894,20 +920,20 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_rockets(&mut self) {
         let ticking = self.entity_ticking_area();
         let mut i = 0;
-        while i < self.common.entities.rockets.len() {
+        while i < self.common.lv.entities.rockets.len() {
             // ServerLevel.tick: only entities in entity-ticking chunks tick.
-            let at = self.common.entities.rockets[i].core.position;
+            let at = self.common.lv.entities.rockets[i].core.position;
             if !ticking(at.x.floor() as i32, at.z.floor() as i32) {
-                self.common.entities.rockets[i].previous = at;
+                self.common.lv.entities.rockets[i].previous = at;
                 i += 1;
                 continue;
             }
             // Like falling blocks and boats, tick an unbound clone while the resident
             // owner keeps its slot: extracting and reinserting every rocket shifts the
             // list tail twice per entity, which is O(n^2) for a crowd of rockets.
-            let id = self.common.entities.rockets[i].core.id;
-            let rocket = self.common.entities.rockets[i].clone();
-            crate::game::record_turn!(self.common.dim, id, "minecraft:firework_rocket", None);
+            let id = self.common.lv.entities.rockets[i].core.id;
+            let rocket = self.common.lv.entities.rockets[i].clone();
+            crate::game::record_turn!(self.common.lv.dim, id, "minecraft:firework_rocket", None);
             let kept = self.tick_rocket(i, rocket);
             // A hook may have added or removed rockets: resume right after this one
             // where it stands, or at `i` when it is gone.
@@ -915,6 +941,7 @@ impl crate::game::ServerGame<'_> {
                 i
             } else if self
                 .common
+                .lv
                 .entities
                 .rockets
                 .get(i)
@@ -923,6 +950,7 @@ impl crate::game::ServerGame<'_> {
                 i + 1
             } else {
                 self.common
+                    .lv
                     .entities
                     .rockets
                     .iter()

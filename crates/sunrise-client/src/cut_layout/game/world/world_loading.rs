@@ -66,14 +66,14 @@ pub(crate) mod tests {
                     fs::read(&settings_path).unwrap(),
                     b"unreadable generator settings"
                 );
-                let y = game.common.world.shape.min_y + 1;
-                assert!(game.server.streaming.set_forced_loaded(
-                    &mut game.common.world,
+                let y = game.common.lv.world.shape.min_y + 1;
+                assert!(game.server.lv.streaming.set_forced_loaded(
+                    &mut game.common.lv.world,
                     32,
                     32,
                     true
                 ));
-                let chunk = &game.common.world.chunks[&(32, 32)];
+                let chunk = &game.common.lv.world.chunks[&(32, 32)];
                 assert_eq!(
                     Some(chunk.get(0, y, 0)),
                     game.pack
@@ -86,7 +86,7 @@ pub(crate) mod tests {
                 // The spawn search sees the pack's flat layers before the first save.
                 assert_eq!(
                     game.spawn_origin().unwrap(),
-                    ((0, 0), game.common.world.shape.min_y + 3)
+                    ((0, 0), game.common.lv.world.shape.min_y + 3)
                 );
 
                 game.common.level.write_without_player(world).unwrap();

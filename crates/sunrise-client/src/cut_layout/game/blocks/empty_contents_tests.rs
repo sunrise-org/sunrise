@@ -86,7 +86,8 @@ fn with_jar(jar: &Jar, test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -112,7 +113,7 @@ fn honey_at_target(game: &sunrise_gameplay::game::ServerGame<'_>) -> bool {
         .assets
         .registry
         .default_state("minecraft:honey_block");
-    Some(game.world.block(TARGET[0], TARGET[1], TARGET[2])) == honey
+    Some(game.lv.world.block(TARGET[0], TARGET[1], TARGET[2])) == honey
 }
 
 /// A dispenser asks the Part of an item that is no bucket: `Some(true)` leaves an empty bucket in
@@ -125,13 +126,13 @@ fn a_part_empties_its_item_from_a_dispenser() {
         jar.0.lock().unwrap().answer = Some(true);
         let left = dispense(game).map(|stack| stack.item.to_string());
         assert_eq!(left.as_deref(), Some("minecraft:bucket"));
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
 
         for answer in [Some(false), None] {
             jar.0.lock().unwrap().answer = answer;
-            let dropped = game.entities.dropped.len();
+            let dropped = game.lv.entities.dropped.len();
             assert_eq!(dispense(game), None);
-            assert_eq!(game.entities.dropped.len(), dropped + 1);
+            assert_eq!(game.lv.entities.dropped.len(), dropped + 1);
         }
         assert_eq!(jar.0.lock().unwrap().asks, [(false, false); 3]);
     });
@@ -172,10 +173,14 @@ fn a_part_that_changes_the_dispensers_slots_is_refused_and_undone() {
         assert_eq!(placed, Ok(true));
         let at = (DISPENSER[0], DISPENSER[1], DISPENSER[2]);
         let slots = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.world.block_entities[&at].slots().to_vec()
+            game.lv.world.block_entities[&at].slots().to_vec()
         };
-        game.world.block_entities.get_mut(&at).unwrap().slots_mut()[0] =
-            Some(ItemStack::new("minecraft:stick", 1));
+        game.lv
+            .world
+            .block_entities
+            .get_mut(&at)
+            .unwrap()
+            .slots_mut()[0] = Some(ItemStack::new("minecraft:stick", 1));
         let before = slots(game);
         *jar.0.lock().unwrap() = Plan {
             answer: Some(true),

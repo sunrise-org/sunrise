@@ -32,7 +32,7 @@ impl ServerGame<'_> {
         if !self.stack_shears(stack, SHEARS_TRIM) {
             return Ok(false);
         }
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let b = self.common.res.behaviours();
         // A head grows and carries `AGE_25`; the plant's body below it does not.
         if !b.data(state).is(Class::GrowingPlantHead) {

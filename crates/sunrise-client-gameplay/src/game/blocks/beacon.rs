@@ -142,12 +142,14 @@ impl crate::game::ClientGame<'_> {
     /// carries no beam sections, so the client builds them too; effects,
     /// sounds and the advancement stay with the server.
     pub(in crate::game) fn client_tick_beacon(&mut self, key: (i32, i32, i32)) {
-        let Some((lease, BlockEntity::Beacon(mut b))) = self.common.world.block_entities.take(&key)
+        let Some((lease, BlockEntity::Beacon(mut b))) =
+            self.common.lv.world.block_entities.take(&key)
         else {
             return;
         };
         let _ = self.advance_beacon_beam(key, &mut b);
         self.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::Beacon(b));
@@ -162,6 +164,7 @@ impl crate::game::ClientGame<'_> {
         let pos = s.pos;
         match self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -606,13 +609,14 @@ impl crate::game::ClientGame<'_> {
         else {
             return;
         };
-        let time = (self.common.world.game_time.rem_euclid(40)) as f32 + alpha as f32;
+        let time = (self.common.lv.world.game_time.rem_euclid(40)) as f32 + alpha as f32;
         let scoping = self.scoping();
         // `BeaconRenderer.shouldRender` and `TestInstanceRenderer.shouldRender` cull at the
         // effective render distance.
         let view = self.effective_render_distance();
         let beams = self
             .common
+            .lv
             .world
             .block_entities
             .iter()

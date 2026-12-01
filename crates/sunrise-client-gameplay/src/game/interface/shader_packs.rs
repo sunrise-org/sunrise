@@ -1216,7 +1216,7 @@ impl crate::game::ClientGame<'_> {
             path.to_string_lossy().into_owned()
         };
         self.apply_shader_pack_pick(&picked);
-        let dimension = match self.common.dim {
+        let dimension = match self.common.lv.dim {
             Dim::Overworld | Dim::Extra(_) => 0,
             Dim::Nether => -1,
             Dim::End => 1,
@@ -1361,7 +1361,8 @@ impl crate::game::ClientGame<'_> {
                                 })
                                 .collect(),
                         );
-                        let folder = dimension_folder_named(&pack, self.common.dim.id(), dimension);
+                        let folder =
+                            dimension_folder_named(&pack, self.common.lv.dim.id(), dimension);
                         // Its terrain programs read the section arena's pages, or else the
                         // normal stream, where they still fit the vertex stage with them.
                         renderer.set_pack_terrain_bindings(
@@ -1463,9 +1464,10 @@ impl crate::game::ClientGame<'_> {
         }
         let lerp = |(old, new): (f32, f32)| old + (new - old) * partial;
         let at = camera.floor().as_ivec3();
-        let light = self.common.world.light(at.x, at.y, at.z);
+        let light = self.common.lv.world.light(at.x, at.y, at.z);
         let biome = self
             .common
+            .lv
             .world
             .chunks
             .get(&(at.x >> 4, at.z >> 4))
@@ -1481,10 +1483,10 @@ impl crate::game::ClientGame<'_> {
             day_time: if dimension.is_some_and(|d| d.default_clock.is_none()) {
                 0
             } else {
-                self.common.world.day_time
+                self.common.lv.world.day_time
             },
-            rain: lerp(self.common.world.weather.rain_level),
-            thunder: lerp(self.common.world.weather.thunder_level),
+            rain: lerp(self.common.lv.world.weather.rain_level),
+            thunder: lerp(self.common.lv.world.weather.thunder_level),
             eye_in: match self.camera_fluid(camera.to_array()) {
                 CameraFluid::None => 0,
                 CameraFluid::Water => 1,
@@ -1516,16 +1518,16 @@ impl crate::game::ClientGame<'_> {
                 .player
                 .as_ref()
                 .is_some_and(|p| p.ground.on_ground),
-            min_y: self.common.world.shape.min_y,
-            height: self.common.world.shape.height,
-            logical_height: self.common.world.shape.logical_height,
-            has_skylight: self.common.world.shape.sky_light,
-            has_ceiling: self.common.world.shape.has_ceiling,
+            min_y: self.common.lv.world.shape.min_y,
+            height: self.common.lv.world.shape.height,
+            logical_height: self.common.lv.world.shape.logical_height,
+            has_skylight: self.common.lv.world.shape.sky_light,
+            has_ceiling: self.common.lv.world.shape.has_ceiling,
             elytra_flying: self.common.player.as_ref().is_some_and(|p| p.fall_flying),
             cloud_height: sunrise_client::gfx::pack_uniforms::cloud_height(sky.cloud_height),
             // Vanilla's drift in float, times its 0.030000001F blocks a tick.
             cloud_time: sunrise_client::clouds::drift(
-                self.common.world.game_time,
+                self.common.lv.world.game_time,
                 f64::from(partial),
                 self.client.client_pack.clouds.0,
             ) as f32
@@ -1549,7 +1551,7 @@ impl crate::game::ClientGame<'_> {
     /// entity that isn't living has none and looks nowhere.
     pub fn pack_view_entity(&self, eye: glam::DVec3, partial: f32) -> ViewEntity {
         let at = eye.floor().as_ivec3();
-        let light = self.common.world.light(at.x, at.y, at.z);
+        let light = self.common.lv.world.light(at.x, at.y, at.z);
         let eye_light = [i32::from(light & 15), i32::from(light >> 4)];
         let other = self.camera_subject().filter(|c| !c.is_local_player);
         let (living, effects, night_vision, mood) = match &other {
@@ -3236,7 +3238,7 @@ fn projectile_body_uses_its_own_shader_entity_id() {
             arrow(None),
             arrow(Some(("minecraft:glowing", 200))),
         ] {
-            game.entities.projectiles.push(Projectile::new(
+            game.lv.entities.projectiles.push(Projectile::new(
                 kind,
                 sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
                 None,

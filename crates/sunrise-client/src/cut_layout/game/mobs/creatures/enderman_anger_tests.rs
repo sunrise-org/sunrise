@@ -42,7 +42,8 @@ fn a_mod_keeps_one_stared_at_enderman_calm() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let mut staring = guest(5);
@@ -97,7 +98,8 @@ fn a_mod_says_whether_a_worn_head_item_masks_the_stare() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let mut staring = guest(5);

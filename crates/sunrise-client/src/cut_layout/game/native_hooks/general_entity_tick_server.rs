@@ -26,17 +26,17 @@ pub(crate) mod tests {
                 with_game(|game| {
                     game.options.dedicated = Some(Vec::new());
                     sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
-                        &mut game.world,
+                        &mut game.lv.world,
                         (0, 0),
                     );
                     game.spawn_item(ItemStack::new("minecraft:stick", 1), [0.0; 3], [0.0; 3], 0);
                     let peer = game
-                        .item_entity(game.entity(game.entities.dropped[0].core.id).unwrap())
+                        .item_entity(game.entity(game.lv.entities.dropped[0].core.id).unwrap())
                         .unwrap();
                     game.server.next_entity += 1;
                     let id = game.server.next_entity;
                     let epoch = game.native_lifecycle.epoch().unwrap();
-                    game.entities.general.rows.push(GeneralRow {
+                    game.lv.entities.general.rows.push(GeneralRow {
                         core: sunrise_sim::entity_core::EntityCore::new(
                             id,
                             Vec3::ZERO,
@@ -105,13 +105,13 @@ pub(crate) mod tests {
                                 .then_some(())
                                 .ok_or(mod_api::TransactionError::Aborted(()))
                         );
-                        let row = game.entities.general.row(id).unwrap();
+                        let row = game.lv.entities.general.row(id).unwrap();
                         assert_eq!(
                             (
                                 row.core.velocity.components(),
                                 row.rotation,
                                 row.fall_distance,
-                                game.entities.dropped[0].stack.count
+                                game.lv.entities.dropped[0].stack.count
                             ),
                             if commit {
                                 ([8.0; 3], [9.0, 10.0], 0.0, 2)

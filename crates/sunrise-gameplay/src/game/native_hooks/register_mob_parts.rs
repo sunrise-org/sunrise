@@ -36,10 +36,10 @@ impl MobTarget<'_> {
     fn get_mut<'b>(&'b mut self, game: &'b mut crate::game::ServerGame<'_>) -> Option<&'b mut Mob> {
         match self {
             Self::Resident { id, join } => {
-                let idx = game.entities.mobs.locate(*join).filter(|&k| {
-                    game.entities.mobs[k].core.id == *id && !game.entities.mobs[k].removed
+                let idx = game.lv.entities.mobs.locate(*join).filter(|&k| {
+                    game.lv.entities.mobs[k].core.id == *id && !game.lv.entities.mobs[k].removed
                 })?;
-                Some(&mut game.entities.mobs[idx])
+                Some(&mut game.lv.entities.mobs[idx])
             }
             Self::Unjoined(mob) => (!mob.removed).then_some(&mut **mob),
         }
@@ -50,10 +50,10 @@ impl crate::game::ServerGame<'_> {
     /// Drain staged `register_goals` and `register_behaviors` queued when mobs with
     /// pending parts entered `self.entities.mobs`. O(1) when no new mobs were staged.
     pub(in crate::game) fn flush_pending_mob_parts(&mut self) {
-        if !self.entities.mobs.has_pending_mod_parts() {
+        if !self.lv.entities.mobs.has_pending_mod_parts() {
             return;
         }
-        let pending = self.entities.mobs.take_pending_mod_parts();
+        let pending = self.lv.entities.mobs.take_pending_mod_parts();
         if !self.is_logical_server()
             || (!mod_api::__private::has_scoped_hook(mod_api::HookId::RegisterGoals)
                 && !mod_api::__private::has_scoped_hook(mod_api::HookId::RegisterBehaviors))
@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
     /// in one transaction; apply refuses (never recomputes) if the mob or its target
     /// selectors/brain changed while listeners ran.
     pub fn flush_resident_mob_parts(&mut self, id: u32, join: JoinSeq) {
-        self.entities.mobs.pop_pending_mod_part(id, join);
+        self.lv.entities.mobs.pop_pending_mod_part(id, join);
         self.flush_mob_parts(MobTarget::Resident { id, join });
     }
 
@@ -287,7 +287,7 @@ mod tests {
         mod_platform::testing::with_mods(entries().into(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&entries()).unwrap();
             with_game(|game| {
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 let kind = game
                     .res
                     .mob_types()
@@ -313,13 +313,13 @@ mod tests {
                     .default_state("minecraft:stone")
                     .unwrap();
                 assert_eq!(
-                    game.world.block(2, 65, 2),
+                    game.lv.world.block(2, 65, 2),
                     stone,
                     "healthy listener host write committed"
                 );
                 assert_eq!(
-                    game.world.block(3, 65, 2),
-                    game.world.air,
+                    game.lv.world.block(3, 65, 2),
+                    game.lv.world.air,
                     "panicking listener host write rolled back"
                 );
             });
@@ -365,7 +365,7 @@ mod tests {
         mod_platform::testing::with_mods(entries().into(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&entries()).unwrap();
             with_game(|game| {
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 let kind = game
                     .res
                     .mob_types()
@@ -373,11 +373,11 @@ mod tests {
                     .unwrap()
                     .clone();
                 let mob = Mob::new(202, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
-                game.entities.mobs.push(mob);
-                let join = game.entities.mobs.last().unwrap().core.join;
+                game.lv.entities.mobs.push(mob);
+                let join = game.lv.entities.mobs.last().unwrap().core.join;
                 game.flush_resident_mob_parts(202, join);
 
-                let mob = game.entities.mobs.iter().find(|m| m.core.id == 202);
+                let mob = game.lv.entities.mobs.iter().find(|m| m.core.id == 202);
                 assert!(
                     mob.is_none_or(|m| m.removed
                         && !m.ai.goals.entries().any(|(_, n, _)| n == "ShouldNotApply")),
@@ -500,7 +500,7 @@ mod tests {
             with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
                 for (cx, cz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
-                    fixture_resident_column(&mut game.world, (cx, cz));
+                    fixture_resident_column(&mut game.lv.world, (cx, cz));
                 }
                 let stone = game
                     .pack
@@ -510,7 +510,7 @@ mod tests {
                     .unwrap();
                 for x in 0..16 {
                     for z in 0..16 {
-                        game.world.set(x, 64, z, stone).unwrap();
+                        game.lv.world.set(x, 64, z, stone).unwrap();
                     }
                 }
                 let kind = game
@@ -525,24 +525,25 @@ mod tests {
                 // `age_boundary_reached` -> `villager_brain::refresh` -> second
                 // `register_behaviors` dispatch through production `tick_mobs`.
                 villager.extra.age = -2;
-                game.entities.mobs.push(villager);
-                game.world.game_time = 100;
-                game.world.day_time = 3000;
+                game.lv.entities.mobs.push(villager);
+                game.lv.world.game_time = 100;
+                game.lv.world.day_time = 3000;
 
                 // Tick 1: lazy first-tick brain init pauses and dispatches `register_behaviors`.
                 game.tick_mobs().unwrap();
                 assert_eq!(calls.load(Ordering::Relaxed), 1, "first brain build fired");
                 assert_eq!(
-                    game.world.block(4, 65, 4),
+                    game.lv.world.block(4, 65, 4),
                     stone,
                     "first host write committed"
                 );
                 assert_eq!(
-                    game.world.block(9, 65, 4),
-                    game.world.air,
+                    game.lv.world.block(9, 65, 4),
+                    game.lv.world.air,
                     "panicking host write rolled back"
                 );
                 let mob = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -557,7 +558,7 @@ mod tests {
 
                 // Tick 2: baby reaches adult boundary (`breeding_age` -1 -> 0) and rebuilds
                 // the brain, pausing and firing `register_behaviors` a second time.
-                game.world.game_time = 101;
+                game.lv.world.game_time = 101;
                 game.tick_mobs().unwrap();
                 assert_eq!(
                     calls.load(Ordering::Relaxed),
@@ -565,16 +566,17 @@ mod tests {
                     "brain rebuild on growth fired register_behaviors again"
                 );
                 assert_eq!(
-                    game.world.block(5, 65, 4),
+                    game.lv.world.block(5, 65, 4),
                     stone,
                     "second host write committed"
                 );
                 assert_eq!(
-                    game.world.block(9, 65, 4),
-                    game.world.air,
+                    game.lv.world.block(9, 65, 4),
+                    game.lv.world.air,
                     "panicking host write still rolled back"
                 );
                 let mob = game
+                    .lv
                     .entities
                     .mobs
                     .iter()

@@ -17,40 +17,49 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             let (id, uuid, actual_holder, unknown) =
                 (1, [326, 1, 0, 1], [326, 2, 0, 1], [111, 222, 333, 444]);
-            game.entities
-                .boats
-                .push(Boat::new(id, "oak".into(), Vec3::new(6.5, 100.0, 4.5), 0.0));
-            game.persist.uuids.insert(id, uuid);
+            game.lv.entities.boats.push(Boat::new(
+                id,
+                "oak".into(),
+                Vec3::new(6.5, 100.0, 4.5),
+                0.0,
+            ));
+            game.lv.persist.uuids.insert(id, uuid);
             game.level.player_uuid = Some([326, 3, 0, 1]);
             let read = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                 game.command_target_nbt(Target::Boat(id)).unwrap()
             };
-            assert!(!game.persist.raw.contains_key(&id));
+            assert!(!game.lv.persist.raw.contains_key(&id));
             assert_eq!(read(game).get("UUID"), Some(&Tag::IntArray(uuid.to_vec())));
             assert!(read(game).get("leash").is_none());
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .update(0, |boat| boat.leash = Some(Holder::Player));
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .update(0, |boat| boat.leash_player = Some(actual_holder));
             let expected = Tag::compound([("UUID", Tag::IntArray(actual_holder.to_vec()))]);
             assert_eq!(read(game).get("leash"), Some(&expected));
             assert_eq!(read(game).get("leash"), Some(&expected));
             let delayed = Tag::compound([("UUID", Tag::IntArray(unknown.to_vec()))]);
-            game.persist
+            game.lv
+                .persist
                 .raw
                 .insert(id, Tag::compound([("leash", delayed.clone())]));
             assert_eq!(read(game).get("leash"), Some(&expected));
-            game.entities.boats.update(0, |boat| boat.leash = None);
-            game.entities
+            game.lv.entities.boats.update(0, |boat| boat.leash = None);
+            game.lv
+                .entities
                 .boats
                 .update(0, |boat| boat.leash_player = None);
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .update(0, |boat| boat.leash_pending = Some(Pending::Uuid(unknown)));
             assert_eq!(read(game).get("leash"), Some(&delayed));
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .update(0, |boat| boat.leash_pending = None);
             assert!(read(game).get("leash").is_none());
@@ -65,7 +74,7 @@ pub(crate) mod tests {
         game.build_registries();
         game.set_allow_commands(true);
         assert!(game.run_command("summon oak_boat 6.5 100 4.5 {UUID:[I;327,1,0,1]}"));
-        let (id, expected) = game.entities.boats.update(0, |boat| {
+        let (id, expected) = game.lv.entities.boats.update(0, |boat| {
             boat.core.velocity = Vec3::new(0.25, -0.125, 0.5);
             (boat.core.id, boat.core.velocity)
         });
@@ -75,7 +84,7 @@ pub(crate) mod tests {
         assert_eq!(state.velocity, expected);
         assert!(!quad);
         assert!(game.run_command("summon pig 4.5 100 4.5 {UUID:[I;327,2,0,1],NoAI:1b}"));
-        let mob = &mut game.entities.mobs[0];
+        let mob = &mut game.lv.entities.mobs[0];
         mob.core.velocity = Vec3::new(-0.5, 0.25, 0.125);
         let (id, expected) = (mob.core.id, mob.core.velocity);
         let Held::At(state, quad) = game.boat_holder(Holder::Mob(id), None) else {

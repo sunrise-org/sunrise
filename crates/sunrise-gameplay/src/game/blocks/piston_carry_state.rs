@@ -18,21 +18,22 @@ impl ServerGame<'_> {
                     for at in [from, to] {
                         let p = [at.0, at.1, at.2];
                         self.server.be_anims.remove_position(p);
-                        self.common.world.shulkers.remove(&p);
-                        self.common.world.chest_openers.remove(&at);
-                        self.server.lid_openers.remove(&at);
-                        self.server.lid_opener_entities.remove(&at);
+                        self.common.lv.world.shulkers.remove(&p);
+                        self.common.lv.world.chest_openers.remove(&at);
+                        self.server.lv.lid_openers.remove(&at);
+                        self.server.lv.lid_opener_entities.remove(&at);
                     }
                     self.server
                         .mod_container_viewers
                         .retain(|(_, at), _| *at != from);
                     if self
                         .common
+                        .lv
                         .world
                         .block_entities
                         .carried(&to)
                         .map(|c| &c.entity)
-                        .or_else(|| self.common.world.block_entities.get(&to))
+                        .or_else(|| self.common.lv.world.block_entities.get(&to))
                         .is_some_and(|e| {
                             matches!(e, sunrise_level::containers::BlockEntity::Jukebox(_))
                         })
@@ -77,12 +78,13 @@ impl ServerGame<'_> {
                     }
                 }
                 PositionChange::Land { at } => {
-                    if self.common.world.block_entities.get(&at).is_none() {
+                    if self.common.lv.world.block_entities.get(&at).is_none() {
                         self.common
+                            .lv
                             .world
                             .set_block_entity_extras(at, BlockEntityExtras::default());
-                        self.common.world.block_names.remove(&at);
-                        self.server.hoppers.remove(&at);
+                        self.common.lv.world.block_names.remove(&at);
+                        self.server.lv.hoppers.remove(&at);
                     }
                     self.mark_block_entity_updated(at);
                 }

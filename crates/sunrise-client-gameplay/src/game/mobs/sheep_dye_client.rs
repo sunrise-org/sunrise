@@ -15,7 +15,7 @@ impl ClientGame<'_> {
             return false;
         };
         sheep_dye::interact(
-            &mut self.common.entities.mobs[index].clone(),
+            &mut self.common.lv.entities.mobs[index].clone(),
             &mut stack,
             true,
         )
@@ -26,10 +26,10 @@ impl ClientGame<'_> {
         let Some(mut stack) = self.with_hand(hand, |g| g.held().cloned()) else {
             return false;
         };
-        if !sheep_dye::interact(&mut self.common.entities.mobs[index], &mut stack, true) {
+        if !sheep_dye::interact(&mut self.common.lv.entities.mobs[index], &mut stack, true) {
             return false;
         }
-        let mob = &self.common.entities.mobs[index];
+        let mob = &self.common.lv.entities.mobs[index];
         if !mob.silent {
             let at = [
                 mob.core.position.x,

@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
 
     pub fn refresh_attachment_codec_context(&mut self) {
         let codec = self.server_attachment_codec_context();
-        self.server.save.0.install_codec_context(codec.clone());
+        self.server.lv.save.0.install_codec_context(codec.clone());
         self.server
             .levels
             .0
@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
     pub fn save_chunks_eagerly_at(&mut self, now: Instant) {
         // No world open (`world_root` is set by `finish_open_world`): the save
         // is `Game::new`'s placeholder under the working directory.
-        if self.common.world.carrier_fences.is_broken()
+        if self.common.lv.world.carrier_fences.is_broken()
             || self.server.world_root.as_os_str().is_empty()
             || self.server.hold_server
             || self.common.clock.sprinting()
@@ -90,15 +90,15 @@ impl crate::game::ServerGame<'_> {
             .server
             .server_tick_deadline
             .unwrap_or_else(|| Instant::now() + self.common.clock.tick_duration());
-        let mut modified = std::mem::take(&mut self.common.world.modified);
+        let mut modified = std::mem::take(&mut self.common.lv.world.modified);
         modified.save_eagerly(
             now,
-            || Instant::now() < deadline && self.server.save.0.active_chunk_writes() < 128,
+            || Instant::now() < deadline && self.server.lv.save.0.active_chunk_writes() < 128,
             // Only a lit column is a LevelChunk. An unlit one stays queued.
-            |key| self.common.world.chunks.get(&key).map(|chunk| chunk.lit),
+            |key| self.common.lv.world.chunks.get(&key).map(|chunk| chunk.lit),
             |key, _| {
-                let chunks = self.with_entities([&self.common.world.chunks[&key]]);
-                match self.server.save.0.save_later(
+                let chunks = self.with_entities([&self.common.lv.world.chunks[&key]]);
+                match self.server.lv.save.0.save_later(
                     &chunks,
                     self.common.pack.assets.registry,
                     world_biomes!(self),
@@ -111,6 +111,6 @@ impl crate::game::ServerGame<'_> {
                 }
             },
         );
-        self.common.world.modified = modified;
+        self.common.lv.world.modified = modified;
     }
 }

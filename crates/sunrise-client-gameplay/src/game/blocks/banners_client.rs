@@ -7,6 +7,7 @@ impl ClientGame<'_> {
     pub(in crate::game) fn banner_layers_at(&self, pos: [i32; 3]) -> Vec<(String, u32)> {
         let Some(BlockEntity::Banner(b)) = self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))

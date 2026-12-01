@@ -11,11 +11,11 @@ impl sunrise_sim::mobs::MobHooks for ServerGame<'_> {
         ) {
             return None;
         }
-        let level_ref = self.level(self.common.dim.id())?;
+        let level_ref = self.level(self.common.lv.dim.id())?;
         let level = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
             self,
             level_ref,
-            &self.common.world,
+            &self.common.lv.world,
         );
         let mut answer = None;
         if let Err(error) = sunrise_level::crash::contain(|| {

@@ -275,10 +275,12 @@ pub(crate) fn with_probe(
     mod_platform::testing::with_mods(mods, || {
         let check = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             game.build_registries();

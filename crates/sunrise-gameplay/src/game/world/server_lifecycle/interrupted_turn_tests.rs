@@ -80,7 +80,7 @@ fn scenario(interruption: Interruption) {
         let root = tempfile::tempdir().unwrap();
         let root = root.path().to_path_buf();
         game.server.world_root = root.clone();
-        game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+        game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
             root.clone(),
             sunrise_sim::save::LevelShape::OVERWORLD,
             Some(Default::default()),
@@ -120,7 +120,8 @@ fn scenario(interruption: Interruption) {
         let (before_12, before_13) = (read(12), read(13));
         // Guest 12 rides a boat alone; a save would move it into the player file.
         let boat = 700;
-        game.entities
+        game.lv
+            .entities
             .boats
             .push(sunrise_gameplay_common::game::boats_common::Boat::new(
                 boat,
@@ -204,7 +205,7 @@ fn scenario(interruption: Interruption) {
             "the interrupted player keeps the last saved files"
         );
         assert!(
-            game.entities.boats.iter().any(|b| b.core.id == boat),
+            game.lv.entities.boats.iter().any(|b| b.core.id == boat),
             "the interrupted player's boat stays in the world, not in a file nobody writes"
         );
         if matches!(

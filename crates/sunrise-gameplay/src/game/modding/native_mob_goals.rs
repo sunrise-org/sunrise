@@ -66,6 +66,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some((species, navigation)) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -79,6 +80,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -98,6 +100,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some((species, navigation)) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -111,6 +114,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -134,6 +138,7 @@ impl crate::game::ServerGame<'_> {
         };
         let index = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -153,6 +158,7 @@ impl crate::game::ServerGame<'_> {
         };
         let index = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -168,7 +174,13 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
             return None;
         };
-        let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let m = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)?;
         Some(
             m.ai.goals
                 .entries()
@@ -187,7 +199,13 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
             return None;
         };
-        let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let m = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)?;
         Some(
             m.ai.targets
                 .entries()
@@ -207,6 +225,7 @@ impl crate::game::ServerGame<'_> {
     fn remove_from_selector(&mut self, index: usize, id: &str, targets: bool) -> usize {
         let snapshot: Vec<_> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -223,14 +242,14 @@ impl crate::game::ServerGame<'_> {
             |game, mobs| {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
-                let mut lent = sunrise_sim::health::LentLevel::take(&mut game.common.world);
+                let mut lent = sunrise_sim::health::LentLevel::take(&mut game.common.lv.world);
                 let mut w = game.mob_world_base(&snapshot);
                 let pos = mobs[index].core.position;
                 w.difficulty = game.common.local_difficulty([pos.x, pos.y, pos.z]);
                 let mut events = Vec::new();
                 let removed = {
                     let mut level = sunrise_sim::health::DamageLevel::lent(
-                        &game.common.world,
+                        &game.common.lv.world,
                         game.common.pack.assets.registry,
                         &mut lent,
                         Some(world_items!(game)),
@@ -238,7 +257,7 @@ impl crate::game::ServerGame<'_> {
                         &game.common.damage_hooks,
                     )
                     .with_variants(world_variants!(game))
-                    .with_mob_uuids(&game.common.persist.uuids)
+                    .with_mob_uuids(&game.common.lv.persist.uuids)
                     .with_reads(crate::game::server_side::entity_server::hit_reads_of!(game));
                     let m = &mut mobs[index];
                     let mut selector = if targets {
@@ -261,7 +280,7 @@ impl crate::game::ServerGame<'_> {
                     removed
                 };
                 drop(w);
-                lent.give_back(&mut game.common.world);
+                lent.give_back(&mut game.common.lv.world);
                 (removed, events)
             },
         );

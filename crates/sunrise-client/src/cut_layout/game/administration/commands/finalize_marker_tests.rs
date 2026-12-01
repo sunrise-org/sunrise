@@ -49,7 +49,8 @@ fn with_game(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     assert!(game.run_command("forceload add 0 0"));
@@ -60,7 +61,8 @@ fn with_game(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
 
 /// The zombie standing at `x` in the loaded chunk.
 fn zombie<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>, x: f64) -> &'a Mob {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter()
         .find(|m| m.species() == Species::Zombie && m.core.position.x == x)
@@ -102,6 +104,7 @@ fn a_summoned_mob_ignores_a_typed_finalize_marker() {
             "a typed sunrise:finalize ran Mob.finalizeSpawn on a summoned mob"
         );
         let passenger = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -136,7 +139,7 @@ fn a_summoned_mob_ignores_a_typed_finalize_marker() {
             ("sunrise:finalize", Tag::Byte(1)),
             ("PersistenceRequired", Tag::Byte(1)),
         ]);
-        game.world.queue_entity_nbt((0, 0), vec![queued]);
+        game.lv.world.queue_entity_nbt((0, 0), vec![queued]);
         game.spawn_loaded_entities();
         assert!(
             finalized(zombie(game, 8.5)),
@@ -182,7 +185,7 @@ fn a_data_merged_finalize_marker_is_not_honoured() {
             "a data-merged sunrise:finalize reached the save"
         );
         // Loaded again, it is the mob vanilla would build.
-        game.world.queue_entity_nbt((0, 0), written);
+        game.lv.world.queue_entity_nbt((0, 0), written);
         game.spawn_loaded_entities();
         assert!(
             !finalized(zombie(game, 4.5)),

@@ -39,6 +39,6 @@ impl ClientGame<'_> {
         let context = self.worker_context();
         self.client
             .streaming
-            .reload_resources(&mut self.common.world, context);
+            .reload_resources(&mut self.common.lv.world, context);
     }
 }

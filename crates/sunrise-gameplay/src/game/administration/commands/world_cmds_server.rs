@@ -252,7 +252,7 @@ impl crate::game::ServerGame<'_> {
                 (Target::Player, None) if self.server.lan.is_none() => {
                     if let Some(p) = &particle {
                         self.server.pending_particles.push(ServerQueuedParticle {
-                            dimension: self.common.dim.id(),
+                            dimension: self.common.lv.dim.id(),
                             particle: p.clone(),
                             at: pos,
                             spread: delta,
@@ -353,12 +353,12 @@ impl crate::game::ServerGame<'_> {
         let respect = matches!(ctx.get("respectTeams"), Some(Arg::Bool(true)));
         let max_y = match ctx.get("maxHeight") {
             Some(Arg::Int(h)) => *h,
-            _ => self.common.world.top_y(),
+            _ => self.common.lv.world.top_y(),
         };
-        if max_y < self.common.world.bottom_y() {
+        if max_y < self.common.lv.world.bottom_y() {
             return Err(err(
                 "commands.spreadplayers.failed.invalid.height",
-                &[&max_y, &self.common.world.bottom_y()],
+                &[&max_y, &self.common.lv.world.bottom_y()],
             ));
         }
         let targets = super::without_knots(self.entities(ctx, "targets", false)?)?;
@@ -395,7 +395,7 @@ impl crate::game::ServerGame<'_> {
             if lo >= hi {
                 lo
             } else {
-                g.world.random.next_double() * (hi - lo) + lo
+                g.lv.world.random.next_double() * (hi - lo) + lo
             }
         };
         let mut points: Vec<[f64; 2]> = Vec::with_capacity(count);
@@ -524,7 +524,7 @@ impl crate::game::ServerGame<'_> {
                     _ => None,
                 };
                 self.native_spread_players_teleport(
-                    self.common.dim.id(),
+                    self.common.lv.dim.id(),
                     entity as u32,
                     uuid,
                     from,
@@ -587,6 +587,7 @@ impl crate::game::ServerGame<'_> {
                 Target::Mob(id) => {
                     if let Some(m) = self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -621,7 +622,11 @@ impl crate::game::ServerGame<'_> {
     /// `Zombie.hurtServer`'s reinforcement requests before the command returns.
     /// Health-changing hits also raise their damage vibration before return.
     pub fn command_damage_mob(&mut self, id: u32, amount: f32, damage: Damage) -> bool {
-        let Some(index) = self.common.mob_index.find(&self.common.entities.mobs, id) else {
+        let Some(index) = self
+            .common
+            .mob_index
+            .find(&self.common.lv.entities.mobs, id)
+        else {
             return false;
         };
         let plan = self.prepare_knockback_credit(
@@ -631,7 +636,7 @@ impl crate::game::ServerGame<'_> {
         );
         let attack = self.server.combat.0.attack();
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        let mob = &mut self.common.entities.mobs[index];
+        let mob = &mut self.common.lv.entities.mobs[index];
         let (queued, old_health) = (mob.outbox.len(), mob.health);
         let hurt = mob.damage(
             crate::game::server_side::entity_server::damage_level_of!(
@@ -646,9 +651,9 @@ impl crate::game::ServerGame<'_> {
         let Some((index, hurt)) = self.complete_mob_hurt(index, hurt) else {
             return false;
         };
-        let health_changed = hurt && self.common.entities.mobs[index].health != old_health;
+        let health_changed = hurt && self.common.lv.entities.mobs[index].health != old_health;
         let reinforcements = if hurt {
-            take_new_reinforcements(&mut self.common.entities.mobs[index].outbox, queued)
+            take_new_reinforcements(&mut self.common.lv.entities.mobs[index].outbox, queued)
         } else {
             Vec::new()
         };
@@ -708,6 +713,7 @@ impl crate::game::ServerGame<'_> {
         let entity_kind = match target {
             Target::Boat(_) => self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -715,6 +721,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|b| b.entity_type()),
             Target::Cart(_) => self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -754,6 +761,7 @@ impl crate::game::ServerGame<'_> {
         match target {
             Target::Boat(_) => self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -761,6 +769,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|i| self.hurt_boat_result(i, amount, creative).is_some()),
             Target::Cart(_) => self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -785,6 +794,7 @@ impl crate::game::ServerGame<'_> {
         if let Target::Mob(id) = t {
             let mob = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -836,7 +846,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 .and_then(|conn| self.command_guest(conn))
                 .map(|g| sunrise_gameplay_common::game::combat_common::PlayerCredit(g.uuid));
-                let now = self.common.world.game_time;
+                let now = self.common.lv.world.game_time;
                 let attack = self.current_attack();
                 self.for_player(target, |g| {
                     g.with_attack(attack, |g| {
@@ -861,6 +871,7 @@ impl crate::game::ServerGame<'_> {
                 let attacker_species = match attacker {
                     Some(Who::Mob(i)) => self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -942,6 +953,7 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => self.command_guest(conn)?.vehicle?,
             Target::Mob(id) => {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -951,6 +963,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Bolt(id) => {
                 self.common
+                    .lv
                     .entities
                     .bolts
                     .iter()
@@ -960,19 +973,34 @@ impl crate::game::ServerGame<'_> {
             _ => return None,
         };
         Some(
-            if self.common.entities.boats.iter().any(|b| b.core.id == id) {
+            if self
+                .common
+                .lv
+                .entities
+                .boats
+                .iter()
+                .any(|b| b.core.id == id)
+            {
                 Target::Boat(id)
-            } else if self.common.entities.carts.iter().any(|c| c.core.id == id) {
+            } else if self
+                .common
+                .lv
+                .entities
+                .carts
+                .iter()
+                .any(|c| c.core.id == id)
+            {
                 Target::Cart(id)
             } else if self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
                 .any(|a| a.core.id == id)
             {
                 Target::Stand(id)
-            } else if self.server.others.0.iter().any(|o| o.id == id) {
+            } else if self.server.lv.others.0.iter().any(|o| o.id == id) {
                 Target::Other(id)
             } else {
                 Target::Mob(id)
@@ -1066,7 +1094,7 @@ pub mod datapack_damage_tests {
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         let mut pig = Mob::new(id, kind, at, 0.0);
         pig.no_ai = true;
-        game.entities.mobs.push(pig);
+        game.lv.entities.mobs.push(pig);
     }
 }
 

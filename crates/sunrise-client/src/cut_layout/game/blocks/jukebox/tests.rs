@@ -26,7 +26,8 @@ fn with_game<R>(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>) -> R
     let mut answer = None;
     sunrise_gameplay::game::native_entity_refs::tests::with_game_at(root, |game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         answer = Some(f(game));
@@ -41,7 +42,7 @@ fn click(
 ) -> bool {
     use mod_api::InteractionResult;
     use sunrise_world::level::UseBranch;
-    let state = game.world.block(pos[0], pos[1], pos[2]);
+    let state = game.lv.world.block(pos[0], pos[1], pos[2]);
     let result = game.use_jukebox(pos, state, held, UseBranch::ItemOn);
     if result == Some(InteractionResult::TryWithEmptyHand) {
         game.use_jukebox(pos, state, held, UseBranch::WithoutItem)
@@ -65,7 +66,7 @@ fn place_jukebox(game: &mut sunrise_gameplay::game::ServerGame<'_>, record: bool
         if record { "true" } else { "false" }.into(),
     );
     let id = registry.id(&state).unwrap();
-    game.world.set(0, 64, 0, id).unwrap();
+    game.lv.world.set(0, 64, 0, id).unwrap();
     id
 }
 
@@ -79,7 +80,7 @@ fn load_saved(game: &mut sunrise_gameplay::game::ServerGame<'_>, clock: Option<i
     ))
     .unwrap();
     let (pos, model) = sunrise_sim::save::decode_block_entity(&tag).unwrap();
-    game.world.block_entities.insert(pos, model);
+    game.lv.world.block_entities.insert(pos, model);
 }
 
 /// `JukeboxBlockEntity.setTheItem` posts `BLOCK_CHANGE` with the state the
@@ -133,7 +134,8 @@ fn the_has_record_state_decides_both_clicks() {
         // has_record with nothing in the slot: the click pops nothing and the
         // disc stays in hand, so the state stays as it is.
         let recorded = place_jukebox(game, true);
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert((0, 64, 0), BlockEntity::Jukebox(Jukebox::default()));
         let disc = ItemStack::new("minecraft:music_disc_cat", 1);
@@ -143,7 +145,7 @@ fn the_has_record_state_decides_both_clicks() {
                 "the click is consumed"
             );
         });
-        assert_eq!(game.world.block(0, 64, 0), recorded, "keeps its record");
+        assert_eq!(game.lv.world.block(0, 64, 0), recorded, "keeps its record");
         assert!(
             game.jukebox([0, 64, 0]).unwrap().record().is_none(),
             "the held disc is not inserted"
@@ -153,7 +155,7 @@ fn the_has_record_state_decides_both_clicks() {
         // it (`JukeboxBlockEntity.setTheItem`), it does not eject the old one.
         place_jukebox(game, false);
         let old = ItemStack::new("minecraft:music_disc_13", 1);
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             (0, 64, 0),
             BlockEntity::Jukebox(Jukebox {
                 items: [Some(old)],
@@ -194,7 +196,7 @@ fn a_saved_song_comes_back_without_its_sound() {
         let signal = |game: &sunrise_gameplay::game::ServerGame<'_>| {
             let p = sunrise_core::position::BlockPos::new(0, 64, 0);
             sunrise_gameplay_common::game::jukebox_common::jukebox_signals(
-                &game.world,
+                &game.lv.world,
                 game.items(),
                 p,
             )

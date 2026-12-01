@@ -26,15 +26,16 @@ mod tests {
         // `ChunkMap.prepareEntityTickingChunk`: the chunks within 2 are loaded too.
         for x in -2..=2 {
             for z in -2..=2 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((x, z), Arc::new(Chunk::empty(x, z)));
             }
         }
         game.update_chunk_tickets();
         assert!(game.entity_ticking_area()(8, 8));
-        game.border.set_center([8.0, 8.0]).unwrap();
-        game.border.set_size(16.0).unwrap();
+        game.lv.border.set_center([8.0, 8.0]).unwrap();
+        game.lv.border.set_size(16.0).unwrap();
         let registry = game.pack.assets.registry;
         let stone = registry.default_state("minecraft:stone").unwrap();
         let water = registry.default_state("minecraft:water").unwrap();
@@ -45,12 +46,12 @@ mod tests {
                 let stack = |count| ItemStack::new("minecraft:stone", count);
                 match (x + z) % 5 {
                     0 => {
-                        game.world.set(x, 65, z, stone).unwrap();
+                        game.lv.world.set(x, 65, z, stone).unwrap();
                         game.spawn_item(stack(1), [fx, 65.3, fz], [0.0; 3], 10);
-                        escaping.push(game.entities.dropped.last().unwrap().core.id);
+                        escaping.push(game.lv.entities.dropped.last().unwrap().core.id);
                     }
                     1 => {
-                        game.world.set(x, 65, z, water).unwrap();
+                        game.lv.world.set(x, 65, z, water).unwrap();
                         game.spawn_item(stack(1), [fx, 65.5, fz], [0.0; 3], 10);
                     }
                     2 => {
@@ -71,14 +72,14 @@ mod tests {
             0.0,
         );
         let boat_top = boat.bounds().max_position().y;
-        game.entities.boats.push(boat);
+        game.lv.entities.boats.push(boat);
         game.spawn_item(
             ItemStack::new("minecraft:iron_ingot", 1),
             [8.5, 80.2, 8.5],
             [0.0; 3],
             10,
         );
-        let caught = game.entities.dropped.last().unwrap().core.id;
+        let caught = game.lv.entities.dropped.last().unwrap().core.id;
         escaping.push(caught);
         game.spawn_item(
             ItemStack::new("minecraft:gold_ingot", 1),
@@ -86,7 +87,7 @@ mod tests {
             [0.0, -1.0, 0.0],
             10,
         );
-        let landing = game.entities.dropped.last().unwrap().core.id;
+        let landing = game.lv.entities.dropped.last().unwrap().core.id;
         // The border cuts the box even though the centre is still inside it.
         game.spawn_item(
             ItemStack::new("minecraft:diamond", 1),
@@ -94,30 +95,34 @@ mod tests {
             [0.0; 3],
             10,
         );
-        let border = game.entities.dropped.last().unwrap().core.id;
+        let border = game.lv.entities.dropped.last().unwrap().core.id;
         escaping.push(border);
         let boxes =
             game.entity_collisions(sunrise_gameplay_common::game::collision_source::Mover::Passive);
         for id in [caught, border] {
             let item = game
+                .lv
                 .entities
                 .dropped
                 .iter()
                 .find(|i| i.core.id == id)
                 .unwrap();
             assert!(item.inside_block(
-                &game.world,
+                &game.lv.world,
                 game.collision,
                 &boxes,
-                Some(game.border.geometry())
+                Some(game.lv.border.geometry())
             ));
-            assert!(!item.inside_block(&game.world, game.collision, &[], None));
+            assert!(!item.inside_block(&game.lv.world, game.collision, &[], None));
         }
-        for item in game.entities.dropped.iter_mut() {
+        for item in game.lv.entities.dropped.iter_mut() {
             item.ticks = 39;
         }
         game.server.ticked_entities_through = u32::MAX;
-        let (items, random) = (game.entities.dropped.clone(), game.world.random.clone());
+        let (items, random) = (
+            game.lv.entities.dropped.clone(),
+            game.lv.world.random.clone(),
+        );
         // Each merge-written field independently invalidates a prepared move.
         // Rejecting it must not overwrite the merge or advance the item's RNG.
         AHEAD.with(|a| a.set(Some(true)));
@@ -139,7 +144,7 @@ mod tests {
             let before = format!("{item:?}");
             assert!(
                 moves
-                    .take(0, &mut item, game.world.revision, |_| {
+                    .take(0, &mut item, game.lv.world.revision, |_| {
                         panic!("invalidated move was verified")
                     })
                     .is_none()
@@ -150,15 +155,15 @@ mod tests {
         // First use the real environment switch, then serial/ahead/serial
         // overrides. This also checks switch-off behavior above the threshold.
         for ahead in [None, Some(false), Some(true), Some(false)] {
-            game.entities.dropped = items.clone();
-            game.world.random = random.clone();
+            game.lv.entities.dropped = items.clone();
+            game.lv.world.random = random.clone();
             AHEAD.with(|a| a.set(ahead));
             TAKEN.with(|t| t.set((0, 0)));
             game.tick_items();
             // Independently advance just the escaping items' starting randoms.
             // The helper copy must consume exactly one float and return that
             // state at the turn; ordinary moves must consume none of it.
-            for item in game.entities.dropped.iter() {
+            for item in game.lv.entities.dropped.iter() {
                 let before = items.iter().find(|i| i.core.id == item.core.id).unwrap();
                 let mut expected = before.random.clone();
                 if escaping.contains(&item.core.id) {
@@ -172,6 +177,7 @@ mod tests {
                 );
             }
             let landed = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -179,8 +185,9 @@ mod tests {
                 .unwrap();
             assert_eq!(landed.core.position.y, boat_top);
             assert!(landed.ground.on_ground);
-            assert_eq!(format!("{:?}", game.world.random), format!("{random:?}"));
+            assert_eq!(format!("{:?}", game.lv.world.random), format!("{random:?}"));
             let left: Vec<String> = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -188,7 +195,7 @@ mod tests {
                 .collect();
             runs.push((
                 left,
-                format!("{:?}", game.world.random),
+                format!("{:?}", game.lv.world.random),
                 TAKEN.with(|t| t.get()),
             ));
         }

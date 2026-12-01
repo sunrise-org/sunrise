@@ -86,7 +86,8 @@ fn with_client(
                 sunrise_client::level_loading::Reason::Other,
             );
             game.client.remote.as_mut().unwrap().logged_in = true;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -95,8 +96,8 @@ fn with_client(
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(1, 64, 1, stone).unwrap();
-            game.world.set(2, 64, 2, stone).unwrap();
+            game.lv.world.set(1, 64, 1, stone).unwrap();
+            game.lv.world.set(2, 64, 2, stone).unwrap();
             test(game, &observer, stone);
         });
     });
@@ -133,7 +134,7 @@ fn local_break_notifies_at_application() {
         "local_break_notifies_at_application",
         |game, seen, stone| {
             game.predict_break([1, 64, 1], stone, 7);
-            assert_eq!(game.world.block(1, 64, 1), game.world.air);
+            assert_eq!(game.lv.world.block(1, 64, 1), game.lv.world.air);
             assert_eq!(
                 *seen.0.lock().unwrap(),
                 [expected(
@@ -154,10 +155,10 @@ fn confirmed_prediction_has_no_duplicate() {
         |game, seen, stone| {
             game.predict_break([1, 64, 1], stone, 7);
             seen.0.lock().unwrap().clear();
-            let air = game.world.air;
+            let air = game.lv.world.air;
             update(game, [1, 64, 1], air);
             ack(game);
-            assert_eq!(game.world.block(1, 64, 1), game.world.air);
+            assert_eq!(game.lv.world.block(1, 64, 1), game.lv.world.air);
             assert!(seen.0.lock().unwrap().is_empty());
         },
     );
@@ -173,7 +174,7 @@ fn denied_prediction_notifies_predicted_to_server_once() {
             update(game, [1, 64, 1], stone);
             ack(game);
             ack(game);
-            assert_eq!(game.world.block(1, 64, 1), stone);
+            assert_eq!(game.lv.world.block(1, 64, 1), stone);
             assert_eq!(
                 *seen.0.lock().unwrap(),
                 [expected(
@@ -195,10 +196,10 @@ fn pre_ack_server_update_stays_unheard_and_unapplied() {
             game.predict_break([1, 64, 1], stone, 7);
             seen.0.lock().unwrap().clear();
             update(game, [1, 64, 1], stone);
-            assert_eq!(game.world.block(1, 64, 1), game.world.air);
+            assert_eq!(game.lv.world.block(1, 64, 1), game.lv.world.air);
             assert!(seen.0.lock().unwrap().is_empty());
             ack(game);
-            assert_eq!(game.world.block(1, 64, 1), stone);
+            assert_eq!(game.lv.world.block(1, 64, 1), stone);
             assert_eq!(
                 *seen.0.lock().unwrap(),
                 [expected(
@@ -215,7 +216,7 @@ fn pre_ack_server_update_stays_unheard_and_unapplied() {
 #[ignore = "daily"]
 fn ordinary_server_write_is_not_predicted() {
     with_client("ordinary_server_write_is_not_predicted", |game, seen, _| {
-        let air = game.world.air;
+        let air = game.lv.world.air;
         update(game, [2, 64, 2], air);
         assert_eq!(
             *seen.0.lock().unwrap(),
@@ -245,8 +246,9 @@ fn applied_placement_carries_predicted_true() {
         "applied_placement_carries_predicted_true",
         |game, seen, stone| {
             game.common
+                .lv
                 .world
-                .set(1, 64, 1, game.common.world.air)
+                .set(1, 64, 1, game.common.lv.world.air)
                 .unwrap();
             game.predict_blocks(&[(BlockPos::new(1, 64, 1), stone)], 7);
             assert_eq!(
@@ -265,7 +267,7 @@ fn applied_placement_carries_predicted_true() {
 #[ignore = "daily"]
 fn unapplied_guesses_are_unheard() {
     with_client("unapplied_guesses_are_unheard", |game, seen, stone| {
-        let air = game.world.air;
+        let air = game.lv.world.air;
         game.with_level(|b, level, _| {
             let mut preview = DryLevel::new(level);
             b.set_block(
@@ -276,7 +278,7 @@ fn unapplied_guesses_are_unheard() {
                 3,
             );
         });
-        assert_eq!(game.world.block(1, 64, 1), stone);
+        assert_eq!(game.lv.world.block(1, 64, 1), stone);
         assert!(seen.0.lock().unwrap().is_empty());
     });
 }

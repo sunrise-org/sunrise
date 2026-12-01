@@ -57,14 +57,14 @@ impl crate::game::ServerGame<'_> {
                     return Ok(None);
                 }
                 let chunk = ((pos[0].floor() as i32) >> 4, (pos[2].floor() as i32) >> 4);
-                if !game.common.world.chunks.contains_key(&chunk) {
+                if !game.common.lv.world.chunks.contains_key(&chunk) {
                     return Ok(None);
                 }
                 let first = candidate_entity_id(game.server.next_entity);
                 let deferred = (
-                    game.common.entities.tnts.len(),
-                    game.common.entities.falling.len(),
-                    game.common.entities.rockets.len(),
+                    game.common.lv.entities.tnts.len(),
+                    game.common.lv.entities.falling.len(),
+                    game.common.lv.entities.rockets.len(),
                 );
                 let Ok(target) = game.summon_from_compound(kind, pos, nbt) else {
                     return Ok(None);
@@ -72,9 +72,9 @@ impl crate::game::ServerGame<'_> {
                 // These roots take their id as they load, and a rocket has no command
                 // Target variant. Select the newly appended root, never an older waiting entity.
                 let root = match kind {
-                    "minecraft:tnt" if deferred.0 < game.common.entities.tnts.len() => {
+                    "minecraft:tnt" if deferred.0 < game.common.lv.entities.tnts.len() => {
                         Some(super::entity_residency::assign_resident_core_id!(
-                            game.common.entities.tnts,
+                            game.common.lv.entities.tnts,
                             deferred.0,
                             e,
                             &mut game.server.next_entity,
@@ -82,10 +82,10 @@ impl crate::game::ServerGame<'_> {
                         ))
                     }
                     "minecraft:falling_block"
-                        if deferred.1 < game.common.entities.falling.len() =>
+                        if deferred.1 < game.common.lv.entities.falling.len() =>
                     {
                         Some(super::entity_residency::assign_resident_core_id!(
-                            game.common.entities.falling,
+                            game.common.lv.entities.falling,
                             deferred.1,
                             f,
                             &mut game.server.next_entity,
@@ -93,10 +93,10 @@ impl crate::game::ServerGame<'_> {
                         ))
                     }
                     "minecraft:firework_rocket"
-                        if deferred.2 < game.common.entities.rockets.len() =>
+                        if deferred.2 < game.common.lv.entities.rockets.len() =>
                     {
                         Some(super::entity_residency::assign_resident_core_id!(
-                            game.common.entities.rockets,
+                            game.common.lv.entities.rockets,
                             deferred.2,
                             e,
                             &mut game.server.next_entity,
@@ -111,9 +111,9 @@ impl crate::game::ServerGame<'_> {
                 // there.
                 let id = root.or_else(|| {
                     root_id(target, first, |id| {
-                        game.common.entities.orbs.iter().any(|o| o.core.id == id)
-                            || game.common.entities.crystals.iter().any(|c| c.id == id)
-                            || game.common.entities.cushions.iter().any(|c| c.id == id)
+                        game.common.lv.entities.orbs.iter().any(|o| o.core.id == id)
+                            || game.common.lv.entities.crystals.iter().any(|c| c.id == id)
+                            || game.common.lv.entities.cushions.iter().any(|c| c.id == id)
                     })
                 });
                 Ok(id.map(|id| EntityRef::new(epoch, id)))
@@ -147,7 +147,7 @@ impl crate::game::ServerGame<'_> {
     /// Whether an entity may have joined since the last announcement. A join
     /// in another level may cause one harmless walk of this level.
     fn joins_pending(&self) -> bool {
-        sunrise_sim::join_seq::JoinSeq::latest() > self.common.persist.joined_seq
+        sunrise_sim::join_seq::JoinSeq::latest() > self.common.lv.persist.joined_seq
     }
     /// Tells `native_entity_join_level` once for every entity added since the
     /// last call, of any kind, in insertion order. A mod that cancels takes
@@ -209,8 +209,8 @@ impl crate::game::ServerGame<'_> {
         };
         use sunrise_sim::join_seq::Joined as _;
         let seq = super::entity::with_entity!(self, handle, e => e.join_seq());
-        if seq > self.common.persist.joined_seq {
-            self.common.persist.admitted_joins.push((seq, id));
+        if seq > self.common.lv.persist.joined_seq {
+            self.common.lv.persist.admitted_joins.push((seq, id));
         }
         self.common.native_lifecycle.admitting_joins.push(id);
         let kept = self.admit_join(Slot::Walk(handle), id, false);
@@ -251,28 +251,29 @@ impl crate::game::ServerGame<'_> {
         let observed = through.map_or(latest, |through| through.min(latest));
         let mut kept = true;
         while let Some((slot, id, seq)) =
-            self.next_unannounced(self.common.persist.joined_seq, removed, through)
+            self.next_unannounced(self.common.lv.persist.joined_seq, removed, through)
         {
-            self.common.persist.joined_seq = seq;
+            self.common.lv.persist.joined_seq = seq;
             if !self.admit_join(slot, id, loaded_from_disk) && id == watch {
                 kept = false;
             }
         }
         // A held toss is not past yet: the mark stays before it.
         if self.common.native_lifecycle.held_joins.is_empty() {
-            self.common.persist.joined_seq = self.common.persist.joined_seq.max(observed);
+            self.common.lv.persist.joined_seq = self.common.lv.persist.joined_seq.max(observed);
         }
         self.common
+            .lv
             .persist
             .admitted_joins
-            .retain(|&(seq, _)| seq > self.common.persist.joined_seq);
+            .retain(|&(seq, _)| seq > self.common.lv.persist.joined_seq);
         kept
     }
 
     #[inline(always)]
     fn construct_held_join_batch(&mut self, held_before: sunrise_sim::join_seq::JoinSeq) {
         // A held toss may have stopped construction before the prior batch ceiling.
-        let mut mark = self.common.persist.joined_seq;
+        let mut mark = self.common.lv.persist.joined_seq;
         if self.common.native_lifecycle.held_joins.is_empty() {
             mark = mark.max(held_before);
         }
@@ -290,7 +291,7 @@ impl crate::game::ServerGame<'_> {
         let (kind, at) = self.slot_kind_and_position(slot);
         let kind = kind.into_owned();
         let mut canceled = false;
-        let dimension = self.common.dim.id();
+        let dimension = self.common.lv.dim.id();
         #[cfg(any(test, feature = "state-digest"))]
         self.common.native_lifecycle.membership_admissions.push(id);
         let admission = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -333,7 +334,7 @@ impl crate::game::ServerGame<'_> {
             if let Err(payload) = admission {
                 std::panic::resume_unwind(payload);
             }
-            self.common.persist.joins_canceled += 1;
+            self.common.lv.persist.joins_canceled += 1;
             return false;
         }
         if self.refresh_join_slot(id, slot).is_some() {
@@ -373,31 +374,31 @@ impl crate::game::ServerGame<'_> {
         self.assign_dragon_and_crystal_ids();
         use super::entity_residency::assign_resident_core_ids;
         assign_resident_core_ids!(
-            self.common.entities.tnts,
+            self.common.lv.entities.tnts,
             t,
             &mut self.server.next_entity,
             None
         );
         assign_resident_core_ids!(
-            self.common.entities.falling,
+            self.common.lv.entities.falling,
             f,
             &mut self.server.next_entity,
             Some(&f.attachment_lifetime)
         );
         assign_resident_core_ids!(
-            self.common.entities.projectiles,
+            self.common.lv.entities.projectiles,
             p,
             &mut self.server.next_entity,
             Some(&p.attachment_lifetime)
         );
         assign_resident_core_ids!(
-            self.common.entities.tridents,
+            self.common.lv.entities.tridents,
             t,
             &mut self.server.next_entity,
             None
         );
         assign_resident_core_ids!(
-            self.common.entities.rockets,
+            self.common.lv.entities.rockets,
             r,
             &mut self.server.next_entity,
             None
@@ -418,10 +419,11 @@ impl crate::game::ServerGame<'_> {
             if skipped.contains(&id)
                 || self
                     .common
+                    .lv
                     .persist
                     .removals
                     .iter()
-                    .chain(self.common.persist.destroying_vehicles.iter())
+                    .chain(self.common.lv.persist.destroying_vehicles.iter())
                     .any(|target| target_id(*target) == Some(id))
             {
                 return;
@@ -439,23 +441,24 @@ impl crate::game::ServerGame<'_> {
             let (id, seq) = super::entity::with_entity!(self, handle, e => (e.id(), e.join_seq()));
             offer(Slot::Walk(handle), id, seq);
         }
-        for (i, c) in self.common.entities.crystals.iter().enumerate() {
+        for (i, c) in self.common.lv.entities.crystals.iter().enumerate() {
             offer(Slot::Apart(Apart::Crystal(i)), c.id, c.join);
         }
-        for (i, c) in self.common.entities.cushions.iter().enumerate() {
+        for (i, c) in self.common.lv.entities.cushions.iter().enumerate() {
             offer(Slot::Apart(Apart::Cushion(i)), c.id, c.join);
         }
-        for (i, p) in self.common.entities.paintings.iter().enumerate() {
+        for (i, p) in self.common.lv.entities.paintings.iter().enumerate() {
             offer(Slot::Apart(Apart::Painting(i)), p.id, p.join);
         }
-        for (i, f) in self.common.entities.item_frames.iter().enumerate() {
+        for (i, f) in self.common.lv.entities.item_frames.iter().enumerate() {
             offer(Slot::Apart(Apart::Frame(i)), f.id, f.join);
         }
-        if let Some(d) = self.common.entities.dragon.as_ref() {
+        if let Some(d) = self.common.lv.entities.dragon.as_ref() {
             offer(Slot::Apart(Apart::Dragon), d.id, d.join);
         }
         for (i, other) in self
             .server
+            .lv
             .others
             .0
             .iter()
@@ -470,12 +473,14 @@ impl crate::game::ServerGame<'_> {
 
     fn join_was_announced(&self, id: u32) -> bool {
         self.common
+            .lv
             .persist
             .live
             .binary_search_by_key(&id, |entry| entry.0)
             .is_ok()
             || self
                 .common
+                .lv
                 .persist
                 .admitted_joins
                 .iter()
@@ -485,11 +490,12 @@ impl crate::game::ServerGame<'_> {
     fn remember_join(&mut self, id: u32, kind: String) {
         let index = self
             .common
+            .lv
             .persist
             .live
             .binary_search_by_key(&id, |entry| entry.0)
             .unwrap_or_else(|i| i);
-        self.common.persist.live.insert(index, (id, kind, true));
+        self.common.lv.persist.live.insert(index, (id, kind, true));
     }
     /// The type id and position a mod is told of.
     fn slot_kind_and_position(&self, slot: Slot) -> (std::borrow::Cow<'_, str>, Vec3) {
@@ -507,18 +513,18 @@ impl crate::game::ServerGame<'_> {
             }
             Slot::Apart(Apart::Crystal(i)) => (
                 "minecraft:end_crystal".into(),
-                self.common.entities.crystals[i].position,
+                self.common.lv.entities.crystals[i].position,
             ),
             Slot::Apart(Apart::Cushion(i)) => (
                 "minecraft:cushion".into(),
-                self.common.entities.cushions[i].position,
+                self.common.lv.entities.cushions[i].position,
             ),
             Slot::Apart(Apart::Painting(i)) => (
                 "minecraft:painting".into(),
-                block(self.common.entities.paintings[i].pos),
+                block(self.common.lv.entities.paintings[i].pos),
             ),
             Slot::Apart(Apart::Frame(i)) => {
-                let f = &self.common.entities.item_frames[i];
+                let f = &self.common.lv.entities.item_frames[i];
                 let kind = if f.glow {
                     "minecraft:glow_item_frame"
                 } else {
@@ -527,12 +533,13 @@ impl crate::game::ServerGame<'_> {
                 (kind.into(), block(f.pos))
             }
             Slot::Apart(Apart::Other(i)) => (
-                self.server.others.0[i].kind.as_str().into(),
-                self.server.others.0[i].position,
+                self.server.lv.others.0[i].kind.as_str().into(),
+                self.server.lv.others.0[i].position,
             ),
             Slot::Apart(Apart::Dragon) => (
                 "minecraft:ender_dragon".into(),
                 self.common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -546,6 +553,7 @@ impl crate::game::ServerGame<'_> {
             Slot::Walk(handle) => return self.refresh_entity_handle(id, handle).map(Slot::Walk),
             Slot::Apart(Apart::Crystal(_)) => self
                 .common
+                .lv
                 .entities
                 .crystals
                 .iter()
@@ -553,6 +561,7 @@ impl crate::game::ServerGame<'_> {
                 .map(Apart::Crystal),
             Slot::Apart(Apart::Cushion(_)) => self
                 .common
+                .lv
                 .entities
                 .cushions
                 .iter()
@@ -560,6 +569,7 @@ impl crate::game::ServerGame<'_> {
                 .map(Apart::Cushion),
             Slot::Apart(Apart::Painting(_)) => self
                 .common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -567,6 +577,7 @@ impl crate::game::ServerGame<'_> {
                 .map(Apart::Painting),
             Slot::Apart(Apart::Frame(_)) => self
                 .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -574,6 +585,7 @@ impl crate::game::ServerGame<'_> {
                 .map(Apart::Frame),
             Slot::Apart(Apart::Other(_)) => self
                 .server
+                .lv
                 .others
                 .0
                 .iter()
@@ -581,6 +593,7 @@ impl crate::game::ServerGame<'_> {
                 .map(Apart::Other),
             Slot::Apart(Apart::Dragon) => self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -613,12 +626,12 @@ impl crate::game::ServerGame<'_> {
                     self.discard_entity(handle);
                 }
             }
-            Slot::Apart(Apart::Crystal(i)) => drop(self.common.entities.crystals.remove(i)),
-            Slot::Apart(Apart::Cushion(i)) => drop(self.common.entities.cushions.remove(i)),
-            Slot::Apart(Apart::Painting(i)) => drop(self.common.entities.paintings.remove(i)),
-            Slot::Apart(Apart::Frame(i)) => drop(self.common.entities.item_frames.remove(i)),
+            Slot::Apart(Apart::Crystal(i)) => drop(self.common.lv.entities.crystals.remove(i)),
+            Slot::Apart(Apart::Cushion(i)) => drop(self.common.lv.entities.cushions.remove(i)),
+            Slot::Apart(Apart::Painting(i)) => drop(self.common.lv.entities.paintings.remove(i)),
+            Slot::Apart(Apart::Frame(i)) => drop(self.common.lv.entities.item_frames.remove(i)),
             Slot::Apart(Apart::Dragon) => self.discard_resident_dragon(),
-            Slot::Apart(Apart::Other(i)) => drop(self.server.others.0.remove(i)),
+            Slot::Apart(Apart::Other(i)) => drop(self.server.lv.others.0.remove(i)),
         }
     }
     /// Entities that were moved, not added (a portal's arrival keeps being
@@ -629,25 +642,32 @@ impl crate::game::ServerGame<'_> {
         if self.common.is_logical_server() && !mod_api::__private::mods().is_empty() {
             self.assign_pending_join_ids();
             while let Some((slot, id, seq)) =
-                self.next_unannounced(self.common.persist.joined_seq, &[], None)
+                self.next_unannounced(self.common.lv.persist.joined_seq, &[], None)
             {
-                self.common.persist.joined_seq = seq;
+                self.common.lv.persist.joined_seq = seq;
                 let kind = self.slot_kind_and_position(slot).0.into_owned();
                 self.remember_join(id, kind);
             }
         }
-        self.common.persist.joined_seq = self.common.persist.joined_seq.max(observed);
+        self.common.lv.persist.joined_seq = self.common.lv.persist.joined_seq.max(observed);
         self.common
+            .lv
             .persist
             .admitted_joins
-            .retain(|&(seq, _)| seq > self.common.persist.joined_seq);
+            .retain(|&(seq, _)| seq > self.common.lv.persist.joined_seq);
     }
     /// An entity taken out of the level without leaving it (an item through
     /// an End gateway): forgotten, not told of.
     pub(in crate::game::server_side) fn native_leave_skip(&mut self, id: u32) {
         self.entity_section_forget(id);
-        if let Ok(i) = self.common.persist.live.binary_search_by_key(&id, |l| l.0) {
-            self.common.persist.live.remove(i);
+        if let Ok(i) = self
+            .common
+            .lv
+            .persist
+            .live
+            .binary_search_by_key(&id, |l| l.0)
+        {
+            self.common.lv.persist.live.remove(i);
         }
     }
     /// Entity `id` has left the level: told once, if mods were told it joined.
@@ -663,9 +683,15 @@ impl crate::game::ServerGame<'_> {
     /// the root commit's own telling.
     pub(in crate::game::server_side) fn entity_left_now(&mut self, id: u32) {
         self.entity_section_forget(id);
-        if let Ok(i) = self.common.persist.live.binary_search_by_key(&id, |l| l.0) {
-            let (id, kind, _) = self.common.persist.live.remove(i);
-            let dimension = self.common.dim.id();
+        if let Ok(i) = self
+            .common
+            .lv
+            .persist
+            .live
+            .binary_search_by_key(&id, |l| l.0)
+        {
+            let (id, kind, _) = self.common.lv.persist.live.remove(i);
+            let dimension = self.common.lv.dim.id();
             self.native_entity_leave_level(dimension, id, &kind);
         }
     }
@@ -676,7 +702,7 @@ impl crate::game::ServerGame<'_> {
     /// runs when no mod is loaded or none was announced.
     pub fn native_leaves_flush(&mut self) {
         self.native_removals_flush();
-        if self.common.persist.live.is_empty()
+        if self.common.lv.persist.live.is_empty()
             || self.common.hold_announcement(
                 sunrise_gameplay_common::game::transactions::entities::Announcement::Leaves,
             )
@@ -689,10 +715,10 @@ impl crate::game::ServerGame<'_> {
     /// commit holds the rest: the root commit's own telling.
     pub(in crate::game::server_side) fn leaves_now(&mut self) {
         use super::entity::Entity;
-        for l in &mut self.common.persist.live {
+        for l in &mut self.common.lv.persist.live {
             l.2 = false;
         }
-        let live = &mut self.common.persist.live;
+        let live = &mut self.common.lv.persist.live;
         let mut seen = |id: u32| {
             if let Ok(i) = live.binary_search_by_key(&id, |l| l.0) {
                 live[i].2 = true;
@@ -702,33 +728,37 @@ impl crate::game::ServerGame<'_> {
             seen(e.id());
         });
         self.common
+            .lv
             .entities
             .crystals
             .iter()
             .for_each(|c| seen(c.id));
         self.common
+            .lv
             .entities
             .cushions
             .iter()
             .for_each(|c| seen(c.id));
         self.common
+            .lv
             .entities
             .paintings
             .iter()
             .for_each(|p| seen(p.id));
         self.common
+            .lv
             .entities
             .item_frames
             .iter()
             .for_each(|f| seen(f.id));
-        self.server.others.0.iter().for_each(|e| seen(e.id));
-        if let Some(d) = self.common.entities.dragon.as_ref() {
+        self.server.lv.others.0.iter().for_each(|e| seen(e.id));
+        if let Some(d) = self.common.lv.entities.dragon.as_ref() {
             seen(d.id);
         }
-        while let Some(i) = self.common.persist.live.iter().position(|l| !l.2) {
-            let (id, kind, _) = self.common.persist.live.remove(i);
+        while let Some(i) = self.common.lv.persist.live.iter().position(|l| !l.2) {
+            let (id, kind, _) = self.common.lv.persist.live.remove(i);
             self.entity_section_forget(id);
-            let dimension = self.common.dim.id();
+            let dimension = self.common.lv.dim.id();
             self.native_entity_leave_level(dimension, id, &kind);
         }
     }
@@ -798,10 +828,11 @@ mod tests {
 
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.common
+                .lv
                 .world
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.common.dim.id()).unwrap();
+            let level = game.level(game.common.lv.dim.id()).unwrap();
             let compound = |s| match parse_snbt(s).unwrap().0 {
                 Tag::Compound(c) => c,
                 _ => panic!("expected a compound"),
@@ -825,6 +856,7 @@ mod tests {
             );
             assert_eq!(
                 game.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -847,6 +879,7 @@ mod tests {
 
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.common
+                .lv
                 .world
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
@@ -854,6 +887,7 @@ mod tests {
             let nether = Dim::Nether;
             game.enter_command_level(nether).unwrap();
             game.common
+                .lv
                 .world
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
@@ -870,8 +904,8 @@ mod tests {
                 .summon(game, "minecraft:pig", [1.5, 70.0, 1.5], Compound::new())
                 .unwrap()
                 .expect("summoned in parked overworld");
-            assert_eq!(game.common.dim, nether);
-            assert!(game.common.entities.mobs.is_empty());
+            assert_eq!(game.common.lv.dim, nether);
+            assert!(game.common.lv.entities.mobs.is_empty());
             assert!(
                 game.server
                     .levels
@@ -921,15 +955,16 @@ mod departure_order_tests {
             ] {
                 let id = game.take_entity_id();
                 game.common
+                    .lv
                     .entities
                     .mobs
                     .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
                 game.server.natural_admission = Some(NaturalAdmission::Placed {
-                    level: game.common.dim,
+                    level: game.common.lv.dim,
                     id,
-                    join: game.common.entities.mobs[0].core.join,
+                    join: game.common.lv.entities.mobs[0].core.join,
                 });
-                game.common.persist.raw.insert(
+                game.common.lv.persist.raw.insert(
                     id,
                     Tag::compound([("Tags", Tag::List(vec![Tag::String("candidate".into())]))]),
                 );
@@ -949,8 +984,8 @@ mod departure_order_tests {
                     }
                     _ => panic!("wrong natural candidate ownership after refusal"),
                 }
-                assert!(game.common.entities.mobs.is_empty());
-                assert!(!game.common.persist.raw.contains_key(&id));
+                assert!(game.common.lv.entities.mobs.is_empty());
+                assert!(!game.common.lv.persist.raw.contains_key(&id));
             }
         });
     }

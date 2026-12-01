@@ -14,7 +14,8 @@ use {
 #[ignore = "daily"]
 fn entering_hive_posts_block_change_from_bee() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let hive = game
@@ -23,12 +24,14 @@ fn entering_hive_posts_block_change_from_bee() {
             .registry
             .default_state("minecraft:beehive")
             .unwrap();
-        game.world.set(2, 4, 3, hive).unwrap();
-        game.world
+        game.lv.world.set(2, 4, 3, hive).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert((2, 4, 3), BlockEntity::Beehive(Box::default()));
         let kind = game.res.mob_types().get("minecraft:bee").unwrap().clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(42, kind, Vec3::new(2.0, 4.0, 3.0), 0.0));
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
@@ -47,7 +50,8 @@ fn entering_hive_posts_block_change_from_bee() {
 #[ignore = "daily"]
 fn lowering_cauldron_by_bottle_posts_block_change_without_source() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let water = game
@@ -56,7 +60,7 @@ fn lowering_cauldron_by_bottle_posts_block_change_without_source() {
             .registry
             .default_state("minecraft:water_cauldron")
             .unwrap();
-        game.world.set(2, 4, 3, water).unwrap();
+        game.lv.world.set(2, 4, 3, water).unwrap();
         *game.held_mut() = Some(ItemStack::new("minecraft:glass_bottle", 1));
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
@@ -83,9 +87,9 @@ fn tying_to_fence_and_knot_posts_block_attach_from_player() {
         let mut cow = Mob::new(42, kind, Vec3::new(2.5, 4.0, 3.5), 0.0);
         cow.extra.leash = Some(Holder::Player);
         cow.extra.leash_player = Some(game.acting_uuid());
-        game.entities.mobs.push(cow);
+        game.lv.entities.mobs.push(cow);
         for (knot_hit, expected) in [(false, [2.5, 4.5, 3.5]), (true, [2.5, 4.375, 3.5])] {
-            game.entities.mobs[0].extra.leash = Some(Holder::Player);
+            game.lv.entities.mobs[0].extra.leash = Some(Holder::Player);
             sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
                 .with(|events| *events.borrow_mut() = Some(Vec::new()));
             assert!(game.use_knot([2, 4, 3], knot_hit));
@@ -131,11 +135,13 @@ fn saddling_a_pig_posts_equip_from_the_pig() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-    game.entities
+    game.lv
+        .entities
         .mobs
         .push(Mob::new(42, kind, Vec3::new(2.5, 4.0, 3.5), 0.0));
     *game.held_mut() = Some(ItemStack::new("minecraft:saddle", 1));
@@ -192,7 +198,8 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let registry = game.pack.assets.registry;
@@ -221,7 +228,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
                 side: &side,
                 entities: &[],
                 player: &mut player,
-                scene: &mut game.common.world,
+                scene: &mut game.common.lv.world,
                 assets: &game.common.pack.assets,
                 collision_binding: game.common.collision,
                 resources: game.common.motion,
@@ -254,9 +261,9 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
     };
     let farmland = registry.default_state("minecraft:farmland").unwrap();
     let dirt = registry.default_state("minecraft:dirt").unwrap();
-    game.world.set(2, 4, 3, farmland).unwrap();
+    game.lv.world.set(2, 4, 3, farmland).unwrap();
     let posted = land(&mut game, farmland);
-    assert_eq!(game.world.block(2, 4, 3), dirt, "the farmland turned");
+    assert_eq!(game.lv.world.block(2, 4, 3), dirt, "the farmland turned");
     assert_eq!(
         posted,
         [("minecraft:block_change", [2.5, 4.5, 3.5], Some(Who::Player))]
@@ -266,11 +273,11 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
     let seed = (0..)
         .find(|&s| LegacyRandom::new(s).next_int_bound(3).unwrap() == 0)
         .unwrap();
-    for (eggs, left) in [(2, egg(1)), (1, game.world.air)] {
-        game.world.set(2, 4, 3, egg(eggs)).unwrap();
-        game.world.random.set_seed(seed);
+    for (eggs, left) in [(2, egg(1)), (1, game.lv.world.air)] {
+        game.lv.world.set(2, 4, 3, egg(eggs)).unwrap();
+        game.lv.world.random.set_seed(seed);
         let posted = land(&mut game, egg(eggs));
-        assert_eq!(game.world.block(2, 4, 3), left, "{eggs} egg(s)");
+        assert_eq!(game.lv.world.block(2, 4, 3), left, "{eggs} egg(s)");
         assert_eq!(
             posted,
             [("minecraft:block_destroy", [2.5, 4.5, 3.5], None)],
@@ -279,7 +286,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
     }
     // A mod restoring a cancelled two-egg write must also silence its queued
     // BLOCK_DESTROY. The event carries the old state, unlike farmland's new one.
-    game.world.set(2, 4, 3, egg(2)).unwrap();
+    game.lv.world.set(2, 4, 3, egg(2)).unwrap();
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|events| *events.borrow_mut() = Some(Vec::new()));
     let queued = FallEvent::BlockEvent {
@@ -311,7 +318,7 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
         cauldron: BlockStateId,
         held: ItemStack,
     ) -> Vec<Posted> {
-        game.world.set(2, 4, 3, cauldron).unwrap();
+        game.lv.world.set(2, 4, 3, cauldron).unwrap();
         *game.held_mut() = Some(held);
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
@@ -351,7 +358,8 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let registry = game.pack.assets.registry;
@@ -379,7 +387,7 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
         ItemStack::new("minecraft:bucket", 1),
     );
     assert_eq!(
-        game.world.block(2, 4, 3),
+        game.lv.world.block(2, 4, 3),
         cauldron("minecraft:cauldron", None)
     );
     assert_eq!(
@@ -395,7 +403,7 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
         ItemStack::new("minecraft:water_bucket", 1),
     );
     assert_eq!(
-        game.world.block(2, 4, 3),
+        game.lv.world.block(2, 4, 3),
         cauldron("minecraft:water_cauldron", Some(3))
     );
     assert_eq!(events, vec![place]);
@@ -408,7 +416,7 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
         ItemStack::new("minecraft:glass_bottle", 1),
     );
     assert_eq!(
-        game.world.block(2, 4, 3),
+        game.lv.world.block(2, 4, 3),
         cauldron("minecraft:water_cauldron", Some(2))
     );
     assert_eq!(events, vec![change, pickup]);
@@ -421,7 +429,7 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
         ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water"),
     );
     assert_eq!(
-        game.world.block(2, 4, 3),
+        game.lv.world.block(2, 4, 3),
         cauldron("minecraft:water_cauldron", Some(1))
     );
     assert_eq!(events, vec![place]);
@@ -434,7 +442,7 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
         ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water"),
     );
     assert_eq!(
-        game.world.block(2, 4, 3),
+        game.lv.world.block(2, 4, 3),
         cauldron("minecraft:water_cauldron", Some(3))
     );
     assert_eq!(events, vec![place]);
@@ -454,7 +462,7 @@ fn a_cauldron_use_posts_its_fluid_event_after_the_sound() {
         banner,
     );
     assert_eq!(
-        game.world.block(2, 4, 3),
+        game.lv.world.block(2, 4, 3),
         cauldron("minecraft:water_cauldron", Some(2))
     );
     assert_eq!(events, vec![change]);

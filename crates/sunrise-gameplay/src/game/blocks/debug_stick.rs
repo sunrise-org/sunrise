@@ -65,7 +65,7 @@ impl ServerGame<'_> {
         if !self.common.can_use_game_master_blocks() {
             return Ok(false);
         }
-        let state_id = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state_id = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let Some(state) = self.common.pack.assets.registry.state(state_id).cloned() else {
             return Ok(false);
         };

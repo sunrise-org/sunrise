@@ -13,7 +13,7 @@ pub(crate) mod mob_equipment_command_tests {
         use sunrise_core::random::LegacyRandom;
         use sunrise_items::enchant::EffectContext;
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             game.server.world_root =
                 std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
                     .join("enchantment-catalog-world");
@@ -116,7 +116,7 @@ pub(crate) mod mob_equipment_command_tests {
                 ),
                 3.0
             );
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
 }
@@ -178,7 +178,7 @@ pub(crate) mod registered_slot_source_read_tests {
             assert_eq!((&*actual.item, actual.count), (item, count));
         }
         assert!(game.run_command("scoreboard objectives add slotprobe dummy"));
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let inline =
             r#"{type:"limit_slots",limit:3,slot_source:{type:"slot_range",slots:"container.*"}}"#;
         let mut failures = Vec::new();
@@ -201,7 +201,7 @@ pub(crate) mod registered_slot_source_read_tests {
                     failures.push((command, ok, result, success));
                 }
                 assert_eq!(game.block_entity_nbt([0, 100, 0]).as_ref(), Some(&before));
-                assert_eq!(game.world.game_time, clock);
+                assert_eq!(game.lv.world.game_time, clock);
             }
         }
         for name in ["#r", "#s"] {
@@ -215,7 +215,7 @@ pub(crate) mod registered_slot_source_read_tests {
             );
         }
         assert_eq!(game.block_entity_nbt([0, 100, 0]).as_ref(), Some(&before));
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         assert!(
             failures.is_empty(),
             "registered real-pack reads must match inline: {failures:?}"
@@ -274,7 +274,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
         .unwrap();
         game.reload_datapacks(true, &[]).unwrap();
         let before = game.block_entity_nbt([0, 100, 0]).unwrap();
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         count(game, 3);
         let player_was_present = game.player.is_some();
         println!("absent executor: actual Player present={player_was_present}");
@@ -309,7 +309,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
                 "{command}"
             );
             assert_eq!(game.player.is_some(), player_was_present);
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         }
     }
 

@@ -137,6 +137,7 @@ fn ghast(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> u32 {
         "summon minecraft:happy_ghast 8.5 64 8.5 {Tame:1b,NoAI:1b,UUID:[I;51774,0,0,7]}"
     ));
     let m = game
+        .lv
         .entities
         .mobs
         .iter_mut()
@@ -174,12 +175,13 @@ fn a_click_on_a_harnessed_ghast_keeps_the_players_view() {
     scene(&mut game);
     let id = ghast(&mut game);
     let index = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id)
         .expect("the ghast");
-    game.entities.mobs[index]
+    game.lv.entities.mobs[index]
         .extra
         .set_body(Some("minecraft:white_harness".into()));
     game.yaw = 90.0;
@@ -204,6 +206,7 @@ fn a_mob_that_boards_a_happy_ghast_after_its_player_takes_the_next_seat() {
     assert!(game.run_command(&format!("ride {PIG} mount {GHAST}")));
     game.position_riders();
     let pig = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -211,6 +214,7 @@ fn a_mob_that_boards_a_happy_ghast_after_its_player_takes_the_next_seat() {
         .expect("the pig");
     assert_eq!(pig.extra.mount, Some(id), "the pig rides the ghast");
     let ghast = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -250,12 +254,13 @@ fn a_click_on_a_full_happy_ghast_seats_no_fifth_rider() {
     let id = ghast(&mut game);
     ride_pigs(&mut game, 4);
     let index = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id)
         .expect("the ghast");
-    game.entities.mobs[index]
+    game.lv.entities.mobs[index]
         .extra
         .set_body(Some("minecraft:white_harness".into()));
     assert_eq!(game.seated_passengers(id).len(), 4, "/ride is not capped");
@@ -277,6 +282,7 @@ fn a_mob_on_a_ghastling_sits_at_the_scaled_seat() {
         "summon minecraft:happy_ghast 8.5 64 8.5 {Tame:1b,NoAI:1b,Age:-24000,UUID:[I;51774,0,0,7]}"
     ));
     let id = game
+        .lv
         .entities
         .mobs
         .iter_mut()
@@ -287,7 +293,8 @@ fn a_mob_on_a_ghastling_sits_at_the_scaled_seat() {
         })
         .expect("the ghastling");
     assert!(
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter()
             .any(|m| m.core.id == id && m.is_baby())
@@ -297,6 +304,7 @@ fn a_mob_on_a_ghastling_sits_at_the_scaled_seat() {
     assert!(game.run_command(&format!("ride {PIG} mount {GHAST}")));
     game.position_riders();
     let ghast = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -305,6 +313,7 @@ fn a_mob_on_a_ghastling_sits_at_the_scaled_seat() {
         .core
         .position;
     let pig = game
+        .lv
         .entities
         .mobs
         .iter()

@@ -28,7 +28,7 @@ impl crate::game::ClientGame<'_> {
                 .and_then(|id| {
                     self.common
                         .mob_index
-                        .get(&self.common.entities.mobs, id)
+                        .get(&self.common.lv.entities.mobs, id)
                         .map(|m| m.kind.id.to_string())
                 });
             self.common
@@ -43,7 +43,7 @@ impl crate::game::ClientGame<'_> {
         } else if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, p.id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
         {
             m.limb_speed = 1.5;
             m.hurt_time = 10;
@@ -126,7 +126,7 @@ impl crate::game::ClientGame<'_> {
                 let m = self
                     .common
                     .mob_index
-                    .get_mut(&mut self.common.entities.mobs, p.id as u32);
+                    .get_mut(&mut self.common.lv.entities.mobs, p.id as u32);
                 if let Some(m) = m
                     && m.species() == sunrise_sim::mobs::Species::Rabbit
                 {
@@ -148,7 +148,7 @@ impl crate::game::ClientGame<'_> {
                     // this.random: the rabbit's own, x then z.
                     game.common
                         .mob_index
-                        .get_mut(&mut game.common.entities.mobs, id)
+                        .get_mut(&mut game.common.lv.entities.mobs, id)
                         .map(|m| (m.random.next_double(), m.random.next_double()))
                 });
             }
@@ -157,7 +157,7 @@ impl crate::game::ClientGame<'_> {
             && let Some(m) = self
                 .common
                 .mob_index
-                .get_mut(&mut self.common.entities.mobs, p.id as u32)
+                .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
         {
             sunrise_sim::mobs::aquatic::squid_cycle_event(m);
         }
@@ -167,7 +167,7 @@ impl crate::game::ClientGame<'_> {
             && let Some(m) = self
                 .common
                 .mob_index
-                .get_mut(&mut self.common.entities.mobs, p.id as u32)
+                .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
         {
             m.extra.swap_hands();
         }
@@ -181,7 +181,7 @@ impl crate::game::ClientGame<'_> {
             && let Some(m) = self
                 .common
                 .mob_index
-                .get_mut(&mut self.common.entities.mobs, p.id as u32)
+                .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
         {
             m.health = 0.0;
         }
@@ -204,7 +204,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, p.id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
         {
             sunrise_sim::mobs::sync::entity_event(m, p.event as u8);
         }
@@ -218,7 +218,7 @@ impl crate::game::ClientGame<'_> {
             && let Some(m) = self
                 .common
                 .mob_index
-                .get(&self.common.entities.mobs, p.id as u32)
+                .get(&self.common.lv.entities.mobs, p.id as u32)
         {
             let (at, w, h) = (m.core.position, f64::from(m.width()), f64::from(m.height()));
             self.death_poof([at.x, at.y, at.z], w, h);
@@ -230,6 +230,7 @@ impl crate::game::ClientGame<'_> {
         if p.event == 20
             && self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -247,6 +248,7 @@ impl crate::game::ClientGame<'_> {
         if p.event == 3 {
             let crumbs = self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -286,6 +288,7 @@ impl crate::game::ClientGame<'_> {
                     .map(|q| [q.position.x, q.position.y, q.position.z])
             } else {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -323,11 +326,12 @@ impl crate::game::ClientGame<'_> {
         } else if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, p.id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
         {
             m.extra.client_effects.list.retain(|e| e.id != id);
         } else if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()
@@ -388,6 +392,7 @@ impl crate::game::ClientGame<'_> {
         if let (5, Value::Bool(no_gravity)) = (index, value)
             && let Some(item) = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -399,7 +404,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, id as u32)
             && m.species() == sunrise_sim::mobs::Species::Creeper
         {
             match (index, value) {
@@ -413,7 +418,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, id as u32)
         {
             match (index, value) {
                 // Strider.DATA_SUFFOCATING (after AgeableMob's two
@@ -428,6 +433,7 @@ impl crate::game::ClientGame<'_> {
         // too, remote_mob_data's apply reads index 8 above.
         let mannequin = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -447,7 +453,7 @@ impl crate::game::ClientGame<'_> {
                 if let Some(m) = self
                     .common
                     .mob_index
-                    .get_mut(&mut self.common.entities.mobs, id as u32)
+                    .get_mut(&mut self.common.lv.entities.mobs, id as u32)
                 {
                     m.extra.ints[1] = code;
                     if bed.is_some() {
@@ -468,7 +474,7 @@ impl crate::game::ClientGame<'_> {
                 && let Some(m) = self
                     .common
                     .mob_index
-                    .get_mut(&mut self.common.entities.mobs, id as u32)
+                    .get_mut(&mut self.common.lv.entities.mobs, id as u32)
             {
                 m.extra.main_hand_left = *arm == 0;
             }
@@ -478,7 +484,7 @@ impl crate::game::ClientGame<'_> {
                 && let Some(m) = self
                     .common
                     .mob_index
-                    .get_mut(&mut self.common.entities.mobs, id as u32)
+                    .get_mut(&mut self.common.lv.entities.mobs, id as u32)
             {
                 m.extra.hidden_model_parts = !(*bits as u8) & 0x7F;
             }
@@ -628,7 +634,7 @@ impl crate::game::ClientGame<'_> {
             && let Some(m) = self
                 .common
                 .mob_index
-                .get_mut(&mut self.common.entities.mobs, id as u32)
+                .get_mut(&mut self.common.lv.entities.mobs, id as u32)
             && let (0, Value::Byte(flags)) = (index, value)
         {
             m.extra.crouching = flags & 2 != 0;
@@ -642,6 +648,7 @@ impl crate::game::ClientGame<'_> {
         if matches!(*index, 1 | 5 | 8)
             && let Some(orb) = self
                 .common
+                .lv
                 .entities
                 .orbs
                 .iter_mut()
@@ -736,7 +743,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, p.id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, p.id as u32)
         {
             if let Some(charged) = charged
                 && &*m.kind.id == "minecraft:player"
@@ -792,6 +799,7 @@ impl crate::game::ClientGame<'_> {
             return Some(row.kind().to_owned());
         }
         self.common
+            .lv
             .entities
             .mobs
             .iter()

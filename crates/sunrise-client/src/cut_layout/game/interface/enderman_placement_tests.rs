@@ -22,11 +22,11 @@ fn tick_registered_goals(
         game.items(),
     )];
     let mut events = Vec::new();
-    let mut lent = sunrise_sim::health::LentLevel::take(&mut game.world);
+    let mut lent = sunrise_sim::health::LentLevel::take(&mut game.lv.world);
     {
         let world = game.mob_world_base(&snapshot);
         let mut level = sunrise_sim::health::DamageLevel::lent(
-            &game.world,
+            &game.lv.world,
             game.pack.assets.registry,
             &mut lent,
             Some(game.items()),
@@ -42,7 +42,7 @@ fn tick_registered_goals(
             },
         );
     }
-    lent.give_back(&mut game.world);
+    lent.give_back(&mut game.lv.world);
     mob.ai.goals = goals;
     events
 }
@@ -78,10 +78,12 @@ fn leave_block_goal_uses_real_neighbor_shapes_and_keeps_air_placement() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     let registry = game.pack.assets.registry;
@@ -97,38 +99,39 @@ fn leave_block_goal_uses_real_neighbor_shapes_and_keeps_air_placement() {
         for x in 0..8 {
             for z in 0..8 {
                 for y in 3..7 {
-                    game.world
+                    game.lv
+                        .world
                         .set(x, y, z, if y == 3 { stone } else { air })
                         .unwrap();
                 }
             }
         }
-        game.entities.mobs.clear();
+        game.lv.entities.mobs.clear();
         let carried = registry
             .default_state(&format!("minecraft:{name}"))
             .unwrap();
         let mut mob = Mob::new(325, kind.clone(), Vec3::new(3.5, 4.0, 3.5), 0.0);
         mob.random.set_seed(325);
         mob.extra.carried = Some(carried);
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
         for _ in 0..48_000 {
-            let mut mob = game.entities.mobs.pop().unwrap();
+            let mut mob = game.lv.entities.mobs.pop().unwrap();
             let events = tick_registered_goals(&mut game, &mut mob);
-            game.entities.mobs.push(mob);
+            game.lv.entities.mobs.push(mob);
             game.handle_mob_events(events).unwrap();
-            if game.entities.mobs[0].extra.carried.is_none() {
+            if game.lv.entities.mobs[0].extra.carried.is_none() {
                 break;
             }
         }
         assert_eq!(
-            game.entities.mobs[0].extra.carried, None,
+            game.lv.entities.mobs[0].extra.carried, None,
             "eligible {name} must empty its hand"
         );
         let mut states = Vec::new();
         for x in 0..8 {
             for z in 0..8 {
                 for y in 4..7 {
-                    let state = game.world.block(x, y, z);
+                    let state = game.lv.world.block(x, y, z);
                     if state != air {
                         states.push(registry.state(state).unwrap());
                     }
@@ -160,13 +163,13 @@ fn leave_block_goal_uses_real_neighbor_shapes_and_keeps_air_placement() {
     let mut mob = Mob::new(326, kind, Vec3::new(3.5, 4.0, 3.5), 0.0);
     mob.random.set_seed(325);
     mob.extra.carried = Some(fence);
-    game.entities.mobs.clear();
-    game.entities.mobs.push(mob);
+    game.lv.entities.mobs.clear();
+    game.lv.entities.mobs.push(mob);
     let mut attempt = None;
     for _ in 0..48_000 {
-        let mut mob = game.entities.mobs.pop().unwrap();
+        let mut mob = game.lv.entities.mobs.pop().unwrap();
         let events = tick_registered_goals(&mut game, &mut mob);
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
         if let Some(event) = events
             .into_iter()
             .find(|e| matches!(e, MobEvent::EndermanPlaceBlock { .. }))
@@ -180,18 +183,18 @@ fn leave_block_goal_uses_real_neighbor_shapes_and_keeps_air_placement() {
         unreachable!()
     };
     assert_eq!(*mob, 326);
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
-    let before = game.block_ticks.fluids.count();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    let before = game.lv.block_ticks.fluids.count();
     // A stale carried-state identity cannot mutate the world or clear a new hand.
-    game.entities.mobs[0].extra.carried = Some(stone);
+    game.lv.entities.mobs[0].extra.carried = Some(stone);
     game.handle_mob_events(vec![attempt.clone()]).unwrap();
-    assert_eq!(game.block_ticks.fluids.count(), before);
-    assert_eq!(game.entities.mobs[0].extra.carried, Some(stone));
-    game.entities.mobs[0].extra.carried = Some(fence);
+    assert_eq!(game.lv.block_ticks.fluids.count(), before);
+    assert_eq!(game.lv.entities.mobs[0].extra.carried, Some(stone));
+    game.lv.entities.mobs[0].extra.carried = Some(fence);
     game.handle_mob_events(vec![attempt.clone()]).unwrap();
-    assert!(game.block_ticks.fluids.count() > before);
-    assert_eq!(game.world.block(pos[0], pos[1], pos[2]), stone);
-    assert_eq!(game.entities.mobs[0].extra.carried, Some(fence));
+    assert!(game.lv.block_ticks.fluids.count() > before);
+    assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), stone);
+    assert_eq!(game.lv.entities.mobs[0].extra.carried, Some(fence));
 }
 
 /// Normalization must not bypass the existing entity_place cancel contract:
@@ -235,16 +238,18 @@ fn canceled_normalized_placements_keep_the_original_carried_block() {
     )];
     with_mods(mods.into(), || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
             let air = registry.default_state("minecraft:air").unwrap();
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(3, 3, 3, stone).unwrap();
+            game.lv.world.set(3, 3, 3, stone).unwrap();
             let kind = game
                 .res
                 .mob_types()
@@ -258,8 +263,8 @@ fn canceled_normalized_placements_keep_the_original_carried_block() {
                 let carried = registry.default_state(name).unwrap();
                 let mut mob = Mob::new(325, kind.clone(), Vec3::new(3.5, 4.0, 3.5), 0.0);
                 mob.extra.carried = Some(carried);
-                game.entities.mobs.clear();
-                game.entities.mobs.push(mob);
+                game.lv.entities.mobs.clear();
+                game.lv.entities.mobs.push(mob);
                 game.handle_mob_events(vec![MobEvent::EndermanPlaceBlock {
                     mob: 325,
                     pos: [3, 4, 3],
@@ -267,8 +272,8 @@ fn canceled_normalized_placements_keep_the_original_carried_block() {
                     occupants: Vec::new(),
                 }])
                 .unwrap();
-                assert_eq!(game.world.block(3, 4, 3), air);
-                assert_eq!(game.entities.mobs[0].extra.carried, Some(carried));
+                assert_eq!(game.lv.world.block(3, 4, 3), air);
+                assert_eq!(game.lv.entities.mobs[0].extra.carried, Some(carried));
                 assert_eq!(heard.lock().unwrap().len(), i + 1, "one veto per attempt");
                 let state = normalized.lock().unwrap()[i];
                 if name == "minecraft:poppy" {
@@ -317,16 +322,18 @@ fn a_placement_listener_discarding_the_enderman_refuses_the_attempt() {
     )];
     with_mods(mods.into(), || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
             let air = registry.default_state("minecraft:air").unwrap();
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(3, 3, 3, stone).unwrap();
+            game.lv.world.set(3, 3, 3, stone).unwrap();
             let kind = game
                 .res
                 .mob_types()
@@ -335,7 +342,7 @@ fn a_placement_listener_discarding_the_enderman_refuses_the_attempt() {
                 .clone();
             let mut mob = Mob::new(325, kind, Vec3::new(3.5, 4.0, 3.5), 0.0);
             mob.extra.carried = Some(stone);
-            game.entities.mobs.push(mob);
+            game.lv.entities.mobs.push(mob);
             let attempt = MobEvent::EndermanPlaceBlock {
                 mob: 325,
                 pos: [3, 4, 3],
@@ -345,6 +352,7 @@ fn a_placement_listener_discarding_the_enderman_refuses_the_attempt() {
             game.handle_mob_events(vec![attempt.clone()]).unwrap();
             assert_eq!(heard.load(Ordering::SeqCst), 1);
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -354,11 +362,11 @@ fn a_placement_listener_discarding_the_enderman_refuses_the_attempt() {
             assert!(mob.alive());
             assert!(mob.removed);
             assert_eq!(mob.extra.carried, Some(stone));
-            assert_eq!(game.world.block(3, 4, 3), air);
+            assert_eq!(game.lv.world.block(3, 4, 3), air);
             // An already removed enderman cannot start another placement either.
             game.handle_mob_events(vec![attempt]).unwrap();
             assert_eq!(heard.load(Ordering::SeqCst), 1);
-            assert_eq!(game.world.block(3, 4, 3), air);
+            assert_eq!(game.lv.world.block(3, 4, 3), air);
         });
     });
 }
@@ -391,16 +399,18 @@ fn an_air_normalized_placement_empties_the_hand_without_a_block_change_notice() 
     )];
     with_mods(mods.into(), || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
             let air = registry.default_state("minecraft:air").unwrap();
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(3, 3, 3, stone).unwrap();
+            game.lv.world.set(3, 3, 3, stone).unwrap();
             let kind = game
                 .res
                 .mob_types()
@@ -411,8 +421,8 @@ fn an_air_normalized_placement_empties_the_hand_without_a_block_change_notice() 
                 let carried = registry.default_state(name).unwrap();
                 let mut mob = Mob::new(325, kind.clone(), Vec3::new(3.5, 4.0, 3.5), 0.0);
                 mob.extra.carried = Some(carried);
-                game.entities.mobs.clear();
-                game.entities.mobs.push(mob);
+                game.lv.entities.mobs.clear();
+                game.lv.entities.mobs.push(mob);
                 game.handle_mob_events(vec![MobEvent::EndermanPlaceBlock {
                     mob: 325,
                     pos: [3, 4, 3],
@@ -420,8 +430,8 @@ fn an_air_normalized_placement_empties_the_hand_without_a_block_change_notice() 
                     occupants: Vec::new(),
                 }])
                 .unwrap();
-                assert_eq!(game.entities.mobs[0].extra.carried, None);
-                let state = game.world.block(3, 4, 3);
+                assert_eq!(game.lv.entities.mobs[0].extra.carried, None);
+                let state = game.lv.world.block(3, 4, 3);
                 if name == "minecraft:poppy" {
                     assert_eq!(state, air);
                     assert_eq!(heard.load(Ordering::SeqCst), 0);

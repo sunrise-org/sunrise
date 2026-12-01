@@ -281,12 +281,16 @@ pub(crate) mod tests {
                 let kind = remote.player_type.as_ref().unwrap().clone();
                 for id in [66, 67] {
                     remote.level_players.insert(id, id as u128);
-                    game.common.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                        id as u32,
-                        kind.clone(),
-                        sunrise_core::geometry::Vec3::ZERO,
-                        0.0,
-                    ));
+                    game.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(sunrise_sim::mobs::Mob::new(
+                            id as u32,
+                            kind.clone(),
+                            sunrise_core::geometry::Vec3::ZERO,
+                            0.0,
+                        ));
                 }
                 game.tick_remote_entities(false);
             });
@@ -552,10 +556,11 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world = World::new(game.res.facts().air, 1);
+        game.lv.world = World::new(game.res.facts().air, 1);
         for x in -1..=1 {
             for z in -1..=1 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((x, z), Arc::new(Chunk::empty(x, z)));
             }
@@ -582,7 +587,7 @@ pub(crate) mod tests {
             assert_eq!(game.items().get(name).unwrap().block, Some(target));
             *game.held_mut() = Some(stack);
             assert!(game.use_hand(Some(&hit)).unwrap());
-            assert_eq!(game.world.block(pos[0], pos[1], pos[2]), target);
+            assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), target);
             let held = game.held().unwrap();
             assert_eq!((&*held.item, held.count), (*name, 1));
         }
@@ -640,10 +645,11 @@ pub(crate) mod tests {
         .unwrap();
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
         client.connect_local(pipe, "AliasTest").unwrap();
-        client.world = World::new(client.res.facts().air, 1);
+        client.lv.world = World::new(client.res.facts().air, 1);
         for x in -1..=1 {
             for z in -1..=1 {
                 client
+                    .lv
                     .world
                     .chunks
                     .insert((x, z), Arc::new(Chunk::empty(x, z)));
@@ -673,7 +679,7 @@ pub(crate) mod tests {
                 .expect("client predicts the alias");
             assert_eq!([preview.pos.x, preview.pos.y, preview.pos.z], pos);
             assert_eq!(
-                client.world.block(pos[0], pos[1], pos[2]),
+                client.lv.world.block(pos[0], pos[1], pos[2]),
                 client.res.facts().air,
                 "prediction is dry"
             );

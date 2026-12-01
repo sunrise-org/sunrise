@@ -130,7 +130,8 @@ fn unknown_slot_icon_opens_screen_and_draws_missing_sprite() {
                     |game| {
                         seed_native_menu(game, 1, ICON_MENU);
                         let pos = (1, 64, 2);
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                         let block = game
@@ -139,7 +140,7 @@ fn unknown_slot_icon_opens_screen_and_draws_missing_sprite() {
                             .registry
                             .default_state("icon_open:machine")
                             .unwrap();
-                        game.world.set(pos.0, pos.1, pos.2, block).unwrap();
+                        game.lv.world.set(pos.0, pos.1, pos.2, block).unwrap();
                         assert!(game.open_native_screen(pos, Some(pos), 9, None));
                         assert!(
                             game.client.mod_screen.0.is_some(),

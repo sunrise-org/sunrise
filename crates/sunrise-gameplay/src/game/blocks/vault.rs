@@ -65,7 +65,7 @@ impl ServerGame<'_> {
     }
     /// The vault at `key` with its block's state and ominous flag.
     pub(in crate::game) fn take_vault(&mut self, key: Pos) -> Option<TakenVault> {
-        let state = self.common.world.block(key.0, key.1, key.2);
+        let state = self.common.lv.world.block(key.0, key.1, key.2);
         let block = self.common.pack.assets.registry.state(state)?;
         if sunrise_game_data::block_entity_types::factory_block(&block.name) != "minecraft:vault" {
             return None;
@@ -76,7 +76,8 @@ impl ServerGame<'_> {
             .and_then(|s| VaultState::from_name(s))
             .unwrap_or_default();
         let ominous = block.properties.get("ominous").is_some_and(|v| v == "true");
-        let Some((lease, BlockEntity::Vault(vault))) = self.common.world.block_entities.take(&key)
+        let Some((lease, BlockEntity::Vault(vault))) =
+            self.common.lv.world.block_entities.take(&key)
         else {
             return None;
         };
@@ -110,14 +111,14 @@ impl ServerGame<'_> {
             ominous,
         } = self.take_vault(key)?;
         let mut random = std::mem::replace(
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             crate::rng_count::placeholder_level(LegacyRandom::new(0)),
         );
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
         let mut sequences = std::mem::take(&mut self.server.rand_sequences);
         let loot = self.server.server_loot.0.get();
         let players = Players {
-            time: self.common.world.game_time,
+            time: self.common.lv.world.game_time,
             game: self,
             players: std::cell::OnceCell::new(),
         };
@@ -165,9 +166,10 @@ impl ServerGame<'_> {
         };
         drop(players);
         drop(lent);
-        self.common.world.random = random;
+        self.common.lv.world.random = random;
         self.server.rand_sequences = sequences;
         self.common
+            .lv
             .world
             .block_entities
             .put(lease, BlockEntity::Vault(vault));
@@ -238,7 +240,7 @@ impl ServerGame<'_> {
         key: Pos,
         state: VaultState,
     ) -> Result<()> {
-        let current = self.common.world.block(key.0, key.1, key.2);
+        let current = self.common.lv.world.block(key.0, key.1, key.2);
         let Some(mut block) = self.common.pack.assets.registry.state(current).cloned() else {
             return Ok(());
         };
@@ -247,7 +249,11 @@ impl ServerGame<'_> {
             .insert("vault_state".into(), state.name().into());
         let id = self.common.pack.assets.registry.resolve(&block)?;
         self.level_set([key.0, key.1, key.2], id)?;
-        self.native_vault_change_state(self.common.dim.id(), [key.0, key.1, key.2], state.name());
+        self.native_vault_change_state(
+            self.common.lv.dim.id(),
+            [key.0, key.1, key.2],
+            state.name(),
+        );
         Ok(())
     }
 }

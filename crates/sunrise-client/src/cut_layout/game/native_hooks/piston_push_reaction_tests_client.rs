@@ -25,10 +25,12 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
             let block = registry.default_state(name).unwrap();
             let piston = state(registry, "minecraft:piston", &[("facing", "east")]);
             let power = registry.default_state("minecraft:redstone_block").unwrap();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             game.with_level(|_, level, _| {
@@ -38,13 +40,14 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
             });
             let mut slots = vec![None; 27];
             slots[4] = Some(ItemStack::new("minecraft:diamond", 7));
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(from, BlockEntity::Chest(slots.clone()));
             let custom = Tag::String("Moving chest".into());
-            game.world.block_names.insert(from, custom.clone());
+            game.lv.world.block_names.insert(from, custom.clone());
             let lock = Tag::compound([("items", Tag::String("minecraft:diamond".into()))]);
-            game.world.set_block_lock(
+            game.lv.world.set_block_lock(
                 from,
                 &Tag::compound([
                     ("id", Tag::String(name.into())),
@@ -61,8 +64,8 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                     ),
                 ]),
             );
-            game.world.set_container_stack_limit(from, 13);
-            game.world.chest_openers.insert(from, (2, 4.0));
+            game.lv.world.set_container_stack_limit(from, 13);
+            game.lv.world.chest_openers.insert(from, (2, 4.0));
             game.client.be_anims.chests.insert(
                 [3, 64, 2],
                 sunrise_client::block_entity_anim::ChestLid {
@@ -85,14 +88,15 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                 game.container.is_none(),
                 "source menu closes rather than following another holder"
             );
-            assert!(game.world.block_entities.get(&from).is_none());
-            assert!(!game.world.block_names.contains_key(&from));
-            assert!(game.world.block_lock(from).is_none());
-            assert_eq!(game.world.container_stack_limit(from), None);
-            assert!(!game.world.chest_openers.contains_key(&from));
+            assert!(game.lv.world.block_entities.get(&from).is_none());
+            assert!(!game.lv.world.block_names.contains_key(&from));
+            assert!(game.lv.world.block_lock(from).is_none());
+            assert_eq!(game.lv.world.container_stack_limit(from), None);
+            assert!(!game.lv.world.chest_openers.contains_key(&from));
             assert!(!game.client.be_anims.chests.contains_key(&[3, 64, 2]));
             let at = BlockPos::new(4, 64, 2);
             let moving = game
+                .lv
                 .block_ticks
                 .moving_pistons
                 .iter()
@@ -104,21 +108,22 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                 &moving,
                 sunrise_mod_runtime::attachments::CodecContext::empty(),
             );
-            game.world.block_entities.discard_carried(&to);
+            game.lv.world.block_entities.discard_carried(&to);
             let mut extras = sunrise_sim::save::ChunkExtras::default();
             extras.block_entities.push(saved);
             game.restore_moving_piston(at, moving, Some(&extras));
             for _ in 0..10 {
-                game.world.game_time += 1;
+                game.lv.world.game_time += 1;
                 game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
             }
-            assert_eq!(game.world.block_entities.iter_mut().count(), 1);
-            assert!(game.world.block_entities.get(&from).is_none());
-            assert_eq!(game.world.block_names.get(&to), Some(&custom));
-            assert_eq!(game.world.block_lock(to), Some(&lock));
-            assert_eq!(game.world.container_stack_limit(to), Some(13));
+            assert_eq!(game.lv.world.block_entities.iter_mut().count(), 1);
+            assert!(game.lv.world.block_entities.get(&from).is_none());
+            assert_eq!(game.lv.world.block_names.get(&to), Some(&custom));
+            assert_eq!(game.lv.world.block_lock(to), Some(&lock));
+            assert_eq!(game.lv.world.container_stack_limit(to), Some(13));
             assert_eq!(
-                game.world
+                game.lv
+                    .world
                     .block_entity_extras(to)
                     .source
                     .unwrap()
@@ -128,7 +133,7 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                 Some(&Tag::Int(11))
             );
             assert!(
-                matches!(game.world.block_entities.get(&to), Some(BlockEntity::Chest(after)) if after == &slots)
+                matches!(game.lv.world.block_entities.get(&to), Some(BlockEntity::Chest(after)) if after == &slots)
             );
             game.client.be_anims.classify(registry);
             game.block_entity_event([4, 64, 2], 1, 1);

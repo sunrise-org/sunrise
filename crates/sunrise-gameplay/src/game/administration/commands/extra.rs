@@ -206,7 +206,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn cmd_waypoint(&mut self, id: &str, ctx: &Context) -> R<i32> {
         if id == "waypoint.list" {
-            let dimension = self.common.dim.id();
+            let dimension = self.common.lv.dim.id();
             let waypoints = self.waypoint_transmitters();
             if waypoints.is_empty() {
                 self.feedback(Text::translate(
@@ -463,7 +463,7 @@ impl crate::game::ServerGame<'_> {
             eye.z + dir[2] * 10.0,
         );
         let hit = traverse_blocks(eye, end, 256, |b: BlockPos| {
-            let state = self.common.world.block(b.x, b.y, b.z);
+            let state = self.common.lv.world.block(b.x, b.y, b.z);
             (!self.common.res.facts().is_air(state)).then_some([b.x, b.y, b.z])
         });
         hit.ok().flatten().unwrap_or([

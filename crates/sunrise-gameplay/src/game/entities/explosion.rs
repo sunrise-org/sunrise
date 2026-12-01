@@ -280,6 +280,7 @@ impl crate::game::ServerGame<'_> {
         if !cause.player {
             return self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -312,6 +313,7 @@ impl crate::game::ServerGame<'_> {
             && cause.species.is_some()
             && !self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -467,6 +469,7 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     mob_cause = self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -495,6 +498,7 @@ impl crate::game::ServerGame<'_> {
             // does not resolve, though the TNT still saves its UUID.
             return self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -504,6 +508,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(id) = self.server.combat.0.explosion_owner {
             return self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -533,7 +538,7 @@ impl crate::game::ServerGame<'_> {
         let mut rays = ColliderRays {
             clip_data: None,
             scene: SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             },
@@ -596,7 +601,7 @@ impl crate::game::ServerGame<'_> {
         explosion: &ExplosionStart<'_>,
         answers: Option<&mut PartAnswers>,
     ) -> (Option<f32>, bool) {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let f = self.common.res.facts().get(state);
         if let Some(step) = self.blast_calculator_step(&f.name) {
             return step;
@@ -705,7 +710,7 @@ impl crate::game::ServerGame<'_> {
                     xd /= d;
                     yd /= d;
                     zd /= d;
-                    let mut power = radius * (0.7 + self.common.world.random.next_float() * 0.6);
+                    let mut power = radius * (0.7 + self.common.lv.world.random.next_float() * 0.6);
                     let (mut xp, mut yp, mut zp) = (center[0], center[1], center[2]);
                     // A ray's steps are 0.3 long, about three to a block: a
                     // step in the block the last one was in takes what that
@@ -882,7 +887,7 @@ impl crate::game::ServerGame<'_> {
         {
             self.note_direct_entity(damage_type, direct);
         }
-        let rules = self.common.world.health_rules;
+        let rules = self.common.lv.world.health_rules;
         // The blast's causing entity, lent to the hit's listeners: decided once, before the
         // player is borrowed for the hit.
         let causing = attacker.map_or(0, |(id, _)| *id as i32);
@@ -923,7 +928,13 @@ impl crate::game::ServerGame<'_> {
         }
         if !spectator {
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];
-            self.native_explosion_knockback(self.common.dim.id(), center, blocks, None, &mut push);
+            self.native_explosion_knockback(
+                self.common.lv.dim.id(),
+                center,
+                blocks,
+                None,
+                &mut push,
+            );
             if let Some(p) = self.common.player.as_mut() {
                 p.velocity = Vec3::new(
                     p.velocity.x + push[0],
@@ -1198,7 +1209,14 @@ impl crate::game::ServerGame<'_> {
                     .0
                     .explosion_owner
                     .or(exploding)
-                    .and_then(|id| self.common.entities.mobs.iter().find(|m| m.core.id == id))
+                    .and_then(|id| {
+                        self.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == id)
+                    })
                     .map(|m| m.species())
             });
         // `ServerExplosion.hurtEntities`: every entity in reach, on the walk. Each
@@ -1324,7 +1342,7 @@ impl crate::game::ServerGame<'_> {
                 match handle {
                     _ if !hurts => {}
                     EntityHandle::Mob(i) => {
-                        let victim = self.common.entities.mobs[i].core.id;
+                        let victim = self.common.lv.entities.mobs[i].core.id;
                         let hurtable = teams_allow(self, self.mob_team(victim));
                         // The exploding mob is the damage source's entity, so
                         // victims it kills drop its charged-creeper loot
@@ -1440,7 +1458,7 @@ impl crate::game::ServerGame<'_> {
                     // blast with a source entity under `mobGriefing` off never
                     // reaches here (`items_ignore`).
                     EntityHandle::Item(i) => {
-                        let id = self.common.entities.dropped[i].core.id as i32;
+                        let id = self.common.lv.entities.dropped[i].core.id as i32;
                         let blocked = blocked_damage!(id, "minecraft:item");
                         let Some(EntityHandle::Item(i)) =
                             self.refresh_entity_handle(entity, handle)
@@ -1449,11 +1467,11 @@ impl crate::game::ServerGame<'_> {
                         };
                         let can_hurt = self
                             .stack_can_be_hurt_by(
-                                &self.common.entities.dropped[i].stack,
+                                &self.common.lv.entities.dropped[i].stack,
                                 damage_type,
                             )
                             .unwrap_or(true);
-                        let item = &mut self.common.entities.dropped[i];
+                        let item = &mut self.common.lv.entities.dropped[i];
                         if !blocked && can_hurt {
                             item.health = (item.health as f32 - amount) as i32;
                             destroyed = item.health <= 0;
@@ -1469,20 +1487,20 @@ impl crate::game::ServerGame<'_> {
                     }
                     // `ExperienceOrb.hurtServer` takes the damage off their 5 health.
                     EntityHandle::Orb(i) => {
-                        let id = self.common.entities.orbs[i].core.id as i32;
+                        let id = self.common.lv.entities.orbs[i].core.id as i32;
                         if !blocked_damage!(id, "minecraft:experience_orb") {
                             let Some(EntityHandle::Orb(i)) =
                                 self.refresh_entity_handle(entity, handle)
                             else {
                                 continue;
                             };
-                            destroyed = self.common.entities.orbs[i].hurt(amount);
+                            destroyed = self.common.lv.entities.orbs[i].hurt(amount);
                         }
                     }
                     // `VehicleEntity.hurtServer` (explosions ignite TNT carts);
                     // a destroyed one is gone before the push.
                     EntityHandle::Cart(i) => {
-                        let kind = self.common.entities.carts[i].kind.id();
+                        let kind = self.common.lv.entities.carts[i].kind.id();
                         if !blocked_damage!(entity as i32, kind) {
                             let Some(EntityHandle::Cart(i)) =
                                 self.refresh_entity_handle(entity, handle)
@@ -1500,7 +1518,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     // `VehicleEntity.hurtServer`: damage * 10, broken past 40.
                     EntityHandle::Boat(i) => {
-                        let kind = self.common.entities.boats[i].entity_type();
+                        let kind = self.common.lv.entities.boats[i].entity_type();
                         if !blocked_damage!(entity as i32, &kind) {
                             let Some(EntityHandle::Boat(i)) =
                                 self.refresh_entity_handle(entity, handle)
@@ -1527,18 +1545,18 @@ impl crate::game::ServerGame<'_> {
                 if destroyed {
                     match self.refresh_entity_handle(entity, handle) {
                         Some(EntityHandle::Item(i)) => {
-                            self.common.entities.dropped.remove(i);
+                            self.common.lv.entities.dropped.remove(i);
                             crate::game::record_departure!(
-                                self.common.dim,
+                                self.common.lv.dim,
                                 entity,
                                 "minecraft:item",
                                 Some("killed")
                             );
                         }
                         Some(EntityHandle::Orb(i)) => {
-                            self.common.entities.orbs.remove(i);
+                            self.common.lv.entities.orbs.remove(i);
                             crate::game::record_departure!(
-                                self.common.dim,
+                                self.common.lv.dim,
                                 entity,
                                 "minecraft:experience_orb",
                                 Some("killed")
@@ -1550,7 +1568,7 @@ impl crate::game::ServerGame<'_> {
                 let k = f64::from(knockback);
                 let mut velocity = [push.x * k, push.y * k, push.z * k];
                 self.native_explosion_knockback(
-                    self.common.dim.id(),
+                    self.common.lv.dim.id(),
                     center,
                     blocks,
                     Some(entity),
@@ -1564,17 +1582,19 @@ impl crate::game::ServerGame<'_> {
                     EntityHandle::Item(_) | EntityHandle::Orb(_) if destroyed => {}
                     EntityHandle::Cart(i) => self
                         .common
+                        .lv
                         .entities
                         .carts
                         .update(i, |cart| cart.push_from_explosion(push)),
                     EntityHandle::Boat(i) => self
                         .common
+                        .lv
                         .entities
                         .boats
                         .update(i, |boat| boat.push_from_explosion(push)),
                     EntityHandle::Projectile(i) => {
                         let redirectable = self.is_redirectable_projectile_type(
-                            self.common.entities.projectiles[i].entity_type(),
+                            self.common.lv.entities.projectiles[i].entity_type(),
                         );
                         // `ServerExplosion.hurtEntities`: the damage source's causing entity
                         // takes the redirectable projectiles in reach, and a source without
@@ -1584,7 +1604,7 @@ impl crate::game::ServerGame<'_> {
                         } else {
                             (None, None, None)
                         };
-                        self.common.entities.projectiles.update(i, |p| {
+                        self.common.lv.entities.projectiles.update(i, |p| {
                             p.push_from_explosion(push);
                             if redirectable {
                                 (p.owner, p.owner_uuid, p.guest) = owner;
@@ -1641,9 +1661,10 @@ impl crate::game::ServerGame<'_> {
         diameter: f64,
         interaction: BlockInteraction,
     ) {
-        if self.common.entities.crystals.iter().any(|c| c.id == id)
+        if self.common.lv.entities.crystals.iter().any(|c| c.id == id)
             || self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -1651,13 +1672,21 @@ impl crate::game::ServerGame<'_> {
         {
             self.explosion_hits_special(center, radius, blocks, damage_type, blast_direct);
         }
-        if self.common.entities.item_frames.iter().any(|f| f.id == id) {
+        if self
+            .common
+            .lv
+            .entities
+            .item_frames
+            .iter()
+            .any(|f| f.id == id)
+        {
             self.explosion_breaks_frames(center, diameter, interaction);
         }
-        if self.common.entities.paintings.iter().any(|p| p.id == id)
-            || self.common.entities.cushions.iter().any(|c| c.id == id)
+        if self.common.lv.entities.paintings.iter().any(|p| p.id == id)
+            || self.common.lv.entities.cushions.iter().any(|c| c.id == id)
             || self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -1777,8 +1806,8 @@ impl crate::game::ServerGame<'_> {
         let damage_type = self.blast_damage_type();
         let causing = cause.unwrap_or(0);
         let mut i = 0;
-        while i < self.common.entities.armor_stands.len() {
-            let a = &self.common.entities.armor_stands[i];
+        while i < self.common.lv.entities.armor_stands.len() {
+            let a = &self.common.lv.entities.armor_stands[i];
             let p = a.core.position;
             if !super::armor_stands::spared_by_blast(a)
                 && !self.target_removed(&super::commands::Target::Stand(a.core.id))
@@ -1811,6 +1840,7 @@ impl crate::game::ServerGame<'_> {
                 // The invulnerability callback can move or remove the stand.
                 let index = if self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .get(i)
@@ -1819,6 +1849,7 @@ impl crate::game::ServerGame<'_> {
                     Some(i)
                 } else {
                     self.common
+                        .lv
                         .entities
                         .armor_stands
                         .iter()
@@ -1831,6 +1862,7 @@ impl crate::game::ServerGame<'_> {
                 // stayed, advance the cursor ourselves, even after a refusal.
                 if self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .get(i)
@@ -1859,17 +1891,17 @@ impl crate::game::ServerGame<'_> {
     /// Paintings and cushions in reach (`BlockAttachedEntity.hurtServer`).
     fn explosion_breaks_hanging(&mut self, center: [f64; 3], diameter: f64) {
         let mut i = 0;
-        while i < self.common.entities.paintings.len() {
+        while i < self.common.lv.entities.paintings.len() {
             // HangingEntity.recalculateBoundingBox: a painting stands at the
             // centre of its box.
-            let (lo, hi) = self.common.entities.paintings[i].bounds();
+            let (lo, hi) = self.common.lv.entities.paintings[i].bounds();
             let at = [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0);
             // A painting a mod keeps stays at `i`.
             if !(self
                 .server
                 .combat
                 .0
-                .visits(self.common.entities.paintings[i].id)
+                .visits(self.common.lv.entities.paintings[i].id)
                 && blast_reaches(center, diameter, at)
                 && self.break_painting_by(i, false, self.explosion_kill_credit()))
             {
@@ -1877,13 +1909,13 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let mut i = 0;
-        while i < self.common.entities.cushions.len() {
-            let p = self.common.entities.cushions[i].position;
+        while i < self.common.lv.entities.cushions.len() {
+            let p = self.common.lv.entities.cushions[i].position;
             if !(self
                 .server
                 .combat
                 .0
-                .visits(self.common.entities.cushions[i].id)
+                .visits(self.common.lv.entities.cushions[i].id)
                 && blast_reaches(center, diameter, [p.x, p.y, p.z])
                 && self.break_cushion_by(i, self.explosion_kill_credit()))
             {
@@ -1998,7 +2030,7 @@ impl crate::game::ServerGame<'_> {
             ))
         };
         ExplosionStart::from(mod_api::__private::built::ExplosionStart {
-            dimension: self.common.dim.key(),
+            dimension: self.common.lv.dim.key(),
             center,
             radius,
             fire,
@@ -2142,6 +2174,7 @@ impl crate::game::ServerGame<'_> {
             for i in (2..=targets.len()).rev() {
                 let swap = self
                     .common
+                    .lv
                     .world
                     .random
                     .next_int_bound(i as i32)
@@ -2160,17 +2193,17 @@ impl crate::game::ServerGame<'_> {
         }
         if fire {
             for &pos in targets.iter() {
-                if self.common.world.random.next_int_bound(3).unwrap_or(1) == 0
+                if self.common.lv.world.random.next_int_bound(3).unwrap_or(1) == 0
                     && self
                         .common
                         .res
                         .facts()
-                        .is_air(self.common.world.block(pos[0], pos[1], pos[2]))
+                        .is_air(self.common.lv.world.block(pos[0], pos[1], pos[2]))
                     && pos[1].checked_sub(1).is_some_and(|below| {
                         self.common
                             .res
                             .facts()
-                            .get(self.common.world.block(pos[0], below, pos[2]))
+                            .get(self.common.lv.world.block(pos[0], below, pos[2]))
                             .solid_render
                     })
                 {
@@ -2193,7 +2226,7 @@ impl crate::game::ServerGame<'_> {
         explosion: &ExplosionStart<'_>,
         dropped: &mut Vec<([i32; 3], ItemStack)>,
     ) -> Result<bool> {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if self.common.res.facts().is_air(state) {
             return Ok(false);
         }
@@ -2249,7 +2282,7 @@ impl crate::game::ServerGame<'_> {
         // sample their experience then, and pop it while blocks drop.
         if drops && self.server.combat.0.blast_owner_player {
             let xp = sunrise_world::level::removal::break_experience(
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
                 &name,
             )
             .unwrap_or(0);
@@ -2269,7 +2302,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(saved) = self.loot_block_entity(pos, &name) {
                 self.common
                     .pending
-                    .record_from(&self.common.world, pos, saved);
+                    .record_from(&self.common.lv.world, pos, saved);
             }
             let dynamic = self.common.pending.dynamic(pos);
             // LootContextParams.EXPLOSION_RADIUS under DESTROY_WITH_DECAY: the
@@ -2308,7 +2341,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.common.pending.clear(pos);
         self.notify_block_exploded(pos, state, explosion);
-        self.level_set(pos, self.common.world.air)?;
+        self.level_set(pos, self.common.lv.world.air)?;
         // BeehiveBlock.onExplosionHit: the bees about turn on the player.
         if is_hive {
             self.anger_nearby_bees(pos);
@@ -2322,7 +2355,7 @@ impl crate::game::ServerGame<'_> {
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES)
         {
-            let r = &mut self.common.world.random;
+            let r = &mut self.common.lv.world.random;
             let rot = r.next_double() * f64::from(std::f32::consts::TAU);
             let fuse = r.next_int_bound(20).unwrap_or(0) + 10;
             // TntBlock.wasExploded hands the new TNT the blast's indirect
@@ -2401,12 +2434,12 @@ impl crate::game::ServerGame<'_> {
             serde_json::from_str(&std::fs::read_to_string(directory.join("inputs.json"))?)?;
         let mut output = Vec::new();
         for case in cases {
-            self.common.entities.dropped.clear();
+            self.common.lv.entities.dropped.clear();
             let stack =
                 sunrise_items::item_data::parse_stack(&case.stack)?.ok_or("empty fixture stack")?;
             self.spawn_item(stack, [0.0, 100.0, 0.0], [0.0; 3], 0);
-            self.common.entities.dropped[0].health = case.health;
-            let original = self.common.entities.dropped[0].core.id;
+            self.common.lv.entities.dropped[0].health = case.health;
+            let original = self.common.lv.entities.dropped[0].core.id;
             if case.sibling {
                 self.spawn_item(
                     ItemStack::new("minecraft:dirt", 1),
@@ -2417,7 +2450,7 @@ impl crate::game::ServerGame<'_> {
             }
             let mut steps = Vec::new();
             for distance in case.distances {
-                for item in &mut self.common.entities.dropped {
+                for item in &mut self.common.lv.entities.dropped {
                     item.core.position = Vec3::new(distance, 100.0, 0.0);
                 }
                 self.explosion_hurt_entities(
@@ -2430,6 +2463,7 @@ impl crate::game::ServerGame<'_> {
                 );
                 let mut remaining: Vec<_> = self
                     .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -2439,6 +2473,7 @@ impl crate::game::ServerGame<'_> {
                 steps.push(serde_json::json!(remaining));
                 if !self
                     .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -2603,7 +2638,8 @@ pub mod tests {
             with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
                 game.load_server_loot();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let dirt = game
@@ -2614,7 +2650,7 @@ pub mod tests {
                     .unwrap();
                 let mut targets = [[1, 64, 1], [2, 64, 1], [3, 64, 1]];
                 for [x, y, z] in targets {
-                    game.world.set(x, y, z, dirt).unwrap();
+                    game.lv.world.set(x, y, z, dirt).unwrap();
                 }
                 let start = ExplosionStart::from(mod_api::__private::built::ExplosionStart {
                     dimension: mod_api::DimensionKey::OVERWORLD,
@@ -2626,7 +2662,7 @@ pub mod tests {
                     source: None,
                     owner: None,
                 });
-                game.world.random.set_seed(7);
+                game.lv.world.random.set_seed(7);
                 let (seeds, replay) =
                     record_seeds(|| [unique_seed(), unique_seed(), unique_seed(), unique_seed()]);
                 let hit = replay_seeds(replay.clone(), || {
@@ -2642,7 +2678,7 @@ pub mod tests {
 
                 assert_eq!(hit, 3);
                 assert_eq!(watch.block_drops_calls.load(Ordering::Relaxed), 0);
-                assert_eq!(game.entities.dropped.len(), 2);
+                assert_eq!(game.lv.entities.dropped.len(), 2);
                 assert!(
                     replay.complete(),
                     "one constructor and one join probe seed per pile"
@@ -2666,7 +2702,7 @@ pub mod tests {
                     ),
                 ];
                 for (i, (name, count, pos, draw)) in expected.into_iter().enumerate() {
-                    let item = &game.entities.dropped[i];
+                    let item = &game.lv.entities.dropped[i];
                     let join = &joins[i];
                     assert_eq!((&*item.stack.item, item.stack.count), (name, count));
                     assert_eq!(join.pos, pos);
@@ -2675,9 +2711,9 @@ pub mod tests {
                     assert_eq!(join.id, item.core.id);
                     let uuid =
                         sunrise_sim::save::insecure_uuid(&mut LegacyRandom::new(seeds[2 * i]));
-                    assert_eq!(game.persist.uuids.get(&item.core.id), Some(&uuid));
+                    assert_eq!(game.lv.persist.uuids.get(&item.core.id), Some(&uuid));
                 }
-                assert_eq!(game.world.random.next_int(), 357_425_922);
+                assert_eq!(game.lv.world.random.next_int(), 357_425_922);
             });
         });
     }
@@ -2757,16 +2793,17 @@ pub mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let registry = game.pack.assets.registry;
                 let dirt = registry.default_state("minecraft:dirt").unwrap();
                 let infested = registry.default_state("minecraft:infested_stone").unwrap();
                 for (x, state) in [(3, dirt), (4, infested), (6, infested)] {
-                    game.entities.dropped.clear();
-                    game.entities.orbs.clear();
-                    game.world.set(x, 64, 1, state).unwrap();
+                    game.lv.entities.dropped.clear();
+                    game.lv.entities.orbs.clear();
+                    game.lv.world.set(x, 64, 1, state).unwrap();
                     game.handle_mob_events(vec![MobEvent::BreakBlock {
                         pos: [x, 64, 1],
                         drop: true,
@@ -2774,20 +2811,21 @@ pub mod tests {
                         breaker: None,
                     }])
                     .unwrap();
-                    assert_eq!(game.world.block(x, 64, 1), game.world.air);
+                    assert_eq!(game.lv.world.block(x, 64, 1), game.lv.world.air);
                     match x {
                         4 => {
                             assert!(
-                                game.entities.dropped.is_empty() && game.entities.orbs.is_empty()
+                                game.lv.entities.dropped.is_empty()
+                                    && game.lv.entities.orbs.is_empty()
                             );
                             assert!(
-                                game.entities.mobs.is_empty(),
+                                game.lv.entities.mobs.is_empty(),
                                 "cancel suppresses spawnAfterBreak"
                             );
                         }
                         _ => {
-                            assert_eq!(game.entities.dropped.len(), 1);
-                            let item = &game.entities.dropped[0];
+                            assert_eq!(game.lv.entities.dropped.len(), 1);
+                            let item = &game.lv.entities.dropped[0];
                             assert_eq!(
                                 (&*item.stack.item, item.stack.count),
                                 ("minecraft:emerald", 3)
@@ -2796,7 +2834,8 @@ pub mod tests {
                             assert_eq!(item.core.velocity, Vec3::new(0.1, 0.2, 0.3));
                             assert_eq!(item.pickup_delay, 42);
                             assert_eq!(
-                                game.entities
+                                game.lv
+                                    .entities
                                     .orbs
                                     .iter()
                                     .map(|orb| orb.points() * orb.count)
@@ -2807,12 +2846,12 @@ pub mod tests {
                     }
                 }
                 assert_eq!(
-                    game.entities.mobs.len(),
+                    game.lv.entities.mobs.len(),
                     1,
                     "allowed spawnAfterBreak runs exactly once"
                 );
                 assert_eq!(
-                    game.entities.mobs[0].species(),
+                    game.lv.entities.mobs[0].species(),
                     sunrise_sim::mobs::Species::Silverfish
                 );
             });
@@ -2844,14 +2883,14 @@ pub mod tests {
                     let mut zd = f64::from(zz as f32 / 15.0 * 2.0 - 1.0);
                     let d = (xd * xd + yd * yd + zd * zd).sqrt();
                     (xd, yd, zd) = (xd / d, yd / d, zd / d);
-                    let mut power = radius * (0.7 + game.world.random.next_float() * 0.6);
+                    let mut power = radius * (0.7 + game.lv.world.random.next_float() * 0.6);
                     let (mut xp, mut yp, mut zp) = (center[0], center[1], center[2]);
                     while power > 0.0 {
                         let pos = [xp.floor() as i32, yp.floor() as i32, zp.floor() as i32];
                         if pos[1] < min_y || pos[1] >= max_y {
                             break;
                         }
-                        let state = game.world.block(pos[0], pos[1], pos[2]);
+                        let state = game.lv.world.block(pos[0], pos[1], pos[2]);
                         let f = game.res.facts().get(state);
                         let fluid = if f.fluid != Fluid::None {
                             100.0f32

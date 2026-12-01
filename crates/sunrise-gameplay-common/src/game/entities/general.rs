@@ -948,7 +948,7 @@ impl RiderIndex {
 
 impl crate::game::CommonGame<'_> {
     pub fn general_passengers(&self, vehicle: u32) -> impl Iterator<Item = &GeneralRow> {
-        let store = &self.entities.general;
+        let store = &self.lv.entities.general;
         let fresh = store.riders.is_fresh(&store.rows, store.mount_writes);
         // The vehicle's sibling chain while the index is current, else every row.
         let mut next = fresh
@@ -966,8 +966,9 @@ impl crate::game::CommonGame<'_> {
                         &store.rows[place]
                     }
                 };
-                if self.persist.removals.is_empty()
+                if self.lv.persist.removals.is_empty()
                     || !self
+                        .lv
                         .persist
                         .removals
                         .contains(&Target::General(row.core.id))
@@ -982,7 +983,8 @@ impl crate::game::CommonGame<'_> {
 impl crate::game::CommonGame<'_> {
     /// A general entity row in the active level. Removal hides it before the sweep.
     pub fn general_row(&self, id: u32) -> Option<&GeneralRow> {
-        if !self.persist.removals.is_empty() && self.persist.removals.contains(&Target::General(id))
+        if !self.lv.persist.removals.is_empty()
+            && self.lv.persist.removals.contains(&Target::General(id))
         {
             return None;
         }
@@ -992,7 +994,7 @@ impl crate::game::CommonGame<'_> {
     /// The owning row through its removal callback, before the physical sweep. Through the rider
     /// index's place map while it is current (a miss then is final), else by scan.
     pub fn general_object(&self, id: u32) -> Option<&GeneralRow> {
-        let store = &self.entities.general;
+        let store = &self.lv.entities.general;
         if store.rows.is_empty() {
             return None;
         }

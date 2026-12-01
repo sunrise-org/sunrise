@@ -31,16 +31,16 @@ pub(crate) mod entity_inside_tests {
                 state("minecraft:stone"),
                 state("minecraft:air"),
             );
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.world.set(1, 64, 1, farmland).unwrap();
-            game.world.set(2, 64, 1, farmland).unwrap();
-            game.world.set(3, 64, 1, stone).unwrap();
-            game.world.set(4, 64, 1, dirt).unwrap();
-            game.world.set(5, 64, 1, dirt).unwrap();
-            let drops_before = game.entities.dropped.len();
+            game.lv.world.set(1, 64, 1, farmland).unwrap();
+            game.lv.world.set(2, 64, 1, farmland).unwrap();
+            game.lv.world.set(3, 64, 1, stone).unwrap();
+            game.lv.world.set(4, 64, 1, dirt).unwrap();
+            game.lv.world.set(5, 64, 1, dirt).unwrap();
+            let drops_before = game.lv.entities.dropped.len();
             let at = |x| BlockPos::new(x, 64, 1);
             let requested = vec![
                 mod_api::LandingWrite::SetBlock(stone.try_into_api().unwrap()),
@@ -66,23 +66,23 @@ pub(crate) mod entity_inside_tests {
             // Nothing asked: nothing kept.
             landed(farmland, at(1), Vec::new());
             assert_eq!(
-                game.world.block(1, 64, 1),
+                game.lv.world.block(1, 64, 1),
                 farmland,
                 "nothing writes mid-batch"
             );
-            game.world.block_log = Some(Vec::new());
+            game.lv.world.block_log = Some(Vec::new());
             game.drain_entity_inside();
-            assert_eq!(game.world.block(1, 64, 1), dirt);
-            assert_eq!(game.world.block(2, 64, 1), farmland);
-            assert_eq!(game.world.block(3, 64, 1), air, "the stone is destroyed");
-            assert_eq!(game.world.block(4, 64, 1), air);
-            assert_eq!(game.world.block(5, 64, 1), air);
+            assert_eq!(game.lv.world.block(1, 64, 1), dirt);
+            assert_eq!(game.lv.world.block(2, 64, 1), farmland);
+            assert_eq!(game.lv.world.block(3, 64, 1), air, "the stone is destroyed");
+            assert_eq!(game.lv.world.block(4, 64, 1), air);
+            assert_eq!(game.lv.world.block(5, 64, 1), air);
             assert_eq!(
-                game.entities.dropped.len(),
+                game.lv.entities.dropped.len(),
                 drops_before + 1,
                 "only drop=true creates dirt resources"
             );
-            let dropped = &game.entities.dropped[drops_before];
+            let dropped = &game.lv.entities.dropped[drops_before];
             assert_eq!(dropped.stack.item.as_ref(), "minecraft:dirt");
             assert_eq!(
                 dropped.core.position.x.floor() as i32,
@@ -91,7 +91,7 @@ pub(crate) mod entity_inside_tests {
             );
             // Both writes reach the clients (`setBlockAndUpdate` and `destroyBlock` are
             // flag 3); the dropped one sends nothing.
-            let log = game.world.block_log.take().unwrap();
+            let log = game.lv.world.block_log.take().unwrap();
             assert!(log.contains(&(1, 64, 1)), "the set block is sent: {log:?}");
             assert!(
                 log.contains(&(3, 64, 1)),
@@ -332,12 +332,12 @@ pub(crate) mod sweep_tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
                 for x in [1, 2] {
-                    game.world.set(x, 100, 0, stone).unwrap();
+                    game.lv.world.set(x, 100, 0, stone).unwrap();
                 }
                 if game.player.is_none() {
                     game.player = Some(sunrise_sim::motion::PlayerMotion::new(
@@ -381,12 +381,12 @@ pub(crate) mod sweep_tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             for x in [1, 2] {
-                game.world.set(x, 100, 0, stone).unwrap();
+                game.lv.world.set(x, 100, 0, stone).unwrap();
             }
             if game.player.is_none() {
                 game.player = Some(sunrise_sim::motion::PlayerMotion::new(
@@ -481,9 +481,9 @@ pub(crate) mod sweep_tests {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                 let item = item_at_blocks(game);
-                game.entities.dropped.push(item);
-                let rows = game.entities.dropped.len();
-                let mut items = game.entities.dropped.lift();
+                game.lv.entities.dropped.push(item);
+                let rows = game.lv.entities.dropped.len();
+                let mut items = game.lv.entities.dropped.lift();
                 let before = items[0].core.velocity.x;
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
@@ -505,15 +505,19 @@ pub(crate) mod sweep_tests {
                         hook: "entity_inside",
                     }]
                 );
-                assert_eq!(game.entities.dropped.len(), rows, "the lifted row returned");
-                let item = game.entities.dropped.first().unwrap();
+                assert_eq!(
+                    game.lv.entities.dropped.len(),
+                    rows,
+                    "the lifted row returned"
+                );
+                let item = game.lv.entities.dropped.first().unwrap();
                 assert_eq!(
                     item.core.velocity.x, before,
                     "the failed part's staged writes never applied"
                 );
                 // The level went back: its blocks read as they were.
                 assert!(
-                    game.world.block(1, 100, 0).0 != 0,
+                    game.lv.world.block(1, 100, 0).0 != 0,
                     "the level reads as it was"
                 );
                 assert!(sunrise_sim::block_contact::take_pending().is_empty());
@@ -566,12 +570,12 @@ pub(crate) mod sweep_tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
                 for x in [1, 2] {
-                    game.world.set(x, 100, 0, stone).unwrap();
+                    game.lv.world.set(x, 100, 0, stone).unwrap();
                 }
                 let mut shot = sunrise_sim::projectiles::Projectile::new(
                     sunrise_sim::projectiles::ProjectileKind::Snowball,
@@ -647,11 +651,11 @@ pub(crate) mod sweep_tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.world.set(1, 100, 0, stone).unwrap();
+            game.lv.world.set(1, 100, 0, stone).unwrap();
             let mut shot = sunrise_sim::projectiles::Projectile::new(
                 sunrise_sim::projectiles::ProjectileKind::LlamaSpit,
                 sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
@@ -694,12 +698,12 @@ pub(crate) mod sweep_tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
                 for x in [1, 2] {
-                    game.world.set(x, 100, 0, stone).unwrap();
+                    game.lv.world.set(x, 100, 0, stone).unwrap();
                 }
                 let flying = arrow_shot(9, (0.5, 100.0, 0.5), (2.5, 100.0, 0.5));
                 let before = flying.core.velocity.x;
@@ -763,20 +767,20 @@ pub(crate) mod sweep_tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
                 for x in [1, 2] {
-                    game.world.set(x, 100, 0, stone).unwrap();
+                    game.lv.world.set(x, 100, 0, stone).unwrap();
                 }
                 // The arrow joins the level's own list: the batch's lifted row.
                 let shot = arrow_shot(11, (0.5, 100.0, 0.5), (2.5, 100.0, 0.5));
                 let velocity = shot.core.velocity.x;
                 let id = shot.core.id;
-                game.entities.projectiles.push(shot);
-                let rows = game.entities.projectiles.len();
-                let mut projectiles = game.entities.projectiles.lift();
+                game.lv.entities.projectiles.push(shot);
+                let rows = game.lv.entities.projectiles.len();
+                let mut projectiles = game.lv.entities.projectiles.lift();
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
@@ -784,7 +788,7 @@ pub(crate) mod sweep_tests {
                         projectiles.update(0, |p| game.sweep_projectile_inside(p, None));
                     },
                 );
-                game.entities.projectiles.restore(
+                game.lv.entities.projectiles.restore(
                     projectiles,
                     sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
                 );
@@ -801,11 +805,12 @@ pub(crate) mod sweep_tests {
                     }]
                 );
                 assert_eq!(
-                    game.entities.projectiles.len(),
+                    game.lv.entities.projectiles.len(),
                     rows,
                     "the lifted row returned, exactly once"
                 );
                 let arrow = game
+                    .lv
                     .entities
                     .projectiles
                     .iter()

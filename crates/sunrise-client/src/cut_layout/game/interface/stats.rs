@@ -23,7 +23,7 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             sunrise_gameplay::game::server_side::bossbars::audience_tests::add_real_and_fake(game);
             game.player = None;
-            game.world.day_time = 18000;
+            game.lv.world.day_time = 18000;
             let host = game.server.lan.as_mut().unwrap();
             let guests = &mut host.hub.guests;
             let index = guests.iter().position(|g| g.uuid == 2).unwrap();
@@ -34,18 +34,19 @@ pub(crate) mod tests {
                 play.stats.custom("time_since_rest", 200_000);
                 host.play.insert(guest.conn, play);
             }
-            game.world.random = sunrise_core::random::LevelRandom::for_level(
+            game.lv.world.random = sunrise_core::random::LevelRandom::for_level(
                 sunrise_core::random::LegacyRandom::new(12345),
             );
             game.spawn_phantoms();
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .all(|mob| (mob.core.position.x - 1000.0).abs() > 20.0)
             );
-            let with_fake = game.world.random.next_int();
-            game.world.random = sunrise_core::random::LevelRandom::for_level(
+            let with_fake = game.lv.world.random.next_int();
+            game.lv.world.random = sunrise_core::random::LevelRandom::for_level(
                 sunrise_core::random::LegacyRandom::new(12345),
             );
             game.stats.set_phantom_tick(0);
@@ -57,7 +58,7 @@ pub(crate) mod tests {
                 .guests
                 .retain(|g| g.uuid != 2);
             game.spawn_phantoms();
-            assert_eq!(with_fake, game.world.random.next_int());
+            assert_eq!(with_fake, game.lv.world.random.next_int());
         });
     }
     /// A write that cannot finish leaves the last saved JSON of a player: the owner's stats and

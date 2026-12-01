@@ -163,7 +163,7 @@ impl ServerGame<'_> {
         if open.size != kind.slots {
             return Err(R::Unavailable);
         }
-        let hidden = open.unlinked_slots(&self.common.world);
+        let hidden = open.unlinked_slots(&self.common.lv.world);
         Ok(LiveOpening {
             gi,
             uuid: guest.uuid,
@@ -267,7 +267,7 @@ impl ServerGame<'_> {
         use_max: bool,
     ) -> Result<PostPlace, sync::Refusal> {
         use sync::Refusal as R;
-        if !matches!(self.common.world.block_entities.get(&pos), Some(BlockEntity::Mod(m)) if !m.id().is_empty())
+        if !matches!(self.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Mod(m)) if !m.id().is_empty())
         {
             return Err(R::Unavailable);
         }
@@ -280,7 +280,7 @@ impl ServerGame<'_> {
             .mod_book_live_opening(conn, catalog)
             .map_err(|_| R::Changed)?;
         if !same_opening(&current, opening)
-            || !matches!(self.common.world.block_entities.get(&pos), Some(BlockEntity::Mod(m)) if !m.id().is_empty())
+            || !matches!(self.common.lv.world.block_entities.get(&pos), Some(BlockEntity::Mod(m)) if !m.id().is_empty())
         {
             return Err(R::Changed);
         }
@@ -305,7 +305,7 @@ impl ServerGame<'_> {
         let mut source_keys = Vec::with_capacity(raw_sources.len());
         let mut stocks = Vec::with_capacity(raw_sources.len());
         for (spos, items) in &raw_sources {
-            if self.common.world.block_entities.get(spos).is_none() {
+            if self.common.lv.world.block_entities.get(spos).is_none() {
                 return Err(R::Changed);
             }
             let mut keys = Vec::with_capacity(items.len());
@@ -387,7 +387,7 @@ impl ServerGame<'_> {
         }
         let mut changed_blocks = BTreeSet::new();
         for ((bpos, bslot), stack) in updated_blocks {
-            if let Some(entity) = self.common.world.block_entities.get_mut(&bpos) {
+            if let Some(entity) = self.common.lv.world.block_entities.get_mut(&bpos) {
                 if let BlockEntity::Mod(m) = entity
                     && bpos == pos
                     && m.items.len() <= bslot
@@ -435,7 +435,7 @@ impl ServerGame<'_> {
             let guest = host.hub.guests.get(opening.gi).ok_or(R::Changed)?;
             opening
                 .slots
-                .read(&self.common.world, guest)
+                .read(&self.common.lv.world, guest)
                 .filter(|items| items.len() == opening.kind.slots)
                 .ok_or(R::Unavailable)?
         };
@@ -697,7 +697,7 @@ impl ServerGame<'_> {
         let guest = host.hub.guests.get(opening.gi).ok_or(R::Changed)?;
         let before_main = opening
             .slots
-            .read(&self.common.world, guest)
+            .read(&self.common.lv.world, guest)
             .filter(|items| items.len() == opening.kind.slots)
             .ok_or(R::Unavailable)?;
         let mut seen_main = BTreeSet::new();
@@ -706,16 +706,16 @@ impl ServerGame<'_> {
         for slot in 0..opening.kind.slots {
             match opening
                 .slots
-                .held_block_slot(&self.common.world, guest, slot)
+                .held_block_slot(&self.common.lv.world, guest, slot)
             {
                 Some((bpos, bslot)) => {
                     if !seen_main.insert((bpos, bslot))
-                        || self.common.world.block_entities.get(&bpos).is_none()
+                        || self.common.lv.world.block_entities.get(&bpos).is_none()
                     {
                         return Err(R::Unavailable);
                     }
                     main_backings.push(Some((bpos, bslot)));
-                    limits.push(self.common.world.container_stack_limit(bpos));
+                    limits.push(self.common.lv.world.container_stack_limit(bpos));
                 }
                 None => {
                     main_backings.push(None);

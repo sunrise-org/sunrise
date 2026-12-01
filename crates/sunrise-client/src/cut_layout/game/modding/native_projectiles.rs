@@ -27,10 +27,11 @@ mod nested_spawn_tests {
             }
             let journal = Journal::default();
             let owner = Owner {
-                dimension: game.dim.key(),
+                dimension: game.lv.dim.key(),
                 kind: Kind::Projectile,
             };
-            game.entities
+            game.lv
+                .entities
                 .projectiles
                 .bind_residency(&journal, owner, |p| (p.core.id, p.core.join));
             let mut shot = Projectile::new(
@@ -39,14 +40,14 @@ mod nested_spawn_tests {
                 None,
             );
             shot.core.id = 71;
-            game.entities.projectiles.push(shot);
-            let join = game.entities.projectiles[0].core.join;
-            let mut pass = game.entities.projectiles.lift();
+            game.lv.entities.projectiles.push(shot);
+            let join = game.lv.entities.projectiles[0].core.join;
+            let mut pass = game.lv.entities.projectiles.lift();
             let mut child = pass[0].clone();
             child.core.id = 72;
             child.core.join = sunrise_sim::join_seq::JoinSeq::UNJOINED;
-            game.entities.projectiles.push(child);
-            let child_join = game.entities.projectiles[0].core.join;
+            game.lv.entities.projectiles.push(child);
+            let child_join = game.lv.entities.projectiles[0].core.join;
             game.native_settle_impacts(
                 &mut pass,
                 Vec::new(),
@@ -55,7 +56,8 @@ mod nested_spawn_tests {
                 &mut Vec::new(),
             );
             assert_eq!(pass.iter().map(|p| p.core.id).collect::<Vec<_>>(), [71, 72]);
-            game.entities
+            game.lv
+                .entities
                 .projectiles
                 .restore(pass, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
             if park {
@@ -79,7 +81,8 @@ mod nested_spawn_tests {
                     .unwrap();
             }
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .projectiles
                     .iter()
                     .map(|p| (p.core.id, p.core.join))
@@ -133,11 +136,12 @@ mod nested_spawn_tests {
                 p.core.id = id;
                 p
             }
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
             let mut taken = JoinList::default();
@@ -146,8 +150,8 @@ mod nested_spawn_tests {
             }
             let _ = taken.remove(1);
             let mut expected: Vec<_> = taken.iter().map(|p| (p.core.id, p.core.join)).collect();
-            game.entities.projectiles.push(shot(72));
-            let join = game.entities.projectiles[0].core.join;
+            game.lv.entities.projectiles.push(shot(72));
+            let join = game.lv.entities.projectiles[0].core.join;
             expected.push((72, join));
             game.native_settle_impacts(
                 &mut taken,
@@ -165,11 +169,13 @@ mod nested_spawn_tests {
             );
             assert_eq!(taken[2].age, 0);
             assert_eq!(taken[2].core.join, join);
-            game.entities
+            game.lv
+                .entities
                 .projectiles
                 .restore(taken, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
             game.tick_projectiles().unwrap();
             let spawned = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -221,7 +227,7 @@ mod pearl_hit_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = 225009;
-            game.entities.dragon.replace(dragon);
+            game.lv.entities.dragon.replace(dragon);
             let at = Vec3::new(1.5, 64.5, -0.5);
             let part = Hit::Entity {
                 who: Who::Mob(SPECIAL + 2),
@@ -271,7 +277,7 @@ mod pearl_hit_tests {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
                 dragon.id = 225009;
-                game.entities.dragon.replace(dragon);
+                game.lv.entities.dragon.replace(dragon);
                 let owner = mod_api::EntityRef::new(mod_api::WorldEpoch::new(1), 7);
                 let hit = Hit::Entity {
                     who: Who::Mob(SPECIAL + 2),

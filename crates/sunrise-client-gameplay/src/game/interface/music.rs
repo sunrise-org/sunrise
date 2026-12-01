@@ -258,7 +258,7 @@ impl ClientGame<'_> {
         let (background, probe_volume) = if in_world {
             let biome = self.biome_at(self.client.view.position);
             self.client_res().music().at(
-                self.common.dim.id(),
+                self.common.lv.dim.id(),
                 biome,
                 world_biomes!(self).pack_file(biome),
             )
@@ -273,7 +273,7 @@ impl ClientGame<'_> {
                 .is_some()
                 .then(mod_api::client::music::Music::credits),
             in_world,
-            in_end: self.common.dim == super::Dim::End,
+            in_end: self.common.lv.dim == super::Dim::End,
             boss_music: self.boss_music(),
             background: &background,
             probe_volume,
@@ -290,6 +290,7 @@ impl ClientGame<'_> {
             p[2].floor() as i32,
         );
         self.common
+            .lv
             .world
             .chunks
             .get(&(x >> 4, z >> 4))
@@ -304,7 +305,7 @@ impl ClientGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(bx, by, bz));
+            .get(self.common.lv.world.block(bx, by, bz));
         if f.fluid != Fluid::Water {
             return false;
         }
@@ -312,7 +313,7 @@ impl ClientGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(bx, by + 1, bz));
+            .get(self.common.lv.world.block(bx, by + 1, bz));
         let height = if above.fluid == Fluid::Water {
             1.0
         } else {
@@ -332,12 +333,12 @@ impl ClientGame<'_> {
         let eye_y = feet[1] + f64::from(p.dimensions.eye_height);
         let biome = self.biome_at(feet);
         let sounds = self.client_res().ambient().at(
-            self.common.dim.id(),
+            self.common.lv.dim.id(),
             biome,
             world_biomes!(self).pack_file(biome),
         );
         let underwater = self.eye_in_water(feet[0], eye_y, feet[2]);
-        let world = &self.common.world;
+        let world = &self.common.lv.world;
         let light = |b: [i32; 3]| {
             let l = world.light(b[0], b[1], b[2]);
             (l >> 4, l & 15)

@@ -60,7 +60,8 @@ fn with_observer(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             test(game, &state);
@@ -74,7 +75,7 @@ fn boat_tick_refuses_a_write_from_a_leash_drop_hook() {
     with_observer(|game, state| {
         let mut boat = Boat::new(100, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
         boat.leash = Some(Holder::Knot([0, 64, 0]));
-        game.entities.boats.push(boat);
+        game.lv.entities.boats.push(boat);
         let handle = game.entity(100).unwrap();
         state.lock().unwrap().handles.push(handle);
         game.tick_boats();
@@ -97,7 +98,7 @@ fn statue_conversion_refuses_a_write_from_an_item_spawn_hook() {
             .clone();
         let mut golem = Mob::new(101, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
         transport_items::set_held(&mut golem, Some(ItemStack::new("minecraft:diamond", 1)));
-        game.entities.mobs.push(golem);
+        game.lv.entities.mobs.push(golem);
         let handle = game.entity(101).unwrap();
         state.lock().unwrap().handles.push(handle);
         assert!(handle.set_delta_movement(game, [2.0, 0.0, 0.0]).is_ok());
@@ -115,9 +116,10 @@ fn cart_tick_refuses_a_write_from_a_mount_hook() {
         game.options.dedicated = Some(Vec::new());
         let mut cart = Minecart::new(102, CartKind::Rideable, Vec3::new(0.5, 64.0, 0.5));
         cart.core.velocity = Vec3::new(0.5, 0.0, 0.0);
-        game.entities.carts.push(cart);
+        game.lv.entities.carts.push(cart);
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(103, kind, Vec3::new(0.7, 64.0, 0.5), 0.0));
         let handle = game.entity(102).unwrap();
@@ -136,7 +138,7 @@ fn leash_interaction_keeps_the_stored_boat_writable() {
     with_observer(|game, state| {
         let mut boat = Boat::new(106, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
         boat.leash = Some(Holder::Knot([0, 64, 0]));
-        game.entities.boats.push(boat);
+        game.lv.entities.boats.push(boat);
         let handle = game.entity(106).unwrap();
         state.lock().unwrap().handles.push(handle);
         game.drop_boat_leashes(&[0]);
@@ -149,14 +151,14 @@ fn leash_interaction_keeps_the_stored_boat_writable() {
 #[ignore = "daily"]
 fn nested_held_out_entities_both_refuse() {
     with_observer(|game, state| {
-        game.entities.carts.push(Minecart::new(
+        game.lv.entities.carts.push(Minecart::new(
             104,
             CartKind::Rideable,
             Vec3::new(0.5, 64.0, 0.5),
         ));
         let mut boat = Boat::new(105, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
         boat.leash = Some(Holder::Knot([0, 64, 0]));
-        game.entities.boats.push(boat);
+        game.lv.entities.boats.push(boat);
         let handles = [game.entity(104).unwrap(), game.entity(105).unwrap()];
         state.lock().unwrap().handles.extend(handles);
         game.with_entity_held_out(104, |game| {

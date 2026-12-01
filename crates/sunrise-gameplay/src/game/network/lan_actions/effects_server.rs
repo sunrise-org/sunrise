@@ -59,6 +59,7 @@ impl crate::game::ServerGame<'_> {
         let placer = placer.entity_id as u32;
         let changed = self
             .common
+            .lv
             .world
             .block_log
             .as_ref()
@@ -83,7 +84,7 @@ impl crate::game::ServerGame<'_> {
             && changed.iter().all(|&(x, y, z)| {
                 sunrise_gameplay_common::game::remote::hand_operated(
                     behaviours,
-                    self.common.world.block(x, y, z),
+                    self.common.lv.world.block(x, y, z),
                 )
             });
         if hand_operated && self.server.audio_capture_active {
@@ -123,6 +124,7 @@ impl crate::game::ServerGame<'_> {
             .copied()
             .chain(
                 self.server
+                    .lv
                     .lan_events
                     .iter()
                     .filter(|event| event.kind == 2001)
@@ -242,7 +244,7 @@ impl crate::game::ServerGame<'_> {
             source,
             emitter: sound.entity,
         };
-        let Some(heard) = self.ask_level_sound(self.common.dim.id(), level_sound) else {
+        let Some(heard) = self.ask_level_sound(self.common.lv.dim.id(), level_sound) else {
             return;
         };
         let name = heard.name.into_owned();

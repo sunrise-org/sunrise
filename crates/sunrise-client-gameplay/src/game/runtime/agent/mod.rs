@@ -392,12 +392,12 @@ pub enum Handled {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn block_json(&self, pos: [i32; 3]) -> Value {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut v = json!({
             "pos": pos,
             "block": &*self.res.facts().get(state).name,
             "state": self.state_string(state),
-            "loaded": self.world.chunks.contains_key(&(pos[0] >> 4, pos[2] >> 4)),
+            "loaded": self.lv.world.chunks.contains_key(&(pos[0] >> 4, pos[2] >> 4)),
         });
         // How far a chest's or a shulker box's lid is open, 0..1, as drawn.
         match self.client.be_anims.ticker(state.0) {
@@ -408,6 +408,7 @@ impl crate::game::ClientGame<'_> {
         // The lines of a sign, as this client has them.
         if let Some(sunrise_level::containers::BlockEntity::Sign(sign)) = self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -418,6 +419,7 @@ impl crate::game::ClientGame<'_> {
         // PistonMovingBlockEntity, which a block event's moveBlocks made.
         if let Some((_, piston)) = self
             .common
+            .lv
             .world
             .moving_pistons
             .iter()
@@ -549,7 +551,7 @@ impl crate::game::ClientGame<'_> {
             v
         });
         let entity = self.mob_hit().map(|(i, d, _)| {
-            let m = &self.common.entities.mobs[i];
+            let m = &self.common.lv.entities.mobs[i];
             json!({ "id": m.core.id, "type": m.kind.id, "health": m.health, "distance": d,
                     "pos": [m.core.position.x, m.core.position.y, m.core.position.z] })
         });
@@ -615,7 +617,7 @@ impl crate::game::ClientGame<'_> {
                 Some(server) => server.world_name.clone(),
                 None => self.level.name.clone(),
             }),
-            "dimension": self.dim.id(),
+            "dimension": self.lv.dim.id(),
             "gamemode": format!("{:?}", self.mode).to_lowercase(),
             // The bed (its head) the player sleeps in.
             "sleeping": self.sleeping,
@@ -625,8 +627,8 @@ impl crate::game::ClientGame<'_> {
             "mining": self.mining.as_ref().map(|m| json!({ "pos": m.pos, "progress": m.progress, "ticks": m.ticks })),
             // The arm swings started (LivingEntity.swing).
             "swings": self.swings_started,
-            "time": { "day_time": self.world.day_time, "day": self.world.day_time.div_euclid(24000), "time_of_day": self.world.day_time.rem_euclid(24000) },
-            "weather": { "raining": self.world.weather.raining, "thundering": self.world.weather.thundering },
+            "time": { "day_time": self.lv.world.day_time, "day": self.lv.world.day_time.div_euclid(24000), "time_of_day": self.lv.world.day_time.rem_euclid(24000) },
+            "weather": { "raining": self.lv.world.weather.raining, "thundering": self.lv.world.weather.thundering },
             "paused": self.pause,
             // Mouse movement turns the camera (`apply_mouse_look`): the real
             // pointer is grabbed, or an agent's `mouse-move` stands in for it.
@@ -805,7 +807,7 @@ impl crate::game::ClientGame<'_> {
         };
         // CAN_BE_PICKED's isPickable (`!isRemoved`): a dead-but-tracked mob
         // — a fake player the server keeps at health 0 — is still here.
-        for m in self.common.entities.mobs.iter().filter(|m| !m.removed) {
+        for m in self.common.lv.entities.mobs.iter().filter(|m| !m.removed) {
             let mut v = json!({ "id": m.core.id, "kind": "mob", "health": m.health, "baby": m.is_baby(), "hurt_time": m.hurt_time });
             // VillagerData as this game knows it: on a client, what the
             // server's synched data says.
@@ -822,7 +824,7 @@ impl crate::game::ClientGame<'_> {
                 v,
             );
         }
-        for item in &self.common.entities.dropped {
+        for item in &self.common.lv.entities.dropped {
             push(
                 [
                     item.core.position.x,
@@ -833,7 +835,7 @@ impl crate::game::ClientGame<'_> {
                 json!({ "id": item.core.id, "kind": "item", "item": self.stack_value(&item.stack) }),
             );
         }
-        for orb in &self.common.entities.orbs {
+        for orb in &self.common.lv.entities.orbs {
             push(
                 [
                     orb.core.position.x,
@@ -853,11 +855,11 @@ impl crate::game::ClientGame<'_> {
             "radius": radius,
             "type": want,
             "tracked": {
-                "mobs": self.entities.mobs.iter().filter(|m| !m.removed).count(),
-                "items": self.entities.dropped.len(),
-                "orbs": self.entities.orbs.len(),
+                "mobs": self.lv.entities.mobs.iter().filter(|m| !m.removed).count(),
+                "items": self.lv.entities.dropped.len(),
+                "orbs": self.lv.entities.orbs.len(),
             },
-            "loaded_chunks": self.world.chunks.len(),
+            "loaded_chunks": self.lv.world.chunks.len(),
         })
     }
 
@@ -964,6 +966,7 @@ impl crate::game::ClientGame<'_> {
         navigation::find_path(from, goal, near, blocked, |n| {
             if !self
                 .common
+                .lv
                 .world
                 .chunks
                 .contains_key(&(n[0] >> 4, n[2] >> 4))
@@ -974,7 +977,7 @@ impl crate::game::ClientGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(n[0], n[1], n[2]));
+                .get(self.common.lv.world.block(n[0], n[1], n[2]));
             Some(Cell {
                 solid: f.full_collision || f.legacy_solid,
                 fluid: f.fluid != sunrise_items::blocks::Fluid::None,
@@ -1044,7 +1047,7 @@ impl crate::game::ClientGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(p[0], p[1], p[2]))
+                .get(self.common.lv.world.block(p[0], p[1], p[2]))
                 .name;
             return Err(format!(
                 "no face of block {pos:?} is visible from here: {name} at {p:?} is in the way"
@@ -1252,11 +1255,12 @@ impl crate::game::ClientGame<'_> {
                         for x in lo[0]..=hi[0] {
                             let packed = self
                                 .common
+                                .lv
                                 .world
                                 .chunks
                                 .get(&(x >> 4, z >> 4))
                                 .filter(|_| {
-                                    (self.common.world.bottom_y()..self.common.world.top_y())
+                                    (self.common.lv.world.bottom_y()..self.common.lv.world.top_y())
                                         .contains(&y)
                                 })
                                 .map(|c| c.light(x & 15, y, z & 15));
@@ -1282,7 +1286,7 @@ impl crate::game::ClientGame<'_> {
                 for y in (c[1] - radius).max(-64)..=(c[1] + radius).min(319) {
                     for z in c[2] - radius..=c[2] + radius {
                         for x in c[0] - radius..=c[0] + radius {
-                            let state = self.common.world.block(x, y, z);
+                            let state = self.common.lv.world.block(x, y, z);
                             if *self.common.res.facts().get(state).name == *want {
                                 let d = dist(eye, [x, y, z].map(|v| f64::from(v) + 0.5));
                                 found.push((d, [x, y, z]));
@@ -1437,6 +1441,7 @@ impl crate::game::ClientGame<'_> {
                         let id: u32 = a.get(1, "ID")?.parse()?;
                         let m = self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -1481,6 +1486,7 @@ impl crate::game::ClientGame<'_> {
                 if let Some(id) = id {
                     let m = self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -1503,8 +1509,8 @@ impl crate::game::ClientGame<'_> {
                 }
                 let target = self.mob_hit().map(|(i, _, _)| {
                     (
-                        self.common.entities.mobs[i].core.id,
-                        self.common.entities.mobs[i].health,
+                        self.common.lv.entities.mobs[i].core.id,
+                        self.common.lv.entities.mobs[i].health,
                     )
                 });
                 self.agent_mouse(MouseButton::Left, true)?;
@@ -1525,7 +1531,7 @@ impl crate::game::ClientGame<'_> {
             "break" => {
                 self.require_playing_screen()?;
                 let pos = a.block_pos(0)?;
-                let before = self.common.world.block(pos[0], pos[1], pos[2]);
+                let before = self.common.lv.world.block(pos[0], pos[1], pos[2]);
                 if self.common.res.facts().is_air(before) {
                     return Err(format!("there is no block at {pos:?}").into());
                 }
@@ -1536,6 +1542,7 @@ impl crate::game::ClientGame<'_> {
                     before,
                     items_before: self
                         .common
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -1561,7 +1568,7 @@ impl crate::game::ClientGame<'_> {
                     .held()
                     .ok_or("nothing in hand to place; select an item")?;
                 let held = held.item.clone();
-                let before = self.common.world.block(pos[0], pos[1], pos[2]);
+                let before = self.common.lv.world.block(pos[0], pos[1], pos[2]);
                 if !self.common.res.facts().get(before).replaceable
                     && !self.common.res.facts().is_air(before)
                 {
@@ -1580,7 +1587,11 @@ impl crate::game::ClientGame<'_> {
                 for (_, d) in FACES.iter().filter(|_| !aimed) {
                     let d = *d;
                     let support = add(pos, d);
-                    let state = self.common.world.block(support[0], support[1], support[2]);
+                    let state = self
+                        .common
+                        .lv
+                        .world
+                        .block(support[0], support[1], support[2]);
                     let f = self.common.res.facts().get(state);
                     if self.common.res.facts().is_air(state)
                         || f.replaceable
@@ -1636,7 +1647,7 @@ impl crate::game::ClientGame<'_> {
                 } else {
                     None
                 };
-                let before = pos.map(|p| self.common.world.block(p[0], p[1], p[2]));
+                let before = pos.map(|p| self.common.lv.world.block(p[0], p[1], p[2]));
                 let inventory = self.inventory_counts();
                 let sneak = self.sneak_click(&a, aim_at, hold);
                 let release = if sneak.is_some() {
@@ -2091,7 +2102,7 @@ impl crate::game::ClientGame<'_> {
         }
         let picked = self
             .mob_hit()
-            .map(|(i, _, _)| self.common.entities.mobs[i].core.id);
+            .map(|(i, _, _)| self.common.lv.entities.mobs[i].core.id);
         let Some(Task {
             kind: TaskKind::Attack { id, aimed, .. },
             ..
@@ -2288,7 +2299,7 @@ impl crate::game::ClientGame<'_> {
                     return None;
                 }
                 let changed = match (*pos, *before) {
-                    (Some(p), Some(b)) => self.common.world.block(p[0], p[1], p[2]) != b,
+                    (Some(p), Some(b)) => self.common.lv.world.block(p[0], p[1], p[2]) != b,
                     _ => false,
                 };
                 // A client of a server (single player's server thread, a LAN
@@ -2370,7 +2381,7 @@ impl crate::game::ClientGame<'_> {
                     *aimed = Some(AttackAim::Clicked { ahead });
                     let target = self
                         .mob_hit()
-                        .map(|(i, _, _)| &self.common.entities.mobs[i]);
+                        .map(|(i, _, _)| &self.common.lv.entities.mobs[i]);
                     if target.map(|m| m.core.id) != *id {
                         return Some(
                             json!({ "error": "that entity is out of reach or hidden; get closer" }),
@@ -2406,8 +2417,14 @@ impl crate::game::ClientGame<'_> {
                 if matches!(*aimed, Some(AttackAim::Clicked { .. } | AttackAim::Dropped)) {
                     return Some(json!({ "error": "the attack click was not taken" }));
                 }
-                let now =
-                    id.and_then(|id| self.common.entities.mobs.iter().find(|m| m.core.id == id));
+                let now = id.and_then(|id| {
+                    self.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == id)
+                });
                 Some(json!({
                     "ok": true,
                     "target": id,
@@ -2513,7 +2530,7 @@ impl crate::game::ClientGame<'_> {
             self.common
                 .res
                 .facts()
-                .get(self.common.world.block(b[0], b[1], b[2]))
+                .get(self.common.lv.world.block(b[0], b[1], b[2]))
                 .fluid
                 != sunrise_items::blocks::Fluid::None
         };
@@ -2542,7 +2559,7 @@ impl crate::game::ClientGame<'_> {
         timed_out: bool,
         interrupted: Option<&str>,
     ) -> Option<Value> {
-        let state = self.common.world.block(b.pos[0], b.pos[1], b.pos[2]);
+        let state = self.common.lv.world.block(b.pos[0], b.pos[1], b.pos[2]);
         if b.collect_until.is_none() {
             if let Some(why) = interrupted {
                 return Some(json!({ "error": why, "pos": b.pos }));
@@ -2586,7 +2603,7 @@ impl crate::game::ClientGame<'_> {
         }
         // New item entities near the block are its drops.
         let centre = b.pos.map(|v| f64::from(v) + 0.5);
-        for item in &self.common.entities.dropped {
+        for item in &self.common.lv.entities.dropped {
             if !b.items_before.contains(&item.core.id)
                 && dist(
                     centre,
@@ -2605,6 +2622,7 @@ impl crate::game::ClientGame<'_> {
             .keys()
             .filter(|id| {
                 self.common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -2627,7 +2645,7 @@ impl crate::game::ClientGame<'_> {
             "picked_up": delta(&b.inventory, &self.inventory_counts()),
             "held": self.held().map(|s| self.stack_value(s)),
             "items_left_on_ground": remaining,
-            "on_ground": self.entities.dropped.iter().filter(|i| b.drops.contains_key(&i.core.id)).map(|i| json!({
+            "on_ground": self.lv.entities.dropped.iter().filter(|i| b.drops.contains_key(&i.core.id)).map(|i| json!({
                 "id": i.core.id, "item": &*i.stack.item, "count": i.stack.count,
                 "pos": [i.core.position.x, i.core.position.y, i.core.position.z],
             })).collect::<Vec<_>>(),

@@ -108,17 +108,17 @@ mod tests {
                         chunk.set_biome_cell(1, qy, qz, swamp);
                     }
                 }
-                game.world.chunks.insert((0, 0), Arc::new(chunk));
+                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 let stone = game
                     .pack
                     .assets
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(0, 64, 0, stone).unwrap();
-                game.world.set(4, 64, 0, stone).unwrap();
+                game.lv.world.set(0, 64, 0, stone).unwrap();
+                game.lv.world.set(4, 64, 0, stone).unwrap();
 
-                let overworld = game.level(game.dim.id()).unwrap();
+                let overworld = game.level(game.lv.dim.id()).unwrap();
                 let mut bases = Vec::new();
                 let mut water_colors = Vec::new();
                 let mut stone_seen = Vec::new();
@@ -156,7 +156,7 @@ mod tests {
                 );
 
                 // Both height and column streaming work on parked open levels too.
-                let here = game.dim;
+                let here = game.lv.dim;
                 game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 let mut parked_heights = Vec::new();

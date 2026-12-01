@@ -40,6 +40,7 @@ impl ServerGame<'_> {
     pub fn add_ominous_item_spawner(&mut self, item: ItemStack, position: [f64; 3], delay: i32) {
         advance_entity_id_counter(&mut self.server.next_entity);
         self.common
+            .lv
             .entities
             .ominous_spawners
             .push(OminousItemSpawner {
@@ -88,6 +89,7 @@ impl ServerGame<'_> {
         let fire_ticks = sunrise_sim::entity_nbt::fire_ticks_from_nbt(&tag);
         let has_visual_fire = sunrise_sim::entity_nbt::flag(&tag, "HasVisualFire");
         self.common
+            .lv
             .entities
             .ominous_spawners
             .push(OminousItemSpawner {
@@ -111,9 +113,10 @@ impl ServerGame<'_> {
         order: sunrise_sim::join_seq::RestoreOrder,
         work: impl FnOnce(&mut Self, &mut sunrise_sim::join_seq::ResidentList<OminousItemSpawner>) -> R,
     ) -> R {
-        let mut spawners = self.common.entities.ominous_spawners.lift();
+        let mut spawners = self.common.lv.entities.ominous_spawners.lift();
         let result = work(self, &mut spawners);
         self.common
+            .lv
             .entities
             .ominous_spawners
             .restore(spawners, order);
@@ -133,7 +136,7 @@ impl ServerGame<'_> {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::game::server_side::entity_server::taken_pass_tests::after_take(game);
                 #[cfg(feature = "state-digest")]
-                let dim = game.common.dim;
+                let dim = game.common.lv.dim;
                 spawners.retain_mut(|s| {
                     if s.id > through
                         || !ticking(s.position[0].floor() as i32, s.position[2].floor() as i32)

@@ -20,7 +20,7 @@ mod tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.build_registries();
             game.set_allow_commands(true);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -31,6 +31,7 @@ mod tests {
                 "summon minecraft:sulfur_cube 4.5 200 4.5 {NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b,Size:1}"
             ));
             let cube = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -55,7 +56,7 @@ mod tests {
             };
             let picked = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 game.mob_hit()
-                    .map(|(i, _, _)| game.entities.mobs[i].core.id)
+                    .map(|(i, _, _)| game.lv.entities.mobs[i].core.id)
             };
             eyes_at(game, centre);
             assert_eq!(
@@ -64,6 +65,7 @@ mod tests {
                 "an empty cube is picked from inside"
             );
             let cube = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

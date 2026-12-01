@@ -102,7 +102,7 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
                     Some(Default::default()),
                 )
             };
-            game.server.save.0 = Arc::new(open());
+            game.server.lv.save.0 = Arc::new(open());
             game.server.session_lock.0 = Some(SessionLock::acquire(root.path()).unwrap());
             game.server.world_adopted = true;
             game.native_lifecycle
@@ -127,6 +127,7 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
             let deleted = (4, -3);
             let entity = |marker| Tag::compound([("marker", Tag::Int(marker))]);
             game.server
+                .lv
                 .save
                 .0
                 .save_entities(vec![(slot, vec![entity(1)]), (deleted, vec![entity(3)])])
@@ -134,6 +135,7 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
             let invalid = (0..=DISK_WRITE_NESTING_GUARD)
                 .fold(Tag::Int(0), |nested, _| Tag::List(vec![nested]));
             game.server
+                .lv
                 .save
                 .0
                 .save_entities_later(vec![
@@ -158,8 +160,8 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
                 sunrise_sim::save::Level::read(root.path()).unwrap().name,
                 "saved on exit after record failure"
             );
-            game.server.save.0.flush().unwrap();
-            assert_eq!(game.server.save.0.record_save_failures(), 1);
+            game.server.lv.save.0.flush().unwrap();
+            assert_eq!(game.server.lv.save.0.record_save_failures(), 1);
             assert_eq!(
                 *events.lock().unwrap(),
                 [
@@ -189,7 +191,7 @@ fn integrated_stop_propagates_metadata_errors_even_after_a_record_failure() {
             for mixed in [false, true] {
                 let root = tempfile::tempdir().unwrap();
                 game.server.world_root = root.path().to_path_buf();
-                game.server.save.0 = Arc::new(SaveDir::new(
+                game.server.lv.save.0 = Arc::new(SaveDir::new(
                     game.server.world_root.clone(),
                     LevelShape::OVERWORLD,
                     Some(Default::default()),
@@ -200,11 +202,12 @@ fn integrated_stop_propagates_metadata_errors_even_after_a_record_failure() {
                     let invalid = (0..=DISK_WRITE_NESTING_GUARD)
                         .fold(Tag::Int(0), |nested, _| Tag::List(vec![nested]));
                     game.server
+                        .lv
                         .save
                         .0
                         .save_entities(vec![((2, 0), vec![invalid])])
                         .unwrap();
-                    assert_eq!(game.server.save.0.record_save_failures(), 1);
+                    assert_eq!(game.server.lv.save.0.record_save_failures(), 1);
                 }
                 let blocked = root.path().join("level.dat_new");
                 std::fs::create_dir(&blocked).unwrap();
@@ -376,7 +379,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                         std::fs::create_dir_all(&serverconfig).unwrap();
                         std::fs::write(serverconfig.join("log"), "").unwrap();
                         game.server.world_root = root.clone();
-                        game.server.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
+                        game.server.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                             root.clone(),
                             sunrise_sim::save::LevelShape::OVERWORLD,
                             Some(Default::default()),
@@ -404,7 +407,8 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                             game.level.write(&root, &Default::default()).unwrap();
 
                             game.level.name = "lifecycle final save".into();
-                            game.world
+                            game.lv
+                                .world
                                 .chunks
                                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                             let stone = game
@@ -413,8 +417,8 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                                 .registry
                                 .default_state("minecraft:stone")
                                 .unwrap();
-                            game.world.set(1, 64, 1, stone).unwrap();
-                            assert!(game.server.save.0.raw_chunk(0, 0).is_none());
+                            game.lv.world.set(1, 64, 1, stone).unwrap();
+                            assert!(game.server.lv.save.0.raw_chunk(0, 0).is_none());
                             let serving_stopped = if dedicated {
                                 Box::new(|| true) as Box<dyn Fn() -> bool + Send + Sync>
                             } else {
@@ -429,7 +433,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                                 serving_stopped,
                                 lan,
                                 root: root.clone(),
-                                save: game.server.save.0.clone(),
+                                save: game.server.lv.save.0.clone(),
                             });
                         }
                         let result = game.run_server_lifecycle(dedicated, |game| {
@@ -444,7 +448,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                             if case == "unopened" {
                                 return Err("failed init".into());
                             }
-                            game.native_level_opened(game.dim);
+                            game.native_level_opened(game.lv.dim);
                             if matches!(case, "startup-error" | "locked-unadopted") {
                                 return Err("failed init".into());
                             }
@@ -609,6 +613,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                             let registry = &game.pack.assets.registry;
                             let chunk = game
                                 .server
+                                .lv
                                 .save
                                 .0
                                 .load(0, 0, registry, world_biomes!(game))
@@ -766,21 +771,24 @@ fn world_save_start_panic_during_shutdown() {
                         Some(Default::default()),
                     )
                 };
-                game.server.save.0 = Arc::new(open());
+                game.server.lv.save.0 = Arc::new(open());
                 game.server.session_lock.0 = Some(save::SessionLock::acquire(root.path()).unwrap());
                 game.server.world_adopted = true;
                 game.level.name = "saved despite start listener panic".into();
                 game.native_level_opened(Dim::Overworld);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let iron = registry.default_state("minecraft:iron_block").unwrap();
-                game.world
+                game.lv
+                    .world
                     .set(POS_PANIC[0], POS_PANIC[1], POS_PANIC[2], stone)
                     .unwrap();
-                game.world
+                game.lv
+                    .world
                     .set(POS_HEALTHY[0], POS_HEALTHY[1], POS_HEALTHY[2], stone)
                     .unwrap();
                 let stone_api = (&*game as &dyn ServerHost)
@@ -902,7 +910,7 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                 })
                 .unwrap();
             game.server.world_root = dir.to_path_buf();
-            game.server.save.0 = Arc::new(SaveDir::new(
+            game.server.lv.save.0 = Arc::new(SaveDir::new(
                 dir.to_path_buf(),
                 LevelShape::OVERWORLD,
                 Some(Default::default()),
@@ -1016,7 +1024,7 @@ fn shutdown_notifies_only_for_replaced_player_files() {
                     host.hub.update_guest(uuid, |g| g.xp_level = 9).unwrap();
                 }
                 game.server.world_root = dir.to_owned();
-                game.server.save.0 = Arc::new(SaveDir::new(
+                game.server.lv.save.0 = Arc::new(SaveDir::new(
                     dir.to_owned(),
                     LevelShape::OVERWORLD,
                     Some(Default::default()),

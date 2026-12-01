@@ -76,7 +76,10 @@ pub(crate) mod tests {
         let pos = [0, 64, 0];
         let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
         chunk.set(0, 64, 0, tnt_state.0);
-        game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
+        game.lv
+            .world
+            .chunks
+            .insert((0, 0), std::sync::Arc::new(chunk));
         game.creative = false;
 
         let hit = Hit {

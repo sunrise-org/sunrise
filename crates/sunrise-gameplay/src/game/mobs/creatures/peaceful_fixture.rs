@@ -55,7 +55,8 @@ capabilities = ["registries"]
     });
     mod_api::testing::engine_platform::with_mods(Arc::from([]), || {
         fixture::with_game_role(root.clone(), role, |game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.build_registries();

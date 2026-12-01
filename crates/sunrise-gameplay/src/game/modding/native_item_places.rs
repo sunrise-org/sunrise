@@ -105,10 +105,12 @@ impl ServerGame<'_> {
         let key = (i32::MAX - 15, super::minecarts::CART_KEY_Y, id as i32);
         let at = |p: &sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
         let container = |c: &super::minecarts::Minecart| c.core.id == id && c.kind.slots() > 0;
-        let position = if let Some(c) = self.common.entities.carts.iter().find(|c| container(c)) {
+        let position = if let Some(c) = self.common.lv.entities.carts.iter().find(|c| container(c))
+        {
             at(&c.core.position)
         } else if let Some(b) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -118,13 +120,14 @@ impl ServerGame<'_> {
         } else {
             let m = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == id && m.extra.chested)?;
             let size = sunrise_gameplay_common::mount_rules::mount_columns(m) * 3;
             if m.extra.items.len() < size {
-                let dim = self.common.dim;
+                let dim = self.common.lv.dim;
                 if let Some(level) = self.common.transactions.level_frame(dim) {
                     level.keep_mob_length(dim, id, m.extra.items.len());
                 }
@@ -132,7 +135,7 @@ impl ServerGame<'_> {
             }
             return Some(edit(&mut m.extra.items[..size], at(&m.core.position)));
         };
-        if self.common.entities.carts.iter().any(container) {
+        if self.common.lv.entities.carts.iter().any(container) {
             return self.edit_cart_slots(id, |slots| edit(slots, position));
         }
         self.unpack_loot(
@@ -141,17 +144,19 @@ impl ServerGame<'_> {
         );
         let i = self
             .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == id && b.chest)?;
         if let Some(super::BlockEntity::Chest(open)) =
-            self.common.world.block_entities.get_mut(&key)
+            self.common.lv.world.block_entities.get_mut(&key)
         {
             return Some(edit(open, position));
         }
         Some(
             self.common
+                .lv
                 .entities
                 .boats
                 .update(i, |b| edit(&mut b.items, position)),
@@ -215,6 +220,7 @@ impl ServerGame<'_> {
         self.entity_automation_size(entity).or_else(|| {
             let m = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -231,6 +237,7 @@ impl ServerGame<'_> {
         }
         if let Some(c) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -241,6 +248,7 @@ impl ServerGame<'_> {
         }
         let b = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -260,12 +268,14 @@ impl ServerGame<'_> {
         }
         (self
             .common
+            .lv
             .entities
             .mobs
             .iter()
             .any(|m| m.core.id == entity && !m.removed)
             || self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -303,6 +313,7 @@ impl ServerGame<'_> {
             ItemPlace::ItemEntity { id } => {
                 return self
                     .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -312,6 +323,7 @@ impl ServerGame<'_> {
             ItemPlace::EntitySlot { entity, slot } => {
                 if self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -325,6 +337,7 @@ impl ServerGame<'_> {
                     );
                 } else if self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -339,6 +352,7 @@ impl ServerGame<'_> {
                 }
                 let vehicle = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -346,6 +360,7 @@ impl ServerGame<'_> {
                     .map(|cart| cart.items.as_slice())
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .boats
                             .iter()
@@ -355,13 +370,14 @@ impl ServerGame<'_> {
                 let slots = if let Some(slots) = vehicle {
                     // The placeholder owns the live slots while a vehicle's menu is open.
                     let key = (i32::MAX - 15, super::minecarts::CART_KEY_Y, *entity as i32);
-                    match self.common.world.block_entities.get(&key) {
+                    match self.common.lv.world.block_entities.get(&key) {
                         Some(super::BlockEntity::Chest(open)) => open.as_slice(),
                         _ => slots,
                     }
                 } else {
                     let mob = self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -470,6 +486,7 @@ impl ServerGame<'_> {
                 let index = slot as usize;
                 let (equipment, mob_gear, prepared) = if let Some(mob) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -483,6 +500,7 @@ impl ServerGame<'_> {
                     )
                 } else if let Some(stand) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -497,7 +515,7 @@ impl ServerGame<'_> {
                 let Some((patch, edits)) = prepared else {
                     return Ok(());
                 };
-                let dim = self.common.dim;
+                let dim = self.common.lv.dim;
                 if let Some(level) = self.common.transactions.level_frame(dim) {
                     level.keep_equipment(dim, entity, equipment, mob_gear.as_deref());
                 }
@@ -814,6 +832,7 @@ impl ServerGame<'_> {
         if let ItemPlace::ItemEntity { id } = place {
             let Some(e) = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -952,6 +971,7 @@ impl ServerGame<'_> {
         if let ItemPlace::ItemEntity { id } = place {
             let Some(e) = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -1042,6 +1062,7 @@ impl ServerGame<'_> {
     ) -> Option<Option<EquipmentRead<'_>>> {
         if let Some(mob) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -1051,6 +1072,7 @@ impl ServerGame<'_> {
         }
         let stand = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1145,7 +1167,7 @@ pub mod tests {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+        game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
             30,
             kind,
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
@@ -1161,6 +1183,7 @@ pub mod tests {
     ) -> mod_api::Tag {
         use mod_api::Tag;
         let mob = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -1293,7 +1316,8 @@ pub mod tests {
     ) {
         use sunrise_level::chunk::Chunk;
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let base = game
@@ -1303,17 +1327,18 @@ pub mod tests {
             .default_state("minecraft:hopper")
             .unwrap();
         let state = game.with_props(base, &[("facing", facing)]).unwrap();
-        game.world.set(0, 64, 0, state).unwrap();
+        game.lv.world.set(0, 64, 0, state).unwrap();
         let mut slots = vec![None; 5];
         slots[0] = stack;
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert((0, 64, 0), BlockEntity::Chest(slots));
     }
 
     pub fn pig(game: &mut crate::game::ServerGame<'_>, id: u32, y: f64) {
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+        game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
             id,
             kind,
             sunrise_core::geometry::Vec3::new(0.5, y, 0.5),
@@ -1322,7 +1347,7 @@ pub mod tests {
     }
 
     pub fn hopper_slot(game: &crate::game::ServerGame<'_>) -> Option<ItemStack> {
-        match game.world.block_entities.get(&(0, 64, 0)) {
+        match game.lv.world.block_entities.get(&(0, 64, 0)) {
             Some(BlockEntity::Chest(slots)) => slots[0].clone(),
             _ => panic!("the hopper is gone"),
         }
@@ -1333,7 +1358,8 @@ pub mod tests {
         use mod_api::BlockUpdateFlags;
         use sunrise_level::chunk::Chunk;
         open_to_lan(game);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let level = game.level("minecraft:overworld").unwrap();

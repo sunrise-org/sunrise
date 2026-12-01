@@ -481,8 +481,8 @@ fn a_server_mob_moved_twice_in_one_tick_is_told_each_move() {
 /// join, as `addEntity` files it.
 #[cfg(feature = "client")]
 fn floating_cow(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]) -> u32 {
-    if !game.world.chunks.contains_key(&(0, 0)) {
-        game.world.chunks.insert(
+    if !game.lv.world.chunks.contains_key(&(0, 0)) {
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -496,12 +496,13 @@ fn floating_cow(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3])
         .unwrap();
     assert!(game.native_joins_flush(false, 0));
     let i = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id)
         .unwrap();
-    game.entities.mobs.update(i, |m| m.no_gravity = true);
+    game.lv.entities.mobs.update(i, |m| m.no_gravity = true);
     id
 }
 
@@ -515,12 +516,13 @@ fn rising_cow(
     let entity = game.entity(id).unwrap();
     assert!(entity.set_no_physics(game, no_physics));
     let i = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id)
         .unwrap();
-    game.entities.mobs.update(i, |m| {
+    game.lv.entities.mobs.update(i, |m| {
         m.ai.goals.clear();
         m.core.velocity = sunrise_core::geometry::Vec3::new(0.0, 0.5, 0.0);
     });
@@ -599,19 +601,21 @@ fn teleport_then_walk(
 ) {
     use sunrise_core::geometry::Vec3;
     let i = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id)
         .unwrap();
-    let start = game.entities.mobs[i].core.position.y;
-    game.entities.mobs.update(i, |m| {
+    let start = game.lv.entities.mobs[i].core.position.y;
+    game.lv.entities.mobs.update(i, |m| {
         m.ai.goals.add(0, Teleports(targets.to_vec()));
         m.core.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
     });
     for _ in 0..4 {
         game.tick_creature_entities().unwrap();
         let at = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -636,6 +640,7 @@ fn a_mobs_teleport_and_its_walk_in_one_tick_are_two_crossings() {
             let id = floating_cow(game, [8.5, 100.0, 8.5]);
             teleport_then_walk(game, id, &[[8.5, 127.75, 8.5]], [0.0, 0.6, 0.0]);
             let at = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -731,12 +736,13 @@ fn a_real_mob_tick_tells_inside_each_position_write() {
             callbacks.store(0, Ordering::SeqCst);
             let failed = Arc::new(AtomicBool::new(false));
             let i = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == id)
                 .unwrap();
-            game.entities.mobs.update(i, |m| {
+            game.lv.entities.mobs.update(i, |m| {
                 m.ai.goals.add(
                     0,
                     TeleportsAndChecks {
@@ -770,6 +776,7 @@ fn a_mobs_teleport_out_and_its_walk_back_in_one_tick_are_two_crossings() {
             let id = floating_cow(game, [8.5, 100.0, 8.5]);
             teleport_then_walk(game, id, &[[8.5, 112.25, 8.5]], [0.0, -0.6, 0.0]);
             let at = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -801,6 +808,7 @@ fn a_mob_that_teleports_twice_in_its_tick_then_walks_is_three_crossings() {
             let targets = [[8.5, 120.0, 8.5], [8.5, 143.75, 8.5]];
             teleport_then_walk(game, id, &targets, [0.0, 0.6, 0.0]);
             let at = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -866,12 +874,14 @@ fn a_size_change_nudge_in_a_mobs_tick_then_its_walk_are_two_crossings() {
             let id = floating_cow(game, [8.5, 112.3, 8.5]);
             game.tick_creature_entities().unwrap();
             let i = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == id)
                 .unwrap();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .update(i, |m| m.ai.goals.add(0, Grows(false)));
             for _ in 0..4 {
@@ -881,6 +891,7 @@ fn a_size_change_nudge_in_a_mobs_tick_then_its_walk_are_two_crossings() {
                 }
             }
             let at = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -938,7 +949,7 @@ fn a_server_entity_that_leaves_is_forgotten() {
                     .contains_key(&id)
             );
             // Despawned or unloaded: no longer in any list, so it leaves the level.
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             game.native_leaves_flush();
             assert!(
                 !game
@@ -966,6 +977,7 @@ fn a_server_mobs_own_move_is_not_reconstructed_after_its_post() {
                 )
                 .unwrap();
             let kind = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -977,12 +989,14 @@ fn a_server_mobs_own_move_is_not_reconstructed_after_its_post() {
             let mut round = game.native_tick_round();
             assert!(game.native_tick_pre_one(&mut round, id, &kind.id));
             let i = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == id)
                 .unwrap();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .update(i, |m| m.core.position = Vec3::new(1.0, 70.0, 17.0));
             assert!(calls.lock().unwrap().is_empty());
@@ -1076,12 +1090,14 @@ fn a_client_is_told_each_teleport_and_where_its_entities_really_are() {
             .unwrap();
             // Its own move (the interpolation the client steps), not the packet's position.
             let i = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == 20)
                 .unwrap();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .update(i, |m| m.core.position = Vec3::new(1.0, 70.0, -2.0));
             assert!(calls.lock().unwrap().is_empty());
@@ -1132,12 +1148,14 @@ fn a_refused_player_add_does_not_hide_the_resident_entities_crossing() {
                     };
                     game.handle_packet(add(game, 20, "minecraft:pig")).unwrap();
                     let i = game
+                        .lv
                         .entities
                         .mobs
                         .iter()
                         .position(|mob| mob.core.id == 20)
                         .unwrap();
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .update(i, |mob| mob.core.position = Vec3::new(17.0, 70.0, 3.0));
                     // The unfiled move is still pending when an unknown player tries the same id.
@@ -1165,7 +1183,7 @@ fn a_refused_player_add_does_not_hide_the_resident_entities_crossing() {
 fn an_entity_moved_into_another_level_is_told_once_at_its_next_crossing() {
     observe(|calls| {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             game.native_lifecycle.world_open_ready().unwrap();
             game.summon_with_nbt(
                 "minecraft:item",
@@ -1174,7 +1192,7 @@ fn an_entity_moved_into_another_level_is_told_once_at_its_next_crossing() {
             )
             .unwrap();
             game.lan_assign_ids();
-            let item = game.entity(game.entities.dropped[0].core.id).unwrap();
+            let item = game.entity(game.lv.entities.dropped[0].core.id).unwrap();
             assert!(game.entity_teleport_to_level(
                 item,
                 "minecraft:the_nether",
@@ -1186,7 +1204,7 @@ fn an_entity_moved_into_another_level_is_told_once_at_its_next_crossing() {
                 "the change of level is not told"
             );
             game.enter_level(Nether).unwrap();
-            let moved = game.entities.dropped[0].core.id;
+            let moved = game.lv.entities.dropped[0].core.id;
             game.teleport_to(Target::Item(moved), [24.5, 80.0, 8.5], None, true);
             assert_eq!(
                 calls.lock().unwrap().as_slice(),
@@ -1385,8 +1403,8 @@ fn ticked_live_preserves_order_removals_and_reindexed_rows() {
             let start = Vec3::new(8.5, 70.0, 8.5);
             let mid = Vec3::new(24.5, 70.0, 8.5);
             let end = Vec3::new(40.5, 70.0, 8.5);
-            fixture_resident_column(&mut game.world, (1, 0));
-            fixture_resident_column(&mut game.world, (2, 0));
+            fixture_resident_column(&mut game.lv.world, (1, 0));
+            fixture_resident_column(&mut game.lv.world, (2, 0));
             let mob_a = floating_cow(game, [start.x, start.y, start.z]);
             let mob_b = floating_cow(game, [start.x, start.y, start.z]);
             let mob_c = floating_cow(game, [start.x, start.y, start.z]);
@@ -1395,7 +1413,8 @@ fn ticked_live_preserves_order_removals_and_reindexed_rows() {
             mob_b_id.store(mob_b, Ordering::Relaxed);
 
             let join_of = |game: &sunrise_gameplay::game::ServerGame<'_>, id: u32| {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id)
@@ -1410,19 +1429,21 @@ fn ticked_live_preserves_order_removals_and_reindexed_rows() {
 
             for (id, final_pos) in [(mob_a, end), (mob_b, mid), (mob_c, mid), (mob_d, mid)] {
                 let i = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|m| m.core.id == id)
                     .unwrap();
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .update(i, |m| m.core.position = final_pos);
             }
             // Reorder the list out of join-seq order and pass a stale hint so resolution must
             // recover without rebuilding a map.
-            game.entities.mobs.swap(0, 3);
-            game.entities.mobs.swap(1, 2);
+            game.lv.entities.mobs.swap(0, 3);
+            game.lv.entities.mobs.swap(1, 2);
 
             let mut delivered = PositionWrite::captured(mob_d, join_d, start, mid);
             delivered.delivered = true;
@@ -1437,7 +1458,8 @@ fn ticked_live_preserves_order_removals_and_reindexed_rows() {
 
             assert!(moves.is_empty());
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .any(|m| ![mob_a, mob_b, mob_c, mob_d].contains(&m.core.id)),
@@ -1452,7 +1474,8 @@ fn ticked_live_preserves_order_removals_and_reindexed_rows() {
                 ]
             );
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == mob_a)

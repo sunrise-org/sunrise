@@ -44,6 +44,7 @@ pub(in crate::game) fn finish(game: &mut crate::game::ServerGame<'_>, mut steps:
             live.clear();
             live.extend(
                 game.common
+                    .lv
                     .entities
                     .projectiles
                     .iter()

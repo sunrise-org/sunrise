@@ -40,7 +40,7 @@ pub(crate) mod jukebox_play_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -50,7 +50,7 @@ pub(crate) mod jukebox_play_tests {
             .registry
             .default_state("minecraft:jukebox")
             .unwrap();
-        game.world.set(0, 64, 0, jukebox).unwrap();
+        game.lv.world.set(0, 64, 0, jukebox).unwrap();
         let disc = ItemStack::new("minecraft:music_disc_cat", 1);
         sunrise_gameplay::game::dispense_fixture::start_recording();
         assert_eq!(
@@ -123,17 +123,17 @@ pub(crate) mod saved_song_clock_tests {
     fn actual_start_tick_stop_and_loaded_record_use_the_modeled_clock() {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             game.build_registries();
             game.set_allow_commands(true);
             assert!(game.run_command("forceload add 0 0 15 15"));
-            assert!(game.world.loaded(4, 4));
+            assert!(game.lv.world.loaded(4, 4));
             assert!(game.run_command("setblock 4 199 4 stone"));
             assert!(game.run_command("setblock 4 200 4 jukebox"));
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let mut failures = Vec::new();
             let mut check = |label: &str, tag: &sunrise_core::nbt::Tag, want: Option<i64>| {
                 let got = tag.get("ticks_since_song_started").cloned();
@@ -192,7 +192,7 @@ pub(crate) mod saved_song_clock_tests {
             );
             check("actual loaded record without clock", &saved, None);
             assert_eq!(
-                game.world.game_time, clock,
+                game.lv.world.game_time, clock,
                 "no scene ticks in this caller test; registered runtime progress is separately paired"
             );
             assert!(
@@ -212,7 +212,7 @@ pub(crate) mod jukebox_component_tests {
 
     fn comparator(game: &mut sunrise_gameplay::game::ServerGame<'_>, stack: ItemStack) -> i32 {
         let key = (8, 64, 8);
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             key,
             BlockEntity::Jukebox(Jukebox {
                 items: [Some(stack)],
@@ -223,7 +223,7 @@ pub(crate) mod jukebox_component_tests {
             }),
         );
         jukebox_signals(
-            &game.world,
+            &game.lv.world,
             game.items(),
             BlockPos::new(key.0, key.1, key.2),
         )
@@ -279,7 +279,7 @@ pub(crate) mod jukebox_component_tests {
             .registry
             .default_state("minecraft:jukebox")
             .unwrap();
-        game.world.set(8, 64, 8, state).unwrap();
+        game.lv.world.set(8, 64, 8, state).unwrap();
         let takes = |game: &sunrise_gameplay::game::ServerGame<'_>, stack: ItemStack| {
             game.jukebox_takes([8, 64, 8], Some(&stack))
         };
@@ -351,7 +351,8 @@ pub(crate) mod block_change_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let jukebox = game
@@ -360,7 +361,7 @@ pub(crate) mod block_change_tests {
             .registry
             .default_state("minecraft:jukebox")
             .unwrap();
-        game.world.set(2, 4, 3, jukebox).unwrap();
+        game.lv.world.set(2, 4, 3, jukebox).unwrap();
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
         game.set_has_record([2, 4, 3], true);
@@ -375,11 +376,11 @@ pub(crate) mod block_change_tests {
                 events.borrow()
             );
         });
-        game.world.set(2, 4, 5, jukebox).unwrap();
+        game.lv.world.set(2, 4, 5, jukebox).unwrap();
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
         game.set_has_record_notify([2, 4, 5], true, false);
-        let with_record = game.world.block(2, 4, 5);
+        let with_record = game.lv.world.block(2, 4, 5);
         assert_ne!(with_record, jukebox, "the state still turns has_record on");
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
             assert_eq!(events.borrow().as_ref().unwrap(), &[], "nothing posted");

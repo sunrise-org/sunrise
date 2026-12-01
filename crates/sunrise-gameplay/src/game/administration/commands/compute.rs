@@ -197,7 +197,7 @@ impl crate::game::ServerGame<'_> {
 
     pub fn provider_int(&mut self, v: &Value, c: &ComputeContext) -> Result<i32, Arith> {
         let providers = self.active_providers().clone();
-        let mut random = self.common.world.random.clone();
+        let mut random = self.common.lv.world.random.clone();
         let result = Evaluation::new(&providers, &mut random).int(
             v,
             &mut ComputeCondition {
@@ -205,13 +205,13 @@ impl crate::game::ServerGame<'_> {
                 context: c,
             },
         );
-        self.common.world.random = random;
+        self.common.lv.world.random = random;
         result
     }
 
     pub fn provider_float(&mut self, v: &Value, c: &ComputeContext) -> Result<f32, Arith> {
         let providers = self.active_providers().clone();
-        let mut random = self.common.world.random.clone();
+        let mut random = self.common.lv.world.random.clone();
         let result = Evaluation::new(&providers, &mut random).float(
             v,
             &mut ComputeCondition {
@@ -219,7 +219,7 @@ impl crate::game::ServerGame<'_> {
                 context: c,
             },
         );
-        self.common.world.random = random;
+        self.common.lv.world.random = random;
         result
     }
 }

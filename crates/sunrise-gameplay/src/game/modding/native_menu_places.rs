@@ -175,7 +175,7 @@ impl ServerGame<'_> {
         if before > count
             && let Some(lan) = self.server.lan.as_mut()
         {
-            lan.hub.resend_menu(conn, window, &self.common.world);
+            lan.hub.resend_menu(conn, window, &self.common.lv.world);
         }
         Ok(())
     }

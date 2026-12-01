@@ -46,7 +46,13 @@ impl crate::game::ServerGame<'_> {
         Some(match target {
             Target::Player | Target::Guest(_) => SoundSource::Players,
             Target::Mob(id) => {
-                let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let m = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?;
                 let evil = m.species() == Species::Rabbit
                     && m.extra.variant == sunrise_sim::mobs::rabbit::EVIL;
                 if evil || hostile_species(m.species()) {
@@ -122,7 +128,7 @@ impl crate::game::ServerGame<'_> {
         let Some(at) = self.target_position(target) else {
             return false;
         };
-        let Some(level) = self.level(self.common.dim.id()) else {
+        let Some(level) = self.level(self.common.lv.dim.id()) else {
             return false;
         };
         self.level_game_event(
@@ -155,7 +161,7 @@ impl crate::game::ServerGame<'_> {
         };
         self.emit_level_effect(
             sunrise_gameplay_common::game::journal_level_effects::PendingWrite::EntityEvent {
-                level: self.common.dim,
+                level: self.common.lv.dim,
                 entity_id,
                 event: id as i8,
                 at,
@@ -273,7 +279,8 @@ mod issue_6335_tests {
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.sender = PlayerSender::new(tx, Arc::default());
                     });
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                     game.server.next_entity = 0x8000_0001 - 1;
@@ -326,7 +333,7 @@ mod issue_6335_tests {
                     assert!(game.entity_broadcast_event(entity, 2));
                     assert!(game.broadcast_entity_event_immediate(entity, 2));
                     assert_eq!(
-                        game.server.lan_queues.entity_events,
+                        game.server.lv.lan_queues.entity_events,
                         vec![(wire, 2), (wire, 2)]
                     );
                 });

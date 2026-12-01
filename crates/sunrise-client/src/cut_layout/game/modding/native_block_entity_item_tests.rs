@@ -33,7 +33,7 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
                 entity.set_item_slot(host, tx, slot, stack)
             };
             let pos = (1, 64, 1);
-            let stone = game.world.block(1, 64, 1);
+            let stone = game.lv.world.block(1, 64, 1);
             let granite = game
                 .pack
                 .assets
@@ -61,7 +61,7 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
                 slots: 1,
                 ..Default::default()
             };
-            game.world.block_entities.set_mod_containers(
+            game.lv.world.block_entities.set_mod_containers(
                 [
                     (stone.0, Arc::new(machine_slots)),
                     (granite.0, Arc::new(replacement_slots)),
@@ -84,11 +84,12 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
                     Ok(0)
                 );
             });
-            let BlockEntity::Mod(holder) = game.world.block_entities.get_mut(&pos).unwrap() else {
+            let BlockEntity::Mod(holder) = game.lv.world.block_entities.get_mut(&pos).unwrap()
+            else {
                 panic!()
             };
             *holder.item_slot_mut(2) = Some(ItemStack::new("minecraft:gold_ingot", 3));
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
             let aborted: Result<(), TransactionError<()>> = (game as &mut dyn ServerHost)
                 .transaction(|host, tx| {
                     assert_eq!(
@@ -112,7 +113,7 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
             assert_eq!(get(game, 0), Ok(Some(dirt.clone())));
             assert_eq!(get(game, 1), Ok(None));
             assert!(
-                game.world.modified.is_empty(),
+                game.lv.world.modified.is_empty(),
                 "aborted writes need no save"
             );
             commit(game, |host, tx| {
@@ -135,10 +136,10 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
             );
             assert_eq!(get(game, 1), Ok(Some(diamond.clone())));
             assert!(
-                game.world.modified.contains(&(0, 0)),
+                game.lv.world.modified.contains(&(0, 0)),
                 "committed internal slot writes require a save"
             );
-            let BlockEntity::Mod(holder) = game.world.block_entities.get(&pos).unwrap() else {
+            let BlockEntity::Mod(holder) = game.lv.world.block_entities.get(&pos).unwrap() else {
                 panic!()
             };
             assert_eq!(
@@ -155,7 +156,7 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
                 ItemStack::new("minecraft:dirt", 0).try_into_api(),
                 Err(StackReadError::Empty)
             );
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
             let mut component = ItemStack::new("minecraft:diamond", 5);
             component
                 .data_mut()
@@ -191,12 +192,12 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
                     assert_eq!(set(host, tx, 1, Some(stack)), Err(error));
                 }
             });
-            let BlockEntity::Mod(holder) = game.world.block_entities.get(&pos).unwrap() else {
+            let BlockEntity::Mod(holder) = game.lv.world.block_entities.get(&pos).unwrap() else {
                 panic!()
             };
             assert_eq!(holder.revision(), before_revision);
             assert_eq!(get(game, 1), Ok(Some(diamond)));
-            assert!(game.world.modified.is_empty());
+            assert!(game.lv.world.modified.is_empty());
             component.count = 4;
             commit(game, |host, tx| {
                 assert_eq!(
@@ -208,21 +209,23 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
             });
             assert_eq!(get(game, 1), Ok(None));
             let level = entity.level(game).unwrap();
-            game.world.block_entities.remove(&pos);
+            game.lv.world.block_entities.remove(&pos);
             assert_eq!(get(game, 0), Err(Error::Stale));
             commit(game, |host, tx| {
                 assert_eq!(set(host, tx, 0, None), Err(Error::Stale));
             });
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(pos, BlockEntity::Chest(vec![None; 27]));
             commit(game, |host, tx| {
                 assert_eq!(get(host, 0), Err(Error::Stale));
                 assert_eq!(set(host, tx, 0, None), Err(Error::Stale));
             });
-            game.world.set(1, 64, 1, granite).unwrap();
+            game.lv.world.set(1, 64, 1, granite).unwrap();
             let replacement = ModBlockEntity::new("live_bench:ticker".into(), Default::default());
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(pos, BlockEntity::Mod(Box::new(replacement)));
             assert_eq!(get(game, 0), Err(Error::Stale));
@@ -254,8 +257,8 @@ fn container_holder(
     keys: usize,
 ) -> mod_api::BlockEntityRef {
     let entity = mod_holder(game);
-    let stone = game.world.block(1, 64, 1);
-    game.world.block_entities.set_mod_containers(
+    let stone = game.lv.world.block(1, 64, 1);
+    game.lv.world.block_entities.set_mod_containers(
         [(
             stone.0,
             Arc::new(ModContainer {
@@ -268,7 +271,8 @@ fn container_holder(
         .into_iter()
         .collect(),
     );
-    let BlockEntity::Mod(holder) = game.world.block_entities.get_mut(&(1, 64, 1)).unwrap() else {
+    let BlockEntity::Mod(holder) = game.lv.world.block_entities.get_mut(&(1, 64, 1)).unwrap()
+    else {
         panic!()
     };
     holder.items = vec![None; 9];
@@ -292,7 +296,8 @@ fn container_moves_roll_back_slots_and_saved_data_in_any_order() {
             let dirt =
                 ItemResource::of(&ItemStack::new("minecraft:dirt", 1).try_into_api().unwrap());
             let saved = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                let BlockEntity::Mod(holder) = game.world.block_entities.get(&(1, 64, 1)).unwrap()
+                let BlockEntity::Mod(holder) =
+                    game.lv.world.block_entities.get(&(1, 64, 1)).unwrap()
                 else {
                     panic!()
                 };
@@ -362,7 +367,7 @@ fn holder_state(
     sunrise_core::nbt::Compound,
     Vec<i32>,
 ) {
-    let BlockEntity::Mod(holder) = game.world.block_entities.get(&(1, 64, 1)).unwrap() else {
+    let BlockEntity::Mod(holder) = game.lv.world.block_entities.get(&(1, 64, 1)).unwrap() else {
         panic!()
     };
     (
@@ -414,8 +419,8 @@ fn a_container_move_keeps_one_slot_not_the_entity() {
                 .registry
                 .default_state("minecraft:hopper")
                 .unwrap();
-            game.world.set(3, 64, 1, hopper).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(3, 64, 1, hopper).unwrap();
+            game.lv.world.block_entities.insert(
                 (3, 64, 1),
                 BlockEntity::for_block("minecraft:hopper").unwrap(),
             );
@@ -528,7 +533,8 @@ fn an_insert_past_a_short_mod_list_rolls_back_its_length() {
     with_mod_parts(NAME, |root| {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             let entity = container_holder(game, 3);
-            let BlockEntity::Mod(holder) = game.world.block_entities.get_mut(&(1, 64, 1)).unwrap()
+            let BlockEntity::Mod(holder) =
+                game.lv.world.block_entities.get_mut(&(1, 64, 1)).unwrap()
             else {
                 panic!()
             };
@@ -559,7 +565,7 @@ fn container_at(
     block: &str,
 ) -> Vec<Option<ItemStack>> {
     let state = game.pack.assets.registry.default_state(block).unwrap();
-    game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+    game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
     let mut entity = BlockEntity::for_block(block).unwrap();
     let mut worn = ItemStack::new("minecraft:iron_pickaxe", 1);
     worn.damage = 17;
@@ -573,7 +579,7 @@ fn container_at(
         *slot = stack;
     }
     let slots = entity.slots().to_vec();
-    game.world.block_entities.insert(pos, entity);
+    game.lv.world.block_entities.insert(pos, entity);
     slots
 }
 
@@ -581,7 +587,7 @@ fn slots_at(
     game: &sunrise_gameplay::game::ServerGame<'_>,
     pos: (i32, i32, i32),
 ) -> Option<Vec<Option<ItemStack>>> {
-    Some(game.world.block_entities.get(&pos)?.slots().to_vec())
+    Some(game.lv.world.block_entities.get(&pos)?.slots().to_vec())
 }
 
 #[test]
@@ -619,7 +625,7 @@ fn each_slot_journalled_container_aborts_to_its_exact_stacks() {
                     });
                 assert!(aborted.is_err());
                 assert_eq!(slots_at(game, pos), Some(before), "{block}");
-                game.world.block_entities.remove(&pos);
+                game.lv.world.block_entities.remove(&pos);
             }
             // A mod's own full-length slot list, written with `set_item_slot`.
             let entity = container_holder(game, 3);
@@ -694,7 +700,8 @@ fn a_kept_slot_goes_back_only_into_the_block_entity_it_came_from() {
             let items = level.capability(game, &ITEMS, at, None).unwrap();
             let _ = game.storage_transaction(|game, tx| {
                 assert_eq!(items.extract_at(game, tx, 0, &stone, 10), Ok(10));
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .replace(pos, BlockEntity::for_block("minecraft:chest").unwrap());
                 Err::<(), ()>(())
@@ -764,8 +771,9 @@ fn storage_asks_a_game_container_by_kind_and_rolls_back_with_its_transaction() {
                 .registry
                 .default_state("minecraft:chest")
                 .unwrap();
-            game.world.set(3, 64, 1, chest).unwrap();
-            game.world
+            game.lv.world.set(3, 64, 1, chest).unwrap();
+            game.lv
+                .world
                 .block_entities
                 .insert((3, 64, 1), BlockEntity::Chest(vec![None; 27]));
             let of = |id: &str| ItemResource::of(&ItemStack::new(id, 1).try_into_api().unwrap());
@@ -793,7 +801,7 @@ fn storage_asks_a_game_container_by_kind_and_rolls_back_with_its_transaction() {
             assert!(aborted.is_err());
             assert_eq!(storage.amount(game, &stone), Ok(100));
             assert_eq!(storage.amount(game, &dirt), Ok(5));
-            let BlockEntity::Chest(slots) = game.world.block_entities.get(&(3, 64, 1)).unwrap()
+            let BlockEntity::Chest(slots) = game.lv.world.block_entities.get(&(3, 64, 1)).unwrap()
             else {
                 panic!()
             };
@@ -821,12 +829,15 @@ fn storage_asks_a_game_container_by_kind_and_rolls_back_with_its_transaction() {
                 .registry
                 .default_state("minecraft:furnace")
                 .unwrap();
-            game.world.set(5, 64, 1, furnace).unwrap();
+            game.lv.world.set(5, 64, 1, furnace).unwrap();
             let (fuel, output) = ("minecraft:coal", "minecraft:iron_ingot");
             let mut furnace_entity = BlockEntity::for_block("minecraft:furnace").unwrap();
             furnace_entity.slots_mut()[1] = Some(ItemStack::new(fuel, 7));
             furnace_entity.slots_mut()[2] = Some(ItemStack::new(output, 11));
-            game.world.block_entities.insert((5, 64, 1), furnace_entity);
+            game.lv
+                .world
+                .block_entities
+                .insert((5, 64, 1), furnace_entity);
             let top = level
                 .capability(
                     game,
@@ -870,8 +881,8 @@ fn storage_asks_a_game_container_by_kind_and_rolls_back_with_its_transaction() {
 fn whole_state(game: &sunrise_gameplay::game::ServerGame<'_>, pos: (i32, i32, i32)) -> String {
     format!(
         "{:?} {:?}",
-        game.world.block_entities.get(&pos),
-        game.server.hoppers.get(&pos).map(|h| h.cooldown)
+        game.lv.world.block_entities.get(&pos),
+        game.server.lv.hoppers.get(&pos).map(|h| h.cooldown)
     )
 }
 
@@ -913,7 +924,7 @@ fn storage_writes_abort_to_the_exact_state_of_every_container_kind() {
                     game.level_set_block(level, [3, 64, 1], state, mod_api::BlockUpdateFlags::NONE)
                         .unwrap();
                 }
-                game.server.hoppers.remove(&pos);
+                game.server.lv.hoppers.remove(&pos);
                 let storage = level
                     .capability(game, &mod_api::STORAGE, [3, 64, 1], side)
                     .unwrap_or_else(|| panic!("{block} must answer STORAGE"));
@@ -1024,7 +1035,7 @@ fn timing_storage_against_items_across_barrel_cells() {
             let side = (cells as f64).sqrt().ceil() as i32;
             for cx in 0..=(side * 2) / 16 {
                 for cz in 0..=side / 16 {
-                    game.world.chunks.insert(
+                    game.lv.world.chunks.insert(
                         (cx, cz),
                         Arc::new(sunrise_level::chunk::Chunk::empty(cx, cz)),
                     );
@@ -1042,14 +1053,14 @@ fn timing_storage_against_items_across_barrel_cells() {
                             .registry
                             .default_state("minecraft:barrel")
                             .unwrap();
-                        game.world.set(x, y, z, state).unwrap();
+                        game.lv.world.set(x, y, z, state).unwrap();
                         let mut barrel = BlockEntity::for_block("minecraft:barrel").unwrap();
                         if full {
                             for (slot, stack) in barrel.slots_mut().iter_mut().enumerate() {
                                 *stack = Some(ItemStack::new(kinds[slot % 3], 64));
                             }
                         }
-                        game.world.block_entities.insert((x, y, z), barrel);
+                        game.lv.world.block_entities.insert((x, y, z), barrel);
                     }
                 }
             };

@@ -34,7 +34,7 @@ fn level_container_reads_preserve_snapshot_and_unpack_comparator_once() {
         with_game(|game| {
             use mod_api::LevelRandomHost;
             place(game, POS, TABLE, 37);
-            let handle = game.level(game.dim.id()).unwrap();
+            let handle = game.level(game.lv.dim.id()).unwrap();
             let at = mod_api::BlockSide {
                 level: handle,
                 pos: [8, 64, 8],
@@ -66,7 +66,8 @@ fn level_container_reads_preserve_snapshot_and_unpack_comparator_once() {
             });
             consumed(game, POS);
             assert_eq!(count(game, POS, "minecraft:diamond"), 1);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .get_mut(&POS)
                 .unwrap()
@@ -78,8 +79,8 @@ fn level_container_reads_preserve_snapshot_and_unpack_comparator_once() {
                 0,
                 "no second loot roll"
             );
-            let chunk = game.world.chunks[&(0, 0)].clone();
-            let chest = game.world.block_entities.remove(&POS).unwrap();
+            let chunk = game.lv.world.chunks[&(0, 0)].clone();
+            let chest = game.lv.world.block_entities.remove(&POS).unwrap();
             snapshot = Some((chunk, chest));
         });
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
@@ -87,9 +88,9 @@ fn level_container_reads_preserve_snapshot_and_unpack_comparator_once() {
             let (client, _server) = sunrise_protocol::connection::Pipe::pair();
             game.connect_local(client, "ContainerReadTest").unwrap();
             game.client.remote.as_mut().unwrap().logged_in = true;
-            game.world.chunks.insert((0, 0), chunk);
-            game.world.block_entities.insert(POS, chest);
-            let client_level = game.level(game.dim.id()).unwrap();
+            game.lv.world.chunks.insert((0, 0), chunk);
+            game.lv.world.block_entities.insert(POS, chest);
+            let client_level = game.level(game.lv.dim.id()).unwrap();
             let at = mod_api::BlockSide {
                 level: client_level,
                 pos: [8, 64, 8],
@@ -103,7 +104,7 @@ fn level_container_reads_preserve_snapshot_and_unpack_comparator_once() {
                 assert!(read.with_container_stack(at, 0, |_| ()).is_none());
                 assert_eq!(level.container_signal(at.pos), None);
             });
-            assert!(!game.world.loaded(32, 8));
+            assert!(!game.lv.world.loaded(32, 8));
         });
     });
 }
@@ -166,7 +167,8 @@ fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let table = |item: &str, count: i32, bonus: i32| serde_json::json!({"pools":[{"rolls":1,"bonus_rolls":bonus,"entries":[{"type":"minecraft:item","name":item,"modifier":{"type":"minecraft:set_count","count":count}}]}]});
@@ -212,7 +214,7 @@ fn pending_seed(
     pos: (i32, i32, i32),
     seeds: &[i64],
 ) {
-    let pending = game.world.chunks[&(pos.0 >> 4, pos.2 >> 4)]
+    let pending = game.lv.world.chunks[&(pos.0 >> 4, pos.2 >> 4)]
         .saved
         .as_ref()
         .unwrap()
@@ -225,7 +227,8 @@ fn pending_seed(
         pending.seed
     );
     assert!(
-        game.world
+        game.lv
+            .world
             .block_entities
             .get(&pos)
             .unwrap()
@@ -236,7 +239,7 @@ fn pending_seed(
 }
 fn consumed(game: &sunrise_gameplay::game::ServerGame<'_>, pos: (i32, i32, i32)) {
     assert!(
-        !game.world.chunks[&(pos.0 >> 4, pos.2 >> 4)]
+        !game.lv.world.chunks[&(pos.0 >> 4, pos.2 >> 4)]
             .saved
             .as_ref()
             .unwrap()
@@ -245,7 +248,7 @@ fn consumed(game: &sunrise_gameplay::game::ServerGame<'_>, pos: (i32, i32, i32))
     );
 }
 fn count(game: &sunrise_gameplay::game::ServerGame<'_>, pos: (i32, i32, i32), item: &str) -> u32 {
-    game.world.block_entities.get(&pos).map_or(0, |e| {
+    game.lv.world.block_entities.get(&pos).map_or(0, |e| {
         e.slots()
             .iter()
             .flatten()
@@ -255,7 +258,8 @@ fn count(game: &sunrise_gameplay::game::ServerGame<'_>, pos: (i32, i32, i32), it
     })
 }
 fn dropped(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> u32 {
-    game.entities
+    game.lv
+        .entities
         .dropped
         .iter()
         .filter(|d| &*d.stack.item == item)
@@ -304,7 +308,7 @@ fn hopper_pull_unpacks_source_once() {
         g.hopper_try_move_items((8, 63, 8));
         consumed(g, POS);
         assert_eq!(count(g, (8, 63, 8), "minecraft:diamond"), 1);
-        g.server.hoppers.insert(
+        g.server.lv.hoppers.insert(
             (8, 63, 8),
             sunrise_gameplay_common::hoppers::HopperState::with_cooldown(0),
         );
@@ -325,7 +329,7 @@ fn hopper_push_unpacks_destination_once() {
         assert_eq!(count(g, POS, "minecraft:diamond"), 1);
         assert_eq!(count(g, POS, "minecraft:cobblestone"), 1);
         assert!(g.run_command("item replace block 7 64 8 container.0 with minecraft:cobblestone"));
-        g.server.hoppers.insert(
+        g.server.lv.hoppers.insert(
             (7, 64, 8),
             sunrise_gameplay_common::hoppers::HopperState::with_cooldown(0),
         );
@@ -345,7 +349,7 @@ fn comparator_first_read_unpacks_and_measures() {
         consumed(g, POS);
         assert_eq!(count(g, POS, "minecraft:diamond"), 1);
         assert!(
-            g.block_ticks
+            g.lv.block_ticks
                 .comparator_outputs
                 .get(&BlockPos::new(9, 64, 8))
                 .copied()
@@ -388,7 +392,7 @@ fn explosion_unpacks_before_contents_drop() {
         explode(g);
         consumed(g, POS);
         assert_eq!(dropped(g, "minecraft:diamond"), 1);
-        g.entities.dropped.clear();
+        g.lv.entities.dropped.clear();
         explode(g);
         assert_eq!(dropped(g, "minecraft:diamond"), 0);
     });
@@ -401,7 +405,7 @@ fn item_replace_unpacks_before_writing() {
         consumed(g, POS);
         assert_eq!(count(g, POS, "minecraft:diamond"), 1);
         assert_eq!(
-            g.world.block_entities.get(&POS).unwrap().slots()[0]
+            g.lv.world.block_entities.get(&POS).unwrap().slots()[0]
                 .as_ref()
                 .unwrap()
                 .item
@@ -439,7 +443,7 @@ fn cart(g: &mut sunrise_gameplay::game::ServerGame<'_>) -> u32 {
         seed: Some(Tag::Long(37)),
     });
     assert!(c.items.iter().all(Option::is_none));
-    g.entities.carts.push(c);
+    g.lv.entities.carts.push(c);
     id
 }
 fn chest_minecart_open_uses_opener_once() {
@@ -452,17 +456,22 @@ fn chest_minecart_open_uses_opener_once() {
             p.attributes
                 .edit(&h, |a, o| a.set_base_value(2.0, o))
                 .unwrap();
-            let i = g
-                .entities
-                .carts
-                .iter()
-                .position(|c| c.core.id == id)
-                .unwrap();
+            let i =
+                g.lv.entities
+                    .carts
+                    .iter()
+                    .position(|c| c.core.id == id)
+                    .unwrap();
             g.open_cart_container(i);
             g.open_cart_container(i);
         })
         .unwrap();
-        let c = g.entities.carts.iter().find(|c| c.core.id == id).unwrap();
+        let c =
+            g.lv.entities
+                .carts
+                .iter()
+                .find(|c| c.core.id == id)
+                .unwrap();
         assert!(c.loot.is_none());
         assert_eq!(
             c.items
@@ -479,7 +488,7 @@ fn chest_minecart_break_unpacks_before_drop() {
     with_game(|g| {
         let id = cart(g);
         for _ in 0..2 {
-            if let Some(i) = g.entities.carts.iter().position(|c| c.core.id == id) {
+            if let Some(i) = g.lv.entities.carts.iter().position(|c| c.core.id == id) {
                 g.hurt_cart(
                     i,
                     100.0,
@@ -489,7 +498,7 @@ fn chest_minecart_break_unpacks_before_drop() {
                 );
             }
         }
-        assert!(!g.entities.carts.iter().any(|c| c.core.id == id));
+        assert!(!g.lv.entities.carts.iter().any(|c| c.core.id == id));
         assert_eq!(dropped(g, "minecraft:diamond"), 1);
     });
 }
@@ -528,7 +537,7 @@ fn dropper_push_unpacks_destination_once() {
     with_game(|g| {
         assert!(g.run_command("setblock 7 64 8 minecraft:dropper[facing=east]{Items:[{Slot:0b,id:\"minecraft:cobblestone\",count:1}]}"));
         place(g, POS, TABLE, 37);
-        let state = g.world.block(7, 64, 8);
+        let state = g.lv.world.block(7, 64, 8);
         g.dispense_from(BlockPos::new(7, 64, 8), state).unwrap();
         consumed(g, POS);
         assert_eq!(count(g, POS, "minecraft:diamond"), 1);
@@ -545,7 +554,7 @@ fn dispenser_selection_unpacks_source_once() {
             "setblock 8 64 8 minecraft:dispenser{LootTable:\"test:first_access\",LootTableSeed:37L}"
         ));
         pending(g, POS);
-        let state = g.world.block(8, 64, 8);
+        let state = g.lv.world.block(8, 64, 8);
         g.dispense_from(BlockPos::new(8, 64, 8), state).unwrap();
         consumed(g, POS);
         assert_eq!(dropped(g, "minecraft:diamond"), 1);
@@ -585,7 +594,7 @@ fn detector_rail_comparator_unpacks_cart_once() {
         let id = cart(g);
         assert!(g.run_command("setblock 8 64 8 minecraft:detector_rail[powered=true]"));
         assert!(
-            g.entities
+            g.lv.entities
                 .carts
                 .iter()
                 .find(|c| c.core.id == id)
@@ -596,7 +605,12 @@ fn detector_rail_comparator_unpacks_cart_once() {
         assert!(g.run_command("setblock 9 64 8 minecraft:comparator[facing=west]"));
         for _ in 0..2 {
             g.with_level(|b, l, t| b.scheduled_block_tick(l, t, BlockPos::new(9, 64, 8)));
-            let c = g.entities.carts.iter().find(|c| c.core.id == id).unwrap();
+            let c =
+                g.lv.entities
+                    .carts
+                    .iter()
+                    .find(|c| c.core.id == id)
+                    .unwrap();
             assert!(c.loot.is_none());
             assert_eq!(
                 c.items
@@ -608,7 +622,7 @@ fn detector_rail_comparator_unpacks_cart_once() {
                 1
             );
             assert!(
-                g.block_ticks
+                g.lv.block_ticks
                     .comparator_outputs
                     .get(&BlockPos::new(9, 64, 8))
                     .copied()
@@ -635,7 +649,7 @@ fn double_chest_hopper_pull_reads_only_needed_half() {
         consumed(g, (9, 64, 8));
         pending(g, POS);
         assert_eq!(count(g, (8, 63, 8), "minecraft:emerald"), 1);
-        g.server.hoppers.insert(
+        g.server.lv.hoppers.insert(
             (8, 63, 8),
             sunrise_gameplay_common::hoppers::HopperState::with_cooldown(0),
         );
@@ -643,7 +657,7 @@ fn double_chest_hopper_pull_reads_only_needed_half() {
         pending(g, POS);
         assert_eq!(count(g, (8, 63, 8), "minecraft:emerald"), 2);
         for _ in 0..2 {
-            g.server.hoppers.insert(
+            g.server.lv.hoppers.insert(
                 (8, 63, 8),
                 sunrise_gameplay_common::hoppers::HopperState::with_cooldown(0),
             );
@@ -665,7 +679,7 @@ fn double_chest_hopper_push_keeps_other_half_pending() {
         assert_eq!(count(g, (9, 64, 8), "minecraft:emerald"), 2);
         assert_eq!(count(g, (9, 64, 8), "minecraft:cobblestone"), 1);
         assert!(g.run_command("item replace block 7 64 8 container.0 with minecraft:cobblestone"));
-        g.server.hoppers.insert(
+        g.server.lv.hoppers.insert(
             (7, 64, 8),
             sunrise_gameplay_common::hoppers::HopperState::with_cooldown(0),
         );
@@ -677,7 +691,7 @@ fn double_chest_hopper_push_keeps_other_half_pending() {
 
 fn pending_bytes(game: &sunrise_gameplay::game::ServerGame<'_>, pos: (i32, i32, i32)) -> Vec<u8> {
     pending(game, pos);
-    let pending = game.world.block_entity_extras(pos).pending_loot.unwrap();
+    let pending = game.lv.world.block_entity_extras(pos).pending_loot.unwrap();
     let mut fields = sunrise_core::nbt::Compound::new();
     pending.write_tags(&mut fields);
     sunrise_core::nbt::write_named(
@@ -714,7 +728,7 @@ fn clone_move_transfers_pending_loot() {
         place(g, (12, 64, 8), "test:right", 91);
         assert!(g.run_command("clone 8 64 8 8 64 8 12 64 8 replace move"));
         consumed(g, POS);
-        assert!(g.world.block_entities.get(&POS).is_none());
+        assert!(g.lv.world.block_entities.get(&POS).is_none());
         assert_eq!(pending_bytes(g, (12, 64, 8)), original);
         assert_eq!(dropped(g, "minecraft:diamond"), 0);
         assert_eq!(dropped(g, "minecraft:emerald"), 0);
@@ -756,7 +770,7 @@ fn structure_capture_disk_round_trip_keeps_pending_loot() {
             .template_entry("test:pending")
             .expect("read saved structure from disk");
         assert_eq!(entry.tag, captured.tag);
-        g.world
+        g.lv.world
             .chunks
             .insert((1, 0), Arc::new(sunrise_level::chunk::Chunk::empty(1, 0)));
         assert!(g.place_template_entry(
@@ -772,15 +786,15 @@ fn structure_capture_disk_round_trip_keeps_pending_loot() {
             sunrise_world::worldgen::structure::Mirror::None,
             sunrise_world::worldgen::structure::Rotation::None
         ));
-        let placed = g
-            .world
-            .block_entity_extras((20, 64, 8))
-            .pending_loot
-            .unwrap();
+        let placed =
+            g.lv.world
+                .block_entity_extras((20, 64, 8))
+                .pending_loot
+                .unwrap();
         assert_eq!(placed.table, Tag::String(TABLE.into()));
         assert!(matches!(placed.seed, Some(Tag::Long(_))));
         assert!(
-            g.world
+            g.lv.world
                 .block_entities
                 .get(&(20, 64, 8))
                 .unwrap()
@@ -811,7 +825,7 @@ fn clone_selection_modes_match_pending_payloads() {
             assert_eq!(pending_bytes(g, POS), original);
             if mode == "replace" {
                 consumed(g, (13, 64, 8));
-                assert!(g.world.block_entities.get(&(13, 64, 8)).is_none());
+                assert!(g.lv.world.block_entities.get(&(13, 64, 8)).is_none());
             } else {
                 assert_eq!(pending_bytes(g, (13, 64, 8)), skipped);
             }
@@ -914,17 +928,17 @@ fn random_selection_streams() {
 fn explicit_seed_is_position_independent() {
     with_game(|g| {
         let other = (100, 70, -5);
-        g.world
+        g.lv.world
             .chunks
             .insert((6, -1), Arc::new(sunrise_level::chunk::Chunk::empty(6, -1)));
         let snapshot = |g: &sunrise_gameplay::game::ServerGame<'_>, pos| {
-            g.world.block_entities[&pos].slots().to_vec()
+            g.lv.world.block_entities[&pos].slots().to_vec()
         };
         let mut level_results = Vec::new();
         for seed in [1, 2, 1] {
             g.run_command("setblock 8 64 8 minecraft:air");
             assert!(g.run_command("setblock 8 64 8 minecraft:chest{LootTable:\"test:left\"}"));
-            *g.world.random = LegacyRandom::new(seed);
+            *g.lv.world.random = LegacyRandom::new(seed);
             g.unpack_loot(LootTarget::Block(POS), None);
             level_results.push(snapshot(g, POS));
         }
@@ -952,13 +966,13 @@ fn explicit_seed_is_position_independent() {
         }
         assert_eq!(snapshot(g, POS), snapshot(g, other));
         place(g, POS, TABLE, 37);
-        *g.world.random = LegacyRandom::new(1);
+        *g.lv.world.random = LegacyRandom::new(1);
         g.unpack_loot(LootTarget::Block(POS), None);
-        let contents = g.world.block_entities[&POS].slots().to_vec();
+        let contents = g.lv.world.block_entities[&POS].slots().to_vec();
         place(g, other, TABLE, 37);
-        *g.world.random = LegacyRandom::new(2);
+        *g.lv.world.random = LegacyRandom::new(2);
         g.unpack_loot(LootTarget::Block(other), None);
-        assert_eq!(contents, g.world.block_entities[&other].slots());
+        assert_eq!(contents, g.lv.world.block_entities[&other].slots());
     });
 }
 
@@ -1015,29 +1029,29 @@ fn container_fill_listener_contract() {
     with_game(|g| {
         g.options.dedicated = Some(Vec::new());
         place(g, POS, TABLE, 37);
-        let initial_random = g.world.random.clone();
+        let initial_random = g.lv.world.random.clone();
         open(g, POS, 0.0);
-        let baseline = g.world.block_entities[&POS].slots().to_vec();
-        let baseline_random = g.world.random.state();
+        let baseline = g.lv.world.block_entities[&POS].slots().to_vec();
+        let baseline_random = g.lv.world.random.state();
 
         // ServerPlayer.openMenu closes the old menu before constructing its replacement.
         // ChestBlockEntity.playSound draws a pitch for the last close and the first open.
         place(g, POS, TABLE, 37);
-        let mut reopened_random = g.world.random.clone();
+        let mut reopened_random = g.lv.world.random.clone();
         reopened_random.next_float();
         reopened_random.next_float();
         open(g, POS, 0.0);
-        assert_eq!(g.world.random.state(), reopened_random.state());
+        assert_eq!(g.lv.world.random.state(), reopened_random.state());
         g.guest_close_all(12);
 
         place(g, POS, TABLE, 37);
-        g.world.random = initial_random;
+        g.lv.world.random = initial_random;
         mod_platform::testing::with_mods(
             vec![mod_api::ModEntry::new("empty", Box::new(EmptyFillMod))].into(),
             || {
                 open(g, POS, 0.0);
-                assert_eq!(g.world.block_entities[&POS].slots(), baseline);
-                assert_eq!(g.world.random.state(), baseline_random);
+                assert_eq!(g.lv.world.block_entities[&POS].slots(), baseline);
+                assert_eq!(g.lv.world.random.state(), baseline_random);
             },
         );
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -1054,23 +1068,23 @@ fn container_fill_listener_contract() {
         // Compare the seedless roll from the same closed menu and RNG state too.
         g.guest_close_all(12);
         place(g, POS, TABLE, 0);
-        *g.world.random = LegacyRandom::new(123);
+        *g.lv.world.random = LegacyRandom::new(123);
         open(g, POS, 0.0);
-        let seedless_slots = g.world.block_entities[&POS].slots().to_vec();
-        let seedless_random = g.world.random.state();
+        let seedless_slots = g.lv.world.block_entities[&POS].slots().to_vec();
+        let seedless_random = g.lv.world.random.state();
         g.guest_close_all(12);
         place(g, POS, TABLE, 0);
-        *g.world.random = LegacyRandom::new(123);
+        *g.lv.world.random = LegacyRandom::new(123);
         mod_platform::testing::with_mods(mods(0), || {
             open(g, POS, 0.0);
-            assert_eq!(g.world.block_entities[&POS].slots(), seedless_slots);
-            assert_eq!(g.world.random.state(), seedless_random);
+            assert_eq!(g.lv.world.block_entities[&POS].slots(), seedless_slots);
+            assert_eq!(g.lv.world.random.state(), seedless_random);
         });
         seen.lock().unwrap().clear();
         mod_platform::testing::with_mods(mods(3), || {
             place(g, POS, TABLE, 37);
             open(g, POS, 0.0);
-            let slots = g.world.block_entities[&POS].slots();
+            let slots = g.lv.world.block_entities[&POS].slots();
             assert_eq!(slots.len(), 27);
             for slot in slots {
                 let stack = slot.as_ref().unwrap();
@@ -1085,7 +1099,7 @@ fn container_fill_listener_contract() {
             open(g, POS, 0.0);
             assert_eq!(count(g, POS, "minecraft:emerald"), 3);
             assert_eq!(
-                g.world.block_entities[&POS]
+                g.lv.world.block_entities[&POS]
                     .slots()
                     .iter()
                     .enumerate()
@@ -1129,7 +1143,7 @@ fn container_fill_listener_contract() {
             open(g, POS, 0.0);
             assert_eq!(count(g, POS, "minecraft:diamond"), 64);
             assert_eq!(
-                g.world.block_entities[&POS]
+                g.lv.world.block_entities[&POS]
                     .slots()
                     .iter()
                     .enumerate()
@@ -1146,13 +1160,15 @@ fn vehicle_slot_read_fills_without_opener_while_acting() {
         game.options.dedicated = Some(Vec::new());
         let cart_id = cart(game);
         let cart = game
+            .lv
             .entities
             .carts
             .iter()
             .position(|cart| cart.core.id == cart_id)
             .unwrap();
         let resident = ItemStack::new("minecraft:stick", 4);
-        game.entities
+        game.lv
+            .entities
             .carts
             .update(cart, |cart| cart.items[0] = Some(resident.clone()));
         let (tag, _) = sunrise_core::nbt::parse_snbt(&format!(
@@ -1160,14 +1176,15 @@ fn vehicle_slot_read_fills_without_opener_while_acting() {
         ))
         .unwrap();
         game.load_boat(tag, None, "minecraft:oak_chest_boat");
-        let boat = game.entities.boats.len() - 1;
-        let boat_id = game.entities.boats[boat].core.id;
-        assert!(game.persist.raw[&boat_id].get("LootTable").is_some());
+        let boat = game.lv.entities.boats.len() - 1;
+        let boat_id = game.lv.entities.boats[boat].core.id;
+        assert!(game.lv.persist.raw[&boat_id].get("LootTable").is_some());
         assert_eq!(
-            game.persist.raw[&boat_id].get("LootTableSeed"),
+            game.lv.persist.raw[&boat_id].get("LootTableSeed"),
             Some(&Tag::Long(37))
         );
-        game.entities
+        game.lv
+            .entities
             .boats
             .update(boat, |boat| boat.items[0] = Some(resident.clone()));
 
@@ -1189,12 +1206,12 @@ fn vehicle_slot_read_fills_without_opener_while_acting() {
                         let slot = mod_api::ItemPlace::EntitySlot { entity, slot: 0 };
                         assert_eq!(slot.with_stack(game, |stack| stack.count()), Some(4));
                         let items = if entity == cart_id {
-                            assert!(game.entities.carts[cart].loot.is_none());
-                            &game.entities.carts[cart].items
+                            assert!(game.lv.entities.carts[cart].loot.is_none());
+                            &game.lv.entities.carts[cart].items
                         } else {
-                            assert!(game.persist.raw[&boat_id].get("LootTable").is_none());
-                            assert!(game.persist.raw[&boat_id].get("LootTableSeed").is_none());
-                            &game.entities.boats[boat].items
+                            assert!(game.lv.persist.raw[&boat_id].get("LootTable").is_none());
+                            assert!(game.lv.persist.raw[&boat_id].get("LootTableSeed").is_none());
+                            &game.lv.entities.boats[boat].items
                         };
                         assert_eq!(items[0].as_ref(), Some(&resident));
                         let filled = items[1..].iter().flatten().collect::<Vec<_>>();
@@ -1253,7 +1270,7 @@ fn saved_carts_keep_a_loot_table_only_when_they_hold_a_container() {
             game.load_cart(tag, Some([61, 0, 0, i as i32 + 1]), kind);
             // The entity chunk's own writer, as a save writes it to disk.
             let (_, saved) = game
-                .save_cart(game.entities.carts.len() - 1, &keys)
+                .save_cart(game.lv.entities.carts.len() - 1, &keys)
                 .unwrap();
             assert_eq!(
                 (
@@ -1308,7 +1325,7 @@ fn container_fill_preserves_valid_damage_overrides() {
                 || {
                     place(game, POS, TABLE, 37);
                     open(game, POS, 0.0);
-                    let stacks: Vec<_> = game.world.block_entities[&POS]
+                    let stacks: Vec<_> = game.lv.world.block_entities[&POS]
                         .slots()
                         .iter()
                         .flatten()

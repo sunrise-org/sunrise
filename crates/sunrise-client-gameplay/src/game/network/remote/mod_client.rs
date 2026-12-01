@@ -670,13 +670,14 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             C::SetBorderCenter(p) => {
-                if let Err(error) = self.common.border.set_center([p.x, p.z]) {
+                if let Err(error) = self.common.lv.border.set_center([p.x, p.z]) {
                     log::warn!("invalid set_border_center packet: {error}");
                 }
             }
             C::SetBorderLerpSize(p) => {
                 if let Err(error) =
                     self.common
+                        .lv
                         .border
                         .lerp_between(p.old_size, p.new_size, p.lerp_time)
                 {
@@ -684,12 +685,12 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             C::SetBorderSize(p) => {
-                if let Err(error) = self.common.border.set_size(p.size) {
+                if let Err(error) = self.common.lv.border.set_size(p.size) {
                     log::warn!("invalid set_border_size packet: {error}");
                 }
             }
-            C::SetBorderWarningDelay(p) => self.common.border.warning_time = p.delay,
-            C::SetBorderWarningDistance(p) => self.common.border.warning_distance = p.blocks,
+            C::SetBorderWarningDelay(p) => self.common.lv.border.warning_time = p.delay,
+            C::SetBorderWarningDistance(p) => self.common.lv.border.warning_distance = p.blocks,
             C::SetObjective(p) => self.remote_objective(p),
             C::SetDisplayObjective(p) => self.apply_set_display_objective_packet(p),
             C::SetScore(p) => self.apply_set_score_packet(p),
@@ -841,7 +842,7 @@ impl crate::game::ClientGame<'_> {
         self.client.remote.as_ref().map_or(0, |remote| {
             let radius = remote.sent_info.view_distance.max(2) as usize + 3;
             let width = 2 * radius + 1;
-            (width * width).saturating_mul(self.common.world.shape.section_count() * 4096)
+            (width * width).saturating_mul(self.common.lv.world.shape.section_count() * 4096)
         })
     }
     pub(in crate::game) fn decode_remote_stack(&self, stack: &Stack) -> Option<ItemStack> {
@@ -1046,7 +1047,7 @@ impl crate::game::ClientGame<'_> {
         if changes.is_empty()
             || !changes
                 .iter()
-                .all(|(p, s)| predicted(*s) && predicted(self.common.world.block(p.x, p.y, p.z)))
+                .all(|(p, s)| predicted(*s) && predicted(self.common.lv.world.block(p.x, p.y, p.z)))
         {
             return;
         }
@@ -1174,6 +1175,7 @@ impl crate::game::ClientGame<'_> {
         });
         if let Some(item) = self
             .common
+            .lv
             .entities
             .dropped
             .iter_mut()
@@ -1205,6 +1207,7 @@ impl crate::game::ClientGame<'_> {
         // reserved ClientLevel.addEntity slot, not the tail at metadata time.
         let index = self
             .common
+            .lv
             .entities
             .dropped
             .partition_point(|item| item.core.join < join);
@@ -1212,7 +1215,7 @@ impl crate::game::ClientGame<'_> {
         item.core.join = join;
         item.random = random;
         item.no_gravity = no_gravity;
-        self.common.entities.dropped.insert(index, item);
+        self.common.lv.entities.dropped.insert(index, item);
     }
     /// `AbstractMinecartRenderer.newExtractState`: sample the same weighted
     /// steps at the frame's partial tick, including corners within one tick.

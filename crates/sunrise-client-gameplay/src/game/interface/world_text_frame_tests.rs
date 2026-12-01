@@ -77,7 +77,7 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
             );
             return;
         }
-        let sy = game.world.shape.column().section_index(65).unwrap() as i32;
+        let sy = game.lv.world.shape.column().section_index(65).unwrap() as i32;
         game.client.settings.chunk_fade = 0.0;
         game.client
             .renderer
@@ -222,7 +222,7 @@ fn a_world_view_draws_the_name_tag() {
                 .unwrap()
                 .draws_pack_world_text()
         );
-        let sy = game.world.shape.column().section_index(65).unwrap() as i32;
+        let sy = game.lv.world.shape.column().section_index(65).unwrap() as i32;
         game.client.settings.chunk_fade = 0.0;
         game.client
             .renderer

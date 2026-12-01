@@ -21,44 +21,44 @@ pub(crate) mod tests {
         };
         let registry = common.pack.assets.registry;
         let stone = registry.default_state("minecraft:stone").unwrap();
-        common.world.set(8, 63, 8, stone).unwrap();
+        common.lv.world.set(8, 63, 8, stone).unwrap();
         for name in [
             "minecraft:oak_fence",
             "minecraft:cobblestone_wall",
             "minecraft:oak_fence_gate",
         ] {
             let state = registry.default_state(name).unwrap();
-            common.world.set(8, 64, 8, state).unwrap();
-            let _ = common.entities.mobs[0].update_retained_ground(
-                &common.world,
+            common.lv.world.set(8, 64, 8, state).unwrap();
+            let _ = common.lv.entities.mobs[0].update_retained_ground(
+                &common.lv.world,
                 common.collision,
                 &items().entity_type_tags,
                 true,
                 None,
             );
             assert_eq!(
-                common.breeze_ground(&common.entities.mobs[0]),
+                common.breeze_ground(&common.lv.entities.mobs[0]),
                 ([8, 64, 8], state),
                 "{name}"
             );
         }
         // Replacing the shape between moves doesn't select a new support.
-        common.world.set(8, 64, 8, stone).unwrap();
+        common.lv.world.set(8, 64, 8, stone).unwrap();
         assert_eq!(
-            common.breeze_ground(&common.entities.mobs[0]),
+            common.breeze_ground(&common.lv.entities.mobs[0]),
             ([8, 64, 8], stone)
         );
         // The same breeze on the full block's top reads that block.
-        common.entities.mobs[0].core.position = Vec3::new(8.5, 65.0, 8.5);
-        let _ = common.entities.mobs[0].update_retained_ground(
-            &common.world,
+        common.lv.entities.mobs[0].core.position = Vec3::new(8.5, 65.0, 8.5);
+        let _ = common.lv.entities.mobs[0].update_retained_ground(
+            &common.lv.world,
             common.collision,
             &items().entity_type_tags,
             true,
             None,
         );
         assert_eq!(
-            common.breeze_ground(&common.entities.mobs[0]),
+            common.breeze_ground(&common.lv.entities.mobs[0]),
             ([8, 64, 8], stone)
         );
     }
@@ -91,8 +91,8 @@ pub(crate) mod tests {
         let registry = &game.pack.assets.registry;
         let stone = registry.default_state("minecraft:stone").unwrap();
         let fence = registry.default_state("minecraft:oak_fence").unwrap();
-        game.world.set(8, 63, 8, stone).unwrap();
-        game.world.set(8, 64, 8, fence).unwrap();
+        game.lv.world.set(8, 63, 8, stone).unwrap();
+        game.lv.world.set(8, 64, 8, fence).unwrap();
         let (common, side) =
             sunrise_gameplay_common::game::SideGame::common_and_state_mut(&mut game);
         let items = match (
@@ -103,20 +103,21 @@ pub(crate) mod tests {
             (None, Some(tables)) => &tables.items,
             (None, None) => common.res.items(),
         };
-        let _ = common.entities.mobs[0].update_retained_ground(
-            &common.world,
+        let _ = common.lv.entities.mobs[0].update_retained_ground(
+            &common.lv.world,
             common.collision,
             &items.entity_type_tags,
             true,
             None,
         );
         assert_eq!(
-            game.breeze_ground(&game.entities.mobs[0]),
+            game.breeze_ground(&game.lv.entities.mobs[0]),
             ([8, 64, 8], fence),
             "the feet's own cell is air; the fence is what holds them up"
         );
-        game.world.random = sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(1234));
-        let level = game.world.random.state();
+        game.lv.world.random =
+            sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(1234));
+        let level = game.lv.world.random.state();
 
         game.tick_breeze_effects();
 
@@ -126,7 +127,7 @@ pub(crate) mod tests {
             "vanilla emits one crumb of the fence the breeze stands on"
         );
         assert_eq!(
-            game.world.random.state(),
+            game.lv.world.random.state(),
             level,
             "the crumb's constructor draws belong to the particle, not the level"
         );
@@ -146,7 +147,7 @@ pub(crate) mod tests {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(8, 63, 8, stone).unwrap();
+        game.lv.world.set(8, 63, 8, stone).unwrap();
         let (common, side) =
             sunrise_gameplay_common::game::SideGame::common_and_state_mut(&mut game);
         let items = match (
@@ -157,20 +158,21 @@ pub(crate) mod tests {
             (None, Some(tables)) => &tables.items,
             (None, None) => common.res.items(),
         };
-        let _ = common.entities.mobs[0].update_retained_ground(
-            &common.world,
+        let _ = common.lv.entities.mobs[0].update_retained_ground(
+            &common.lv.world,
             common.collision,
             &items.entity_type_tags,
             true,
             None,
         );
-        game.world.random = sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(1234));
-        let level = game.world.random.state();
+        game.lv.world.random =
+            sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(1234));
+        let level = game.lv.world.random.state();
 
         game.tick_breeze_effects();
 
         assert_eq!(
-            game.world.random.state(),
+            game.lv.world.random.state(),
             level,
             "the crumb's constructor draws belong to the particle, not the level"
         );

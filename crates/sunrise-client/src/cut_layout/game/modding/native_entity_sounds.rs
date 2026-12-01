@@ -14,7 +14,8 @@ mod tests {
 
     fn spawn(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, kind: &str) -> EntityRef {
         let kind = game.res.mob_types().get(kind).unwrap().clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(id, kind, Vec3::new(1.5, 64.0, 2.5), 0.0));
         game.entity(id).unwrap()
@@ -43,7 +44,8 @@ mod tests {
             assert_eq!(source(game, slime), Some(SoundSource::Hostile));
             assert_eq!(source(game, sulfur), Some(SoundSource::Neutral));
             assert_eq!(source(game, bunny), Some(SoundSource::Neutral));
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == 15)
@@ -63,7 +65,7 @@ mod tests {
     #[ignore = "daily"]
     fn play_sound_queues_at_the_entity_in_its_source() {
         super::super::native_guest_turn_tests::with_guests(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let cow = spawn(game, 10, "minecraft:cow");
             assert!(game.entity_play_sound(cow, "minecraft:entity.cow.ambient", 0.5, 1.5));
             let sound = &game.server.pending_native_sounds[0];
@@ -72,9 +74,9 @@ mod tests {
             assert_eq!(sound.source as usize, SoundSource::Neutral.index());
             assert_eq!((sound.volume, sound.pitch, sound.except), (0.5, 1.5, None));
             // A silent mob plays nothing; a malformed event key is refused.
-            game.entities.mobs[0].silent = true;
+            game.lv.entities.mobs[0].silent = true;
             assert!(!game.entity_play_sound(cow, "minecraft:entity.cow.ambient", 1.0, 1.0));
-            game.entities.mobs[0].silent = false;
+            game.lv.entities.mobs[0].silent = false;
             assert!(!game.entity_play_sound(cow, "invalid key", 1.0, 1.0));
             assert_eq!(game.server.pending_native_sounds.len(), 1);
             // A player doesn't hear their own sound, silent or not.
@@ -106,11 +108,11 @@ mod tests {
             );
             game.start_audio_capture();
             assert!(game.entity_broadcast_event(cow, 3));
-            assert_eq!(game.server.lan_queues.entity_events, [(10, 3)]);
+            assert_eq!(game.server.lv.lan_queues.entity_events, [(10, 3)]);
             let stale = EntityRef::new(WorldEpoch::new(cow.epoch().get() + 1), 10);
             assert!(!game.entity_broadcast_event(stale, 3));
             assert!(!game.entity_game_event(stale, "minecraft:step"));
-            assert_eq!(game.server.lan_queues.entity_events.len(), 1);
+            assert_eq!(game.server.lv.lan_queues.entity_events.len(), 1);
             game.stop_audio_capture();
         });
     }

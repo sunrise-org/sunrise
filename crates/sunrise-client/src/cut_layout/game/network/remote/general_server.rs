@@ -142,7 +142,7 @@ pub(crate) mod tests {
                 };
                 game.load_listed(PACKAGE, None, None, record.to_tag())
                     .unwrap();
-                let id = game.entities.general.rows[0].core.id as i32;
+                let id = game.lv.entities.general.rows[0].core.id as i32;
                 add_guest(game);
                 let at = Vec3::new(0.5, 65.0, 0.5);
                 let mut body = PlayerMotion::new(game.motion, at);
@@ -164,8 +164,11 @@ pub(crate) mod tests {
                     Ok(true)
                 );
                 // The named row is still in packet range, but a fresh ray can't see it.
-                if !game.world.chunks.contains_key(&(0, 0)) {
-                    game.world.chunks.insert((0, 0), Chunk::empty(0, 0).into());
+                if !game.lv.world.chunks.contains_key(&(0, 0)) {
+                    game.lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Chunk::empty(0, 0).into());
                 }
                 let stone = game
                     .pack
@@ -173,8 +176,8 @@ pub(crate) mod tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(0, 65, 1, stone).unwrap();
-                game.world.set(0, 66, 1, stone).unwrap();
+                game.lv.world.set(0, 65, 1, stone).unwrap();
+                game.lv.world.set(0, 66, 1, stone).unwrap();
                 game.as_guest(1, |guest| guest.server.attack_ticks = 20)
                     .unwrap();
                 assert_eq!(
@@ -183,7 +186,7 @@ pub(crate) mod tests {
                     "an unclaimed hit cannot hurt a plain row"
                 );
                 assert_eq!(game.as_guest(1, |guest| guest.server.attack_ticks), Some(0));
-                assert!(game.entities.general.row(id as u32).is_some());
+                assert!(game.lv.entities.general.row(id as u32).is_some());
                 game.as_guest(1, |guest| guest.player.as_mut().unwrap().position.z = -64.5)
                     .unwrap();
                 let too_far = Err(mod_api::ActionRefused::OutOfReach);
@@ -199,7 +202,7 @@ pub(crate) mod tests {
                         (Event::Attack, id, PACKAGE.into())
                     ]
                 );
-                game.persist.removals.push(
+                game.lv.persist.removals.push(
                     sunrise_gameplay_common::game::commands_common::Target::General(id as u32),
                 );
                 assert_eq!(

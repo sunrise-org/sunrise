@@ -38,7 +38,7 @@ impl ServerGame<'_> {
         if self.server.audio_capture_active {
             self.server
                 .lan_global_events
-                .push((self.common.dim.id(), id, pos, data));
+                .push((self.common.lv.dim.id(), id, pos, data));
         }
     }
     /// Deliver one committed global level event immediately without touching unrelated
@@ -68,11 +68,11 @@ impl ServerGame<'_> {
         }
         if let Some(host) = self.server.lan.as_ref() {
             host.hub
-                .global_level_event(self.common.dim.id(), id, pos, data);
+                .global_level_event(self.common.lv.dim.id(), id, pos, data);
         } else if self.server.audio_capture_active {
             self.server
                 .lan_global_events
-                .push((self.common.dim.id(), id, pos, data));
+                .push((self.common.lv.dim.id(), id, pos, data));
         }
     }
     /// Queue and play level event `id` at `pos` (`Level.levelEvent`).
@@ -97,9 +97,9 @@ impl ServerGame<'_> {
         if self.server_level_event_canceled(id, pos, data, false) {
             return;
         }
-        let saved_level_events = std::mem::take(&mut self.common.level_events);
-        let saved_lan_events = std::mem::take(&mut self.server.lan_events);
-        self.common.level_events.push(LevelEvent::LevelEvent {
+        let saved_level_events = std::mem::take(&mut self.common.lv.level_events);
+        let saved_lan_events = std::mem::take(&mut self.server.lv.lan_events);
+        self.common.lv.level_events.push(LevelEvent::LevelEvent {
             id,
             pos: BlockPos::new(pos[0], pos[1], pos[2]),
             data,
@@ -108,10 +108,10 @@ impl ServerGame<'_> {
         let asked = crate::game::native_hooks::server_level_event::LevelEventsAsked::mark();
         let _ = self.server_process_level_events();
         drop(asked);
-        let recorded = std::mem::replace(&mut self.server.lan_events, saved_lan_events);
+        let recorded = std::mem::replace(&mut self.server.lv.lan_events, saved_lan_events);
         let extra_level_events =
-            std::mem::replace(&mut self.common.level_events, saved_level_events);
-        self.common.level_events.extend(extra_level_events);
+            std::mem::replace(&mut self.common.lv.level_events, saved_level_events);
+        self.common.lv.level_events.extend(extra_level_events);
         if let Some(host) = self.server.lan.as_mut() {
             if id == 2001 {
                 host.broken
@@ -119,7 +119,7 @@ impl ServerGame<'_> {
             }
             host.hub.level_event(id, pos, data, None);
         } else {
-            self.server.lan_events.extend(recorded);
+            self.server.lv.lan_events.extend(recorded);
         }
     }
 
@@ -130,7 +130,7 @@ impl ServerGame<'_> {
         pos: [i32; 3],
         data: i32,
     ) {
-        self.common.level_events.push(LevelEvent::LevelEvent {
+        self.common.lv.level_events.push(LevelEvent::LevelEvent {
             id,
             pos: BlockPos::new(pos[0], pos[1], pos[2]),
             data,

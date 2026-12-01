@@ -59,7 +59,7 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
     )]));
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|g| {
         g.build_registries();
-        g.world.chunks.insert(
+        g.lv.world.chunks.insert(
             (0, 0),
             Arc::new({
                 let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
@@ -91,7 +91,7 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
                 (7, [0, 0, 1]),
             ] {
                 mode.store(answer, Ordering::SeqCst);
-                g.world.set(3, 64, 4, state).unwrap();
+                g.lv.world.set(3, 64, 4, state).unwrap();
                 g.server
                     .lan
                     .as_mut()
@@ -135,7 +135,7 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
         ] {
             let initial = g.pack.assets.registry.default_state(block).unwrap();
             for packet in [false, true] {
-                g.world.set(3, 64, 4, initial).unwrap();
+                g.lv.world.set(3, 64, 4, initial).unwrap();
                 g.server
                     .lan
                     .as_mut()
@@ -167,7 +167,7 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
                     .unwrap();
                 }
                 assert_ne!(
-                    g.world.block(3, 64, 4),
+                    g.lv.world.block(3, 64, 4),
                     initial,
                     "packet={packet}, item={item}"
                 );
@@ -185,7 +185,7 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
         for packet in [false, true] {
             for original_item in ["minecraft:water_bucket", "minecraft:bucket"] {
                 if original_item == "minecraft:water_bucket" {
-                    g.world.set(3, 64, 4, cauldron).unwrap();
+                    g.lv.world.set(3, 64, 4, cauldron).unwrap();
                 }
                 g.server
                     .lan
@@ -248,7 +248,7 @@ fn resource_gated_block_use_order_and_stacks_on_server_and_guest() {
     let _recording = Recording::start();
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|g| {
         sunrise_gameplay::game::native_guest_turn_tests::place_host(g);
-        g.world.chunks.insert(
+        g.lv.world.chunks.insert(
             (0, 0),
             Arc::new({
                 let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
@@ -269,7 +269,7 @@ fn resource_gated_block_use_order_and_stacks_on_server_and_guest() {
             inside: false,
         };
         for packet in [false, true] {
-            g.world.set(3, 64, 4, anchor).unwrap();
+            g.lv.world.set(3, 64, 4, anchor).unwrap();
             let before = ItemStack::new("minecraft:glowstone", 5);
             let after = ItemStack::new("minecraft:glowstone", 4);
             SEEN.with_borrow_mut(Vec::clear);
@@ -321,7 +321,7 @@ fn resource_gated_block_use_order_and_stacks_on_server_and_guest() {
                     "packet={packet}"
                 );
             });
-            let state = g.world.block(3, 64, 4);
+            let state = g.lv.world.block(3, 64, 4);
             assert_eq!(
                 g.pack.assets.registry.state(state).unwrap().properties["charges"],
                 "1",
@@ -338,7 +338,7 @@ fn resource_gated_block_use_order_and_stacks_on_server_and_guest() {
 fn resource_gated_map_on_banner_fires_once_and_toggles_the_real_marker() {
     let _recording = Recording::start();
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|g| {
-        g.world.chunks.insert(
+        g.lv.world.chunks.insert(
             (0, 0),
             Arc::new({
                 let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
@@ -352,8 +352,8 @@ fn resource_gated_map_on_banner_fires_once_and_toggles_the_real_marker() {
             .registry
             .default_state("minecraft:red_banner")
             .unwrap();
-        g.world.set(3, 64, 4, banner).unwrap();
-        g.world.block_entities.insert(
+        g.lv.world.set(3, 64, 4, banner).unwrap();
+        g.lv.world.block_entities.insert(
             (3, 64, 4),
             sunrise_level::containers::BlockEntity::Banner(sunrise_level::containers::Banner {
                 layers: Vec::new(),
@@ -505,7 +505,7 @@ fn block_use_listener_replacements_keep_original_on_both_routes() {
         let _recording = Recording::start();
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|g| {
             g.build_registries();
-            g.world.chunks.insert(
+            g.lv.world.chunks.insert(
                 (0, 0),
                 Arc::new({
                     let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
@@ -528,7 +528,7 @@ fn block_use_listener_replacements_keep_original_on_both_routes() {
                         .registry
                         .default_state("minecraft:respawn_anchor")
                         .unwrap();
-                    g.world.set(3, 64, 4, anchor).unwrap();
+                    g.lv.world.set(3, 64, 4, anchor).unwrap();
                     g.server
                         .lan
                         .as_mut()
@@ -632,7 +632,7 @@ fn block_use_registry_guard_final_hand_matches_original() {
     let scan_registry = |g: &mut sunrise_gameplay::game::ServerGame<'_>| {
         g.build_registries();
         g.set_mode_id(0);
-        g.world.chunks.insert(
+        g.lv.world.chunks.insert(
             (0, 0),
             Arc::new({
                 let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
@@ -663,8 +663,8 @@ fn block_use_registry_guard_final_hand_matches_original() {
         let items = g.items().order.clone();
         let mut reports = 0;
         for item in items.iter() {
-            g.world.set(3, 64, 4, stone).unwrap();
-            g.world.set(3, 65, 4, air).unwrap();
+            g.lv.world.set(3, 64, 4, stone).unwrap();
+            g.lv.world.set(3, 65, 4, air).unwrap();
             g.common.inventory[g.common.selected] = Some(ItemStack::new(item, 5));
             g.offhand = None;
             SEEN.with_borrow_mut(Vec::clear);
@@ -745,7 +745,7 @@ fn block_use_hive_bottles_report_shrink_and_exhaustion_on_both_routes() {
     let _recording = Recording::start();
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|g| {
         g.build_registries();
-        g.world.chunks.insert(
+        g.lv.world.chunks.insert(
             (0, 0),
             Arc::new({
                 let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
@@ -771,7 +771,7 @@ fn block_use_hive_bottles_report_shrink_and_exhaustion_on_both_routes() {
                     ItemStack::new("minecraft:honey_bottle", 1),
                 ),
             ] {
-                g.world.set(3, 64, 4, full).unwrap();
+                g.lv.world.set(3, 64, 4, full).unwrap();
                 run_block_use_regression(
                     g,
                     packet,
@@ -784,7 +784,7 @@ fn block_use_hive_bottles_report_shrink_and_exhaustion_on_both_routes() {
                 );
                 g.as_guest(12, |g| assert_eq!(g.held(), Some(&final_hand)))
                     .unwrap();
-                let state = registry.state(g.world.block(3, 64, 4)).unwrap();
+                let state = registry.state(g.lv.world.block(3, 64, 4)).unwrap();
                 assert_eq!(state.properties["honey_level"], "0");
             }
         }
@@ -799,7 +799,7 @@ fn block_use_lodestone_reports_component_edit_on_both_routes() {
     let _recording = Recording::start();
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|g| {
         g.build_registries();
-        g.world.chunks.insert(
+        g.lv.world.chunks.insert(
             (0, 0),
             Arc::new({
                 let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
@@ -828,7 +828,7 @@ fn block_use_lodestone_reports_component_edit_on_both_routes() {
             ])),
         );
         for packet in [false, true] {
-            g.world.set(3, 64, 4, lodestone).unwrap();
+            g.lv.world.set(3, 64, 4, lodestone).unwrap();
             run_block_use_regression(g, packet, ItemStack::new("minecraft:compass", 1));
             assert_eq!(
                 any_block_use_stacks(),

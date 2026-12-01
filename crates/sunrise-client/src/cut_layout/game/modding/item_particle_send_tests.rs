@@ -17,7 +17,7 @@ fn stack_particle_crosses_server_packet_and_resolves_apple() {
         let api_stack = stack.try_into_api().unwrap();
         let key = mod_api::__private::particle_named_key("minecraft:item").unwrap();
         let options = mod_api::ParticleOptions::item_stack(key, api_stack.clone());
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         assert!(level.send_particles(game, &options, None, [0.0, 64.0, 0.0], [0.2; 3], 0.0, 5));
         let queued = game.server.pending_particles.pop().unwrap();
         let mut sync = sunrise_sim::lan::data::SyncData::empty();

@@ -174,11 +174,11 @@ impl crate::game::CommonGame<'_> {
 
     /// `Entity.getKnownSpeed` of the mob at `index`, per second: its root vehicle's.
     pub fn mob_speed(&self, index: usize) -> Vec3 {
-        let mut mob = &self.entities.mobs[index];
+        let mut mob = &self.lv.entities.mobs[index];
         while let Some(vehicle) = mob
             .extra
             .mount
-            .and_then(|v| self.entities.mobs.iter().find(|m| m.core.id == v))
+            .and_then(|v| self.lv.entities.mobs.iter().find(|m| m.core.id == v))
         {
             mob = vehicle;
         }
@@ -203,7 +203,7 @@ impl crate::game::CommonGame<'_> {
         let water = self
             .res
             .facts()
-            .get(self.world.block(
+            .get(self.lv.world.block(
                 at.x.floor() as i32,
                 at.y.floor() as i32,
                 at.z.floor() as i32,
@@ -350,11 +350,11 @@ impl crate::game::CommonGame<'_> {
         let [x, y, z] = eye.map(|v| v.floor() as i32);
         let facts = self.res.facts();
         let inside = |y| {
-            let fluid = facts.get(self.world.block(x, y, z));
+            let fluid = facts.get(self.lv.world.block(x, y, z));
             if fluid.fluid != Fluid::Water {
                 return false;
             }
-            let above = facts.get(self.world.block(x, y + 1, z));
+            let above = facts.get(self.lv.world.block(x, y + 1, z));
             let source = fluid.fluid_level == 8 && !fluid.fluid_falling;
             let height = if above.fluid == fluid.fluid || (source && above.sturdy_full & 1 != 0) {
                 1.0
@@ -402,11 +402,11 @@ impl crate::game::CommonGame<'_> {
     }
 
     pub fn water_height(&self, x: i32, y: i32, z: i32) -> Option<(f32, bool)> {
-        let f = self.res.facts().get(self.world.block(x, y, z));
+        let f = self.res.facts().get(self.lv.world.block(x, y, z));
         if f.fluid != sunrise_items::blocks::Fluid::Water {
             return None;
         }
-        let above = self.res.facts().get(self.world.block(x, y + 1, z));
+        let above = self.res.facts().get(self.lv.world.block(x, y + 1, z));
         let h = if above.fluid == sunrise_items::blocks::Fluid::Water {
             1.0
         } else {
@@ -418,7 +418,7 @@ impl crate::game::CommonGame<'_> {
     /// `FishingHook.checkCollision` clips blocks on both sides of the connection.
     pub fn hook_block_hit(&self, from: Vec3, to: Vec3) -> Option<sunrise_core::geometry::BlockHit> {
         let mut scene = sunrise_level::collisions::SceneCollisions {
-            world: &self.world,
+            world: &self.lv.world,
             binding: self.collision,
             subject: None,
         };
@@ -427,7 +427,7 @@ impl crate::game::CommonGame<'_> {
             to,
             1024,
             |p: sunrise_core::position::BlockPos| {
-                let state = self.world.block(p.x, p.y, p.z);
+                let state = self.lv.world.block(p.x, p.y, p.z);
                 if self.res.facts().is_air(state) {
                     return None;
                 }
@@ -727,7 +727,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `BlockBehaviour.getDestroyProgress` with `Player.getDestroySpeed`.
     fn destroy_progress(&mut self, pos: [i32; 3]) -> f32 {
-        let state = self.world.block(pos[0], pos[1], pos[2]);
+        let state = self.lv.world.block(pos[0], pos[1], pos[2]);
         self.destroy_progress_for(pos, state)
     }
 
@@ -1094,7 +1094,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         hit: &Hit,
     ) -> [i32; 3] {
         let [x, y, z] = hit.pos;
-        let clicked = self.world.block(x, y, z);
+        let clicked = self.lv.world.block(x, y, z);
         if content == sunrise_world::level::BucketContent::Powder {
             if self.res.facts().get(clicked).replaceable {
                 return hit.pos;
@@ -1159,7 +1159,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             p.position.y.floor() as i32,
             p.position.z.floor() as i32,
         );
-        let water = self.res.facts().get(self.world.block(x, y, z)).fluid
+        let water = self.res.facts().get(self.lv.world.block(x, y, z)).fluid
             == sunrise_items::blocks::Fluid::Water;
         let (at, top) = (p.position, p.bounds().max_position().y);
         water || self.side_in_rain(at, top)
@@ -1284,20 +1284,23 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         .as_ref()
                         .map(|p| (p.position, f64::from(p.dimensions.height)))
                 } else {
-                    self.entities
+                    self.lv
+                        .entities
                         .mobs
                         .iter()
                         .find(|m| m.core.id == id && m.alive())
                         .map(|m| (m.core.position, f64::from(m.height())))
                         .or_else(|| {
-                            self.entities
+                            self.lv
+                                .entities
                                 .carts
                                 .iter()
                                 .find(|c| c.core.id == id)
                                 .map(|c| (c.core.position, super::minecarts::HEIGHT))
                         })
                         .or_else(|| {
-                            self.entities
+                            self.lv
+                                .entities
                                 .dropped
                                 .iter()
                                 .find(|i| i.core.id == id)
@@ -1336,7 +1339,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             velocity = velocity.add_vector(Vec3::new(0.0, -f64::from(0.03_f32), 0.0));
         }
         let mut scene = sunrise_level::collisions::SceneCollisions {
-            world: &self.world,
+            world: &self.lv.world,
             binding: self.collision,
             subject: None,
         };

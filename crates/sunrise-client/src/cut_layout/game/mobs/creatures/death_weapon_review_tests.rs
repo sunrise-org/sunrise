@@ -70,11 +70,12 @@ fn death_weapon_immune_crossbow_cannot_replace_accepted_crossbow() {
                 .get("minecraft:sulfur_cube")
                 .unwrap()
                 .clone();
-            game.entities.mobs.push(target);
+            game.lv.entities.mobs.push(target);
             let mut first = ItemStack::new("minecraft:crossbow", 1);
             first.enchant("minecraft:piercing", 1);
             assert!(hit(game, &arrow(Some(first)), 1.0));
             let target = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -88,6 +89,7 @@ fn death_weapon_immune_crossbow_cannot_replace_accepted_crossbow() {
                 2.0
             ));
             let mut dead = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -114,10 +116,11 @@ fn death_weapon_refused_crossbow_cannot_replace_accepted_longbow() {
             .set_loot_name("minecraft:custom_name", &serde_json::json!("Longbow"));
         fixture(Some(bow.clone()), |game| {
             let new_victim = victim(game);
-            game.entities.mobs.push(new_victim);
+            game.lv.entities.mobs.push(new_victim);
             let first = arrow(Some(bow));
             assert!(hit(game, &first, 100.0));
             let victim = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -132,6 +135,7 @@ fn death_weapon_refused_crossbow_cannot_replace_accepted_longbow() {
             game.shot_damage(&mut attempted, Some("minecraft:pig"), Who::Mob(70));
             assert!(!hit(game, &second, 1.0));
             let dead = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -150,20 +154,22 @@ fn death_weapon_dispenser_arrow_without_recorded_weapon_is_none() {
     }
     fixture(None, |game| {
         let new_victim = victim(game);
-        game.entities.mobs.push(new_victim);
+        game.lv.entities.mobs.push(new_victim);
         // First accept a recorded weapon, then accept an unrecorded arrow after cooldown.
         assert!(hit(
             game,
             &arrow(Some(ItemStack::new("minecraft:bow", 1))),
             1.0
         ));
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter_mut()
             .find(|mob| mob.core.id == 70)
             .unwrap()
             .invulnerable = 0;
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter_mut()
             .find(|mob| mob.core.id == 70)
@@ -223,12 +229,13 @@ fn death_weapon_harming_potion_does_not_read_thrower_sword() {
         let mut target = victim(game);
         target.health = 1.0;
         let at = target.core.position;
-        game.entities.mobs.push(target);
+        game.lv.entities.mobs.push(target);
         let mut potion = ItemStack::new("minecraft:splash_potion", 1);
         potion.data_mut().potion = Some("minecraft:harming".into());
         let owner = game.potion_owner(Some(Who::Player));
         game.splash(&potion, at, Some(at), None, 3, 0, &owner, true, Vec3::ZERO);
         let dead = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -247,18 +254,18 @@ fn death_weapon_different_killing_source_discards_projectile() {
     }
     fixture(None, |game| {
         let new_victim = victim(game);
-        game.entities.mobs.push(new_victim);
+        game.lv.entities.mobs.push(new_victim);
         assert!(hit(
             game,
             &arrow(Some(ItemStack::new("minecraft:bow", 1))),
             1.0
         ));
-        assert!(game.entities.mobs[0].accepted_hit.is_some());
-        let mut dead = game.entities.mobs[0].clone();
+        assert!(game.lv.entities.mobs[0].accepted_hit.is_some());
+        let mut dead = game.lv.entities.mobs[0].clone();
         dead.last_damage = Some((Damage::of(DamageKind::Fall), i64::from(dead.age) + 1));
         dead.health = 0.0;
         game.mob_die(&dead);
-        assert!(game.entities.mobs[0].accepted_hit.is_none());
+        assert!(game.lv.entities.mobs[0].accepted_hit.is_none());
     });
 }
 
@@ -271,13 +278,13 @@ fn death_weapon_without_subscriber_does_not_capture() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         mod_platform::testing::with_mods(Vec::<mod_api::ModEntry>::new().into(), || {
             let new_victim = victim(game);
-            game.entities.mobs.push(new_victim);
+            game.lv.entities.mobs.push(new_victim);
             assert!(hit(
                 game,
                 &arrow(Some(ItemStack::new("minecraft:bow", 1))),
                 1.0
             ));
-            assert!(game.entities.mobs[0].accepted_hit.is_none());
+            assert!(game.lv.entities.mobs[0].accepted_hit.is_none());
         });
     });
 }
@@ -290,36 +297,36 @@ fn death_weapon_removal_clears_capture_and_vehicle_transfer_keeps_its_owner() {
     }
     fixture(None, |game| {
         for transfer in [false, true] {
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             let new_victim = victim(game);
-            game.entities.mobs.push(new_victim);
+            game.lv.entities.mobs.push(new_victim);
             assert!(hit(
                 game,
                 &arrow(Some(ItemStack::new("minecraft:bow", 1))),
                 1.0
             ));
-            assert!(game.entities.mobs[0].accepted_hit.is_some());
+            assert!(game.lv.entities.mobs[0].accepted_hit.is_some());
             if transfer {
                 let mut state = game.take_transferred_entity_state(70);
                 game.detach_entity(70);
                 assert!(
-                    game.entities.mobs[0].accepted_hit.is_none(),
+                    game.lv.entities.mobs[0].accepted_hit.is_none(),
                     "the transfer token took ownership"
                 );
-                game.entities.mobs[0].last_damage = None;
-                state.restore_mob(&mut game.entities.mobs[0]);
+                game.lv.entities.mobs[0].last_damage = None;
+                state.restore_mob(&mut game.lv.entities.mobs[0]);
                 assert!(
-                    game.entities.mobs[0]
+                    game.lv.entities.mobs[0]
                         .accepted_hit
                         .as_ref()
                         .unwrap()
-                        .belongs_to(game.entities.mobs[0].last_damage)
+                        .belongs_to(game.lv.entities.mobs[0].last_damage)
                 );
                 game.adopt_transferred_entity_state(70, state);
             } else {
                 game.forget_entity(70);
             }
-            assert_eq!(game.entities.mobs[0].accepted_hit.is_some(), transfer);
+            assert_eq!(game.lv.entities.mobs[0].accepted_hit.is_some(), transfer);
         }
         let mut dead = victim(game);
         dead.health = 0.0;
@@ -337,13 +344,14 @@ fn death_weapon_same_tick_stronger_arrow_replaces_weapon() {
         let expected = ItemStack::new("minecraft:bow", 1);
         fixture(Some(expected.clone()), |game| {
             let new_victim = victim(game);
-            game.entities.mobs.push(new_victim);
+            game.lv.entities.mobs.push(new_victim);
             assert!(hit(
                 game,
                 &arrow(Some(ItemStack::new("minecraft:crossbow", 1))),
                 1.0
             ));
             let first = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -352,6 +360,7 @@ fn death_weapon_same_tick_stronger_arrow_replaces_weapon() {
                 .last_damage;
             assert!(hit(game, &arrow(Some(expected.clone())), 2.0));
             let mut dead = game
+                .lv
                 .entities
                 .mobs
                 .iter()

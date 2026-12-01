@@ -18,6 +18,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let Some(index) = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -53,6 +54,7 @@ impl crate::game::ServerGame<'_> {
         if let Some((ty, at)) = deferred {
             let contents = if let Some(k) = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -64,14 +66,15 @@ impl crate::game::ServerGame<'_> {
             };
             if let Some(k) = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
                 .position(|item| item.core.id == id)
             {
-                self.common.entities.dropped.remove(k);
+                self.common.lv.entities.dropped.remove(k);
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     id,
                     "minecraft:item",
                     Some("killed")

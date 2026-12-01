@@ -26,7 +26,7 @@ fn api_state<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
 fn loaded(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     // The write is `level_set_block`'s, which an authoritative server only takes.
     game.options.dedicated = Some(Vec::new());
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
     );
@@ -39,7 +39,7 @@ fn a_block_placed_as_a_player_runs_set_placed_by() {
     with_guests(|game| {
         loaded(game);
         let b = game.player(13).unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let bed = game
             .pack
             .assets
@@ -51,8 +51,8 @@ fn a_block_placed_as_a_player_runs_set_placed_by() {
             b.place_block(game, level, [2, 70, 2], api_bed, BlockFace::Up, true),
             Ok(())
         );
-        assert_eq!(game.world.block(2, 70, 2), bed);
-        let head = game.world.block(2, 70, 1);
+        assert_eq!(game.lv.world.block(2, 70, 2), bed);
+        let head = game.lv.world.block(2, 70, 1);
         let facts = game.res.facts();
         assert_eq!(
             facts.get(head).name,
@@ -81,7 +81,7 @@ fn a_plain_write_before_placement_preserves_the_staged_chest_transfer() {
     const DEST: [i32; 3] = [2, 70, 2];
     with_guests(|game| {
         loaded(game);
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let player = game.player(12).unwrap();
         let source = api_state(game, "minecraft:barrel");
         assert_eq!(
@@ -89,7 +89,8 @@ fn a_plain_write_before_placement_preserves_the_staged_chest_transfer() {
             Ok(true)
         );
         let mut stored = ItemStack::new("minecraft:iron_ingot", 17);
-        game.world
+        game.lv
+            .world
             .block_entities
             .get_mut(&(5, 70, 2))
             .unwrap()
@@ -129,12 +130,22 @@ fn a_plain_write_before_placement_preserves_the_staged_chest_transfer() {
 
         assert_eq!(level.block_state(game, DEST), Some(south));
         assert_eq!(
-            game.world.block_entities.get(&(2, 70, 2)).unwrap().slots()[0],
+            game.lv
+                .world
+                .block_entities
+                .get(&(2, 70, 2))
+                .unwrap()
+                .slots()[0],
             Some(ItemStack::new("minecraft:iron_ingot", 12))
         );
         stored.count = 5;
         assert_eq!(
-            game.world.block_entities.get(&(5, 70, 2)).unwrap().slots()[0],
+            game.lv
+                .world
+                .block_entities
+                .get(&(5, 70, 2))
+                .unwrap()
+                .slots()[0],
             Some(stored)
         );
         assert_eq!(
@@ -345,7 +356,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
             use sunrise_gameplay_common::game::api_values::TryIntoApi;
             loaded(game);
             let place_as = game.player(13).unwrap();
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let foot_id = game
                 .pack
                 .assets
@@ -357,7 +368,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                 .with_props(foot_id, &[("part", "head"), ("facing", "north")])
                 .unwrap();
             let head: BlockState = head_id.try_into_api().unwrap();
-            let air: BlockState = game.world.air.try_into_api().unwrap();
+            let air: BlockState = game.lv.world.air.try_into_api().unwrap();
             let stone = api_state(game, "minecraft:stone");
             let chest = api_state(game, "minecraft:chest");
             let barrel = api_state(game, "minecraft:barrel");
@@ -401,7 +412,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
             })
             .unwrap();
             if is_bed {
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     (2, 70, 2),
                     BlockEntity::Chest(vec![Some(stack.clone()); 27]),
                 );
@@ -423,7 +434,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     ),
                     Ok(true)
                 );
-                game.world.block_entities.set_mod_containers(
+                game.lv.world.block_entities.set_mod_containers(
                     [(
                         adjacent.0,
                         Arc::new(ModContainer {
@@ -439,13 +450,13 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                 container
                     .items
                     .push(Some(ItemStack::new("minecraft:gold_ingot", 11)));
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     (ADJACENT[0], ADJACENT[1], ADJACENT[2]),
                     BlockEntity::Mod(Box::new(container)),
                 );
             }
-            game.world.block_log = Some(Vec::new());
-            game.world.bulk_log.clear();
+            game.lv.world.block_log = Some(Vec::new());
+            game.lv.world.bulk_log.clear();
             let place = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                 game.as_guest(12, |game| {
                     let face = if case == "bed-head" {
@@ -485,8 +496,8 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     let result = place(game);
                     assert_eq!(*entity.lock().unwrap(), Some(original));
                     assert_eq!(game.block_entity(level, AT), Some(original));
-                    assert!(game.world.block_log.as_ref().unwrap().is_empty());
-                    assert!(game.world.bulk_log.is_empty());
+                    assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
+                    assert!(game.lv.world.bulk_log.is_empty());
                     result?;
                     if case == "chest-compatible-retire" {
                         use sunrise_level::{
@@ -494,7 +505,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                         };
                         let pos = (AT[0], AT[1], AT[2]);
                         assert_eq!(
-                            game.world.block_names.get(&pos),
+                            game.lv.world.block_names.get(&pos),
                             Some(&Tag::String(NAME.into()))
                         );
                         let extras = BlockEntityExtras {
@@ -504,7 +515,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                                 seed: None,
                             }),
                         };
-                        game.world.set_block_entity_extras(pos, extras.clone());
+                        game.lv.world.set_block_entity_extras(pos, extras.clone());
                         let replace = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                             assert_eq!(
                                 level.set_block(game, AT, barrel, BlockUpdateFlags::NONE),
@@ -513,10 +524,10 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                             let replacement = game.block_entity(level, AT).unwrap();
                             assert_ne!(replacement, original);
                             assert_eq!(
-                                game.world.block_entity_extras(pos),
+                                game.lv.world.block_entity_extras(pos),
                                 BlockEntityExtras::default()
                             );
-                            assert!(!game.world.block_names.contains_key(&pos));
+                            assert!(!game.lv.world.block_names.contains_key(&pos));
                         };
                         game.storage_scope(|game, _| {
                             replace(game);
@@ -524,16 +535,17 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                         });
                         assert_eq!(game.block_entity(level, AT), Some(original));
                         assert_eq!(
-                            game.world.block_names.get(&pos),
+                            game.lv.world.block_names.get(&pos),
                             Some(&Tag::String(NAME.into()))
                         );
-                        assert_eq!(game.world.block_entity_extras(pos), extras);
+                        assert_eq!(game.lv.world.block_entity_extras(pos), extras);
                         replace(game);
                     }
                     Ok(())
                 }),
                 "chest-round-trip" | "chest-skip-removal" => {
-                    game.world
+                    game.lv
+                        .world
                         .block_entities
                         .get_mut(&(2, 70, 2))
                         .unwrap()
@@ -554,7 +566,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                         place(game)?;
                         let to = level.capability(game, &ITEMS, AT, None).unwrap();
                         assert_eq!(to.insert_at(game, tx, 0, &replacement, 7), Ok(7));
-                        assert!(game.entities.dropped.is_empty());
+                        assert!(game.lv.entities.dropped.is_empty());
                         Ok(())
                     })
                 }
@@ -563,7 +575,8 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                         level.set_block(game, OUTER, barrel, BlockUpdateFlags::NONE),
                         Ok(true)
                     );
-                    game.world
+                    game.lv
+                        .world
                         .block_entities
                         .get_mut(&(5, 70, 2))
                         .unwrap()
@@ -580,7 +593,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                             Ok(true)
                         );
                         assert!(
-                            game.entities.dropped.is_empty(),
+                            game.lv.entities.dropped.is_empty(),
                             "removal is not published before commit"
                         );
                         Ok(())
@@ -662,10 +675,11 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     assert_eq!(result, Ok(()));
                     assert_eq!(level.block_state(game, AT), Some(stone));
                     assert!(game.block_entity(level, AT).is_none());
-                    let source = game.world.block_entities.get(&(5, 70, 2)).unwrap();
+                    let source = game.lv.world.block_entities.get(&(5, 70, 2)).unwrap();
                     assert_eq!(source.slots()[0].as_ref(), Some(&stack));
                     assert_eq!(
-                        game.entities
+                        game.lv
+                            .entities
                             .dropped
                             .iter()
                             .filter(|item| &*item.stack.item == "minecraft:dirt")
@@ -680,7 +694,13 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     let final_entity = game.block_entity(level, AT).unwrap();
                     assert_eq!(Some(final_entity), *entity.lock().unwrap());
                     assert_ne!(Some(final_entity), original_entity);
-                    let slots = game.world.block_entities.get(&(2, 70, 2)).unwrap().slots();
+                    let slots = game
+                        .lv
+                        .world
+                        .block_entities
+                        .get(&(2, 70, 2))
+                        .unwrap()
+                        .slots();
                     assert_eq!(slots[0], Some(ItemStack::new("minecraft:stone", 7)));
                     assert!(slots[1..].iter().all(Option::is_none));
                     let (dropped_item, count) = if skip_removal {
@@ -696,13 +716,15 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                         ("minecraft:dirt", 133)
                     };
                     assert!(
-                        game.entities
+                        game.lv
+                            .entities
                             .dropped
                             .iter()
                             .all(|item| &*item.stack.item == dropped_item)
                     );
                     assert_eq!(
-                        game.entities
+                        game.lv
+                            .entities
                             .dropped
                             .iter()
                             .map(|item| item.stack.count)
@@ -715,9 +737,9 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     assert_eq!(level.block_state(game, AT), Some(barrel));
                     let replacement = game.block_entity(level, AT).unwrap();
                     assert_ne!(Some(replacement), *entity.lock().unwrap());
-                    assert!(!game.world.block_names.contains_key(&(2, 70, 2)));
+                    assert!(!game.lv.world.block_names.contains_key(&(2, 70, 2)));
                     assert_eq!(
-                        game.world.block_entity_extras((2, 70, 2)),
+                        game.lv.world.block_entity_extras((2, 70, 2)),
                         Default::default()
                     );
                 }
@@ -729,17 +751,17 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     assert_eq!(level.block_state(game, AT), Some(chosen));
                     assert_eq!(game.block_entity(level, AT), *entity.lock().unwrap());
                     assert_eq!(
-                        game.world.block_names.get(&(2, 70, 2)),
+                        game.lv.world.block_names.get(&(2, 70, 2)),
                         Some(&Tag::String(NAME.into()))
                     );
                     if compatible {
                         assert_eq!(
-                            game.world.bulk_log.contains(&(0, 0)),
+                            game.lv.world.bulk_log.contains(&(0, 0)),
                             case == "chest-compatible-bulk-accept"
                         );
                         let placement_updates = usize::from(game.test_block_ticking(0, 0));
                         let at = (AT[0], AT[1], AT[2]);
-                        let updates = game.world.block_log.as_ref().unwrap();
+                        let updates = game.lv.world.block_log.as_ref().unwrap();
                         assert_eq!(
                             updates.iter().filter(|&&pos| pos == at).count(),
                             placement_updates + 1,
@@ -763,15 +785,15 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     assert_eq!(level.block_state(game, AT), Some(before));
                     assert_eq!(level.block_state(game, AGAINST), Some(stone));
                     assert_eq!(game.block_entity(level, AT), original_entity);
-                    assert!(!game.world.block_names.contains_key(&(2, 70, 2)));
+                    assert!(!game.lv.world.block_names.contains_key(&(2, 70, 2)));
                     if is_bed {
-                        assert!(matches!(game.world.block_entities.get(&(2, 70, 2)),
+                        assert!(matches!(game.lv.world.block_entities.get(&(2, 70, 2)),
                             Some(BlockEntity::Chest(slots)) if slots[0].as_ref() == Some(&stack)));
                     }
                     assert_eq!(level.block_state(game, WRITE), Some(air));
                     assert_eq!(level.block_state(game, HEAD), Some(air));
-                    assert!(game.world.block_log.as_ref().unwrap().is_empty());
-                    assert!(game.world.bulk_log.is_empty());
+                    assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
+                    assert!(game.lv.world.bulk_log.is_empty());
                 }
                 _ => unreachable!(),
             }
@@ -898,7 +920,7 @@ fn set_placed_by_writes_are_part_of_player_placement() {
     mod_platform::testing::with_mods(mods, || {
         with_guests(|game| {
             loaded(game);
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let player = game.player(13).unwrap();
             let air = api_state(game, "minecraft:air");
             let wither = case.starts_with("wither-");
@@ -928,8 +950,8 @@ fn set_placed_by_writes_are_part_of_player_placement() {
                     Ok(true)
                 );
             }
-            let before_random = <(u64, Option<f64>)>::from(&*game.world.random);
-            let mob_count = game.entities.mobs.len();
+            let before_random = <(u64, Option<f64>)>::from(&*game.lv.world.random);
+            let mob_count = game.lv.entities.mobs.len();
             let result = player.place_block(
                 game,
                 level,
@@ -950,7 +972,7 @@ fn set_placed_by_writes_are_part_of_player_placement() {
             if wither {
                 expected.extend(pattern.iter().map(|&(pos, _)| pos));
                 assert_eq!(
-                    game.entities.mobs.len(),
+                    game.lv.entities.mobs.len(),
                     mob_count + usize::from(!probe.veto)
                 );
                 assert_eq!(level.block_state(game, ORIGIN), Some(air));
@@ -981,13 +1003,15 @@ fn set_placed_by_writes_are_part_of_player_placement() {
                 );
                 if probe.destroy {
                     assert!(
-                        game.entities
+                        game.lv
+                            .entities
                             .dropped
                             .iter()
                             .all(|item| &*item.stack.item == "minecraft:white_wool")
                     );
                     assert_eq!(
-                        game.entities
+                        game.lv
+                            .entities
                             .dropped
                             .iter()
                             .map(|item| item.stack.count)
@@ -996,7 +1020,7 @@ fn set_placed_by_writes_are_part_of_player_placement() {
                     );
                     if probe.veto {
                         assert_eq!(
-                            <(u64, Option<f64>)>::from(&*game.world.random),
+                            <(u64, Option<f64>)>::from(&*game.lv.world.random),
                             before_random
                         );
                     }
@@ -1020,9 +1044,9 @@ fn each_place_block_refusal_has_its_own_name_and_writes_nothing() {
     with_guests(|game| {
         loaded(game);
         let b = game.player(13).unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let stone = api_state(game, "minecraft:stone");
-        let empty = game.world.block(3, 70, 3);
+        let empty = game.lv.world.block(3, 70, 3);
         let at = [2, 70, 2];
         assert_eq!(
             b.place_block(game, level, at, stone, BlockFace::Up, false),
@@ -1067,7 +1091,7 @@ fn each_place_block_refusal_has_its_own_name_and_writes_nothing() {
             gone.place_block(game, level, [3, 70, 3], stone, BlockFace::Up, true),
             Err(Refusal::Stale)
         );
-        assert_eq!(game.world.block(3, 70, 3), empty, "nothing written");
+        assert_eq!(game.lv.world.block(3, 70, 3), empty, "nothing written");
         game.server
             .lan
             .as_mut()
@@ -1079,7 +1103,7 @@ fn each_place_block_refusal_has_its_own_name_and_writes_nothing() {
             b.place_block(game, level, [3, 70, 3], stone, BlockFace::Up, true),
             Err(Refusal::Dead)
         );
-        assert_eq!(game.world.block(3, 70, 3), empty, "nothing written");
+        assert_eq!(game.lv.world.block(3, 70, 3), empty, "nothing written");
     });
 }
 
@@ -1110,7 +1134,7 @@ fn a_client_cannot_place_a_block_as_a_player() {
     use sunrise_gameplay_common::execution_role::ExecutionRole;
 
     with_game(|game| {
-        let level = mod_api::LevelRef::new(WorldEpoch::new(0), game.dim.key());
+        let level = mod_api::LevelRef::new(WorldEpoch::new(0), game.lv.dim.key());
         let ghost = mod_api::__private::game::player_ref(EntityRef::new(WorldEpoch::new(0), 1), 1);
         let stone = api_state(game, "minecraft:stone");
         let role = game.common.options.execution_role;
@@ -1151,9 +1175,10 @@ fn a_part_lights_itself_in_on_place_for_a_level_write_and_a_player_placement() {
             state("minecraft:black_stained_glass"),
         );
         let air = api_state(game, "minecraft:air").block();
-        let dimension = game.dim.id().to_owned();
+        let dimension = game.lv.dim.id().to_owned();
         for z in [2, 6, 10, 14] {
-            game.world
+            game.lv
+                .world
                 .set(4, 70, z, state("minecraft:redstone_block"))
                 .unwrap();
         }
@@ -1161,28 +1186,28 @@ fn a_part_lights_itself_in_on_place_for_a_level_write_and_a_player_placement() {
 
         // A level write beside the redstone block: lit at once, with no tick run.
         assert!(game.native_set_block(&dimension, [5, 70, 2], glass, 3));
-        assert_eq!(game.world.block(5, 70, 2), lit);
+        assert_eq!(game.lv.world.block(5, 70, 2), lit);
         assert_eq!(block_on_places(), [([5, 70, 2], air, false)]);
 
         // A player's placement beside the redstone block.
         let b = game.player(13).unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let api_glass = api_state(game, "minecraft:glass");
         assert_eq!(
             b.place_block(game, level, [5, 70, 6], api_glass, BlockFace::Up, true),
             Ok(())
         );
-        assert_eq!(game.world.block(5, 70, 6), lit);
+        assert_eq!(game.lv.world.block(5, 70, 6), lit);
         assert_eq!(block_on_places(), [([5, 70, 6], air, false)]);
 
         // A block with no part is unchanged beside the same redstone block.
         assert!(game.native_set_block(&dimension, [5, 70, 10], plain, 3));
-        assert_eq!(game.world.block(5, 70, 10), plain);
+        assert_eq!(game.lv.world.block(5, 70, 10), plain);
         assert!(block_on_places().is_empty());
 
         // The part hears a write with no signal and leaves the glass as it is.
         assert!(game.native_set_block(&dimension, [8, 70, 14], glass, 3));
-        assert_eq!(game.world.block(8, 70, 14), glass);
+        assert_eq!(game.lv.world.block(8, 70, 14), glass);
         assert_eq!(block_on_places(), [([8, 70, 14], air, false)]);
     });
 }

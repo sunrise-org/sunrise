@@ -23,7 +23,8 @@ mod tests {
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             let journal = game.resident_entities.table.borrow().producer();
             for id in 800..820 {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
             }
@@ -34,7 +35,7 @@ mod tests {
                 remaining.is_empty(),
                 "remote tick left owner events buffered"
             );
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             let result = game.with_residency_tick(|_| Err("interrupted client tick".into()));
             assert!(result.is_err());
             journal.drain_into(&mut remaining);

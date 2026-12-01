@@ -58,7 +58,8 @@ fn the_block_beside_a_fence_answers_whether_it_connects() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -73,7 +74,7 @@ fn the_block_beside_a_fence_answers_whether_it_connects() {
                     b.set_block(level, ticks, BlockPos::new(1, 64, z), target, 3);
                 });
                 registry
-                    .state(game.world.block(0, 64, z))
+                    .state(game.lv.world.block(0, 64, z))
                     .unwrap()
                     .properties["east"]
                     .clone()

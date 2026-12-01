@@ -44,11 +44,12 @@ fn open_mod_menu_named(
         None,
         None,
     ];
-    game.world
+    game.lv
+        .world
         .block_entities
         .insert(pos, BlockEntity::Mod(Box::new(block)));
-    let state = game.world.block(pos.0, pos.1, pos.2).0;
-    game.world.block_entities.set_mod_containers(
+    let state = game.lv.world.block(pos.0, pos.1, pos.2).0;
+    game.lv.world.block_entities.set_mod_containers(
         [(
             state,
             std::sync::Arc::new(sunrise_level::containers::ModContainer {
@@ -59,7 +60,7 @@ fn open_mod_menu_named(
         .into_iter()
         .collect(),
     );
-    game.world.modified.clear();
+    game.lv.world.modified.clear();
     let (window, instance) = game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         if let Some(open) = &g.menu {
             assert!(g.close_menu_cursor(open.window).is_none());
@@ -88,7 +89,7 @@ fn open_mod_menu_named(
             opening_item: None,
             opener_block: None,
             block_openers: sunrise_sim::lan::menu::Slots::Block(pos)
-                .block_openers(&game.common.world, Some(pos)),
+                .block_openers(&game.common.lv.world, Some(pos)),
             removed: false,
             slot_changed_seen: None,
         });
@@ -137,13 +138,13 @@ fn a_mod_layout_without_a_listening_part_refuses_and_changes_nothing() {
             Err(sync::Refusal::Unsupported)
         );
         assert_eq!(
-            game.world.block_entities.get(&pos).unwrap().slots()[0]
+            game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                 .as_ref()
                 .unwrap()
                 .count,
             1
         );
-        assert!(game.world.modified.is_empty());
+        assert!(game.lv.world.modified.is_empty());
     });
 }
 
@@ -234,7 +235,7 @@ fn observed_mod_click_supplies_grid_once_and_second_click_acts_on_changed_grid()
                 Ok(PostPlace::Nothing)
             );
             assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-            let first = game.world.block_entities.get(&pos).unwrap().slots()[0]
+            let first = game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                 .as_ref()
                 .unwrap();
             assert_eq!(first.item.as_ref(), "minecraft:iron_ore");
@@ -245,7 +246,7 @@ fn observed_mod_click_supplies_grid_once_and_second_click_acts_on_changed_grid()
                 Ok(PostPlace::Nothing)
             );
             assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
-            let second = game.world.block_entities.get(&pos).unwrap().slots()[0]
+            let second = game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                 .as_ref()
                 .unwrap();
             assert_eq!(second.item.as_ref(), "minecraft:iron_ore");
@@ -314,7 +315,7 @@ fn a_recipe_sources_listener_that_breaks_the_backing_refuses_the_placement() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         super::super::native_guest_turn_tests::with_guests(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -339,7 +340,7 @@ fn a_recipe_sources_listener_that_breaks_the_backing_refuses_the_placement() {
             );
             assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
             assert!(!matches!(
-                game.world.block_entities.get(&pos),
+                game.lv.world.block_entities.get(&pos),
                 Some(BlockEntity::Mod(_))
             ));
             let left = game
@@ -434,7 +435,7 @@ fn panicking_recipe_book_place_discards_answer_disables_only_that_callback_and_k
                 Ok(PostPlace::Nothing)
             );
             assert_eq!(panic_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-            let untouched = game.world.block_entities.get(&pos).unwrap().slots()[0]
+            let untouched = game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                 .as_ref()
                 .unwrap();
             assert_eq!(untouched.item.as_ref(), "minecraft:dirt");
@@ -496,7 +497,13 @@ fn panicking_recipe_book_place_discards_answer_disables_only_that_callback_and_k
                 Ok(PostPlace::Nothing)
             );
             assert_eq!(other_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-            let placed = game.world.block_entities.get(&other_pos).unwrap().slots()[0]
+            let placed = game
+                .lv
+                .world
+                .block_entities
+                .get(&other_pos)
+                .unwrap()
+                .slots()[0]
                 .as_ref()
                 .unwrap();
             assert_eq!(placed.item.as_ref(), "minecraft:iron_ore");
@@ -1206,7 +1213,9 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                     game.recipe_tables.books = None;
 
                     let (pos, mut catalog, display) = open_mod_menu(game);
-                    if let Some(BlockEntity::Mod(block)) = game.world.block_entities.get_mut(&pos) {
+                    if let Some(BlockEntity::Mod(block)) =
+                        game.lv.world.block_entities.get_mut(&pos)
+                    {
                         block.items[1] =
                             Some(sunrise_items::items::ItemStack::new("minecraft:coal", 2));
                     }
@@ -1243,7 +1252,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                         .as_mut()
                         .unwrap()
                         .hub
-                        .sync_containers(&game.common.world);
+                        .sync_containers(&game.common.lv.world);
                     let _ = drain_clientbound(&rx);
 
                     // Ordinary placement updates real slots, leaves unrelated fuel slot 1 intact,
@@ -1258,7 +1267,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                     );
                     assert!(drain_placement_frames(&rx).is_empty());
                     assert_eq!(
-                        game.world.block_entities.get(&pos).unwrap().slots()[0]
+                        game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                             .as_ref()
                             .unwrap()
                             .item
@@ -1266,7 +1275,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                         "minecraft:iron_ore"
                     );
                     assert_eq!(
-                        game.world.block_entities.get(&pos).unwrap().slots()[1]
+                        game.lv.world.block_entities.get(&pos).unwrap().slots()[1]
                             .as_ref()
                             .map(|s| (s.item.as_ref(), s.count)),
                         Some(("minecraft:coal", 2))
@@ -1276,7 +1285,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                         .as_mut()
                         .unwrap()
                         .hub
-                        .sync_containers(&game.common.world);
+                        .sync_containers(&game.common.lv.world);
                     let sync_packets = drain_clientbound(&rx);
                     assert!(sync_packets.iter().any(|p| matches!(
                         p,
@@ -1288,7 +1297,9 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
 
                     // Missing ingredients clears slot 0, keeps fuel slot 1, and sends one Ghost frame
                     // for the clicked non-first variant.
-                    if let Some(BlockEntity::Mod(block)) = game.world.block_entities.get_mut(&pos) {
+                    if let Some(BlockEntity::Mod(block)) =
+                        game.lv.world.block_entities.get_mut(&pos)
+                    {
                         block.items[0] =
                             Some(sunrise_items::items::ItemStack::new("minecraft:dirt", 1));
                     }
@@ -1319,9 +1330,9 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                             ),
                         }]
                     );
-                    assert!(game.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
+                    assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
                     assert_eq!(
-                        game.world.block_entities.get(&pos).unwrap().slots()[1]
+                        game.lv.world.block_entities.get(&pos).unwrap().slots()[1]
                             .as_ref()
                             .map(|s| (s.item.as_ref(), s.count)),
                         Some(("minecraft:coal", 2))
@@ -1356,7 +1367,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                     );
                     assert!(drain_placement_frames(&rx).is_empty());
                     assert_eq!(
-                        game.world.block_entities.get(&pos).unwrap().slots()[0]
+                        game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                             .as_ref()
                             .unwrap()
                             .item
@@ -1365,7 +1376,9 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                     );
 
                     // A replaced window refuses without mutating the block or player inventory.
-                    if let Some(BlockEntity::Mod(block)) = game.world.block_entities.get_mut(&pos) {
+                    if let Some(BlockEntity::Mod(block)) =
+                        game.lv.world.block_entities.get_mut(&pos)
+                    {
                         block.items[0] = None;
                     }
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
@@ -1384,7 +1397,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                         },
                     );
                     assert!(drain_placement_frames(&rx).is_empty());
-                    assert!(game.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
+                    assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
                     assert_eq!(
                         game.server
                             .lan

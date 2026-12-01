@@ -19,10 +19,12 @@ fn game<'a>(
     let game = fixture.game_mut();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     for command in [
@@ -118,12 +120,13 @@ fn the_gift_keeps_the_other_slots_chances() {
         "{equipment:{saddle:{id:\"minecraft:poppy\"}},drop_chances:{head:0.5f,mainhand:0.25f,saddle:2.0f}}"
     ));
     let i = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id(&*game, CHANCES))
         .unwrap();
-    let chances = *game.entities.mobs[i].extra.drop_chances.clone().unwrap();
+    let chances = *game.lv.entities.mobs[i].extra.drop_chances.clone().unwrap();
     // EquipmentSlot.VALUES: mainhand, offhand, feet, legs, chest, head, body, saddle.
     let default = sunrise_sim::mobs::drops::DEFAULT_DROP_CHANCE;
     assert_eq!(
@@ -145,12 +148,13 @@ fn an_antenna_that_holds_an_item_keeps_it_and_its_chance() {
         "execute if items entity {OCCUPIED} saddle minecraft:dandelion"
     )));
     let i = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id(&*game, OCCUPIED))
         .unwrap();
-    let chances = game.entities.mobs[i].extra.drop_chances.clone();
+    let chances = game.lv.entities.mobs[i].extra.drop_chances.clone();
     gift(game, OCCUPIED);
     assert!(game.run_command(&format!(
         "execute if items entity {OCCUPIED} saddle minecraft:dandelion"
@@ -159,13 +163,14 @@ fn an_antenna_that_holds_an_item_keeps_it_and_its_chance() {
         "execute if items entity {OCCUPIED} saddle minecraft:poppy"
     )));
     let i = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id(&*game, OCCUPIED))
         .unwrap();
     assert_eq!(
-        game.entities.mobs[i].extra.drop_chances, chances,
+        game.lv.entities.mobs[i].extra.drop_chances, chances,
         "the chances stay"
     );
 }
@@ -174,6 +179,7 @@ fn an_antenna_that_holds_an_item_keeps_it_and_its_chance() {
 /// death drop reads it, in `EquipmentSlot.VALUES` order.
 fn effective(game: &sunrise_gameplay::game::ServerGame<'_>, uuid: &str) -> Vec<f32> {
     let m = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -203,13 +209,14 @@ fn every_other_slot_keeps_its_effective_chance() {
         assert_eq!(after[7], 2.0, "{uuid}: the antenna is a guaranteed drop");
     }
     let i = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id(&*game, EMPTY))
         .unwrap();
     assert!(
-        game.entities.mobs[i].extra.drop_chances.is_some(),
+        game.lv.entities.mobs[i].extra.drop_chances.is_some(),
         "the gift made the array"
     );
 }

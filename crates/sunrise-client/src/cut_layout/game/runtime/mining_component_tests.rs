@@ -53,16 +53,18 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command("gamemode survival"));
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     let registry = game.pack.assets.registry;
     let stone = registry.default_state("minecraft:stone").unwrap();
     let pos = [5, 63, 4];
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     let tool = "minecraft:tool={rules:[{blocks:\"#minecraft:mineable/pickaxe\",speed:50.0f,correct_for_drops:true}],damage_per_block:3}";
     assert!(game.run_command(&format!("item replace entity @s weapon.mainhand with minecraft:stick[{tool},minecraft:max_stack_size=1,minecraft:max_damage=20]")));
     let expected = 50.0 / 1.5 / 30.0;
@@ -75,7 +77,8 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     );
     assert_eq!(game.stats.get("used", "minecraft:stick"), 1);
     assert!(
-        game.entities
+        game.lv
+            .entities
             .dropped
             .iter()
             .any(|item| &*item.stack.item == "minecraft:cobblestone")
@@ -85,7 +88,7 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     assert_eq!(game.held().unwrap().damage, 3);
     assert_eq!(game.stats.get("used", "minecraft:diamond_pickaxe"), 1);
 
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     assert!(game.run_command(
         "item replace entity @s weapon.mainhand with minecraft:diamond_pickaxe[!minecraft:tool]"
     ));
@@ -103,7 +106,7 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
         .clone();
     water.properties.insert("level".into(), "7".into());
     let shallow = registry.resolve(&water).unwrap();
-    game.world.set(4, 63, 4, shallow).unwrap();
+    game.lv.world.set(4, 63, 4, shallow).unwrap();
     let surface = 63.0 + f64::from(1.0_f32 / 9.0);
     for (eye, factor) in [(surface - 1e-6, 0.2), (surface, 0.2), (surface + 1e-6, 1.0)] {
         let player = game.player.as_mut().unwrap();
@@ -114,10 +117,11 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
             "eye={eye}"
         );
     }
-    game.world
+    game.lv
+        .world
         .set(4, 63, 4, registry.default_state("minecraft:water").unwrap())
         .unwrap();
-    game.world.set(4, 64, 4, stone).unwrap();
+    game.lv.world.set(4, 64, 4, stone).unwrap();
     for (eye, factor) in [(64.0 - 1e-6, 0.2), (64.0, 0.2), (64.0 + 1e-6, 1.0)] {
         let player = game.player.as_mut().unwrap();
         player.position.y = eye - f64::from(player.dimensions.eye_height);
@@ -181,10 +185,12 @@ fn with_survival_game(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command("gamemode survival"));
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     f(&mut game);
@@ -199,7 +205,7 @@ fn a_custom_durable_stick_wears_while_mining() {
         let stone = registry
             .default_state("minecraft:stone")
             .expect("stone is registered");
-        game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+        game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
         let tool = "minecraft:tool={rules:[{blocks:\"#minecraft:mineable/pickaxe\",speed:50.0f,correct_for_drops:true}],damage_per_block:3}";
         // `max_stack_size` keeps the stack out of vanilla's "damageable and
         // stackable" rejection; `damage: 0` supplies the DAMAGE component a
@@ -221,13 +227,14 @@ fn a_custom_durable_stick_wears_while_mining() {
         game.damage_held(0);
         assert_eq!(game.held().unwrap().damage, 20);
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .any(|item| &*item.stack.item == "minecraft:cobblestone")
         );
         let pos = [6, 63, 4];
-        game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+        game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
         game.held_mut().as_mut().unwrap().damage = 18;
         game.break_block(pos).unwrap();
         assert!(
@@ -253,7 +260,7 @@ fn efficiency_applies_to_a_same_item_swap() {
             ("minecraft:stone", 1.5, "diamond_pickaxe", 8.0),
         ] {
             let state = registry.default_state(block).unwrap();
-            game.world.set(pos[0], pos[1], pos[2], state).unwrap();
+            game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
             assert!(game.run_command(&format!(
                 "item replace entity @s weapon.mainhand with minecraft:{tool}"
             )));

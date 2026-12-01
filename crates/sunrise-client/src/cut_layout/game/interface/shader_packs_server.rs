@@ -46,7 +46,7 @@ pub(crate) mod player_status_tests {
                 .registry
                 .default_state("minecraft:lava")
                 .unwrap();
-            assert!(game.world.set_stored(0, 64, 0, lava));
+            assert!(game.lv.world.set_stored(0, 64, 0, lava));
             let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game);
             let side = game_side!(
                 game.common,
@@ -64,7 +64,7 @@ pub(crate) mod player_status_tests {
                 side: &side,
                 entities: &[],
                 player: game.common.player.as_mut().unwrap(),
-                scene: &mut game.common.world,
+                scene: &mut game.common.lv.world,
                 assets: &game.common.pack.assets,
                 collision_binding: game.common.collision,
                 resources: game.common.motion,

@@ -17,7 +17,8 @@ fn lodestone_world(
     game.set_allow_commands(true);
     game.level.health = 20.0;
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(14.5, 64.0, 14.5)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
         .unwrap();
     assert!(game.run_command("forceload add 0 0"));
@@ -92,10 +93,11 @@ fn a_mobs_compass_loses_a_broken_lodestone_and_keeps_the_others() {
             )));
         }
         let id = game
+            .lv
             .entities
             .mobs
             .iter()
-            .find(|m| game.persist.uuid_of(m.core.id) == Some([UUID_HIGH, 0, 0, n]))
+            .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([UUID_HIGH, 0, 0, n]))
             .expect("the summoned zombie")
             .core
             .id;
@@ -105,7 +107,13 @@ fn a_mobs_compass_loses_a_broken_lodestone_and_keeps_the_others() {
     assert!(game.entity_ticking_area()(2, 2));
     game.tick_creature_entities().unwrap();
     let slot = |id: u32, slot: usize| -> ItemStack {
-        let m = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+        let m = game
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+            .unwrap();
         m.extra.equipment[slot]
             .clone()
             .expect("the zombie keeps its compass")

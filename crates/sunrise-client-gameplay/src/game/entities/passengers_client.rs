@@ -58,6 +58,7 @@ impl ClientGame<'_> {
         }
         if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -112,9 +113,11 @@ impl ClientGame<'_> {
                 continue;
             };
             for &j in js {
-                let position = self
-                    .remote_rider_position_override(vehicle, self.common.entities.mobs[j].core.id);
-                let mob = &mut self.common.entities.mobs[j];
+                let position = self.remote_rider_position_override(
+                    vehicle,
+                    self.common.lv.entities.mobs[j].core.id,
+                );
+                let mob = &mut self.common.lv.entities.mobs[j];
                 match position {
                     Some(position) => Seat::place_mob(mob, position),
                     None => seat.position_mob(mob),
@@ -137,6 +140,7 @@ impl ClientGame<'_> {
         }
         if let Some(b) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -147,6 +151,7 @@ impl ClientGame<'_> {
         }
         if let Some(c) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -156,6 +161,7 @@ impl ClientGame<'_> {
         }
         if let Some(t) = self
             .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -167,6 +173,7 @@ impl ClientGame<'_> {
         }
         if let Some(v) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -211,9 +218,10 @@ impl ClientGame<'_> {
         }
         if let Some(v) = index
             .get(&vehicle)
-            .map(|&j| &self.common.entities.mobs[j])
+            .map(|&j| &self.common.lv.entities.mobs[j])
             .or_else(|| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -250,6 +258,7 @@ impl ClientGame<'_> {
         }
         if let Some(b) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -261,6 +270,7 @@ impl ClientGame<'_> {
         }
         if let Some(c) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -271,6 +281,7 @@ impl ClientGame<'_> {
         }
         if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -324,7 +335,7 @@ impl ClientGame<'_> {
     /// Client-side `Entity.positionRider` for mobs, displays, interactions, and stands.
     pub(in crate::game) fn client_position_riders(&mut self) {
         let mut riders = Riders::default();
-        for (j, m) in self.common.entities.mobs.iter().enumerate() {
+        for (j, m) in self.common.lv.entities.mobs.iter().enumerate() {
             if let Some(v) = m.extra.mount {
                 riders.entry(v).or_default().push(j);
             }
@@ -335,6 +346,7 @@ impl ClientGame<'_> {
         self.common.seat_cushion_mobs(&riders);
         let index: HashMap<u32, usize> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -346,8 +358,8 @@ impl ClientGame<'_> {
         self.client_seat_static_mobs(&riders);
         // Riders of riders settle over a few passes.
         for _ in 0..3 {
-            for i in 0..self.common.entities.mobs.len() {
-                let Some(v) = self.common.entities.mobs[i].extra.mount else {
+            for i in 0..self.common.lv.entities.mobs.len() {
+                let Some(v) = self.common.lv.entities.mobs[i].extra.mount else {
                     continue;
                 };
                 let Some(&j) = index.get(&v) else {
@@ -372,18 +384,18 @@ impl ClientGame<'_> {
                         .get(&(v as i32))
                         .map(|d| d.seat().1)
                         .unwrap_or_else(|| {
-                            let old = self.common.entities.mobs[i].previous;
+                            let old = self.common.lv.entities.mobs[i].previous;
                             glam::DVec3::new(
                                 old.x,
                                 old.y
                                     + riders::vehicle_attachment(
-                                        &self.common.entities.mobs[i],
+                                        &self.common.lv.entities.mobs[i],
                                         0.0,
                                     ),
                                 old.z,
                             )
                         });
-                    let m = &mut self.common.entities.mobs[i];
+                    let m = &mut self.common.lv.entities.mobs[i];
                     let offset = riders::vehicle_attachment(m, 0.0);
                     let seat = Vec3::new(at.x, at.y, at.z);
                     m.seated(v, offset, Aabb::new(seat, seat));
@@ -399,25 +411,25 @@ impl ClientGame<'_> {
                     m.ai.nav.stop();
                     continue;
                 };
-                let vehicle = &self.common.entities.mobs[j];
+                let vehicle = &self.common.lv.entities.mobs[j];
                 let place = if sunrise_sim::mobs::camel::is_camel(vehicle.species())
                     || vehicle.species() == sunrise_sim::mobs::Species::HappyGhast
                     || vehicle.kind.passenger_attachments.len() > 1
                 {
-                    self.client_passenger_place(v, self.common.entities.mobs[i].core.id)
+                    self.client_passenger_place(v, self.common.lv.entities.mobs[i].core.id)
                 } else {
                     (0, 1)
                 };
                 let attach = sunrise_gameplay_common::game::CommonGame::mob_passenger_attachment(
                     vehicle,
-                    sunrise_sim::mobs::drops::is_animal(self.common.entities.mobs[i].species()),
+                    sunrise_sim::mobs::drops::is_animal(self.common.lv.entities.mobs[i].species()),
                     place.0,
                     place.1,
                 );
                 let (pos, prev) = (vehicle.core.position, vehicle.previous);
                 let (yaw, prev_yaw) = (vehicle.yaw, vehicle.previous_yaw);
                 let (body, prev_body) = (vehicle.body_yaw, vehicle.previous_body_yaw);
-                let rider = &self.common.entities.mobs[i];
+                let rider = &self.common.lv.entities.mobs[i];
                 let controlling = riders::controls_vehicle(
                     vehicle,
                     rider,
@@ -430,7 +442,7 @@ impl ClientGame<'_> {
                 let takes_body = riders::takes_vehicle_body(vehicle, rider, controlling);
                 let vehicle_width = vehicle.width();
                 let vehicle_box = vehicle.bounds();
-                let m = &mut self.common.entities.mobs[i];
+                let m = &mut self.common.lv.entities.mobs[i];
                 let offset = riders::vehicle_attachment(m, vehicle_width);
                 m.seated(v, offset, vehicle_box);
                 m.extra.passenger = true;
@@ -488,8 +500,8 @@ impl ClientGame<'_> {
                 }
             }
         }
-        for i in 0..self.common.entities.armor_stands.len() {
-            let Some(vehicle) = self.common.entities.armor_stands[i].vehicle else {
+        for i in 0..self.common.lv.entities.armor_stands.len() {
+            let Some(vehicle) = self.common.lv.entities.armor_stands[i].vehicle else {
                 continue;
             };
             let Some(at) = self.client_passenger_riding_position(vehicle, me, own_seat, &index)
@@ -499,7 +511,7 @@ impl ClientGame<'_> {
             let before = index
                 .get(&vehicle)
                 .map(|&j| {
-                    let v = &self.common.entities.mobs[j];
+                    let v = &self.common.lv.entities.mobs[j];
                     riders::seat(
                         riders::passenger_attachment(v),
                         0.0,
@@ -507,9 +519,9 @@ impl ClientGame<'_> {
                         v.previous_yaw,
                     )
                 })
-                .unwrap_or(self.common.entities.armor_stands[i].previous);
+                .unwrap_or(self.common.lv.entities.armor_stands[i].previous);
             let at = Vec3::new(at.x, at.y, at.z);
-            let stand = &mut self.common.entities.armor_stands[i];
+            let stand = &mut self.common.lv.entities.armor_stands[i];
             stand.core.position = at;
             stand.previous = before;
             stand.core.velocity = Vec3::ZERO;
@@ -532,6 +544,7 @@ impl ClientGame<'_> {
         );
         for stand in self
             .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()

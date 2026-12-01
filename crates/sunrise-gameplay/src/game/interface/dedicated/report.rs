@@ -185,7 +185,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn active_perf_view(&self) -> super::super::levels::EntityCountView<'_> {
-        super::super::levels::entity_count_view!(self.common.entities, &self.server.others.0)
+        super::super::levels::entity_count_view!(self.common.lv.entities, &self.server.lv.others.0)
     }
 
     /// All typed entities in the active dimension, without allocating.
@@ -195,7 +195,8 @@ impl crate::game::ServerGame<'_> {
 
     /// Health samples count every typed family using lengths only.
     pub fn perf_world_counts(&self) -> WorldCounts {
-        let (mut chunks, mut entities) = (self.common.world.chunks.len(), self.perf_entity_count());
+        let (mut chunks, mut entities) =
+            (self.common.lv.world.chunks.len(), self.perf_entity_count());
         for (_, world, view) in self.server.levels.0.parked_perf_views() {
             chunks += world.chunks.len();
             entities += view.total();
@@ -230,8 +231,8 @@ impl crate::game::ServerGame<'_> {
             }
         };
         std::iter::once(level(
-            self.common.dim,
-            &self.common.world,
+            self.common.lv.dim,
+            &self.common.lv.world,
             self.active_perf_view(),
         ))
         .chain(

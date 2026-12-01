@@ -59,7 +59,7 @@ impl crate::game::ClientGame<'_> {
                 d.length_squared() <= 1024.0
             })
             .filter(|(pos, _)| {
-                let state = self.common.world.block(pos[0], pos[1], pos[2]);
+                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
                 let facts = self.common.res.facts();
                 let block = facts.get(state);
                 !facts.is_air(state)
@@ -90,7 +90,7 @@ impl crate::game::ClientGame<'_> {
             "first_quarter",
             "waxing_gibbous",
         ];
-        let phase = phases[(self.common.world.day_time / 24000).rem_euclid(8) as usize];
+        let phase = phases[(self.common.lv.world.day_time / 24000).rem_euclid(8) as usize];
         let moon = format!("environment/celestial/moon/{phase}");
         let (out, bodies) =
             celestial_bodies(&self.client.gui.atlas.sprites, sky, &moon, body_color);
@@ -122,7 +122,7 @@ impl crate::game::ClientGame<'_> {
                     eye.map(|c| c.floor() as i32),
                     m,
                     sunrise_client::block_entity_render::diffuse_lights(
-                        self.common.dim == Dim::Nether,
+                        self.common.lv.dim == Dim::Nether,
                     ),
                     std::mem::take(out),
                 )
@@ -235,7 +235,7 @@ impl crate::game::ClientGame<'_> {
         // The hand sway: both hands turn by a tenth of the bobs' lag.
         let to_world = self.client.sway.to_world(a, &self.client.view);
         let eye = self.common.eye_position().unwrap_or_default();
-        let light = self.common.world.light(
+        let light = self.common.lv.world.light(
             eye[0].floor() as i32,
             eye[1].floor() as i32,
             eye[2].floor() as i32,
@@ -436,7 +436,7 @@ impl crate::game::ClientGame<'_> {
             };
             let state = self.resolve_item_in_hand(&stack, context, Some(&owner), seed, cit_hand);
             runs.push((out.len() as u32, item_id));
-            let light = self.common.world.light(
+            let light = self.common.lv.world.light(
                 eye[0].floor() as i32,
                 eye[1].floor() as i32,
                 eye[2].floor() as i32,
@@ -497,7 +497,7 @@ impl crate::game::ClientGame<'_> {
                     continue;
                 }
                 let Some(snow) = precipitation_at(
-                    &self.common.world,
+                    &self.common.lv.world,
                     biomes,
                     biome_zoom,
                     BlockPos::new(x, cy, z),
@@ -506,7 +506,7 @@ impl crate::game::ClientGame<'_> {
                     continue;
                 };
                 let parameters = self.client.weather_parameters.get(x, z);
-                let light = self.common.world.light(x, top.max(cy), z);
+                let light = self.common.lv.world.light(x, top.max(cy), z);
                 let coords = i32::from(light & 15) << 4 | i32::from(light >> 4) << 20;
                 // Only light brightening is needed here; UV phases stay zero.
                 let lc = if snow {

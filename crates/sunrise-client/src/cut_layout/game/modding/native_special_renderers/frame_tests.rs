@@ -64,19 +64,19 @@ fn a_special_dropped_item_outlines_only_its_committed_world_vertices() {
                 let mut light = Box::new([0; 4096]);
                 light[index(0, 65, 0)] = 0xA5;
                 Arc::make_mut(&mut chunk.sections[section]).light = Light::packed(light);
-                game.world.chunks.insert((0, 0), Arc::new(chunk));
+                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 let mut stick = ItemStack::new("minecraft:stick", 1);
                 stick
                     .data_mut()
                     .set_other("minecraft:enchantment_glint_override", Some(Tag::Byte(1)));
-                game.entities.dropped.push(ItemEntity::new(
+                game.lv.entities.dropped.push(ItemEntity::new(
                     ID,
                     stick,
                     Vec3::new(0.5, 64.875, 0.5),
                     Vec3::ZERO,
                     0.0,
                 ));
-                let last = game.entities.dropped.len() - 1;
+                let last = game.lv.entities.dropped.len() - 1;
 
                 // Pre-existing geometry is not part of the glowing item's silhouette.
                 let prefix = Vertex {
@@ -283,9 +283,10 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
                     COUNT,
                 )),
             );
-            game.entities.mobs.push(mob);
-            if !game.world.chunks.contains_key(&(0, 0)) {
-                game.world
+            game.lv.entities.mobs.push(mob);
+            if !game.lv.world.chunks.contains_key(&(0, 0)) {
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             }
@@ -294,6 +295,7 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
             });
             assert!(balance.drain_balanced() > 0, "the tick lifted no mob pass");
             let zombie = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -310,7 +312,7 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
                 asked_by_the_frame,
                 "the renderer was asked in the tick"
             );
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
         },
     );
 }

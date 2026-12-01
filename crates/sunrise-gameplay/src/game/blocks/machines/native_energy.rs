@@ -50,7 +50,7 @@ impl ServerGame<'_> {
             return None;
         }
         let [x, y, z] = at.pos;
-        let world = &self.common.world;
+        let world = &self.common.lv.world;
         let (buffer, entity) = mod_energy_buffer(
             world,
             world.block(x, y, z),
@@ -70,9 +70,10 @@ impl ServerGame<'_> {
         let pos = (x, y, z);
         let Some(buffer) = self
             .common
+            .lv
             .world
             .block_entities
-            .mod_energy(self.common.world.block(x, y, z).0)
+            .mod_energy(self.common.lv.world.block(x, y, z).0)
         else {
             return 0;
         };
@@ -83,7 +84,7 @@ impl ServerGame<'_> {
         if at.side.is_some_and(|face| !faces[face as usize]) {
             return 0;
         }
-        let Some(BlockEntity::Mod(m)) = self.common.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get(&pos) else {
             return 0;
         };
         let key = energy_nbt_key();
@@ -105,9 +106,11 @@ impl ServerGame<'_> {
         };
         if moved > 0 {
             let old_cloned = old_tag.cloned();
-            let generation = self.common.world.block_entities.generation(&pos);
+            let generation = self.common.lv.world.block_entities.generation(&pos);
             self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-            if let Some(level) = entities::open_in(&mut self.common.transactions, self.common.dim) {
+            if let Some(level) =
+                entities::open_in(&mut self.common.transactions, self.common.lv.dim)
+            {
                 if !level.block_entities.contains_key(&pos) {
                     level.energy_only.entry(pos).or_insert(KeptEnergy {
                         energy: old_cloned,
@@ -115,9 +118,9 @@ impl ServerGame<'_> {
                     });
                 }
             } else {
-                self.common.world.modified.insert((x >> 4, z >> 4));
+                self.common.lv.world.modified.insert((x >> 4, z >> 4));
             }
-            if let Some(BlockEntity::Mod(m)) = self.common.world.block_entities.get_mut(&pos) {
+            if let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get_mut(&pos) {
                 if let Some(slot) = m.nbt.get_mut(key) {
                     *slot = Tag::Int(after);
                 } else {
@@ -232,7 +235,8 @@ mod tests {
             )
             .unwrap();
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -257,7 +261,7 @@ mod tests {
             );
             let mut fields = ModBlockEntityFields::default();
             fields.nbt.insert("energy".into(), Tag::Int(800));
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 (0, 64, 0),
                 BlockEntity::Mod(Box::new(ModBlockEntity::new("test:battery".into(), fields))),
             );
@@ -266,13 +270,14 @@ mod tests {
             // Before the block entity pass builds the declared-buffer table (as on a client,
             // which never builds it), the view cannot resolve the game's buffer at the mod
             // block entity, and still tells a block with none.
-            assert!(!game.world.block_entities.has_mod_energy_table());
+            assert!(!game.lv.world.block_entities.has_mod_energy_table());
             game.with_level(|_, world, ticks| {
                 let view = world.view(ticks);
                 assert_eq!(view.has_energy_capability(pos, None), None);
                 assert_eq!(view.has_energy_capability([1, 64, 0], None), Some(false));
             });
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .set_mod_energy(FxHashMap::from_iter([(block.0, Arc::new(declared))]));
             // A placement preview that staged a block at `pos` sees no block entity there, so
@@ -291,7 +296,7 @@ mod tests {
             let read = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
                 &*game,
                 level,
-                &game.world,
+                &game.lv.world,
             );
             assert_eq!(read.has_energy_capability(pos, None), Some(true));
             assert_eq!(
@@ -300,12 +305,16 @@ mod tests {
             );
             assert_eq!(read.has_energy_capability([1, 64, 0], None), Some(false));
             for id in [13, 14] {
-                game.entities
+                game.lv
+                    .entities
                     .armor_stands
                     .push(ArmorStand::new(id, Vec3::ZERO, 0.0));
             }
             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities.mobs.push(Mob::new(15, pig, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(15, pig, Vec3::ZERO, 0.0));
             let (stand, other, pig) = (
                 game.entity(13).unwrap(),
                 game.entity(14).unwrap(),
@@ -443,7 +452,8 @@ mod tests {
         use sunrise_level::fast_hash::FxHashMap;
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -462,7 +472,7 @@ mod tests {
                 ..buffer(1000, 300, 500)
             };
             let tables = FxHashMap::from_iter([(block.0, Arc::new(buffer))]);
-            game.world.block_entities.set_mod_energy(tables);
+            game.lv.world.block_entities.set_mod_energy(tables);
             let (from, to) = ([0, 64, 0], [2, 64, 0]);
             for (pos, energy) in [(from, 800), (to, 0)] {
                 let flags = BlockUpdateFlags::NEIGHBORS;
@@ -473,7 +483,8 @@ mod tests {
                     .insert(JavaString::from("energy"), Tag::Int(energy));
                 let entity =
                     BlockEntity::Mod(Box::new(ModBlockEntity::new("test:battery".into(), fields)));
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert((pos[0], pos[1], pos[2]), entity);
             }
@@ -500,19 +511,19 @@ mod tests {
             assert_eq!(moved(game, Some(Direction::Up), 1000, true), Ok(0));
             assert_eq!(held(game), [500, 300]);
             // An aborted move leaves both as they were and marks nothing modified.
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
             assert_eq!(
                 moved(game, None, 200, false),
                 Err(mod_api::TransactionError::Aborted(200))
             );
             assert_eq!(held(game), [500, 300]);
             assert!(
-                game.world.modified.is_empty(),
+                game.lv.world.modified.is_empty(),
                 "aborted root energy move must not dirty chunks"
             );
 
             // Nested abort inside an outer committing transaction restores both sides.
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
             let outer_ok: Result<(), mod_api::TransactionError<()>> = {
                 let host: &mut dyn ServerHost = game;
                 let source = level.capability(host, &ENERGY, from, None).unwrap();
@@ -530,12 +541,12 @@ mod tests {
             assert_eq!(outer_ok, Ok(()));
             assert_eq!(held(game), [500, 300]);
             assert!(
-                game.world.modified.is_empty(),
+                game.lv.world.modified.is_empty(),
                 "nested aborted energy move must not dirty chunks"
             );
 
             // Inner commit followed by outer abort (same dimension) restores both sides.
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
             let outer_abort: Result<(), mod_api::TransactionError<()>> = {
                 let host: &mut dyn ServerHost = game;
                 let source = level.capability(host, &ENERGY, from, None).unwrap();
@@ -553,20 +564,20 @@ mod tests {
             assert!(outer_abort.is_err());
             assert_eq!(held(game), [500, 300]);
             assert!(
-                game.world.modified.is_empty(),
+                game.lv.world.modified.is_empty(),
                 "outer-aborted same-dim energy move must not dirty chunks"
             );
 
             // Inner commit followed by outer abort across dimensions: Overworld outer ->
             // Nether middle -> Overworld inner commits -> Nether commits -> Overworld outer aborts.
-            game.world.modified.clear();
-            let overworld_dim = game.common.dim;
+            game.lv.world.modified.clear();
+            let overworld_dim = game.common.lv.dim;
             let nether_dim = sunrise_gameplay_common::game::Dim::Nether;
             let outer_frame = game.open_storage_transaction();
             // Simulate a cross-dimension middle frame (Nether) between Overworld outer and inner.
-            game.common.dim = nether_dim;
+            game.common.lv.dim = nether_dim;
             let middle_frame = game.open_storage_transaction();
-            game.common.dim = overworld_dim;
+            game.common.lv.dim = overworld_dim;
             {
                 let host: &mut dyn ServerHost = game;
                 let source = level.capability(host, &ENERGY, from, None).unwrap();
@@ -579,13 +590,13 @@ mod tests {
                 assert_eq!(target.amount(host), 450);
             }
             // Close Nether middle frame (commits), then abort Overworld outer frame.
-            game.common.dim = nether_dim;
+            game.common.lv.dim = nether_dim;
             assert!(game.close_storage_frame(middle_frame, true).is_some());
-            game.common.dim = overworld_dim;
+            game.common.lv.dim = overworld_dim;
             assert!(game.close_storage_frame(outer_frame, false).is_some());
             assert_eq!(held(game), [500, 300]);
             assert!(
-                game.world.modified.is_empty(),
+                game.lv.world.modified.is_empty(),
                 "outer-aborted cross-dim energy move must not dirty chunks"
             );
         });
@@ -790,7 +801,8 @@ mod tests {
             game.options.dedicated = Some(Vec::new());
             for cx in 0..=2 {
                 for cz in 0..=1 {
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
                 }
@@ -804,7 +816,8 @@ mod tests {
 
             // Basic cells use the game's built-in ENERGY buffer (SimpleEnergyHandler).
             game.bind_server_ticking_states();
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .set_mod_energy(FxHashMap::from_iter([(
                     basic_state.0,
@@ -829,7 +842,7 @@ mod tests {
                 if let Some(e) = energy {
                     fields.nbt.insert(JavaString::from("energy"), Tag::Int(e));
                 }
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     (pos[0], pos[1], pos[2]),
                     BlockEntity::Mod(Box::new(ModBlockEntity::new(be_id.into(), fields))),
                 );
@@ -865,7 +878,7 @@ mod tests {
                     None,
                 );
             }
-            assert_eq!(game.world.block_entities.len(), 161);
+            assert_eq!(game.lv.world.block_entities.len(), 161);
 
             // Warmup 20 ticks.
             for _ in 0..20 {

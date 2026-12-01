@@ -46,10 +46,12 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
     game.build_registries();
     game.set_allow_commands(true);
 
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
@@ -66,7 +68,7 @@ pub(crate) fn source(
     z: i32,
     block: &str,
 ) {
-    assert!(game.world.chunks.contains_key(&(0, 0)));
+    assert!(game.lv.world.chunks.contains_key(&(0, 0)));
     assert!(game.run_command(&format!("setblock {x} 199 {z} end_stone strict")));
     assert!(game.run_command(&format!("setblock {x} 200 {z} {block} strict")));
     assert!(game.run_command(&format!("execute if block {x} 199 {z} end_stone")));
@@ -82,10 +84,11 @@ pub(crate) fn launch(
     let own = if owner { ",Owner:[I;116,0,0,99]" } else { "" };
     assert!(game.run_command(&format!("summon {kind} {x}.5 202.5 {z}.5 {{UUID:[I;116,0,0,{n}],NoGravity:1b,Motion:[0d,-2d,0d]{own}}}")));
     let p = game
+        .lv
         .entities
         .projectiles
         .iter()
-        .find(|p| game.persist.uuid_of(p.core.id) == Some([116, 0, 0, n]))
+        .find(|p| game.lv.persist.uuid_of(p.core.id) == Some([116, 0, 0, n]))
         .unwrap();
     assert_eq!(p.kind.id(), format!("minecraft:{kind}"));
     assert_eq!(
@@ -102,19 +105,19 @@ pub(crate) fn launch(
 }
 pub(crate) fn dropped(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) {
     assert_eq!(
-        game.entities.dropped.len(),
+        game.lv.entities.dropped.len(),
         1,
         "actual unfiltered item collection"
     );
-    assert_eq!(&*game.entities.dropped[0].stack.item, item);
-    assert_eq!(game.entities.dropped[0].stack.count, 1);
+    assert_eq!(&*game.lv.entities.dropped[0].stack.item, item);
+    assert_eq!(game.lv.entities.dropped[0].stack.count, 1);
 }
 #[test]
 #[ignore = "daily"]
 fn a_registered_arrow_collision_keeps_the_actual_projectile_for_chorus_loot() {
     with_game(|game| {
         source(game, 4, 4, "chorus_flower");
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         let id = launch(game, "arrow", 1, 4, 4, false);
         game.tick_projectiles().unwrap();
         assert!(
@@ -122,7 +125,8 @@ fn a_registered_arrow_collision_keeps_the_actual_projectile_for_chorus_loot() {
             "actual collision broke the source"
         );
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .projectiles
                 .iter()
                 .find(|p| p.core.id == id)
@@ -143,7 +147,7 @@ fn a_registered_snowball_collision_keeps_the_actual_projectile_for_chorus_loot()
         let id = launch(game, "snowball", 2, 4, 4, false);
         game.tick_projectiles().unwrap();
         assert!(game.run_command("execute if block 4 200 4 air"));
-        assert!(!game.entities.projectiles.iter().any(|p| p.core.id == id));
+        assert!(!game.lv.entities.projectiles.iter().any(|p| p.core.id == id));
         dropped(game, "minecraft:chorus_flower");
     });
 }
@@ -156,7 +160,7 @@ fn denied_hits_other_blocks_and_direct_destroy_keep_their_drop_contracts() {
         launch(game, "arrow", 3, 4, 4, false);
         game.tick_projectiles().unwrap();
         assert!(game.run_command("execute if block 4 200 4 chorus_flower"));
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         assert!(game.run_command("gamerule projectiles_can_break_blocks true"));
         assert!(
             game.ui
@@ -171,27 +175,27 @@ fn denied_hits_other_blocks_and_direct_destroy_keep_their_drop_contracts() {
         launch(game, "arrow", 4, 8, 4, true);
         game.tick_projectiles().unwrap();
         assert!(game.run_command("execute if block 8 200 4 chorus_flower"));
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         source(game, 12, 4, "chorus_flower");
         launch(game, "ender_pearl", 5, 12, 4, false);
         game.tick_projectiles().unwrap();
         assert!(game.run_command("execute if block 12 200 4 chorus_flower"));
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         source(game, 4, 8, "stone");
         launch(game, "arrow", 6, 4, 8, false);
         game.tick_projectiles().unwrap();
         assert!(game.run_command("execute if block 4 200 8 stone"));
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         assert!(game.run_command("gamerule block_drops false"));
         source(game, 8, 8, "chorus_flower");
         launch(game, "snowball", 7, 8, 8, false);
         game.tick_projectiles().unwrap();
         assert!(game.run_command("execute if block 8 200 8 air"));
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         assert!(game.run_command("gamerule block_drops true"));
         source(game, 4, 12, "chorus_flower");
         assert!(game.run_command("setblock 4 200 12 air destroy"));
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         source(game, 8, 12, "dirt");
         assert!(game.run_command("setblock 8 200 12 air destroy"));
         dropped(game, "minecraft:dirt");
@@ -207,7 +211,7 @@ fn breaker_context_is_target_only_and_does_not_escape_its_level_call() {
         source(game, 12, 4, "chorus_flower");
         let target = BlockPos::new(4, 200, 4);
         let neighbor = BlockPos::new(8, 200, 4);
-        let state = game.world.block(4, 200, 4);
+        let state = game.lv.world.block(4, 200, 4);
         // Actual loaded states and callback/evaluator; this is an isolation
         // unit, beside the registered projectile collision regressions.
         game.with_level(|_, level, _| {

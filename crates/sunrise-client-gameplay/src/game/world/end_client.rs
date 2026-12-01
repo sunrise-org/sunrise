@@ -103,7 +103,7 @@ impl crate::game::ClientGame<'_> {
         }) {
             return own;
         }
-        match (&self.client.client_pack.environments, self.common.dim) {
+        match (&self.client.client_pack.environments, self.common.lv.dim) {
             (Some(e), Dim::Overworld) => &e[0],
             (Some(e), Dim::Nether) => &e[1],
             (Some(e), Dim::End) => &e[2],
@@ -183,7 +183,7 @@ impl crate::game::ClientGame<'_> {
                 camera,
             )
         });
-        let light = self.common.world.light(
+        let light = self.common.lv.world.light(
             feet.x.floor() as i32,
             feet.y.floor() as i32,
             feet.z.floor() as i32,
@@ -251,7 +251,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn begin_crystal_geometry(
         &self,
     ) -> Option<CrystalDrawFrame<'_>> {
-        if self.common.entities.crystals.is_empty() {
+        if self.common.lv.entities.crystals.is_empty() {
             return None;
         }
         let model = self.client.crystal_model.as_ref()?;
@@ -332,7 +332,7 @@ impl crate::game::ClientGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(block[0], block[1], block[2]))
+                .get(self.common.lv.world.block(block[0], block[1], block[2]))
                 .fluid
                 == sunrise_items::blocks::Fluid::Water;
             if water {
@@ -362,7 +362,7 @@ impl crate::game::ClientGame<'_> {
         }
         // getDefaultClockTime: the End's own clock (the client keeps the
         // dimension's default clock in day_time), not the game time.
-        self.common.end.flash.tick(self.common.world.day_time);
+        self.common.end.flash.tick(self.common.lv.world.day_time);
         if self.common.end.flash.started_this_tick() && self.client.win.is_none() {
             let flash = &self.common.end.flash;
             let instance = sunrise_client::sound_engine::SoundInstance::directional(

@@ -12,7 +12,7 @@ impl crate::game::ServerGame<'_> {
         face: [i32; 3],
         slot: usize,
     ) -> bool {
-        let time = self.common.world.game_time;
+        let time = self.common.lv.world.game_time;
         let mut brush = self.server.brushing.remove(&pos).unwrap_or_default();
         brush.hit_face.get_or_insert(face);
         let direction = match brush.hit_face.unwrap() {
@@ -26,6 +26,7 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(BlockEntity::Brushable(b)) = self
             .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -57,7 +58,11 @@ impl crate::game::ServerGame<'_> {
     /// sound, and the block entity's count. The brush wears when the block
     /// changed state.
     pub(in crate::game::server_side) fn brush_stroke(&mut self, hit: &Hit, slot: usize) {
-        let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let state = self
+            .common
+            .lv
+            .world
+            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let name = self.common.res.facts().get(state).name.clone();
         let (sound, brushable) = match &*name {
             "minecraft:suspicious_sand" => ("minecraft:item.brush.brushing.sand", true),
@@ -73,7 +78,7 @@ impl crate::game::ServerGame<'_> {
     /// `BrushableBlockEntity.checkReset`, from `BrushableBlock.tick`: a block
     /// left alone loses two counts, again every four ticks.
     pub(in crate::game) fn brushable_tick(&mut self, pos: [i32; 3]) {
-        let time = self.common.world.game_time;
+        let time = self.common.lv.world.game_time;
         let Some(mut brush) = self.server.brushing.remove(&pos) else {
             return;
         };
@@ -88,6 +93,7 @@ impl crate::game::ServerGame<'_> {
             self.schedule_brushable_tick(pos);
         } else if let Some(BlockEntity::Brushable(b)) = self
             .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -106,7 +112,7 @@ impl crate::game::ServerGame<'_> {
         face: Option<[i32; 3]>,
         slot: usize,
     ) {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let turns_into = match &*self.common.res.facts().get(state).name {
             "minecraft:suspicious_sand" => "minecraft:sand",
             "minecraft:suspicious_gravel" => "minecraft:gravel",
@@ -115,6 +121,7 @@ impl crate::game::ServerGame<'_> {
         // dropContent: the item at the middle of the block beside that face.
         let item = match self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -124,7 +131,7 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(mut item) = item {
             let face = face.unwrap_or([0, 1, 0]);
-            let take = 10 + self.common.world.random.next_int_bound(21).unwrap_or(0);
+            let take = 10 + self.common.lv.world.random.next_int_bound(21).unwrap_or(0);
             item.count = item.count.min(take as u32);
             let at = [
                 f64::from(pos[0] + face[0]) + 0.5,
@@ -207,7 +214,7 @@ impl crate::game::ServerGame<'_> {
     /// ORIGIN, with the brusher's luck.
     pub(in crate::game::server_side) fn unpack_brush_loot(&mut self, pos: [i32; 3], slot: usize) {
         let key = (pos[0], pos[1], pos[2]);
-        let Some(BlockEntity::Brushable(b)) = self.common.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Brushable(b)) = self.common.lv.world.block_entities.get(&key) else {
             return;
         };
         let Some(sunrise_core::nbt::Tag::String(table)) = &b.loot_table else {
@@ -233,7 +240,7 @@ impl crate::game::ServerGame<'_> {
             decorated_pot::unpack_loot(
                 &mut tag,
                 loot.as_deref(),
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
                 &mut self.server.rand_sequences,
                 self.common.level.seed,
                 self.common.res.items(),
@@ -244,12 +251,13 @@ impl crate::game::ServerGame<'_> {
                 },
             )
         });
-        if let Some(BlockEntity::Brushable(b)) = self.common.world.block_entities.get_mut(&key) {
+        if let Some(BlockEntity::Brushable(b)) = self.common.lv.world.block_entities.get_mut(&key) {
             b.loot_table = tag.get("LootTable").cloned();
             b.table_seed_tag = tag.get("LootTableSeed").cloned();
             b.item = tag.get("item").and_then(save::item_from_nbt);
         }
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));

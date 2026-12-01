@@ -17,7 +17,7 @@ impl crate::game::CommonGame<'_> {
         pos: [i32; 3],
         wanted: &dyn Fn(&str) -> bool,
     ) -> Vec<(String, bool)> {
-        structures_reaching_in(&self.world, &|| self.end.locator(), pos, wanted)
+        structures_reaching_in(&self.lv.world, &|| self.end.locator(), pos, wanted)
     }
     /// The structures with a piece containing `pos`.
     pub fn structures_at(&self, pos: [i32; 3]) -> Vec<String> {

@@ -77,7 +77,7 @@ fn summary(slots: &[Option<ItemStack>]) -> Vec<Option<(String, u32)>> {
 }
 
 fn slots(game: &ServerGame<'_>) -> Vec<Option<(String, u32)>> {
-    summary(game.world.block_entities[&KEY].slots())
+    summary(game.lv.world.block_entities[&KEY].slots())
 }
 
 fn saved(game: &mut ServerGame<'_>) -> Tag {
@@ -137,7 +137,7 @@ fn loot_case() {
         );
 
         // A seed of 0 is saved as no seed; asking for it again is no change either.
-        if let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&KEY) {
+        if let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&KEY) {
             entity.items = vec![None; SLOTS];
         }
         assert_eq!(handle.set_loot_table(game, TABLE, 0), Ok(true));
@@ -168,7 +168,7 @@ fn a_filled_mod_container_keeps_its_stacks_and_fills_the_empty_slots() {
     // `setLootTable` on a container with stacks, then `unpackLootTable` through the public
     // handle: `LootTable.fill` fills the empty slots around them.
     with_crate(|game, handle| {
-        if let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&KEY) {
+        if let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&KEY) {
             for slot in [0, 13] {
                 entity.items[slot] = Some(ItemStack::new("minecraft:stone", 1));
             }
@@ -207,7 +207,7 @@ fn a_data_merge_keeps_a_mod_containers_waiting_table() {
             saved_data.get("LootTable"),
             Some(&Tag::String(TABLE.into()))
         );
-        let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&KEY) else {
+        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&KEY) else {
             panic!("the crate's block entity")
         };
         assert_eq!(
@@ -238,15 +238,15 @@ fn a_saved_mod_container_loads_its_table_before_its_items() {
     }
     // ChestBlockEntity.loadAdditional skips saved items when there is a loot table.
     with_crate(|game, handle| {
-        if let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&KEY) {
+        if let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&KEY) {
             entity.items[0] = Some(ItemStack::new("minecraft:stone", 1));
         }
         assert_eq!(handle.set_loot_table(game, TABLE, 42), Ok(true));
         let registry = game.pack.assets.registry;
         let mut batch = sunrise_sim::save::chunks_with_block_entities(
-            game.world.chunks.values(),
-            &game.world.block_entities,
-            &game.world.block_names,
+            game.lv.world.chunks.values(),
+            &game.lv.world.block_entities,
+            &game.lv.world.block_names,
         );
         game.attach_save_data(&mut batch[0]);
         let encoded =
@@ -321,9 +321,9 @@ fn a_slotless_mod_block_entitys_loot_fields_stay_in_a_captured_structure() {
         .unwrap()
         .0;
         let (_, entity) = sunrise_sim::save::decode_block_entity(&saved).unwrap();
-        game.world.block_entities.insert(at, entity);
+        game.lv.world.block_entities.insert(at, entity);
         let mut tag = saved.clone();
-        ServerGame::write_pending_loot(&game.world, at, "minecraft:stone", &mut tag);
+        ServerGame::write_pending_loot(&game.lv.world, at, "minecraft:stone", &mut tag);
         assert_eq!(tag, saved);
     });
 }
@@ -349,6 +349,7 @@ fn a_longer_backing_list_does_not_widen_the_loot_fill() {
     }
     with_crate(|game, handle| {
         let BlockEntity::Mod(entity) = game
+            .lv
             .world
             .block_entities
             .get_mut(&KEY)
@@ -390,6 +391,7 @@ fn a_saved_sparse_mod_container_pads_to_its_declared_size() {
         let stone = ItemStack::new("minecraft:stone", 1);
         let diamond = ItemStack::new("minecraft:diamond", 1);
         let BlockEntity::Mod(entity) = game
+            .lv
             .world
             .block_entities
             .get_mut(&KEY)
@@ -402,9 +404,9 @@ fn a_saved_sparse_mod_container_pads_to_its_declared_size() {
         entity.items[SLOTS + 2] = Some(diamond.clone());
         let registry = game.pack.assets.registry;
         let mut batch = sunrise_sim::save::chunks_with_block_entities(
-            game.world.chunks.values(),
-            &game.world.block_entities,
-            &game.world.block_names,
+            game.lv.world.chunks.values(),
+            &game.lv.world.block_entities,
+            &game.lv.world.block_names,
         );
         game.attach_save_data(&mut batch[0]);
         let encoded =
@@ -436,9 +438,9 @@ fn a_saved_sparse_mod_container_pads_to_its_declared_size() {
         let entities: std::collections::HashMap<_, _> =
             loaded.block_entities.iter().cloned().collect();
         let again = sunrise_sim::save::chunks_with_block_entities(
-            game.world.chunks.values(),
+            game.lv.world.chunks.values(),
             &entities,
-            &game.world.block_names,
+            &game.lv.world.block_names,
         );
         let two =
             sunrise_sim::save::encode(&again[0], registry, game.res.biomes(), &Default::default());

@@ -383,9 +383,9 @@ mod tests {
             // The world holds a chunk with water in it; a neighbour is not loaded.
             let mut chunk = Chunk::empty(0, 0);
             chunk.set(1, 64, 1, slab.0);
-            game.world.chunks.insert((0, 0), Arc::new(chunk));
-            let level = game.level(game.dim.id()).unwrap();
-            let chunks = game.world.chunks.len();
+            game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+            let level = game.level(game.lv.dim.id()).unwrap();
+            let chunks = game.lv.world.chunks.len();
             assert_eq!(
                 game.level_fluid_state(level, [1, 64, 1]),
                 api_fluid_state(EngineFluidState::WATER)
@@ -489,7 +489,7 @@ mod tests {
                 };
                 let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
                     sunrise_sim::health::DamageLevel::of(
-                        &mut common.world,
+                        &mut common.lv.world,
                         common.pack.assets.registry,
                         Some(items),
                         Some(&common.pack.block_registries),
@@ -519,7 +519,7 @@ mod tests {
                 use mod_api::LevelHost;
                 let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
                     sunrise_sim::health::DamageLevel::of(
-                        &mut game.common.world,
+                        &mut game.common.lv.world,
                         game.common.pack.assets.registry,
                         None,
                         None,
@@ -536,7 +536,7 @@ mod tests {
                 assert_eq!(stone_key.is_in_tag(hit.tags(), logs_tag), None);
                 assert_eq!(water_key.is_in_tag(hit.tags(), water_tag), None);
             }
-            assert_eq!(game.world.chunks.len(), chunks, "nothing was loaded");
+            assert_eq!(game.lv.world.chunks.len(), chunks, "nothing was loaded");
             game.options.execution_role =
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
             let host: &dyn mod_api::Host = game;

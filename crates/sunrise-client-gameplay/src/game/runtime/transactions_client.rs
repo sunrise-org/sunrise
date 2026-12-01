@@ -31,7 +31,7 @@ impl ClientGame<'_> {
         };
         let outer = self.common.transactions.closing.replace(closing);
         let retire = !self.has_level_transaction()
-            && !entities::is_committing(&self.common.transactions.committing, self.common.dim);
+            && !entities::is_committing(&self.common.transactions.committing, self.common.lv.dim);
         let guard = ClosingPhase::new(self, outer);
         #[cfg(any(test, feature = "test-support"))]
         guard
@@ -70,7 +70,7 @@ impl ClientGame<'_> {
             (false, _) => guard.game.client_tx_roll_back(*level),
         }
         if retire {
-            guard.game.world.block_entities.publish_retirement();
+            guard.game.lv.world.block_entities.publish_retirement();
         }
         Some(if commit {
             StorageSettlement::Committed(owned)
@@ -98,14 +98,15 @@ impl ClientGame<'_> {
         let removed = std::mem::take(&mut level.removed_block_entities);
         for (pos, kept) in level.block_entities {
             let was_removed = removed.contains_key(&pos);
-            kept.restore_client(&mut self.common.world, was_removed, pos);
+            kept.restore_client(&mut self.common.lv.world, was_removed, pos);
         }
         for ((pos, slot), kept) in level.slots {
-            if self.common.world.block_entities.generation(&pos) != kept.generation {
+            if self.common.lv.world.block_entities.generation(&pos) != kept.generation {
                 continue;
             }
             if let Some(target) = self
                 .common
+                .lv
                 .world
                 .block_entities
                 .get_mut(&pos)
@@ -116,11 +117,15 @@ impl ClientGame<'_> {
         }
         for (pos, block) in level.blocks {
             self.common
+                .lv
                 .world
                 .set_stored(pos.0, pos.1, pos.2, block.state);
         }
         for ((x, y, z), cell) in level.connection_groups {
-            self.common.world.set_connection_cell_stored(x, y, z, cell);
+            self.common
+                .lv
+                .world
+                .set_connection_cell_stored(x, y, z, cell);
         }
         for (owner, kept) in level.players {
             if matches!(owner, JournaledPlayer::Local(_)) {
@@ -200,13 +205,14 @@ impl ClientGame<'_> {
 
     pub(in crate::game) fn client_tx_journal_block_entity(&mut self, pos: Pos) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
-        let Some(level) = entities::open_in(&mut self.common.transactions, self.common.dim) else {
+        let Some(level) = entities::open_in(&mut self.common.transactions, self.common.lv.dim)
+        else {
             return;
         };
         level
             .block_entities
             .entry(pos)
-            .or_insert_with(|| Kept::capture_client(&self.common.world, pos));
+            .or_insert_with(|| Kept::capture_client(&self.common.lv.world, pos));
     }
 
     pub(in crate::game) fn client_tx_journal_menus(&mut self, _player: mod_api::PlayerRef) {

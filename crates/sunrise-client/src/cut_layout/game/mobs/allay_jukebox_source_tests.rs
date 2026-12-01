@@ -47,10 +47,12 @@ fn game<'a>(
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
@@ -81,7 +83,8 @@ fn step(game: &mut sunrise_gameplay::game::ServerGame<'_>, ticks: usize) {
 }
 
 fn dancing(game: &sunrise_gameplay::game::ServerGame<'_>) -> bool {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter()
         .find(|m| m.species() == sunrise_sim::mobs::Species::Allay)

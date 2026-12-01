@@ -89,9 +89,12 @@ struct ClientState { chat_ui: ChatUi }
 
 struct EntityStore { mobs: Vec<Mob> }
 
-struct CommonGame {
+struct CommonLevel {
     world: World,
     entities: EntityStore,
+}
+struct CommonGame {
+    lv: Box<CommonLevel>,
     mob_index: MobIndex,
     spectator_mode: bool,
     local_held: Option<ItemStack>,
@@ -159,8 +162,7 @@ use game_impl::ClientGame;
 fn base_game() -> ClientGame {
     ClientGame {
         common: CommonGame {
-            world: World,
-            entities: EntityStore { mobs: Vec::new() },
+            lv: Box::new(CommonLevel { world: World, entities: EntityStore { mobs: Vec::new() } }),
             mob_index: MobIndex,
             spectator_mode: false,
             local_held: None,

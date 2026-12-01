@@ -28,15 +28,17 @@ pub(crate) mod entity_ticking_tests {
     #[ignore = "daily"]
     fn a_wave_spawns_only_where_entities_tick() {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((6, 0), Arc::new(Chunk::empty(6, 0)));
             // A player in chunk (0, 0) with a simulation distance of 5: chunk
             // (6, 0) is loaded but its entities do not tick.
-            game.server.chunk_ticking.tickets.update(Some(Sources {
+            game.server.lv.chunk_ticking.tickets.update(Some(Sources {
                 players: vec![(0, 0)],
                 view_distance: 10,
                 simulation_distance: 5,

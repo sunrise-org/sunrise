@@ -119,6 +119,7 @@ impl crate::game::ServerGame<'_> {
         };
         if self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -352,6 +353,7 @@ impl crate::game::ServerGame<'_> {
                         });
                     }
                     let kind = game
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -485,7 +487,7 @@ pub(in crate::game) fn rollback_trade_journal(
             variant,
             villager,
         } = *kept;
-        if let Some(m) = game.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+        if let Some(m) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
             m.random = random;
             m.ambient_timer = timer;
             m.extra.trade = trade;
@@ -519,6 +521,7 @@ impl TakeReads {
                         .is_some_and(|gm| gm.window == self.window && gm.merchant.mob == Some(mob))
             })
             && game
+                .lv
                 .entities
                 .mobs
                 .iter()

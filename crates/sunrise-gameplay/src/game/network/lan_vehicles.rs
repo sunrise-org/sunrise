@@ -56,6 +56,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<[f64; 3]> {
         let at = |v: Vec3| [v.x, v.y, v.z];
         self.common
+            .lv
             .entities
             .boats
             .iter()
@@ -63,6 +64,7 @@ impl crate::game::ServerGame<'_> {
             .map(|b| at(b.core.position))
             .or_else(|| {
                 self.common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -84,7 +86,7 @@ impl crate::game::ServerGame<'_> {
         if riders.is_empty() && self.server.watched_vehicles.is_empty() {
             return;
         }
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         for &(id, _, uuid) in &riders {
             let Some(at) = self.watched_vehicle_position(id) else {
                 continue;
@@ -179,7 +181,13 @@ impl crate::game::ServerGame<'_> {
         let Some(vehicle) = g.vehicle.filter(|_| host.hub.here(g)) else {
             return;
         };
-        if self.common.persist.removed_vehicles.contains_key(&vehicle) {
+        if self
+            .common
+            .lv
+            .persist
+            .removed_vehicles
+            .contains_key(&vehicle)
+        {
             // A canceled destruction dismount still owns the removed object.
             // Retry in the player's tick, not by silently dropping the edge.
             self.as_guest(conn, |game| game.stop_riding());
@@ -188,24 +196,28 @@ impl crate::game::ServerGame<'_> {
         let (keys, dead) = (input_keys(g.input), g.dead || g.health <= 0.0);
         let boat = self
             .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == vehicle);
         let cart = self
             .common
+            .lv
             .entities
             .carts
             .iter()
             .any(|c| c.core.id == vehicle);
         let mount = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
             .any(|m| m.core.id == vehicle);
         let cushion = self
             .common
+            .lv
             .entities
             .cushions
             .iter()
@@ -226,7 +238,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(i) = boat {
             // `Entity.ejectPassengers`: every player in the boat must see
             // the request; the common boat tick clears it once nobody rides.
-            ejected = self.common.entities.boats[i].eject_riders;
+            ejected = self.common.lv.entities.boats[i].eject_riders;
         }
         // Getting out goes through the put-back at the end of `guest_turn`, which tells the client and
         // teleports it (ServerPlayer.dismountTo).
@@ -234,6 +246,7 @@ impl crate::game::ServerGame<'_> {
             // A cushion does not move: the rider sits on it until it sneaks
             // (`Cushion.removePassenger` plays the get-up sound).
             if game
+                .lv
                 .entities
                 .cushions
                 .iter()
@@ -244,6 +257,7 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 }
                 let c = game
+                    .lv
                     .entities
                     .cushions
                     .iter()
@@ -258,6 +272,7 @@ impl crate::game::ServerGame<'_> {
                 return Some([p.x, p.y, p.z]);
             }
             if let Some(i) = game
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -270,7 +285,7 @@ impl crate::game::ServerGame<'_> {
                 let p = game.position_boat_player(i);
                 // AbstractBoat.positionRider's clampRotation sets the raw body yaw.
                 if let Some(player) = &mut game.common.player {
-                    player.body_yaw = game.common.entities.boats[i].yaw;
+                    player.body_yaw = game.common.lv.entities.boats[i].yaw;
                 }
                 return Some([p.x, p.y, p.z]);
             }
@@ -311,6 +326,7 @@ impl crate::game::ServerGame<'_> {
         };
         let at = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -318,6 +334,7 @@ impl crate::game::ServerGame<'_> {
             .map(|b| b.core.position)
             .or_else(|| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -349,18 +366,20 @@ impl crate::game::ServerGame<'_> {
         let rider = host.hub.guests[gi].entity_id as u32;
         let at = self
             .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == vehicle)
             .map(|i| {
                 (
-                    self.common.entities.boats[i].core.position,
+                    self.common.lv.entities.boats[i].core.position,
                     self.server_boat_seat_of(i, rider),
                 )
             })
             .or_else(|| {
                 self.common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -369,6 +388,7 @@ impl crate::game::ServerGame<'_> {
             })
             .or_else(|| {
                 self.common
+                    .lv
                     .entities
                     .cushions
                     .iter()
@@ -457,6 +477,7 @@ impl crate::game::ServerGame<'_> {
         // on the client is put back.
         let boat = vehicle.and_then(|v| {
             self.common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -464,6 +485,7 @@ impl crate::game::ServerGame<'_> {
         });
         let mount = vehicle.and_then(|v| {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -472,7 +494,7 @@ impl crate::game::ServerGame<'_> {
         // The vehicle's id, kind, position, rotation, motion, box, step height
         // and ground.
         let (id, old, yaw, velocity, bounds, step, on_ground) = if let Some(i) = boat {
-            let b = &self.common.entities.boats[i];
+            let b = &self.common.lv.entities.boats[i];
             (
                 b.core.id,
                 b.core.position,
@@ -483,7 +505,7 @@ impl crate::game::ServerGame<'_> {
                 b.ground.on_ground,
             )
         } else if let Some(i) = mount {
-            let m = &self.common.entities.mobs[i];
+            let m = &self.common.lv.entities.mobs[i];
             let step = m.kind.step_height as f32;
             (
                 m.core.id,
@@ -495,9 +517,14 @@ impl crate::game::ServerGame<'_> {
                 m.ground.on_ground,
             )
         } else {
-            if let Some(c) =
-                vehicle.and_then(|v| self.common.entities.carts.iter().find(|c| c.core.id == v))
-                && c.core.position.distance_squared(Vec3::new(x, y, z)) > 1.0
+            if let Some(c) = vehicle.and_then(|v| {
+                self.common
+                    .lv
+                    .entities
+                    .carts
+                    .iter()
+                    .find(|c| c.core.id == v)
+            }) && c.core.position.distance_squared(Vec3::new(x, y, z)) > 1.0
             {
                 back(self.server.lan.as_mut().unwrap(), c.core.position, c.yaw);
             }
@@ -519,16 +546,16 @@ impl crate::game::ServerGame<'_> {
         // A living mount on a climbable has no fall, before its move: a move
         // put back below keeps that.
         if let Some(i) = mount
-            && self.common.entities.mobs[i].on_climbable(&self.mob_world_base(&[]))
+            && self.common.lv.entities.mobs[i].on_climbable(&self.mob_world_base(&[]))
         {
-            self.common.entities.mobs[i].fall_distance = 0.0;
+            self.common.lv.entities.mobs[i].fall_distance = 0.0;
         }
         // vehicle.move(PLAYER, target - lastGood) with the vehicle's
         // collisions: where it can't follow the client (a quarter block off,
         // the height aside), it moved wrongly. A Player-cause move through
         // the move gate (#2414); PR 1a records the movement unchanged.
         let mut scene = SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -536,8 +563,10 @@ impl crate::game::ServerGame<'_> {
         // The vehicle's type name only if a listener asks for it (#2414: no
         // string on a move nobody listens to).
         let kind = || match (boat, mount) {
-            (Some(i), _) => std::borrow::Cow::Owned(self.common.entities.boats[i].entity_type()),
-            (None, Some(i)) => std::borrow::Cow::Borrowed(&*self.common.entities.mobs[i].kind.id),
+            (Some(i), _) => std::borrow::Cow::Owned(self.common.lv.entities.boats[i].entity_type()),
+            (None, Some(i)) => {
+                std::borrow::Cow::Borrowed(&*self.common.lv.entities.mobs[i].kind.id)
+            }
             // Unreachable: the vehicle was a boat or a mount, or it returned.
             (None, None) => std::borrow::Cow::Borrowed(""),
         };
@@ -571,18 +600,19 @@ impl crate::game::ServerGame<'_> {
         // water or a reset block resets the fall, which a move put back keeps
         // (`absSnapTo` restores only the position).
         if let Some(i) = mount {
-            self.common.entities.mobs[i].fall_distance = self.common.vehicle_fall_reset(
-                self.common.entities.mobs[i].fall_distance,
+            self.common.lv.entities.mobs[i].fall_distance = self.common.vehicle_fall_reset(
+                self.common.lv.entities.mobs[i].fall_distance,
                 old,
                 resolved,
             );
         } else if let Some(i) = boat {
             let reset = self.common.vehicle_fall_reset(
-                self.common.entities.boats[i].fall_distance,
+                self.common.lv.entities.boats[i].fall_distance,
                 old,
                 resolved,
             );
             self.common
+                .lv
                 .entities
                 .boats
                 .update(i, |boat| boat.fall_distance = reset);
@@ -600,7 +630,7 @@ impl crate::game::ServerGame<'_> {
         // around its box grown by 0.0625 and stretched 0.55 down (water holds a boat up). A flying or
         // no-gravity mount, and a server that allows flight, never float.
         let (gravity, no_gravity) = match mount {
-            Some(i) => (0.08, self.common.entities.mobs[i].no_gravity),
+            Some(i) => (0.08, self.common.lv.entities.mobs[i].no_gravity),
             None => (0.04, false),
         };
         let around = moved_box
@@ -610,7 +640,7 @@ impl crate::game::ServerGame<'_> {
             [Axis::X, Axis::Y, Axis::Z].map(|a| if max { around.max(a) } else { around.min(a) })
         };
         let no_blocks = no_blocks_in(
-            &self.common.world,
+            &self.common.lv.world,
             corner(false),
             corner(true),
             &self.server.lan.as_ref().unwrap().hub.encoder,
@@ -637,24 +667,28 @@ impl crate::game::ServerGame<'_> {
             use sunrise_sim::mobs::living::MovementAction;
 
             let (id, join) = (
-                self.common.entities.mobs[i].core.id,
-                self.common.entities.mobs[i].core.join,
+                self.common.lv.entities.mobs[i].core.id,
+                self.common.lv.entities.mobs[i].core.join,
             );
             let mut events = Vec::new();
             let mut resume = None;
-            while let Some(i) = self.common.mob_index.find(&self.common.entities.mobs, id) {
-                if self.common.entities.mobs[i].core.join != join
-                    || self.common.entities.mobs[i].removed
+            while let Some(i) = self
+                .common
+                .mob_index
+                .find(&self.common.lv.entities.mobs, id)
+            {
+                if self.common.lv.entities.mobs[i].core.join != join
+                    || self.common.lv.entities.mobs[i].removed
                 {
                     break;
                 }
-                let mut m = self.common.entities.mobs[i].clone();
-                let mut lent = sunrise_sim::health::LentLevel::take(&mut self.common.world);
+                let mut m = self.common.lv.entities.mobs[i].clone();
+                let mut lent = sunrise_sim::health::LentLevel::take(&mut self.common.lv.world);
                 let mut paused_hurt = None;
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let w = self.mob_world_base(&[]);
                     let mut level = sunrise_sim::health::DamageLevel::lent(
-                        &self.common.world,
+                        &self.common.lv.world,
                         self.common.pack.assets.registry,
                         &mut lent,
                         Some(self.items()),
@@ -676,9 +710,9 @@ impl crate::game::ServerGame<'_> {
                         m.client_moved_fall(&w, &mut level, delta, p.on_ground, &mut events)
                     }
                 }));
-                lent.give_back(&mut self.common.world);
+                lent.give_back(&mut self.common.lv.world);
                 let pause = outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                self.common.entities.mobs[i] = m;
+                self.common.lv.entities.mobs[i] = m;
                 self.server.paused_mob_hurt.0 = paused_hurt;
                 // LivingEntity.checkFallDamage sends dust before Block.fallOn.
                 // Send it to every nearby player, including the driver.
@@ -721,7 +755,7 @@ impl crate::game::ServerGame<'_> {
         let Some(i) = boat else {
             return;
         };
-        self.common.entities.boats.update(i, |b| {
+        self.common.lv.entities.boats.update(i, |b| {
             b.previous = old;
             b.core.velocity = target.subtract(old);
             b.core.position = target;
@@ -734,10 +768,10 @@ impl crate::game::ServerGame<'_> {
         // water (updateFluidInteraction), which this boat's skipped tick
         // doesn't run.
         use super::entity::Entity as _;
-        let mut probe = self.common.entities.boats[i].clone();
+        let mut probe = self.common.lv.entities.boats[i].clone();
         let in_water = probe
             .push_by_fluid(
-                &self.common.world,
+                &self.common.lv.world,
                 &self.common.res.motion().fluids,
                 &self.common.loop_context,
             )
@@ -748,9 +782,10 @@ impl crate::game::ServerGame<'_> {
             0.0
         } else {
             self.common
-                .boat_fall(&self.common.entities.boats[i], resolved.y)
+                .boat_fall(&self.common.lv.entities.boats[i], resolved.y)
         };
         self.common
+            .lv
             .entities
             .boats
             .update(i, |b| b.fall_distance = fall);
@@ -813,12 +848,13 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == vehicle)
         {
-            self.common.entities.boats.update(i, |b| {
+            self.common.lv.entities.boats.update(i, |b| {
                 b.paddling = paddles;
                 b.paddle_controller = true;
             });

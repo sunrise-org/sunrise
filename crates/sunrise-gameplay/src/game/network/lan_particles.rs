@@ -238,7 +238,7 @@ impl crate::game::ServerGame<'_> {
     /// corner, so each puff lands inside the block.
     pub(in crate::game) fn evaporation_smoke(&mut self, pos: [i32; 3]) {
         self.server_send_particles(ServerQueuedParticle {
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             particle: ServerParticle::simple(ParticleType::LargeSmoke),
             at: pos.map(f64::from),
             spread: [1.0; 3],
@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
     /// `PowderSnowBlock.entityInside`'s snowflake particle, sent to nearby players.
     pub(in crate::game) fn snowflake_particle(&mut self, at: [f64; 3], velocity: [f64; 3]) {
         self.server_send_particles(ServerQueuedParticle {
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             particle: ServerParticle::simple(ParticleType::Snowflake),
             at,
             spread: [0.0; 3],
@@ -306,7 +306,7 @@ impl crate::game::ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(p.x, p.y, p.z))
+                .get(self.common.lv.world.block(p.x, p.y, p.z))
                 .name
                 == "minecraft:powder_snow"
         });
@@ -325,7 +325,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return;
         }
-        let Some(velocity) = powder_snow_velocity(known_movement, &mut self.common.world.random)
+        let Some(velocity) = powder_snow_velocity(known_movement, &mut self.common.lv.world.random)
         else {
             return;
         };

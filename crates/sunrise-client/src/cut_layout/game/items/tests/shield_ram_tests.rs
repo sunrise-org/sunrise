@@ -46,7 +46,8 @@ fn game<'a>(resources: &'a mut Option<Arc<Resources>>) -> sunrise_gameplay::game
     game.yaw = 0.0;
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     assert!(game.run_command("summon minecraft:goat 0.5 64 1.5 {NoAI:1b,PersistenceRequired:1b}"));
@@ -60,7 +61,7 @@ fn game<'a>(resources: &'a mut Option<Arc<Resources>>) -> sunrise_gameplay::game
 fn a_shield_halves_the_push_of_a_ram() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    let goat = game.entities.mobs[0].core.id;
+    let goat = game.lv.entities.mobs[0].core.id;
     let from = [0.5, 64.0, 1.5];
     let ram = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
         game.handle_mob_events(vec![MobEvent::Knockback {

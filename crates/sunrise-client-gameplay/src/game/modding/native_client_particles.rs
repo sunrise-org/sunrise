@@ -51,7 +51,7 @@ impl ClientGame<'_> {
         // the part holds as `event.random`.
         self.with_lent_level_random(|game| {
             let level = ParticleLevel::new(
-                &game.common.world,
+                &game.common.lv.world,
                 game.common.res.facts(),
                 game.common.collision,
             );

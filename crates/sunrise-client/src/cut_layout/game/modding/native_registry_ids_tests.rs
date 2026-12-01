@@ -43,7 +43,7 @@ fn serve(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         hardcore: false,
         view_distance: 2,
         simulation_distance: 2,
-        dimension: game.dim.id().to_owned(),
+        dimension: game.lv.dim.id().to_owned(),
         allow_flight: true,
         seed: 0,
         max_players: 2,

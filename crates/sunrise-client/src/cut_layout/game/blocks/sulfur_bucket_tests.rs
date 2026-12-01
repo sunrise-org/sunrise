@@ -47,7 +47,8 @@ fn game(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
@@ -61,12 +62,12 @@ fn mob(
     kind: &str,
     edit: impl FnOnce(&mut Mob),
 ) -> u32 {
-    game.entities.mobs.clear();
+    game.lv.entities.mobs.clear();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let mut m = Mob::new(42, kind, Vec3::new(0.5, 64.0, 2.5), 0.0);
     m.no_ai = true;
     edit(&mut m);
-    game.entities.mobs.push(m);
+    game.lv.entities.mobs.push(m);
     42
 }
 
@@ -89,6 +90,7 @@ fn click(
         }))
         .unwrap();
     let there = game
+        .lv
         .entities
         .mobs
         .iter()

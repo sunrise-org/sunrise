@@ -481,7 +481,8 @@ fn server_close_runs_sign_and_inventory_removal_without_echo() {
                 use sunrise_level::signs_data::SignData;
 
                 let mut reader = logged_in(game);
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert((1, 65, 2), BlockEntity::Sign(SignData::default()));
                 deliver(

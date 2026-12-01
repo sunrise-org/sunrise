@@ -20,8 +20,9 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<Option<usize>> {
         let mut laps = sunrise_level::spans::laps();
         // ServerChunkCache.tick: the tickets that time out.
-        let world = &self.common.world;
+        let world = &self.common.lv.world;
         self.server
+            .lv
             .chunk_ticking
             .tickets
             .tick_portal(|ticket| portal_ticket_can_expire(world, ticket));
@@ -47,7 +48,7 @@ impl crate::game::ServerGame<'_> {
                     [p.position.x + w, p.position.y + h, p.position.z + w],
                 )
             })
-            .chain(self.common.entities.carts.iter().map(|c| {
+            .chain(self.common.lv.entities.carts.iter().map(|c| {
                 let p = c.core.position;
                 (
                     [p.x - 0.49, p.y, p.z - 0.49],
@@ -69,6 +70,7 @@ impl crate::game::ServerGame<'_> {
         // the ones a thrown trident is in.
         for p in self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -81,7 +83,7 @@ impl crate::game::ServerGame<'_> {
                     p.core.position,
                 ));
         }
-        for t in &self.common.entities.tridents {
+        for t in &self.common.lv.entities.tridents {
             scratch
                 .inside
                 .extend(sunrise_sim::entities::arrows::blocks_inside(
@@ -323,23 +325,24 @@ impl crate::game::ServerGame<'_> {
     /// order is the same every run; vanilla's exact order is its fastutil
     /// table's slot order, which follows that table's whole history.
     pub fn random_tick_chunks(&self, out: &mut Vec<(i32, i32)>) {
-        let levels = self.server.chunk_ticking.tickets.levels();
+        let levels = self.server.lv.chunk_ticking.tickets.levels();
         out.clear();
         if let Some(keys) = levels.random_tick_keys() {
             out.extend(
                 keys.iter()
                     .copied()
-                    .filter(|&(x, z)| ticking_chunk(&self.common.world, x, z)),
+                    .filter(|&(x, z)| ticking_chunk(&self.common.lv.world, x, z)),
             );
             return;
         }
         out.extend(
             self.common
+                .lv
                 .world
                 .chunks
                 .keys()
                 .copied()
-                .filter(|&(x, z)| ticking_chunk(&self.common.world, x, z)),
+                .filter(|&(x, z)| ticking_chunk(&self.common.lv.world, x, z)),
         );
         out.sort_unstable();
     }
@@ -347,42 +350,51 @@ impl crate::game::ServerGame<'_> {
     pub fn sync_tick_chunks(&mut self) {
         if !self
             .server
+            .lv
             .tick_chunks
-            .synchronize(&self.common.world.chunks)
+            .synchronize(&self.common.lv.world.chunks)
         {
             return;
         }
         // Move only the added keys out so registration can borrow all of Game.
-        let added = self.server.tick_chunks.take_added();
+        let added = self.server.lv.tick_chunks.take_added();
         for &key in &added {
             self.register_chunk_ticks(key);
         }
-        for &key in self.server.tick_chunks.removed() {
-            self.server.chunk_ticking.random_tick_sections.remove(&key);
+        for &key in self.server.lv.tick_chunks.removed() {
+            self.server
+                .lv
+                .chunk_ticking
+                .random_tick_sections
+                .remove(&key);
             self.common.portal_sections.remove(&key);
             self.common
+                .lv
                 .block_ticks
                 .remove_chunk(sunrise_core::position::ChunkPos::new(key.0, key.1));
             self.common
+                .lv
                 .block_ticks
                 .comparator_outputs
                 .retain(|p, _| (p.x >> 4, p.z >> 4) != key);
             self.server
+                .lv
                 .hoppers
                 .retain(|p, _| (p.0 >> 4, p.2 >> 4) != key);
             // Its moving pistons were saved with it and load back with it.
             self.common
+                .lv
                 .block_ticks
                 .moving_pistons
                 .retain(|(p, _)| (p.x >> 4, p.z >> 4) != key);
         }
-        self.server.tick_chunks.recycle_added(added);
+        self.server.lv.tick_chunks.recycle_added(added);
     }
 
     /// `ServerLevel.tick`: moving block entities push after entity travel.
     pub fn tick_moving_pistons(&mut self) -> Result<()> {
         self.with_level(|b, level, ticks| b.tick_block_entities(level, ticks));
-        let pushes = std::mem::take(&mut self.common.block_ticks.piston_pushes);
+        let pushes = std::mem::take(&mut self.common.lv.block_ticks.piston_pushes);
         self.push_piston_entities(pushes);
         self.server_process_level_events()?;
         self.sync_moving_pistons();
@@ -417,7 +429,7 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                 });
-                if !self.common.level_events.is_empty() {
+                if !self.common.lv.level_events.is_empty() {
                     self.server_process_level_events()?;
                 }
                 if !more {

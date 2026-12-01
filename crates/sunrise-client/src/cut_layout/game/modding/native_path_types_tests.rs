@@ -166,15 +166,15 @@ fn chest_level(game: &mut sunrise_gameplay::game::ServerGame<'_>, items: usize) 
     let chest = registry.default_state("minecraft:chest").unwrap();
     for x in 0..6 {
         for z in 0..6 {
-            game.world.set(x, 64, z, stone).unwrap();
+            game.lv.world.set(x, 64, z, stone).unwrap();
         }
     }
-    game.world.set(3, 64, 1, chest).unwrap();
+    game.lv.world.set(3, 64, 1, chest).unwrap();
     let mut contents = vec![None; 27];
     for slot in contents.iter_mut().take(items) {
         *slot = Some(sunrise_items::items::ItemStack::new("minecraft:diamond", 3));
     }
-    game.world.block_entities.insert(
+    game.lv.world.block_entities.insert(
         (3, 64, 1),
         sunrise_level::containers::BlockEntity::Chest(contents),
     );
@@ -197,7 +197,7 @@ fn a_block_part_reads_a_block_entity_through_its_owning_level() {
         game.server.world_root = scratch.path().to_path_buf();
         game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
             .unwrap();
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -224,16 +224,17 @@ fn cache_follows_update_flags_and_direct_block_entity_notifications() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        game.world.block_log = None;
-        game.world.enable_path_type_cache();
+        game.lv.world.block_log = None;
+        game.lv.world.enable_path_type_cache();
         let calls = Cell::new(0);
         let read = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.world.cached_path_type(packed_pos, || {
+            game.lv.world.cached_path_type(packed_pos, || {
                 calls.set(calls.get() + 1);
-                if game.world.block(pos[0], pos[1], pos[2]) == air {
+                if game.lv.world.block(pos[0], pos[1], pos[2]) == air {
                     PathType::Open
                 } else {
                     PathType::Blocked
@@ -272,7 +273,7 @@ fn cache_follows_update_flags_and_direct_block_entity_notifications() {
         game.notify_block_clients((pos[0], pos[1], pos[2]));
         read(game);
         assert_eq!(calls.get(), 4);
-        game.world.block_log = Some(vec![(pos[0], pos[1], pos[2])]);
+        game.lv.world.block_log = Some(vec![(pos[0], pos[1], pos[2])]);
         game.notify_block_clients((pos[0], pos[1], pos[2]));
         read(game);
         assert_eq!(
@@ -292,7 +293,8 @@ fn with_parts(
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             game.resolve_block_paths();
@@ -310,13 +312,15 @@ fn a_block_part_gives_its_block_a_path_type() {
         let smooth = registry.default_state("minecraft:smooth_stone").unwrap();
         for x in 0..9 {
             for z in 0..3 {
-                game.world
+                game.lv
+                    .world
                     .set(x, 64, z, if x == 4 { smooth } else { stone })
                     .unwrap();
             }
         }
-        game.world.set(2, 64, 1, smooth).unwrap();
-        game.world
+        game.lv.world.set(2, 64, 1, smooth).unwrap();
+        game.lv
+            .world
             .set(
                 14,
                 65,
@@ -324,7 +328,8 @@ fn a_block_part_gives_its_block_a_path_type() {
                 registry.default_state("minecraft:oak_fence").unwrap(),
             )
             .unwrap();
-        game.world
+        game.lv
+            .world
             .set(
                 13,
                 65,
@@ -369,15 +374,26 @@ fn a_block_part_gives_the_nodes_beside_its_block_a_path_type() {
         let state = |name: &str| registry.default_state(name).unwrap();
         for x in 0..6 {
             for z in 0..6 {
-                game.world.set(x, 64, z, state("minecraft:stone")).unwrap();
+                game.lv
+                    .world
+                    .set(x, 64, z, state("minecraft:stone"))
+                    .unwrap();
             }
         }
-        game.world
+        game.lv
+            .world
             .set(1, 64, 0, state("minecraft:magma_block"))
             .unwrap();
-        game.world.set(1, 65, 4, state("minecraft:glass")).unwrap();
-        game.world.set(8, 64, 8, state("minecraft:stone")).unwrap();
-        game.world
+        game.lv
+            .world
+            .set(1, 65, 4, state("minecraft:glass"))
+            .unwrap();
+        game.lv
+            .world
+            .set(8, 64, 8, state("minecraft:stone"))
+            .unwrap();
+        game.lv
+            .world
             .set(7, 64, 7, state("minecraft:seagrass"))
             .unwrap();
         let world = game.mob_world_base(&[]);

@@ -16,7 +16,7 @@ fn explosion_validates_impulse_and_result_without_suppressing_effects() {
         |game| {
             let _reader = logged_in(game);
             game.client.streaming.insert_remote(
-                &mut game.common.world,
+                &mut game.common.lv.world,
                 sunrise_level::chunk::Chunk::empty(0, 0),
             );
             game.client.particles.0.particle_level = 0;

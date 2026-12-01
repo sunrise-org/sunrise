@@ -43,7 +43,7 @@ mod mod_parrot_tests {
                 let mut bird = Mob::new(mob, kind, Vec3::new(0.5, 100.0, 0.5), 0.0);
                 bird.extra.tame = true;
                 bird.extra.owner = Some(owner);
-                game.entities.mobs.push(bird);
+                game.lv.entities.mobs.push(bird);
                 game.parrot_to_shoulder(mob);
                 let extra = game.level.player_extra.as_ref();
                 let left = extra.and_then(|e| e.get("ShoulderEntityLeft"));
@@ -53,10 +53,11 @@ mod mod_parrot_tests {
                     "{id} is saved on the shoulder as itself"
                 );
                 assert_eq!(shoulder_variants(extra), [variant, None], "{id}");
-                game.world.game_time += 40;
+                game.lv.world.game_time += 40;
                 game.remove_entities_on_shoulder();
                 if variant.is_some() {
                     let back = game
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -69,7 +70,7 @@ mod mod_parrot_tests {
                     );
                 }
                 game.level.player_extra = None;
-                game.entities.mobs.clear();
+                game.lv.entities.mobs.clear();
             }
         });
     }

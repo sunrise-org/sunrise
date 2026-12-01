@@ -129,7 +129,11 @@ impl ServerGame<'_> {
                 .player_knockback_from_mod(living, target, knock, SOURCE)
                 .is_some(),
             Target::Mob(_) => {
-                let Some(i) = self.common.mob_index.find(&self.common.entities.mobs, id) else {
+                let Some(i) = self
+                    .common
+                    .mob_index
+                    .find(&self.common.lv.entities.mobs, id)
+                else {
                     return false;
                 };
                 let plan = self.prepare_knockback_credit(id as i32, None, &NO_ATTACK);
@@ -140,7 +144,7 @@ impl ServerGame<'_> {
                     &mut credit,
                     None
                 );
-                self.common.entities.mobs[i].knockback(
+                self.common.lv.entities.mobs[i].knockback(
                     level,
                     strength,
                     x,
@@ -160,7 +164,7 @@ impl ServerGame<'_> {
                     &mut credit,
                     None
                 );
-                self.common.entities.dragon.as_mut().is_some_and(|d| {
+                self.common.lv.entities.dragon.as_mut().is_some_and(|d| {
                     crate::game::server_side::dragon::knockback(d, level, knock, SOURCE, resistance)
                 })
             }
@@ -196,12 +200,12 @@ impl ServerGame<'_> {
         let plan = self.prepare_knockback_credit(id as i32, None, attack);
         let dimension = self
             .resident_target_dimension(target)
-            .unwrap_or(self.common.dim);
+            .unwrap_or(self.common.lv.dim);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        let world = if dimension == self.common.dim {
-            &mut self.common.world
+        let world = if dimension == self.common.lv.dim {
+            &mut self.common.lv.world
         } else {
-            &mut self.server.levels.0.parked_mut(dimension)?.world
+            &mut self.server.levels.0.parked_mut(dimension)?.lv.world
         };
         let mut level = DamageLevel::of(
             world,
@@ -255,6 +259,7 @@ impl ServerGame<'_> {
     ) -> bool {
         let Some(index) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -262,7 +267,7 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        let resistance = self.common.entities.armor_stands[index]
+        let resistance = self.common.lv.entities.armor_stands[index]
             .live
             .read(
                 self.common.motion.attributes(),
@@ -284,7 +289,7 @@ impl ServerGame<'_> {
         if level.knockback_canceled(pushed, &mut knock) {
             return false;
         }
-        let stand = &mut self.common.entities.armor_stands[index];
+        let stand = &mut self.common.lv.entities.armor_stands[index];
         knock.apply(
             &mut stand.core.velocity,
             resistance,
@@ -320,7 +325,13 @@ impl ServerGame<'_> {
                     .map(|(_, t)| t),
             ),
             Target::Mob(id) => {
-                let mob = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let mob = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?;
                 Some(
                     sunrise_sim::mobs::spear_use::is_using_item(mob)
                         .then(|| mob.extra.using_item.unsigned_abs() - 1),
@@ -490,6 +501,7 @@ impl ServerGame<'_> {
             Target::Mob(id) => {
                 let m = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -516,6 +528,7 @@ impl ServerGame<'_> {
         };
         let m = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -539,6 +552,7 @@ impl ServerGame<'_> {
             Target::Mob(id) => {
                 let m = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -558,6 +572,7 @@ impl ServerGame<'_> {
             Target::Mob(id) => {
                 let mob = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -637,6 +652,7 @@ impl ServerGame<'_> {
                 self.journal_mob_health(id);
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -679,6 +695,7 @@ impl ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -707,13 +724,13 @@ impl ServerGame<'_> {
                 .server
                 .combat
                 .0
-                .player_credit(self.common.world.game_time),
+                .player_credit(self.common.lv.world.game_time),
             Target::Guest(conn) => self
                 .server
                 .guest_combat
                 .0
                 .get(&conn)
-                .and_then(|combat| combat.player_credit(self.common.world.game_time)),
+                .and_then(|combat| combat.player_credit(self.common.lv.world.game_time)),
             Target::Mob(id) => self.server.last_hurt_by_player.get(&id).copied(),
             _ => None,
         };
@@ -739,18 +756,19 @@ impl ServerGame<'_> {
                 .server
                 .combat
                 .0
-                .kill_credit(self.common.world.game_time)
+                .kill_credit(self.common.lv.world.game_time)
                 .and_then(|id| self.credited_entity(id)),
             Target::Guest(conn) => self
                 .server
                 .guest_combat
                 .0
                 .get(&conn)?
-                .kill_credit(self.common.world.game_time)
+                .kill_credit(self.common.lv.world.game_time)
                 .and_then(|id| self.credited_entity(id)),
             Target::Mob(id) => {
                 let m = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -820,15 +838,18 @@ impl ServerGame<'_> {
             }
             Target::Mob(id) => {
                 let (_, join) = self.last_hurt_living_target(id)?;
-                self.common.entities.mobs[self.common.entities.mobs.locate(join)?].last_hurt_mob
+                self.common.lv.entities.mobs[self.common.lv.entities.mobs.locate(join)?]
+                    .last_hurt_mob
             }
             Target::Stand(id) => {
                 let (_, join) = self.last_hurt_living_target(id)?;
-                self.common.entities.armor_stands[self.common.entities.armor_stands.locate(join)?]
-                    .last_hurt_mob
+                self.common.lv.entities.armor_stands
+                    [self.common.lv.entities.armor_stands.locate(join)?]
+                .last_hurt_mob
             }
             Target::Dragon(id) => {
                 self.common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -882,7 +903,12 @@ impl ServerGame<'_> {
         let body = match target {
             // A removed mob still lends what it wears.
             Target::Mob(id) => sunrise_sim::health::LivingBody::Mob(
-                self.common.entities.mobs.iter().find(|m| m.core.id == id)?,
+                self.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?,
             ),
             target => self.native_living_body(target)?,
         };
@@ -901,7 +927,13 @@ impl ServerGame<'_> {
         let Target::Mob(id) = self.native_living_target(living)? else {
             return None;
         };
-        let mob = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let mob = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)?;
         let slot = match slot {
             EquipmentSlot::MainHand => "mainhand",
             EquipmentSlot::OffHand => "offhand",
@@ -948,6 +980,7 @@ impl ServerGame<'_> {
         match target {
             Target::Mob(id) => {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -956,6 +989,7 @@ impl ServerGame<'_> {
             }
             Target::Stand(id) => {
                 self.common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -965,6 +999,7 @@ impl ServerGame<'_> {
             }
             Target::Dragon(id) => {
                 self.common
+                    .lv
                     .entities
                     .dragon
                     .as_mut()
@@ -1117,6 +1152,7 @@ impl ServerGame<'_> {
         if let Target::Mob(id) = t {
             let Some(mob) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -1177,6 +1213,7 @@ impl ServerGame<'_> {
         let equip_event_at = match t {
             Target::Stand(id) => self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -1190,6 +1227,7 @@ impl ServerGame<'_> {
                 }),
             Target::Dragon(id) => self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -1333,6 +1371,7 @@ impl ServerGame<'_> {
             return None;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -1348,7 +1387,7 @@ impl ServerGame<'_> {
     ) -> bool {
         let uuid = match target {
             Target::Guest(conn) => match self.command_guest(conn) {
-                Some(g) if g.dimension == self.common.dim.id() => g.uuid,
+                Some(g) if g.dimension == self.common.lv.dim.id() => g.uuid,
                 _ => return false,
             },
             _ => self.native_acting_id(),
@@ -1381,6 +1420,7 @@ impl ServerGame<'_> {
     ) -> Option<u32> {
         let m = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -1423,18 +1463,20 @@ pub mod tests {
         use sunrise_gameplay_common::game::Dim;
         use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
         use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
-        game.server.world_root = game.server.save.0.root.clone();
+        game.server.world_root = game.server.lv.save.0.root.clone();
         game.enter_level(Dim::Nether).unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
             .unwrap();
         game.build_registries();
         assert!(game.as_console(|game| game.run_command("forceload add 0 0")));
         game.enter_level(Dim::Overworld).unwrap();
-        fixture_resident_column(&mut game.world, (0, 0));
+        fixture_resident_column(&mut game.lv.world, (0, 0));
         let pig = summon_mob(game, "minecraft:pig", "{NoAI:1b}");
         let zombie = summon_mob(game, "minecraft:zombie", ZOMBIE_NBT);
         let hit = sunrise_sim::mobs::Damage::mob(zombie, [0.5, 70.0, 0.5]);
@@ -1457,7 +1499,7 @@ pub mod tests {
             )
             .unwrap()
         );
-        assert_eq!(game.dim, Dim::Overworld);
+        assert_eq!(game.lv.dim, Dim::Overworld);
     }
 
     /// `LivingEntity.getKillCredit` resolves the remembered player. The mod
@@ -1490,7 +1532,7 @@ pub mod tests {
                     .update(0, |guest| {
                         guest.entity_id = -2_147_483_647;
                     });
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 let pig = summon_mob(game, "minecraft:pig", "{NoAI:1b}");
                 let living = game.living(game.entity(pig).unwrap()).unwrap();
                 // `with_guests_at` puts the guest with UUID 12 in the first row.

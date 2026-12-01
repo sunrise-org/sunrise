@@ -31,6 +31,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 let Some(mob) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -46,6 +47,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Stand(id)) => {
                 let Some(index) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -53,7 +55,7 @@ impl crate::game::ServerGame<'_> {
                 else {
                     return false;
                 };
-                let stand = &self.common.entities.armor_stands[index];
+                let stand = &self.common.lv.entities.armor_stands[index];
                 let ticks = stand.fire_ticks;
                 let at = [
                     stand.core.position.x,
@@ -70,12 +72,13 @@ impl crate::game::ServerGame<'_> {
                         pitch,
                     );
                 }
-                self.common.entities.armor_stands[index].fire_ticks = ticks.min(0);
+                self.common.lv.entities.armor_stands[index].fire_ticks = ticks.min(0);
                 true
             }
             Some(Target::Item(id)) => {
                 let Some(index) = self
                     .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -84,11 +87,11 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 };
                 let immune = self.stack_can_be_hurt_by(
-                    &self.common.entities.dropped[index].stack,
+                    &self.common.lv.entities.dropped[index].stack,
                     "minecraft:in_fire",
                 ) == Some(false);
                 let sound = {
-                    let item = &mut self.common.entities.dropped[index];
+                    let item = &mut self.common.lv.entities.dropped[index];
                     let play = (item.fire_ticks > 0 && !immune).then(|| {
                         let at = [
                             item.core.position.x,

@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
         i: usize,
         moved: Vec3,
     ) {
-        let mut f = self.common.entities.falling[i].clone();
+        let mut f = self.common.lv.entities.falling[i].clone();
         if moved.y < 0.0 {
             f.fall_distance -= f64::from(moved.y as f32);
         }
@@ -25,7 +25,11 @@ impl crate::game::ServerGame<'_> {
             }
             f.fall_distance = 0.0;
         }
-        self.common.entities.falling.update(i, |block| *block = f);
+        self.common
+            .lv
+            .entities
+            .falling
+            .update(i, |block| *block = f);
     }
     /// FallingBlockEntity.tick: fall with 0.04 gravity and 0.98F drag, then land.
     /// One falling block's `tick`: places or drops its block in its own tick,
@@ -41,7 +45,7 @@ impl crate::game::ServerGame<'_> {
         // Like boats, tick an unbound state clone while the resident owner keeps
         // its slot. Extracting and reinserting every airborne block shifts the
         // whole list tail twice per entity, making a sand-filled cobweb O(n^2).
-        let mut f = self.common.entities.falling[i].clone();
+        let mut f = self.common.lv.entities.falling[i].clone();
         let from = f.core.position;
         let (id, join) = (f.core.id, f.core.join);
         self.with_entity_held_out(id, |game| {
@@ -52,10 +56,11 @@ impl crate::game::ServerGame<'_> {
             if matches!(step, FallStep::Falling) {
                 let state = f.state;
                 if !game
+                    .lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::Falling(id))
-                    && game.entities.falling.store_back(i, f)
+                    && game.lv.entities.falling.store_back(i, f)
                 {
                     game.note_falling_tick(id, join, state);
                 }
@@ -68,10 +73,11 @@ impl crate::game::ServerGame<'_> {
                         sunrise_sim::entity_rules::scale_air_drag(kept.core.velocity);
                     let state = kept.state;
                     if !game
+                        .lv
                         .persist
                         .removals
                         .contains(&super::commands::Target::Falling(id))
-                        && game.entities.falling.store_back(i, kept)
+                        && game.lv.entities.falling.store_back(i, kept)
                     {
                         game.note_falling_tick(id, join, state);
                     }
@@ -82,7 +88,7 @@ impl crate::game::ServerGame<'_> {
                 // now so subsequent falls see its placed block.
                 game.server.ordered.landed.insert(join);
                 crate::game::record_departure!(
-                    game.common.dim,
+                    game.common.lv.dim,
                     id,
                     "minecraft:falling_block",
                     Some("discarded")
@@ -95,6 +101,7 @@ impl crate::game::ServerGame<'_> {
                 sunrise_sim::join_seq::store_back(&mut owner, f);
                 let mut kept = game.finish_falling_step(step, owner)?;
                 if game
+                    .lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::Falling(id))
@@ -121,7 +128,7 @@ impl crate::game::ServerGame<'_> {
         join: sunrise_sim::join_seq::JoinSeq,
         work: impl FnOnce(&mut Self, FallingBlock) -> Option<(FallingBlock, R)>,
     ) -> Option<R> {
-        let level = LevelId::loaded(self, self.common.dim)?;
+        let level = LevelId::loaded(self, self.common.lv.dim)?;
         let owner = EntitiesWrite::resolve(self, level)?
             .entities
             .falling
@@ -202,7 +209,7 @@ impl crate::game::ServerGame<'_> {
             f.core.velocity = Vec3::ZERO;
         }
         let scene = collisions::SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: Some(collisions::PowderSnowSubject {
                 fall_distance: f.fall_distance,
@@ -230,7 +237,7 @@ impl crate::game::ServerGame<'_> {
             blocks: scene,
             entities,
             border: Some((
-                self.common.border.geometry(),
+                self.common.lv.border.geometry(),
                 [f.core.position.x, f.core.position.z],
             )),
         };
@@ -254,7 +261,7 @@ impl crate::game::ServerGame<'_> {
         let from = f.core.position;
         f.core.position = next;
         let body = sunrise_sim::motion::BodyMotion {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             collision: self.common.collision,
             facts: self.common.res.facts(),
             blocks: Some(&self.common.res.motion().blocks),
@@ -321,7 +328,7 @@ impl crate::game::ServerGame<'_> {
         // of a tiny one.
         let moved = movement.length_squared();
         let recorded = moved > 1.0e-7 || wanted.length_squared() - moved < 1.0e-7;
-        let world = &self.common.world;
+        let world = &self.common.lv.world;
         let facts = self.common.res.facts();
         let (registry, collision) = (self.common.pack.assets.registry, self.common.collision);
         let mut tops = Vec::new();
@@ -401,13 +408,13 @@ impl crate::game::ServerGame<'_> {
         // either way through the End deliberately keeps the source's final
         // placement/drop branch, even though the source entity was removed.
         if let Some(target) = teleported
-            && self.common.dim != Dim::End
+            && self.common.lv.dim != Dim::End
             && target != Dim::End
         {
             return Ok(FallStep::Gone);
         }
         let y = next.y.floor() as i32;
-        let outside = y <= self.common.world.bottom_y() || y >= self.common.world.top_y();
+        let outside = y <= self.common.lv.world.bottom_y() || y >= self.common.lv.world.top_y();
         if !f.ground.on_ground && (f.age > 100 && outside || f.age > 600) {
             return Ok(if f.drop_item && entity_drops {
                 FallStep::Dropped(next)
@@ -423,7 +430,7 @@ impl crate::game::ServerGame<'_> {
             ];
             // On the ground, before the landing decision.
             f.core.velocity = f.core.velocity.multiply(Vec3::new(0.7, -0.5, 0.7));
-            let at = self.common.world.block(pos[0], pos[1], pos[2]);
+            let at = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             if &*self.common.res.facts().get(at).name != "minecraft:moving_piston" {
                 return Ok(FallStep::Landed(pos));
             }

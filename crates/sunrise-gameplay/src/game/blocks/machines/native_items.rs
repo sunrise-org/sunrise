@@ -22,7 +22,7 @@ impl crate::game::ServerGame<'_> {
     /// This owner check borrows storage; it never builds a container view on the tick path.
     pub(in crate::game::server_side) fn vanilla_automation_container(&self, pos: Pos) -> bool {
         use sunrise_level::containers::BlockEntity;
-        match self.common.world.block_entities.get(&pos) {
+        match self.common.lv.world.block_entities.get(&pos) {
             Some(
                 BlockEntity::Mod(_)
                 | BlockEntity::Beehive(_)
@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
             _ => matches!(
                 self.res
                     .facts()
-                    .get(self.world.block(pos.0, pos.1, pos.2))
+                    .get(self.lv.world.block(pos.0, pos.1, pos.2))
                     .name
                     .as_ref(),
                 "minecraft:composter" | "minecraft:decorated_pot"
@@ -97,7 +97,7 @@ impl crate::game::ServerGame<'_> {
     pub fn native_level_here(&self) -> Option<LevelRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
         self.native_simulates()
-            .then(|| self.level_ref(epoch, self.common.dim.key()))
+            .then(|| self.level_ref(epoch, self.common.lv.dim.key()))
     }
 }
 
@@ -111,7 +111,7 @@ impl crate::game::ServerGame<'_> {
         if view.kind == Kind::Pot {
             let pos = view.first.0;
             let at = [pos.0, pos.1, pos.2];
-            let mut tag = saved_entity(&self.common.world, at)?;
+            let mut tag = saved_entity(&self.common.lv.world, at)?;
             let mut item = tag.get("item").and_then(save::item_from_nbt)?;
             let out = item.split_off(count);
             Self::set_pot_slot(
@@ -119,7 +119,7 @@ impl crate::game::ServerGame<'_> {
                 &mut tag,
                 (item.count != 0).then_some(item),
             );
-            put_saved_entity(&mut self.common.world, at, tag);
+            put_saved_entity(&mut self.common.lv.world, at, tag);
             return Some(out);
         }
         self.containers().get(view, slot)?;
@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
         }
         for (pos, _) in view.parts() {
             self.journal_block_entity(pos);
-            self.common.world.set_container_stack_limit(pos, limit);
+            self.common.lv.world.set_container_stack_limit(pos, limit);
         }
         self.view_told(&view);
         true

@@ -20,11 +20,11 @@ impl crate::game::ServerGame<'_> {
         else {
             return None;
         };
-        self.server.others.0.locate(location.join)
+        self.server.lv.others.0.locate(location.join)
     }
 
     fn resident_display_state(&self, display: DisplayRef) -> Option<&DisplayState> {
-        self.server.others.0[self.resident_display_index(display)?]
+        self.server.lv.others.0[self.resident_display_index(display)?]
             .display
             .as_deref()
     }
@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = self.resident_display_index(display) else {
             return false;
         };
-        self.server.others.0.update(index, |entity| {
+        self.server.lv.others.0.update(index, |entity| {
             entity
                 .display
                 .as_mut()
@@ -236,7 +236,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // `SynchedEntityData.set(DATA_..._START_DELTA_TICKS_ID, ticks, true)`.
-        self.common.persist.force_meta(display.entity().id(), 8);
+        self.common.lv.persist.force_meta(display.entity().id(), 8);
         true
     }
 

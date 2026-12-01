@@ -111,7 +111,7 @@ pub(in crate::game::server_side) fn chunk_send_census(hub: &Hub) -> ChunkSend {
 impl ServerGame<'_> {
     /// Copy one Arc per column, not its sections or block data.
     pub(in crate::game) fn census_chunks(&self) -> Vec<Arc<Chunk>> {
-        std::iter::once(&self.common.world)
+        std::iter::once(&self.common.lv.world)
             .chain(self.server.levels.0.parked_worlds())
             .flat_map(|w| w.chunks.values().cloned())
             .collect()
@@ -151,13 +151,13 @@ impl ServerGame<'_> {
             }
         };
         level(
-            &self.common.entities.mobs,
+            &self.common.lv.entities.mobs,
             [
-                self.common.entities.dropped.len(),
-                self.common.entities.orbs.len(),
-                self.common.entities.projectiles.len(),
-                self.common.entities.carts.len(),
-                self.common.entities.boats.len(),
+                self.common.lv.entities.dropped.len(),
+                self.common.lv.entities.orbs.len(),
+                self.common.lv.entities.projectiles.len(),
+                self.common.lv.entities.carts.len(),
+                self.common.lv.entities.boats.len(),
             ],
         );
         for dim in self.server.levels.0.parked_dims() {
@@ -192,7 +192,7 @@ impl ServerGame<'_> {
             None => (Players::default(), ChunkSend::default()),
         };
         let (mut generation, mut light) = {
-            let q = self.server.streaming.queue_census();
+            let q = self.server.lv.streaming.queue_census();
             (q.generation, q.light)
         };
         for streaming in self.server.levels.0.parked_streamings() {
@@ -202,7 +202,7 @@ impl ServerGame<'_> {
         }
         ServerSide {
             chunks: self.census_chunks(),
-            generation: Generation::of(&self.server.streaming),
+            generation: Generation::of(&self.server.lv.streaming),
             entities: self.entity_census(),
             players,
             chunk_send,
@@ -220,7 +220,7 @@ impl ServerGame<'_> {
 
     pub(in crate::game) fn server_memory_inputs(&self) -> MemoryInputs {
         MemoryInputs {
-            render_distance: self.server.streaming.radius,
+            render_distance: self.server.lv.streaming.radius,
             client: None,
         }
     }

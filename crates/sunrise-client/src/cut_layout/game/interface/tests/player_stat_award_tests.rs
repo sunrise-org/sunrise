@@ -40,7 +40,7 @@ fn a_ground_jump_awards_the_jump_statistic() {
             side: &side,
             entities: &[],
             player: &mut player,
-            scene: &mut game.common.world,
+            scene: &mut game.common.lv.world,
             assets: &game.common.pack.assets,
             collision_binding: game.common.collision,
             resources: game.common.motion,
@@ -105,8 +105,8 @@ fn bed_state(
 fn place_bed(game: &mut sunrise_gameplay::game::ServerGame<'_>, x: i32, kind: &str) -> [i32; 3] {
     let foot = bed_state(game, kind, "foot");
     let head = bed_state(game, kind, "head");
-    game.world.set(x, 64, 3, foot).unwrap();
-    game.world.set(x, 64, 2, head).unwrap();
+    game.lv.world.set(x, 64, 3, foot).unwrap();
+    game.lv.world.set(x, 64, 2, head).unwrap();
     [x, 64, 2]
 }
 
@@ -120,7 +120,7 @@ fn sleeping_in_a_straw_bed_awards_its_own_statistic() {
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
     // `Level.isDarkOutside`: midnight, so a bed may be slept in.
-    game.world.day_time = 18000;
+    game.lv.world.day_time = 18000;
     let straw = place_bed(game, 2, "minecraft:straw_bed");
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 3.5)));
     game.try_sleep(straw);

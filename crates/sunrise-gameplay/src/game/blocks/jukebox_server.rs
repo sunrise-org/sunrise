@@ -35,7 +35,7 @@ impl ServerGame<'_> {
 
     /// The state change alone (`level.setBlock` with flag 2); `notify` adds `block_change`.
     pub fn set_has_record_notify(&mut self, pos: [i32; 3], has: bool, notify: bool) -> bool {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let registry = self.common.pack.assets.registry;
         let Some(mut s) = registry.state(state).cloned() else {
             return false;
@@ -52,7 +52,7 @@ impl ServerGame<'_> {
             b.set_block(level, ticks, p, new, level_flags::UPDATE_CLIENTS)
         });
         if notify {
-            let state = self.common.world.block(pos[0], pos[1], pos[2]);
+            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             self.post_block_game_event("minecraft:block_change", pos, None, Some(state));
         }
         true
@@ -73,13 +73,14 @@ impl ServerGame<'_> {
     /// `onSongChanged`: neighbours (the signal) and comparators.
     pub(in crate::game) fn jukebox_changed(&mut self, pos: [i32; 3]) {
         let p = BlockPos::new(pos[0], pos[1], pos[2]);
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.with_level(|b, level, ticks| {
             let block = b.block(state);
             b.update_neighbors_at(level, ticks, p, block);
         });
         self.container_changed((pos[0], pos[1], pos[2]));
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -98,6 +99,7 @@ impl ServerGame<'_> {
         };
         if let Some(BlockEntity::Jukebox(j)) = self
             .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -129,6 +131,7 @@ impl ServerGame<'_> {
         let mut was_playing = false;
         if let Some(BlockEntity::Jukebox(j)) = self
             .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -153,6 +156,7 @@ impl ServerGame<'_> {
         let has_record = stack.is_some();
         let Some(BlockEntity::Jukebox(j)) = self
             .common
+            .lv
             .world
             .block_entities
             .get_mut(&(pos[0], pos[1], pos[2]))
@@ -205,7 +209,7 @@ impl ServerGame<'_> {
         if has_record(state) {
             return Some(Answer::TryWithEmptyHand);
         }
-        let current = self.common.world.block(pos[0], pos[1], pos[2]);
+        let current = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if &*self.common.res.facts().get(current).name != "minecraft:jukebox" || has_record(current)
         {
             return Some(Answer::TryWithEmptyHand);
@@ -223,7 +227,7 @@ impl ServerGame<'_> {
         if !self.common.creative {
             self.consume_held();
         }
-        self.common.world.block_entities.insert(
+        self.common.lv.world.block_entities.insert(
             (pos[0], pos[1], pos[2]),
             BlockEntity::Jukebox(Jukebox {
                 items: [Some(record)],
@@ -251,14 +255,14 @@ impl ServerGame<'_> {
     /// `JukeboxSongPlayer.stop` posting `jukebox_stop_play`.
     pub(in crate::game::server_side) fn stop_song_heard(&mut self, pos: [i32; 3]) {
         self.stop_song(pos);
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.post_block_game_event("minecraft:jukebox_stop_play", pos, None, Some(state));
     }
 
     /// `popOutTheItem`: pop disc above the jukebox and stop the song.
     pub(in crate::game::server_side) fn eject_record(&mut self, pos: [i32; 3]) {
         let key = (pos[0], pos[1], pos[2]);
-        let (record, was_playing) = match self.common.world.block_entities.get_mut(&key) {
+        let (record, was_playing) = match self.common.lv.world.block_entities.get_mut(&key) {
             Some(BlockEntity::Jukebox(j)) => {
                 if j.items[0].is_none() {
                     return;
@@ -280,7 +284,7 @@ impl ServerGame<'_> {
         }
         if let Some(record) = record {
             let at = sunrise_world::level::removal::jukebox_pop_position(
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
                 BlockPos::new(pos[0], pos[1], pos[2]),
             );
             self.spawn_item_own(record, at, 10);
@@ -295,7 +299,7 @@ impl ServerGame<'_> {
 
     /// `JukeboxSongPlayer.tick` of the jukebox at `key`, while it plays.
     pub fn tick_jukebox(&mut self, key: (i32, i32, i32)) {
-        let playing = match self.common.world.block_entities.get(&key) {
+        let playing = match self.common.lv.world.block_entities.get(&key) {
             Some(BlockEntity::Jukebox(j)) if j.playing => j.record().and_then(|r| {
                 let song = song_of_record(r, self.items())?;
                 Some((song, j.ticks, j.loaded_clock))
@@ -310,7 +314,8 @@ impl ServerGame<'_> {
             return;
         };
         if s.finished(ticks) {
-            if let Some(BlockEntity::Jukebox(j)) = self.common.world.block_entities.get_mut(&key) {
+            if let Some(BlockEntity::Jukebox(j)) = self.common.lv.world.block_entities.get_mut(&key)
+            {
                 j.playing = false;
                 j.song_clock_present = false;
                 j.loaded_clock = false;
@@ -324,14 +329,15 @@ impl ServerGame<'_> {
             return;
         }
         if loaded
-            && let Some(BlockEntity::Jukebox(j)) = self.common.world.block_entities.get_mut(&key)
+            && let Some(BlockEntity::Jukebox(j)) = self.common.lv.world.block_entities.get_mut(&key)
         {
             j.loaded_clock = false;
         }
         if ticks % 20 == 0 {
-            let state = self.common.world.block(pos[0], pos[1], pos[2]);
+            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             self.post_block_game_event("minecraft:jukebox_play", pos, None, Some(state));
-            let color = f64::from(self.common.world.random.next_int_bound(4).unwrap_or(0)) / 24.0;
+            let color =
+                f64::from(self.common.lv.world.random.next_int_bound(4).unwrap_or(0)) / 24.0;
             let at = [
                 f64::from(pos[0]) + 0.5,
                 f64::from(pos[1]) + f64::from(1.2_f32),
@@ -343,7 +349,7 @@ impl ServerGame<'_> {
                 [color, 0.0, 0.0],
             );
         }
-        if let Some(BlockEntity::Jukebox(j)) = self.common.world.block_entities.get_mut(&key) {
+        if let Some(BlockEntity::Jukebox(j)) = self.common.lv.world.block_entities.get_mut(&key) {
             j.ticks += 1;
         }
     }

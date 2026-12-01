@@ -57,7 +57,8 @@ fn filled_slot_tooltip_replaces_lines_but_keeps_item_image_and_visibility() {
                             seed_native_menu(game, 1, MENU);
                             let key = (i32::MIN, 0, 0);
                             game.container = Some(key);
-                            game.world
+                            game.lv
+                                .world
                                 .block_entities
                                 .insert(key, BlockEntity::Chest(vec![None; 27]));
                             assert!(game.open_native_screen(key, None, 27, None));

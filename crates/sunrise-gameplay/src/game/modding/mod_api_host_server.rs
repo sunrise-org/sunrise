@@ -37,7 +37,7 @@ impl ServerGame<'_> {
             self.resident_entities
                 .table
                 .borrow_mut()
-                .entity_lookup(&self.dim.key(), id, |at| {
+                .entity_lookup(&self.lv.dim.key(), id, |at| {
                     use sunrise_sim::join_seq::residency::Kind;
                     match at.owner.kind {
                         Kind::Hook | Kind::Player => self
@@ -63,7 +63,7 @@ impl ServerGame<'_> {
         &self,
     ) -> std::collections::HashSet<u32> {
         let mut retained = self.live_entity_ids();
-        retained.extend(self.common.persist.off_level.keys().copied());
+        retained.extend(self.common.lv.persist.off_level.keys().copied());
         retained
     }
 
@@ -74,6 +74,7 @@ impl ServerGame<'_> {
         let alive = self.retained_entity_ids();
         let gone: Vec<u32> = self
             .common
+            .lv
             .persist
             .uuids
             .keys()
@@ -127,7 +128,7 @@ impl ServerGame<'_> {
                 Ok(Some(&guests[index].attachments))
             }
             LocalAttachmentSlot::World => {
-                super::mod_api_host::world_attachment_ref(&self.common.world, holder)
+                super::mod_api_host::world_attachment_ref(&self.common.lv.world, holder)
             }
         }
     }
@@ -155,7 +156,7 @@ impl ServerGame<'_> {
         use mod_api::AttachmentError;
         let id = std::num::NonZeroU32::new(id).ok_or(AttachmentError::MissingHolder)?;
         if matches!(
-            self.with_resident_slot(&self.dim.key(), id, |slot| slot.is_bound()),
+            self.with_resident_slot(&self.lv.dim.key(), id, |slot| slot.is_bound()),
             super::entity_residency::SlotAccess::Done(true)
         ) {
             return Ok(());
@@ -176,21 +177,21 @@ impl ServerGame<'_> {
         // Record the actual part identity so its level alone retires its map.
         if self.level_dragon_part(id.get()).is_some() {
             let uuid = self.uuid_for(id.get());
-            self.common.persist.uuids.insert(id.get(), uuid);
+            self.common.lv.persist.uuids.insert(id.get(), uuid);
         }
         let level = self
-            .level(self.common.dim.id())
+            .level(self.common.lv.dim.id())
             .ok_or(AttachmentError::MissingHolder)?;
         let holder =
             mod_api::AttachmentHolder::Entity(mod_api::EntityRef::new(level.epoch(), id.get()));
         let index = self
             .common
             .attachment_indexes
-            .entry(self.common.dim)
+            .entry(self.common.lv.dim)
             .or_default()
             .clone();
         let mut map = self.common.entity_attachments.remove(&id.get()).unwrap();
-        self.with_resident_slot(&self.common.dim.key(), id, |slot| {
+        self.with_resident_slot(&self.common.lv.dim.key(), id, |slot| {
             if !slot.is_bound() {
                 slot.bind(&mut map, &index, holder);
             }
@@ -209,7 +210,7 @@ impl ServerGame<'_> {
             .or_else(|| self.cloning_guest(uuid).map(|guest| guest.conn))
             .or_else(|| {
                 let host = self.server.lan.as_ref()?;
-                Some(host.hub.holder_guest(uuid, self.common.dim.id())?.conn)
+                Some(host.hub.holder_guest(uuid, self.common.lv.dim.id())?.conn)
             })?;
         (!self.server.lan_guest_swaps.contains(&conn)).then_some(conn)
     }
@@ -236,6 +237,7 @@ impl crate::game::ServerGame<'_> {
                 if access == AttachmentAccess::Store {
                     if self
                         .common
+                        .lv
                         .persist
                         .removals
                         .contains(&super::commands::Target::Painting(id))
@@ -268,7 +270,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|attachments| &mut **attachments)
                     .ok_or(AttachmentError::MissingHolder)
             }
-            LocalAttachmentSlot::World => world_attachments(&mut self.common.world, holder),
+            LocalAttachmentSlot::World => world_attachments(&mut self.common.lv.world, holder),
         }
     }
 
@@ -282,7 +284,7 @@ impl crate::game::ServerGame<'_> {
                 use super::entity_residency::SlotAccess;
                 use sunrise_sim::join_seq::residency::Kind;
                 let id = std::num::NonZeroU32::new(id).ok_or(AttachmentError::MissingHolder)?;
-                match self.with_resident_slot(&self.common.dim.key(), id, |_| ()) {
+                match self.with_resident_slot(&self.common.lv.dim.key(), id, |_| ()) {
                     SlotAccess::Done(()) => {}
                     SlotAccess::Taken => return Err(AttachmentError::HolderBusy),
                     SlotAccess::Missing => return Err(AttachmentError::MissingHolder),
@@ -327,6 +329,7 @@ impl crate::game::ServerGame<'_> {
             self.initialize_entity_on_access(holder);
             attachment_compound(
                 self.common
+                    .lv
                     .persist
                     .raw
                     .get(&id)

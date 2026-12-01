@@ -18,7 +18,7 @@ impl Hooks for Levee {
 /// Tick two sources on a solid floor and report whether each flows to its horizontal neighbors.
 fn spread_beside_both_sources(game: &mut crate::game::ServerGame<'_>) -> [bool; 2] {
     game.options.dedicated = Some(Vec::new());
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
     );
@@ -28,18 +28,20 @@ fn spread_beside_both_sources(game: &mut crate::game::ServerGame<'_>) -> [bool; 
     let air = registry.default_state("minecraft:air").unwrap();
     for x in 0..=15 {
         for z in 0..=15 {
-            game.world.set(x, 63, z, stone).unwrap();
+            game.lv.world.set(x, 63, z, stone).unwrap();
         }
     }
     for x in [5, 10] {
-        game.world.set(x, 64, 5, source).unwrap();
+        game.lv.world.set(x, 64, 5, source).unwrap();
     }
     game.with_level(|behaviours, level, ticks| {
         for x in [5, 10] {
             behaviours.scheduled_fluid_tick(level, ticks, BlockPos::new(x, 64, 5));
         }
     });
-    [5, 10].map(|x| game.world.block(x + 1, 64, 5) != air && game.world.block(x - 1, 64, 5) != air)
+    [5, 10].map(|x| {
+        game.lv.world.block(x + 1, 64, 5) != air && game.lv.world.block(x - 1, 64, 5) != air
+    })
 }
 
 #[test]

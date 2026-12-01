@@ -58,10 +58,10 @@ fn scene(
         rider.extra.mount = Some(VEHICLE);
         rider
     });
-    game.entities.mobs.clear();
-    game.entities.mobs.push(vehicle);
+    game.lv.entities.mobs.clear();
+    game.lv.entities.mobs.push(vehicle);
     if let Some(rider) = mob_rider {
-        game.entities.mobs.push(rider);
+        game.lv.entities.mobs.push(rider);
     }
 
     let (sender, _packets) = mpsc::channel();
@@ -83,7 +83,7 @@ fn scene(
             position,
             2,
         );
-        guest.dimension = game.dim.id().to_owned();
+        guest.dimension = game.lv.dim.id().to_owned();
         guest.placed = true;
         guest.loaded = true;
         guest.load_timeout = 0;
@@ -194,8 +194,9 @@ pub(crate) fn run_interact_with_a_pig_or_strider() {
             )
             .unwrap();
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
             game.server.next_entity = OTHER_PLAYER + 1;
             let report = std::env::var_os("SUNRISE_STEERABLE_BOARDING_REPORT");
             let mut rows = serde_json::Map::new();

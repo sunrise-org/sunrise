@@ -33,7 +33,8 @@ fn a_gate_asks_its_neighbours_parts_for_wall_height() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -88,7 +89,7 @@ fn a_gate_asks_its_neighbours_parts_for_wall_height() {
                 });
                 assert_eq!(
                     registry
-                        .state(game.world.block(0, 64, z))
+                        .state(game.lv.world.block(0, 64, z))
                         .unwrap()
                         .properties["in_wall"],
                     expected

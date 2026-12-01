@@ -33,7 +33,7 @@ pub(crate) fn state(
 }
 
 pub(crate) fn block(game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) -> String {
-    let state = game.world.block(pos[0], pos[1], pos[2]);
+    let state = game.lv.world.block(pos[0], pos[1], pos[2]);
     game.res.facts().get(state).name.to_string()
 }
 
@@ -58,7 +58,7 @@ pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i
             original: None,
         });
         let level = common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = common.dim.key();
+            let key = common.lv.dim.key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,
@@ -86,7 +86,7 @@ pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i
             side: &side,
             entities: &[],
             player,
-            scene: &mut common.world,
+            scene: &mut common.lv.world,
             assets: &common.pack.assets,
             collision_binding: common.collision,
             resources: common.motion,
@@ -106,8 +106,8 @@ pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i
 /// Outside the world border, as `/worldborder center 1000 1000` and
 /// `/worldborder set 100` put the origin.
 pub(crate) fn outside_the_border(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.border.set_center([1000.0, 1000.0]).unwrap();
-    game.border.set_size(100.0).unwrap();
+    game.lv.border.set_center([1000.0, 1000.0]).unwrap();
+    game.lv.border.set_size(100.0).unwrap();
 }
 
 /// `PowderSnowBlock.entityInside`: the powder snow is destroyed and the
@@ -121,7 +121,7 @@ fn powder_snow_puts_a_burning_player_out_with_the_hiss() {
     let game = fixture.game_mut();
     let pos = [4, 64, 4];
     let snow = state(&*game, "minecraft:powder_snow", "");
-    game.world.set(pos[0], pos[1], pos[2], snow).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], snow).unwrap();
     burn_in(game, pos);
     assert!(game.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
     assert_eq!(block(&*game, pos), "minecraft:air", "the snow is destroyed");
@@ -145,14 +145,14 @@ fn a_cauldron_puts_a_burning_player_out_with_the_hiss() {
     let game = fixture.game_mut();
     let pos = [4, 64, 4];
     let water = state(&*game, "minecraft:water_cauldron", "3");
-    game.world.set(pos[0], pos[1], pos[2], water).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], water).unwrap();
     burn_in(game, pos);
     assert!(game.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
     let level = game
         .pack
         .assets
         .registry
-        .state(game.world.block(pos[0], pos[1], pos[2]))
+        .state(game.lv.world.block(pos[0], pos[1], pos[2]))
         .and_then(|s| s.properties.get("level").cloned());
     assert_eq!(level.as_deref(), Some("2"), "the water drops a level");
     let server_hiss = game
@@ -175,7 +175,7 @@ fn outside_the_border_powder_snow_stays_but_the_fire_goes_out() {
     let game = fixture.game_mut();
     let pos = [4, 64, 4];
     let snow = state(&*game, "minecraft:powder_snow", "");
-    game.world.set(pos[0], pos[1], pos[2], snow).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], snow).unwrap();
     outside_the_border(game);
     burn_in(game, pos);
     assert!(game.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
@@ -200,7 +200,7 @@ fn outside_the_border_a_cauldron_keeps_its_level_but_the_fire_goes_out() {
     let game = fixture.game_mut();
     let pos = [4, 64, 4];
     let water = state(&*game, "minecraft:water_cauldron", "3");
-    game.world.set(pos[0], pos[1], pos[2], water).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], water).unwrap();
     outside_the_border(game);
     burn_in(game, pos);
     assert!(game.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
@@ -208,7 +208,7 @@ fn outside_the_border_a_cauldron_keeps_its_level_but_the_fire_goes_out() {
         .pack
         .assets
         .registry
-        .state(game.world.block(pos[0], pos[1], pos[2]))
+        .state(game.lv.world.block(pos[0], pos[1], pos[2]))
         .and_then(|s| s.properties.get("level").cloned());
     assert_eq!(level.as_deref(), Some("3"), "it keeps its level");
     let server_hiss = game

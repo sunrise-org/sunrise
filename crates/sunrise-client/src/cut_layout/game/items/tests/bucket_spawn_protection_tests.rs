@@ -42,11 +42,13 @@ fn a_guest_without_build_rights_neither_empties_nor_fills_a_bucket_under_spawn_p
         sunrise_gameplay_common::game::execution_role::ExecutionRole::DedicatedServer;
     game.build_registries();
     game.set_allow_commands(true);
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     // The second chunk holds the floor outside the radius.
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
     assert!(game.run_command("fill 0 199 0 31 199 15 stone"));
@@ -114,7 +116,7 @@ fn a_guest_without_build_rights_neither_empties_nor_fills_a_bucket_under_spawn_p
     let air = registry.default_state("minecraft:air").unwrap().0;
     let water = registry.default_state("minecraft:water").unwrap().0;
     let state = |game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]| {
-        game.world.block(pos[0], pos[1], pos[2]).0
+        game.lv.world.block(pos[0], pos[1], pos[2]).0
     };
     let held = |game: &sunrise_gameplay::game::ServerGame<'_>| {
         game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0]

@@ -8,7 +8,7 @@ impl crate::game::ClientGame<'_> {
     /// Every column goes with the client level, including hidden ring slots.
     pub fn forget_all_remote_columns(&mut self) -> Vec<Column> {
         self.clear_remote_light();
-        let mut gone = self.common.world.chunks.resident_keys().collect();
+        let mut gone = self.common.lv.world.chunks.resident_keys().collect();
         self.forget_remote_columns(&mut gone, false)
     }
     /// Forgets the `gone` columns (and empties the set): their chunks (freed on a thread
@@ -27,7 +27,7 @@ impl crate::game::ClientGame<'_> {
         // its data still there, before `take_remote_columns` frees it.
         let freed_at: Vec<(i32, i32)> = gone
             .iter()
-            .filter(|key| self.common.world.chunks.resident_get(key).is_some())
+            .filter(|key| self.common.lv.world.chunks.resident_get(key).is_some())
             .copied()
             .collect();
         for &(x, z) in &freed_at {
@@ -44,7 +44,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         self.forget_remote_light(positions);
         positions.retain(|&(x, z)| {
-            self.remote_chunk_in_range(x, z) && self.common.world.chunks.contains_key(&(x, z))
+            self.remote_chunk_in_range(x, z) && self.common.lv.world.chunks.contains_key(&(x, z))
         });
         self.forget_remote_columns(positions, true);
     }
@@ -56,12 +56,12 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let freed = sunrise_level::chunk_streamer::ChunkStreamer::take_remote_columns(
-            &mut self.common.world,
+            &mut self.common.lv.world,
             gone,
         );
         self.client
             .streaming
-            .forget_columns(&mut self.common.world, gone);
+            .forget_columns(&mut self.common.lv.world, gone);
         if let Some(renderer) = self.client.renderer.0.as_mut() {
             renderer.remove_columns(gone.iter().copied());
         }
@@ -72,7 +72,7 @@ impl crate::game::ClientGame<'_> {
             .retain(|[x, _, z], _| !gone.contains(&(*x >> 4, *z >> 4)));
         sunrise_level::spans::time("unload_block_entities", || {
             for &column in gone.iter() {
-                self.common.world.block_entities.unload_column(column);
+                self.common.lv.world.block_entities.unload_column(column);
             }
         });
         if let Some(r) = self.client.remote.as_mut() {
@@ -85,7 +85,7 @@ impl crate::game::ClientGame<'_> {
         gone.clear();
     }
     pub(in crate::game::client_side) fn remote_chunk_in_range(&self, x: i32, z: i32) -> bool {
-        self.common.world.chunks.is_far((x, z))
+        self.common.lv.world.chunks.is_far((x, z))
             || self.client.remote.as_ref().is_none_or(|r| {
                 ClientChunkRange::new(r.chunk_center, r.view_distance).contains((x, z))
             })
@@ -101,20 +101,21 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         let mut gone: FxHashSet<Column> = self
             .common
+            .lv
             .world
             .chunks
             .release_far(released)
             .into_iter()
             .collect();
-        let (far, _) = self.common.world.chunks.far_state();
+        let (far, _) = self.common.lv.world.chunks.far_state();
         let new = kept
             .iter()
-            .filter(|&&key| !self.common.world.chunks.is_far(key));
+            .filter(|&&key| !self.common.lv.world.chunks.is_far(key));
         let within = far + new.count() <= MAX_COLUMNS as usize;
         if within {
-            let shown = self.common.world.chunks.keep_far(kept);
+            let shown = self.common.lv.world.chunks.keep_far(kept);
             self.client.streaming.remote_chunk_visibility_changed(
-                &mut self.common.world,
+                &mut self.common.lv.world,
                 &[],
                 &shown,
             );
@@ -133,7 +134,7 @@ impl crate::game::ClientGame<'_> {
             if adopted_view {
                 // Viewed worlds hold arbitrary areas, not a ring. Only copy entries
                 // in the new active view when establishing its cache for the first time.
-                let chunks = &self.common.world.chunks;
+                let chunks = &self.common.lv.world.chunks;
                 let mut gone = chunks
                     .keys()
                     .copied()
@@ -158,7 +159,7 @@ impl crate::game::ClientGame<'_> {
                 // ClientChunkCache.updateViewRadius copies the in-range slots into new
                 // storage and abandons the rest. Their data is freed here, so each tells
                 // its `client_chunk_unload`, unlike a centre move's hidden slots.
-                let chunks = &self.common.world.chunks;
+                let chunks = &self.common.lv.world.chunks;
                 let mut gone: FxHashSet<Column> = chunks
                     .resident_keys()
                     .filter(|&key| !range.contains(key) && !chunks.is_far(key))
@@ -175,12 +176,12 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         range: ClientChunkRange,
     ) {
-        let (hidden, shown) = self.common.world.chunks.set_client_chunk_range(range);
+        let (hidden, shown) = self.common.lv.world.chunks.set_client_chunk_range(range);
         if let Some(renderer) = &mut self.client.renderer.0 {
             renderer.remove_columns(hidden.iter().copied());
         }
         self.client.streaming.remote_chunk_visibility_changed(
-            &mut self.common.world,
+            &mut self.common.lv.world,
             &hidden,
             &shown,
         );

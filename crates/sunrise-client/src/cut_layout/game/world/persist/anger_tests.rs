@@ -16,7 +16,7 @@ fn h13076_loaded_anger_end_time_is_kept() {
             game,
             sunrise_core::position::ChunkPos::new(0, 0),
         );
-        game.world.game_time = 100;
+        game.lv.world.game_time = 100;
         assert!(game.run_command("gamerule spawn_mobs false"));
         let mut summon = |n: i32, kind: &str, end: i64, no_ai: bool| {
             let cmd = format!(
@@ -25,7 +25,8 @@ fn h13076_loaded_anger_end_time_is_kept() {
                 u8::from(no_ai)
             );
             assert!(game.run_command(&cmd), "{cmd}");
-            game.persist
+            game.lv
+                .persist
                 .uuids
                 .iter()
                 .find_map(|(id, u)| (*u == [262, 2, 0, n]).then_some(*id))
@@ -36,6 +37,7 @@ fn h13076_loaded_anger_end_time_is_kept() {
         let future = summon(3, "iron_golem", 999_999, false);
         let saved = |game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32| {
             let i = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -47,7 +49,7 @@ fn h13076_loaded_anger_end_time_is_kept() {
             assert_eq!(saved(game, id), Some(Tag::Long(end)), "as loaded");
         }
         // Five ticks of the clock in which the mobs do not tick.
-        game.world.game_time += 5;
+        game.lv.world.game_time += 5;
         for (id, end) in [(past, 1), (zero, 0), (future, 999_999)] {
             assert_eq!(saved(game, id), Some(Tag::Long(end)), "unticked");
         }
@@ -55,9 +57,9 @@ fn h13076_loaded_anger_end_time_is_kept() {
         // to stamp the completed tick before the next resume.
         for step in 0..2 {
             if step == 1 {
-                game.world.game_time += 5;
+                game.lv.world.game_time += 5;
             }
-            game.world.game_time += 1;
+            game.lv.world.game_time += 1;
             game.update_chunk_tickets();
             assert!(game.entity_ticking_area()(6, 4));
             game.tick_creature_entities().unwrap();
@@ -66,6 +68,7 @@ fn h13076_loaded_anger_end_time_is_kept() {
             assert_eq!(saved(game, id), Some(Tag::Long(end)), "ticked");
         }
         let i = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -73,8 +76,8 @@ fn h13076_loaded_anger_end_time_is_kept() {
             .unwrap();
         // The countdown counted the missed ticks too.
         assert_eq!(
-            i64::from(game.entities.mobs[i].extra.anger),
-            999_999 - game.world.game_time
+            i64::from(game.lv.entities.mobs[i].extra.anger),
+            999_999 - game.lv.world.game_time
         );
     });
 }

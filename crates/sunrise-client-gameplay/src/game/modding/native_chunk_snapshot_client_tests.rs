@@ -19,7 +19,7 @@ fn chunk_snapshot_works_on_client_world() {
         let mut column = Chunk::empty(1, 1);
         column.lit = true;
         Arc::make_mut(&mut column.sections[4]).set(0, stone_id);
-        game.common.world.chunks.insert((1, 1), Arc::new(column));
+        game.common.lv.world.chunks.insert((1, 1), Arc::new(column));
 
         let level = game.level("minecraft:overworld").unwrap();
         let chunk = game

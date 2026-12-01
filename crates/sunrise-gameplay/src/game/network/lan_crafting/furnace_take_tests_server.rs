@@ -124,6 +124,7 @@ fn with_probe(run: impl FnOnce(&Arc<Mutex<Recorded>>)) {
 /// open its menu for guest 12.
 fn smelt_two_and_open(game: &mut ServerGame<'_>) -> i32 {
     game.common
+        .lv
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -135,10 +136,11 @@ fn smelt_two_and_open(game: &mut ServerGame<'_>) -> i32 {
         .default_state("minecraft:furnace")
         .unwrap();
     game.common
+        .lv
         .world
         .set(FURNACE_POS.0, FURNACE_POS.1, FURNACE_POS.2, state)
         .unwrap();
-    game.common.world.block_entities.insert(
+    game.common.lv.world.block_entities.insert(
         FURNACE_POS,
         BlockEntity::Furnace(Furnace {
             kind: FurnaceKind::Furnace,
@@ -158,7 +160,7 @@ fn smelt_two_and_open(game: &mut ServerGame<'_>) -> i32 {
 
     game.tick_furnace(FURNACE_POS).unwrap();
     if let Some(BlockEntity::Furnace(furnace)) =
-        game.common.world.block_entities.get_mut(&FURNACE_POS)
+        game.common.lv.world.block_entities.get_mut(&FURNACE_POS)
     {
         furnace.cooking_timer = 199;
     }
@@ -185,7 +187,7 @@ fn click_result(window: i32, button: i8, click_input: i32) -> Serverbound {
 }
 
 fn recipes_used_empty(game: &ServerGame<'_>) -> bool {
-    let Some(BlockEntity::Furnace(furnace)) = game.common.world.block_entities.get(&FURNACE_POS)
+    let Some(BlockEntity::Furnace(furnace)) = game.common.lv.world.block_entities.get(&FURNACE_POS)
     else {
         panic!("furnace missing");
     };
@@ -194,6 +196,7 @@ fn recipes_used_empty(game: &ServerGame<'_>) -> bool {
 
 fn total_orb_xp(game: &ServerGame<'_>) -> i64 {
     game.common
+        .lv
         .entities
         .orbs
         .iter()
@@ -223,7 +226,7 @@ fn pickup_awards_xp_before_item_smelted_and_keeps_cooking_separate() {
                 assert!(seen.item_smelted.is_empty());
             }
             assert!(!recipes_used_empty(game));
-            let used: Vec<String> = match game.common.world.block_entities.get(&FURNACE_POS) {
+            let used: Vec<String> = match game.common.lv.world.block_entities.get(&FURNACE_POS) {
                 Some(BlockEntity::Furnace(furnace)) => {
                     furnace.recipes_used.keys().cloned().collect()
                 }

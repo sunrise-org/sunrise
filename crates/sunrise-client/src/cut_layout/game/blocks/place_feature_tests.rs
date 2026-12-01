@@ -61,10 +61,12 @@ fn game(
     // `PlaceCommand.checkLoaded`: the 3x3 chunks around the position.
     for cx in -1..=1 {
         for cz in -1..=1 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(cx, cz))
                 .unwrap();
         }
@@ -194,7 +196,7 @@ fn an_inline_feature_draws_the_level_random_as_its_named_twin() {
         for z in [10, 12] {
             assert!(game.run_command(&format!("setblock {x} 99 {z} grass_block")));
         }
-        game.world.random.set_seed(seed);
+        game.lv.world.random.set_seed(seed);
         let named_at = format!("{x} 100 10");
         assert!(
             run(
@@ -204,13 +206,13 @@ fn an_inline_feature_draws_the_level_random_as_its_named_twin() {
             .0
         );
         let named = flower(&mut game, &named_at);
-        let named_next = game.world.random.clone().next_long();
-        game.world.random.set_seed(seed);
+        let named_next = game.lv.world.random.clone().next_long();
+        game.lv.world.random.set_seed(seed);
         let inline_at = format!("{x} 100 12");
         assert!(run(&mut game, &format!("place feature {inline} {inline_at}")).0);
         assert_eq!(flower(&mut game, &inline_at), named, "seed {seed}");
         assert_eq!(
-            game.world.random.clone().next_long(),
+            game.lv.world.random.clone().next_long(),
             named_next,
             "seed {seed}"
         );

@@ -22,7 +22,7 @@ fn client_with(
     let server = logged_client(game);
     game.client
         .streaming
-        .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
     let kind = game
         .client
         .remote
@@ -50,7 +50,8 @@ fn client_with(
 
 /// The mob `id` of the game's list.
 fn mob<'a>(game: &'a mut ClientGame<'_>, id: u32) -> &'a mut Mob {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter_mut()
         .find(|m| m.core.id == id)

@@ -135,7 +135,7 @@ impl ServerGame<'_> {
         if outcome.sound
             && let Some(sound) = &component.block_sound
         {
-            let pitch = 0.8 + self.common.world.random.next_float() * 0.4;
+            let pitch = 0.8 + self.common.lv.world.random.next_float() * 0.4;
             if let Some(at) = at {
                 self.server_play_sound(sound, at, 1.0, pitch);
             }
@@ -193,7 +193,14 @@ impl ServerGame<'_> {
             return;
         };
         let fully = outcome.fully_blocked;
-        let Some(m) = self.common.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some(m) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        else {
             return;
         };
         let (mx, mz) = (m.core.position.x, m.core.position.z);
@@ -214,6 +221,7 @@ impl ServerGame<'_> {
             let roaring = m.extra.anim_ticks != 0;
             let stunned = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -310,7 +318,7 @@ impl ServerGame<'_> {
             }
             self.stop_active_item_use();
             if let Some(sound) = &component.disabled_sound {
-                let pitch = 0.8 + self.common.world.random.next_float() * 0.4;
+                let pitch = 0.8 + self.common.lv.world.random.next_float() * 0.4;
                 if let Some(at) = at {
                     self.server_play_sound(sound, at, 0.8, pitch);
                 }

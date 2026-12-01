@@ -45,18 +45,19 @@ fn attachment_instruction_count() {
                 .expect("BenchMod registered");
             game.options.dedicated = Some(Vec::new());
             prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-            game.bind_dimension_attachments(game.dim);
+            game.bind_dimension_attachments(game.lv.dim);
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             let mut holders = Vec::new();
             for id in 100..400 {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
                 holders.push(mod_api::Holder::Entity(id));
             }
             for z in (0..40).step_by(2) {
                 for x in 0..20 {
-                    game.world.block_entities.insert(
+                    game.lv.world.block_entities.insert(
                         (x, 201, z),
                         sunrise_gameplay_common::game::BlockEntity::Chest(vec![None; 5]),
                     );
@@ -68,7 +69,7 @@ fn attachment_instruction_count() {
                     .unwrap_or_else(|e| panic!("warm holder {holder:?}: {e:?}"));
             }
             assert_eq!(
-                game.attachment_indexes[&game.dim]
+                game.attachment_indexes[&game.lv.dim]
                     .lock()
                     .unwrap()
                     .snapshot_named("bench", "tick_state")

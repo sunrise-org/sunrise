@@ -173,8 +173,9 @@ fn light(game: &mut sunrise_gameplay::game::ServerGame<'_>, cx: i32, cz: i32) {
     for x in cx - 2..=cx + 2 {
         for z in cz - 2..=cz + 2 {
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
         }
     }
 }
@@ -182,7 +183,7 @@ fn light(game: &mut sunrise_gameplay::game::ServerGame<'_>, cx: i32, cz: i32) {
 /// Runs the server's travel until the player's trip has ended in `dim`, loading
 /// the destination around the trip's target.
 fn finish_trip(game: &mut sunrise_gameplay::game::ServerGame<'_>, dim: Dim) {
-    let home = game.dim;
+    let home = game.lv.dim;
     for _ in 0..20 {
         let Some(trip) = game
             .server
@@ -197,7 +198,7 @@ fn finish_trip(game: &mut sunrise_gameplay::game::ServerGame<'_>, dim: Dim) {
             .spawn_search
             .as_ref()
             .and_then(|search| search.waiting_for);
-        if game.dim != target_dim {
+        if game.lv.dim != target_dim {
             game.enter_level(target_dim).unwrap();
         }
         light(
@@ -213,7 +214,7 @@ fn finish_trip(game: &mut sunrise_gameplay::game::ServerGame<'_>, dim: Dim) {
     assert!(
         !game.has_pending_travel(CONN),
         "the trip into {dim:?} never ended (current {:?}, trips {:?})",
-        game.dim,
+        game.lv.dim,
         game.server
             .server_trips
             .iter()
@@ -291,7 +292,7 @@ fn place_anchor(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]
     let mut state = registry.state(id).unwrap().clone();
     state.properties.insert("charges".into(), "1".into());
     let charged = registry.resolve(&state).unwrap();
-    game.world.set(pos[0], pos[1], pos[2], charged).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], charged).unwrap();
 }
 
 fn run_as_player(
@@ -313,8 +314,9 @@ fn run_as_player(
 fn prepare_end_exit(game: &mut sunrise_gameplay::game::ServerGame<'_>, credits: bool) {
     game.enter_level(Dim::End).unwrap();
     game.server
+        .lv
         .streaming
-        .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
     assert!(
         game.set_state_named([3, 64, 5], "minecraft:end_portal", &[])
             .unwrap()
@@ -525,9 +527,10 @@ fn a_cross_level_teleport_survives_cursor_overflow_removing_an_earlier_guest() {
             assert_eq!(guests[0].dimension, Dim::Nether.id());
             assert!(guests[0].menu.is_none());
             assert!(guests[0].carried.is_none());
-            assert_eq!(game.dim, Dim::Overworld);
+            assert_eq!(game.lv.dim, Dim::Overworld);
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter()
                     .map(|item| item.stack.clone())
@@ -652,8 +655,8 @@ fn cross_dimension_command_trees_see_the_player_before_portal_and_command_moves(
                             .registry
                             .default_state("minecraft:nether_portal")
                             .unwrap();
-                        game.world.set(3, 64, 5, portal).unwrap();
-                        game.world.set(3, 65, 5, portal).unwrap();
+                        game.lv.world.set(3, 64, 5, portal).unwrap();
+                        game.lv.world.set(3, 65, 5, portal).unwrap();
                         for _ in 0..100 {
                             if game.on_server_trip(CONN) {
                                 break;
@@ -701,8 +704,8 @@ fn a_nether_portal_trip_is_heard_once_on_every_server() {
                 .registry
                 .default_state("minecraft:nether_portal")
                 .unwrap();
-            game.world.set(3, 64, 5, portal).unwrap();
-            game.world.set(3, 65, 5, portal).unwrap();
+            game.lv.world.set(3, 64, 5, portal).unwrap();
+            game.lv.world.set(3, 65, 5, portal).unwrap();
             // `playersNetherPortalDefaultDelay` is 80 ticks for a survival player.
             for _ in 0..100 {
                 if game.on_server_trip(CONN) {

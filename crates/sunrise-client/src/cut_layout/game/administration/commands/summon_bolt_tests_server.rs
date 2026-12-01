@@ -81,7 +81,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                     let level_seed = step["level_seed"].as_i64().unwrap();
                     sunrise_level::random_source::set_thread_uniquifier(uniquifier).unwrap();
                     game.server.next_entity = u32::try_from(entity_id).unwrap();
-                    game.world.random.set_seed(level_seed);
+                    game.lv.world.random.set_seed(level_seed);
                 }
                 "wait_chunks" => {
                     for pair in step["chunks"].as_array().unwrap() {
@@ -115,14 +115,16 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                     }
                     assert!(
                         game.server
+                            .lv
                             .others
                             .0
                             .iter()
                             .all(|o| o.kind != "minecraft:lightning_bolt"),
                         "step {index} ({cmd}): lightning_bolt must never be stored in others"
                     );
-                    if !game.entities.bolts.is_empty() {
+                    if !game.lv.entities.bolts.is_empty() {
                         let keys: HashSet<(i32, i32)> = game
+                            .lv
                             .entities
                             .bolts
                             .iter()
@@ -138,7 +140,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                             }
                         }
                         saw_live_bolt_save_check = true;
-                        if game.entities.bolts.iter().any(|b| b.mount.is_some()) {
+                        if game.lv.entities.bolts.iter().any(|b| b.mount.is_some()) {
                             saw_mounted_bolt_save_check = true;
                         }
                     }
@@ -161,7 +163,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
             "witness must exercise mounted bolt save exclusion"
         );
         assert!(
-            game.entities.bolts.is_empty(),
+            game.lv.entities.bolts.is_empty(),
             "bolts must be gone after 26.3 witness"
         );
     });

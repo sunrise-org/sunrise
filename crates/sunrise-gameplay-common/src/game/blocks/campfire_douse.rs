@@ -24,7 +24,7 @@ pub trait CampfireDouseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .pack
             .assets
             .registry
-            .state(self.common().world.block(pos[0], pos[1], pos[2]))
+            .state(self.common().lv.world.block(pos[0], pos[1], pos[2]))
             .filter(|s| matches!(&*s.name, "minecraft:campfire" | "minecraft:soul_campfire"))
             .filter(|s| s.properties.get("lit").map(String::as_str) == Some("true"))
             .cloned()

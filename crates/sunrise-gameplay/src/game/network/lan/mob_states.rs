@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
             m,
             hub,
             player_entity,
-            self.common.world.game_time,
+            self.common.lv.world.game_time,
             &mut e.meta,
             &mut e.defaults,
             &self.stations().professions,

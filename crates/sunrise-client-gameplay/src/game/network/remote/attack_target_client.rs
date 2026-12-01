@@ -36,6 +36,7 @@ impl crate::game::ClientGame<'_> {
         self.send(S::Attack(play::Attack { id }));
         if let Some(index) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -43,7 +44,7 @@ impl crate::game::ClientGame<'_> {
         {
             let kind = format!(
                 "minecraft:{}",
-                self.entities.mobs[index]
+                self.lv.entities.mobs[index]
                     .kind
                     .id
                     .trim_start_matches("minecraft:")
@@ -52,6 +53,7 @@ impl crate::game::ClientGame<'_> {
             self.remote_player_attack(index);
         } else if let Some(projectile) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()

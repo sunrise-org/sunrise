@@ -185,7 +185,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(sunrise_sim::save::insecure_uuid(
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
         ));
         self.server.bosses.bars.get_mut(id)?.uuid = uuid;
         Some(uuid)
@@ -536,7 +536,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.load_bossbars();
         self.update_dragon_bar_name();
-        if self.owns_fight(self.common.dim) {
+        if self.owns_fight(self.common.lv.dim) {
             // `EnderDragonFight.updateDragon`'s `setProgress`, read while the
             // fight's level is in place.
             self.fight_bar_progress();
@@ -635,6 +635,7 @@ impl crate::game::ServerGame<'_> {
         // is alive); `kill`/`tickDeath` call it too, so a dead dragon updates.
         let ticks = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -644,6 +645,7 @@ impl crate::game::ServerGame<'_> {
         }
         let custom = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -673,7 +675,7 @@ impl crate::game::ServerGame<'_> {
                     uuid: g.uuid,
                     ints: sunrise_sim::lan::playerdata::uuid_ints(g.uuid),
                     at: g.position,
-                    here: g.dimension == self.common.dim.id(),
+                    here: g.dimension == self.common.lv.dim.id(),
                     conn: Some(g.conn),
                     view_chunks: g.view_distance,
                 });
@@ -706,6 +708,7 @@ impl crate::game::ServerGame<'_> {
             let range = f64::from(10.min(viewer.view_chunks.max(0)) * 16);
             for m in self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -739,7 +742,7 @@ impl crate::game::ServerGame<'_> {
                     darken: true,
                     music: false,
                     fog: false,
-                    scope: Scope::Level(self.common.dim),
+                    scope: Scope::Level(self.common.lv.dim),
                 });
             }
         }
@@ -754,7 +757,7 @@ impl crate::game::ServerGame<'_> {
                     darken: false,
                     music: false,
                     fog: false,
-                    scope: Scope::Level(self.common.dim),
+                    scope: Scope::Level(self.common.lv.dim),
                 });
             }
         }
@@ -767,7 +770,7 @@ impl crate::game::ServerGame<'_> {
         viewer: &Viewer,
         desired: Vec<Offer>,
     ) -> Vec<play::BossEvent> {
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         let sent = self.server.bosses.sent.entry(viewer.uuid).or_default();
         let mut out = Vec::new();
         let event = |id, action| play::BossEvent { id, action };
@@ -936,7 +939,7 @@ pub mod audience_tests {
         // The real guest took entity id 1: the fake made next takes the one after it.
         game.server.next_entity = game.server.next_entity.max(1);
         use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         game.fake_player(level, 2, "fake").unwrap();
         let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
         let index = guests.iter().position(|g| g.uuid == 2).unwrap();

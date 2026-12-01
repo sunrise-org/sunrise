@@ -409,6 +409,7 @@ impl crate::game::ClientGame<'_> {
         let entity = p.entity as u32;
         let Some(species) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -607,7 +608,7 @@ impl crate::game::ClientGame<'_> {
                     .common
                     .res
                     .facts()
-                    .get(self.common.world.block(k.0, k.1, k.2))
+                    .get(self.common.lv.world.block(k.0, k.1, k.2))
                     .name;
                 BlockEntity::for_block(name).is_some_and(|e| {
                     e.id() == entity.id() && e.slots().len() == entity.slots().len()
@@ -615,11 +616,11 @@ impl crate::game::ClientGame<'_> {
             };
             let key = target.filter(holds).unwrap_or((i32::MIN, 0, 0));
             let backing_slots = entity.slots().len();
-            self.common.world.block_entities.insert(key, entity);
+            self.common.lv.world.block_entities.insert(key, entity);
             self.common.container = Some(key);
             if !self.open_native_screen(key, target, backing_slots, extra) {
                 if mod_type.is_some() || key.0 == i32::MIN {
-                    self.common.world.block_entities.remove(&key);
+                    self.common.lv.world.block_entities.remove(&key);
                 }
                 self.remote_reject_container(p.container);
                 return;
@@ -984,7 +985,7 @@ impl crate::game::ClientGame<'_> {
         self.common.craft_size = 2;
         if let Some(key) = self.common.container.take() {
             // Server containers stay renderable but lose their copied slots.
-            if let Some(entity) = self.common.world.block_entities.get_mut(&key) {
+            if let Some(entity) = self.common.lv.world.block_entities.get_mut(&key) {
                 for s in entity.slots_mut() {
                     *s = None;
                 }

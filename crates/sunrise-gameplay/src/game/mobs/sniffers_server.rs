@@ -14,13 +14,14 @@ impl ServerGame<'_> {
         if let Some(id) = self.spawn_mob_raw("minecraft:sniffer", at, true)
             && let Some(m) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == id)
         {
             m.extra.age = sniffer::BABY_START_AGE;
-            let yaw = self.common.world.random.next_float() * 360.0 - 180.0;
+            let yaw = self.common.lv.world.random.next_float() * 360.0 - 180.0;
             m.yaw = yaw;
             m.body_yaw = yaw;
             m.head_yaw = yaw;
@@ -49,8 +50,8 @@ impl ServerGame<'_> {
         if players.is_empty() {
             return;
         }
-        for i in 0..self.common.entities.mobs.len() {
-            let m = &self.common.entities.mobs[i];
+        for i in 0..self.common.lv.entities.mobs.len() {
+            let m = &self.common.lv.entities.mobs[i];
             if m.species() != Species::Sniffer
                 || !m.alive()
                 || !players
@@ -73,7 +74,7 @@ impl ServerGame<'_> {
             }
             // GameEvent.ENTITY_ACTION for the whole dig, outside the dust window.
             if age.is_multiple_of(10) {
-                let head = sniffer::head_block(&self.common.entities.mobs[i]);
+                let head = sniffer::head_block(&self.common.lv.entities.mobs[i]);
                 self.post_block_game_event(
                     "minecraft:entity_action",
                     head,

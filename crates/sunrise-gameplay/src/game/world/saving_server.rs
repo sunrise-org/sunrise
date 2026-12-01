@@ -25,9 +25,9 @@ impl ServerGame<'_> {
         for _ in 0..per_frame {
             let Some(&key) = keys.front() else { break };
             // ChunkMap.save consumes the dirty mark before capturing the snapshot.
-            self.common.world.modified.remove(&key);
-            let chunks = self.with_entities(self.common.world.chunks.get(&key));
-            self.server.save.0.save_later(
+            self.common.lv.world.modified.remove(&key);
+            let chunks = self.with_entities(self.common.lv.world.chunks.get(&key));
+            self.server.lv.save.0.save_later(
                 &chunks,
                 self.common.pack.assets.registry,
                 world_biomes!(self),
@@ -55,7 +55,7 @@ impl ServerGame<'_> {
         for _ in 0..per_frame {
             let Some(&key) = keys.front() else { break };
             let chunks = self.entity_chunks(&HashSet::from([key]), false);
-            self.server.save.0.save_entities_later(chunks)?;
+            self.server.lv.save.0.save_entities_later(chunks)?;
             keys.pop_front();
             if started.elapsed() >= budget {
                 break;
@@ -65,13 +65,14 @@ impl ServerGame<'_> {
             self.prune_entity_memory();
             self.save_raids();
             self.server
+                .lv
                 .save
                 .0
-                .save_attachments(&self.common.world.attachments)?;
+                .save_attachments(&self.common.lv.world.attachments)?;
             self.save_chunk_tickets()?;
             self.save_entity_metadata()?;
             self.save_game_metadata()?;
-            Ok(Some(self.server.save.0.flush_later()?))
+            Ok(Some(self.server.lv.save.0.flush_later()?))
         } else {
             Ok(None)
         }
@@ -81,7 +82,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn poll_closing_save_flush_server(
         &self,
     ) -> Result<Receiver<std::io::Result<()>>> {
-        self.server.save.0.flush_later()
+        self.server.lv.save.0.flush_later()
     }
     /// Save the level's chunk tickets: `/forceload`'s in vanilla's `chunk_tickets.dat`, the
     /// mods' in Sunrise's own `mod_chunk_tickets.dat`.
@@ -89,12 +90,12 @@ impl ServerGame<'_> {
         if self.server.startup_ticket_restore_pending {
             return Ok(());
         }
-        self.server.save.0.save_chunk_tickets(
-            self.server.streaming.commanded(),
-            self.server.chunk_ticking.tickets.portal_tickets(),
+        self.server.lv.save.0.save_chunk_tickets(
+            self.server.lv.streaming.commanded(),
+            self.server.lv.chunk_ticking.tickets.portal_tickets(),
         )?;
-        self.server.save.0.save_mod_tickets(
-            self.server.streaming.mod_tickets(),
+        self.server.lv.save.0.save_mod_tickets(
+            self.server.lv.streaming.mod_tickets(),
             mod_api::__private::game::ticket_controller_id,
         )
     }
@@ -109,47 +110,55 @@ impl ServerGame<'_> {
         loop {
             match self
                 .server
+                .lv
                 .streaming
-                .prepare_save(&mut self.common.world, wait, deadline)
+                .prepare_save(&mut self.common.lv.world, wait, deadline)
             {
                 sunrise_level::chunk_streamer::SaveStep::Full(chunk) => {
                     self.save_late_full_chunk(chunk);
                 }
                 sunrise_level::chunk_streamer::SaveStep::Protos(protos) => {
-                    self.server.streaming.finish_save(protos, wait);
+                    self.server.lv.streaming.finish_save(protos, wait);
                     break;
                 }
                 sunrise_level::chunk_streamer::SaveStep::Pending => unreachable!(),
             }
         }
-        let keys: Vec<_> = self.common.world.modified.iter().copied().collect();
+        let keys: Vec<_> = self.common.lv.world.modified.iter().copied().collect();
         self.server
+            .lv
             .save
             .0
-            .save_attachments(&self.common.world.attachments)?;
+            .save_attachments(&self.common.lv.world.attachments)?;
         // ChunkMap.save calls tryMarkSaved before creating the snapshot. A record failure
         // finishes this attempt and does not put the mark back.
         for key in &keys {
-            self.common.world.modified.remove(key);
+            self.common.lv.world.modified.remove(key);
         }
-        let chunks =
-            self.with_entities(keys.iter().filter_map(|k| self.common.world.chunks.get(k)));
-        self.server.save.0.save_later(
+        let chunks = self.with_entities(
+            keys.iter()
+                .filter_map(|k| self.common.lv.world.chunks.get(k)),
+        );
+        self.server.lv.save.0.save_later(
             &chunks,
             self.common.pack.assets.registry,
             world_biomes!(self),
         )?;
         // Prepare entities while the chunk writer runs, then use one barrier.
         if !wait {
-            self.common.world.modified.autosaved(&keys, Instant::now());
+            self.common
+                .lv
+                .world
+                .modified
+                .autosaved(&keys, Instant::now());
         }
         self.save_entities(false)?;
         self.save_raids();
         if wait {
-            self.server.save.0.flush()?;
+            self.server.lv.save.0.flush()?;
         }
         if mod_api::__private::listened(mod_api::HookId::LevelSave) {
-            self.native_level_save(self.common.dim.id());
+            self.native_level_save(self.common.lv.dim.id());
         }
         Ok(())
     }
@@ -162,9 +171,10 @@ impl ServerGame<'_> {
     ) -> Result<ClosingSave> {
         if all {
             self.common
+                .lv
                 .world
                 .modified
-                .extend(self.common.world.chunks.keys().copied());
+                .extend(self.common.lv.world.chunks.keys().copied());
         }
         Ok(ClosingSave {
             quit: false,
@@ -199,17 +209,18 @@ impl ServerGame<'_> {
                     loop {
                         match self
                             .server
+                            .lv
                             .streaming
-                            .prepare_poll_save(&mut self.common.world, deadline)
+                            .prepare_poll_save(&mut self.common.lv.world, deadline)
                         {
                             sunrise_level::chunk_streamer::SaveStep::Pending => break,
                             sunrise_level::chunk_streamer::SaveStep::Full(chunk) => {
                                 self.save_late_full_chunk(chunk);
                             }
                             sunrise_level::chunk_streamer::SaveStep::Protos(protos) => {
-                                if self.server.streaming.submit_protos(protos) {
+                                if self.server.lv.streaming.submit_protos(protos) {
                                     save.stage = Stage::Chunks(
-                                        self.common.world.modified.iter().copied().collect(),
+                                        self.common.lv.world.modified.iter().copied().collect(),
                                     );
                                 }
                                 break;

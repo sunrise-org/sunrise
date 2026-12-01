@@ -21,17 +21,18 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
     with_game(|game| {
         game.build_registries();
         game.set_allow_commands(true);
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
         assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
         assert!(game.run_command("scoreboard objectives add h149 dummy"));
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let mut failures = Vec::new();
         let cases = [
             (
@@ -141,21 +142,22 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
             let uuid = [149, 1, 0, number];
             assert!(game.run_command(&format!(r#"summon pig 4.5 200 4.5 {{UUID:[I;149,1,0,{number}],Tags:["h149"],Health:10f,NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b,Motion:[0d,0d,0d],Rotation:[11f,7f]}}"#)));
             let id = *game
+                .lv
                 .persist
                 .uuids
                 .iter()
                 .find(|(_, u)| **u == uuid)
                 .unwrap()
                 .0;
-            assert!(game.entities.mobs.iter().any(|m| m.core.id == id));
+            assert!(game.lv.entities.mobs.iter().any(|m| m.core.id == id));
             assert!(game.run_command(&format!("execute if entity @e[type=pig,nbt={{UUID:[I;149,1,0,{number}],Health:10f,NoAI:1b,NoGravity:1b,Pos:[4.5d,200d,4.5d],Motion:[0d,0d,0d],Rotation:[11f,7f]}}]")));
-            assert!(game.world.loaded(4, 4));
+            assert!(game.lv.world.loaded(4, 4));
             let before = game.command_target_nbt(Target::Mob(id)).unwrap();
             assert_eq!(pos_bits(&before), [4.5f64, 200.0, 4.5].map(f64::to_bits));
             assert_eq!(before.get("UUID"), Some(&Tag::IntArray(uuid.to_vec())));
             assert_eq!(before.get("Health"), Some(&Tag::Float(10f32.to_bits())));
             // Discard retained raw input: only actual modeled position may prove this.
-            game.persist.raw.remove(&id);
+            game.lv.persist.raw.remove(&id);
             assert!(game.run_command("scoreboard players set #r h149 91"));
             assert!(game.run_command("scoreboard players set #s h149 17"));
             assert!(
@@ -166,7 +168,13 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
             );
             assert_eq!(game.score.board.score("#r", "h149").unwrap().value, 1);
             assert_eq!(game.score.board.score("#s", "h149").unwrap().value, 1);
-            let model = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+            let model = game
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .unwrap();
             let model_bits = [
                 model.core.position.x,
                 model.core.position.y,
@@ -184,7 +192,7 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
                 assert_eq!(saved.get(key), before.get(key), "unchanged {key}: {name}");
             }
             assert!(game.run_command(&format!("execute as {actor} at @s if block ~ 199 ~ stone")));
-            assert!(game.world.loaded(
+            assert!(game.lv.world.loaded(
                 f64::from_bits(got[0]).floor() as i32,
                 f64::from_bits(got[2]).floor() as i32,
             ));
@@ -196,7 +204,7 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
             } else if got != want {
                 failures.push((name, got, want));
             }
-            assert_eq!(game.world.game_time, clock, "zero observation ticks");
+            assert_eq!(game.lv.world.game_time, clock, "zero observation ticks");
         }
         assert!(
             failures.is_empty(),

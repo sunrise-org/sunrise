@@ -25,8 +25,8 @@ fn place(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, case: &serde_
         int(&case["pos"][1]),
         int(&case["pos"][2]),
     );
-    game.world.block_entities.clear();
-    game.world.chunks.clear();
+    game.lv.world.block_entities.clear();
+    game.lv.world.chunks.clear();
     let packed = (int(&case["light"][0]) << 4 | int(&case["light"][1])) as u8;
     for dx in -1..=1 {
         for dz in -1..=1 {
@@ -35,7 +35,7 @@ fn place(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, case: &serde_
             for section in &mut chunk.sections {
                 Arc::make_mut(section).light = Light::Uniform(packed);
             }
-            game.world.chunks.insert(column, Arc::new(chunk));
+            game.lv.world.chunks.insert(column, Arc::new(chunk));
         }
     }
     let registry = game.pack.assets.registry;
@@ -50,11 +50,12 @@ fn place(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, case: &serde_
             .insert(k.clone(), v.as_str().unwrap().to_owned());
     }
     let state = registry.id(&state).unwrap();
-    game.world.set(key.0, key.1, key.2, state).unwrap();
+    game.lv.world.set(key.0, key.1, key.2, state).unwrap();
     // A lit chunk's light storage already includes the source block's own emission.
     let emission = game.res.facts().get(state).emission;
     if emission > packed & 15 {
         let column = game
+            .lv
             .world
             .chunks
             .get_mut(&(key.0 >> 4, key.2 >> 4))
@@ -100,7 +101,7 @@ fn place(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, case: &serde_
             }))
         }
     };
-    game.world.block_entities.insert(key, entity);
+    game.lv.world.block_entities.insert(key, entity);
 }
 
 /// `ItemDisplayContext.getSerializedName`.

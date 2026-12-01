@@ -421,7 +421,7 @@ impl crate::game::ClientGame<'_> {
         let facts = self.common.res.facts();
         let render_distance = self.effective_render_distance();
         let camera_at = glam::DVec3::from_array(camera);
-        for (pos, entity) in self.common.world.block_entities.boxes() {
+        for (pos, entity) in self.common.lv.world.block_entities.boxes() {
             let block = [pos.0, pos.1, pos.2];
             let drawn = |reach: Reach| reach.should_render(block, camera_at, render_distance);
             let (mode, area) = match entity {
@@ -452,7 +452,7 @@ impl crate::game::ClientGame<'_> {
                     for y in 0..sy {
                         for z in 0..sz {
                             let at = [0, 1, 2].map(|i| block[i] + area.offset[i] + [x, y, z][i]);
-                            let state = self.common.world.block(at[0], at[1], at[2]);
+                            let state = self.common.lv.world.block(at[0], at[1], at[2]);
                             let kind = if facts.is_air(state) {
                                 Some(InvisibleBlock::Air)
                             } else {
@@ -477,7 +477,7 @@ impl crate::game::ClientGame<'_> {
 
     /// `LocalPlayer.openStructureBlock`.
     pub(in crate::game::client_side) fn open_structure_block(&mut self, pos: Pos) {
-        let Some(BlockEntity::StructureBlock(b)) = self.common.world.block_entities.get(&pos)
+        let Some(BlockEntity::StructureBlock(b)) = self.common.lv.world.block_entities.get(&pos)
         else {
             return;
         };

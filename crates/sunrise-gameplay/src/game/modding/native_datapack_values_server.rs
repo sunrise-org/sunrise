@@ -81,7 +81,7 @@ impl ServerGame<'_> {
         };
         let dim_id = level.dimension_id();
         let dim = Dim::from_id(dim_id);
-        let is_active = std::ptr::eq(world, &self.common.world);
+        let is_active = std::ptr::eq(world, &self.common.lv.world);
 
         if is_active
             && !self.server.lan_acting_fake

@@ -10,12 +10,12 @@ impl crate::game::ServerGame<'_> {
     /// `ExecuteCommand.isChunkLoaded`: an entity-ticking loading status and
     /// completed entity loading, rather than merely a retained lit column.
     pub(in crate::game::server_side) fn command_chunk_loaded(&self, x: i32, z: i32) -> bool {
-        self.server.chunk_ticking.tickets.levels().loaded_entity_ticking(x, z)
-            && self.common.world.chunks.contains_key(&(x, z))
-            && self.server.streaming.is_lit(x, z)
+        self.server.lv.chunk_ticking.tickets.levels().loaded_entity_ticking(x, z)
+            && self.common.lv.world.chunks.contains_key(&(x, z))
+            && self.server.lv.streaming.is_lit(x, z)
             // Streaming queues the saved tags before making the column resident;
             // spawn_loaded_entities applies them before this chunk's entities run.
-            && !self.common.world.loaded_entities.iter().any(|(key, _)| *key == (x, z))
+            && !self.common.lv.world.loaded_entities.iter().any(|(key, _)| *key == (x, z))
     }
     pub(in crate::game::server_side) fn condition_matches(
         &mut self,
@@ -50,9 +50,9 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .command_source
                 .as_ref()
-                .map_or(self.common.dim, |s| s.dimension);
+                .map_or(self.common.lv.dim, |s| s.dimension);
             return Ok(flag(
-                dimension == self.common.dim
+                dimension == self.common.lv.dim
                     && p.is_some_and(|p| self.command_chunk_loaded(p[0] >> 4, p[2] >> 4)),
             ));
         }
@@ -61,7 +61,7 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .command_source
                 .as_ref()
-                .map_or(self.common.dim, |s| s.dimension);
+                .map_or(self.common.lv.dim, |s| s.dimension);
             return Ok(flag(matches!(c.get("dimension"), Some(Arg::Resource(d))
                 if d.as_str() == dimension.id())));
         }
@@ -169,6 +169,7 @@ impl crate::game::ServerGame<'_> {
                 // a marker or a display with that UUID is not an owner.
                 Target::Mob(id) => self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -196,6 +197,7 @@ impl crate::game::ServerGame<'_> {
                 let leash = match entity {
                     Target::Mob(id) => self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -203,6 +205,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|m| m.extra.leash.map(|holder| (holder, m.extra.leash_player))),
                     Target::Boat(id) => self
                         .common
+                        .lv
                         .entities
                         .boats
                         .iter()
@@ -229,6 +232,7 @@ impl crate::game::ServerGame<'_> {
             Some("origin") => match entity {
                 Target::Projectile(id) => self
                     .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -259,6 +263,7 @@ impl crate::game::ServerGame<'_> {
                     .collect(),
                 Target::Item(id) => self
                     .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -274,6 +279,7 @@ impl crate::game::ServerGame<'_> {
                     .collect(),
                 Target::Mob(id) => self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -293,6 +299,7 @@ impl crate::game::ServerGame<'_> {
                 if let Target::Mob(id) | Target::Boat(id) = entity {
                     passengers.extend(
                         self.common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -303,6 +310,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(id) = self.resident_target_id(entity) {
                     passengers.extend(
                         self.common
+                            .lv
                             .entities
                             .bolts
                             .iter()
@@ -316,6 +324,7 @@ impl crate::game::ServerGame<'_> {
                 Target::Mob(id)
                     if self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -330,6 +339,7 @@ impl crate::game::ServerGame<'_> {
                 match entity {
                     Target::Mob(id) => self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()

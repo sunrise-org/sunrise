@@ -46,10 +46,12 @@ fn game<'a>(
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     for command in ["forceload add 0 0", "fill 0 63 0 15 63 15 stone"] {
@@ -64,8 +66,8 @@ fn a_summoned_mobs_name_shows_the_entity_on_hover() {
     let mut resources = None;
     let mut game = game(&mut resources);
     assert!(game.run_command("summon minecraft:pig 4.5 64 4.5 {NoAI:1b}"));
-    let id = game.entities.mobs.last().unwrap().core.id;
-    let uuid = sunrise_sim::save::uuid_text(game.persist.uuid_of(id).expect("a UUID"));
+    let id = game.lv.entities.mobs.last().unwrap().core.id;
+    let uuid = sunrise_sim::save::uuid_text(game.lv.persist.uuid_of(id).expect("a UUID"));
     let name = game.target_name(Target::Mob(id)).component();
     assert_eq!(name["translate"], "entity.minecraft.pig");
     assert_eq!(name["insertion"], uuid.as_str());

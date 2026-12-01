@@ -593,7 +593,13 @@ fn a_missing_recipe_book_factory_keeps_the_current_window() {
                 assert_eq!(game.client.screen, Screen::Inventory);
                 assert_eq!(game.container, Some(key));
                 assert_eq!(
-                    game.world.block_entities.get(&key).unwrap().slots().len(),
+                    game.lv
+                        .world
+                        .block_entities
+                        .get(&key)
+                        .unwrap()
+                        .slots()
+                        .len(),
                     27
                 );
                 let remote = game.client.remote.as_ref().unwrap();

@@ -66,7 +66,7 @@ impl crate::game::ClientGame<'_> {
             self.tick_item_activation();
         }
         // Weather levels drift toward their targets between server updates.
-        let w = &mut self.common.world.weather;
+        let w = &mut self.common.lv.world.weather;
         w.rain_level.0 = w.rain_level.1;
         w.thunder_level.0 = w.thunder_level.1;
         if self.common.use_delay > 0 {
@@ -79,7 +79,7 @@ impl crate::game::ClientGame<'_> {
         self.tick_remote_player(running, hold)?;
         // ClientLevel.tick advances time and sweeps only after input, entity ticks and player sync.
         if running && self.client.remote.as_ref().is_some_and(Remote::has_level) {
-            self.common.world.game_time += 1;
+            self.common.lv.world.game_time += 1;
             self.remote_clock_tick();
             tick_client_weather_effects(self);
             self.expire_client_cracks();

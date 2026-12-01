@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
             .lan_acting_spawn_protection
             .is_some_and(|radius| {
                 self.common
-                    .spawn_protects(radius, self.common.dim.id(), pos)
+                    .spawn_protects(radius, self.common.lv.dim.id(), pos)
             })
             || (!self.may_build() && !self.can_place_on_in_adventure(pos))
     }

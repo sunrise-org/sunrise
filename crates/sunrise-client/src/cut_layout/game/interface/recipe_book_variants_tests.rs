@@ -64,7 +64,8 @@ fn game<'a>(
     game.build_registries();
     game.set_allow_commands(true);
     for x in 0..2 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
     }
@@ -406,7 +407,8 @@ fn a_recipe_click_listener_replacing_the_menu_stops_the_placement() {
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::server_side::native_guest_turn_tests::with_guests(|game| {
             let (tx, rx) = mpsc::channel();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let table = game
@@ -415,7 +417,7 @@ fn a_recipe_click_listener_replacing_the_menu_stops_the_placement() {
                 .registry
                 .default_state("minecraft:crafting_table")
                 .unwrap();
-            game.world.set(3, 64, 6, table).unwrap();
+            game.lv.world.set(3, 64, 6, table).unwrap();
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.sender = PlayerSender::new(tx, Arc::default());
                 g.game_mode = 0;

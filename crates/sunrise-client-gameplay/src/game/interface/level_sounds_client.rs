@@ -33,7 +33,7 @@ impl ClientGame<'_> {
             None => None,
         };
         let at = sound.at;
-        let Some(heard) = self.client_ask_level_sound(self.common.dim.id(), sound) else {
+        let Some(heard) = self.client_ask_level_sound(self.common.lv.dim.id(), sound) else {
             return;
         };
         match entity {
@@ -72,7 +72,7 @@ impl ClientGame<'_> {
             "play_client_positional_sound called on Server role"
         );
         let at = sound.at;
-        if let Some(heard) = self.client_ask_level_sound(self.common.dim.id(), sound) {
+        if let Some(heard) = self.client_ask_level_sound(self.common.lv.dim.id(), sound) {
             self.play_audio_on_seeded(
                 heard.source.index(),
                 &heard.name,

@@ -42,7 +42,7 @@ pub(crate) mod sweep_tests {
                     .registry
                     .default_state("minecraft:short_grass")
                     .unwrap();
-                game.world.set(1, 100, 0, grass).unwrap();
+                game.lv.world.set(1, 100, 0, grass).unwrap();
                 item.core.position = Vec3::new(1.5, 100.25, 0.5);
                 let outcome = sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
@@ -117,7 +117,7 @@ pub(crate) mod sweep_tests {
                     .registry
                     .default_state("minecraft:fire")
                     .unwrap();
-                game.world.set(1, 100, 0, fire).unwrap();
+                game.lv.world.set(1, 100, 0, fire).unwrap();
                 item.core.position = Vec3::new(1.5, 100.25, 0.5);
                 let outcome = sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
@@ -172,9 +172,12 @@ pub(crate) mod sweep_tests {
                 );
                 assert_eq!(part.contacts.lock().unwrap().len(), 2);
                 assert_eq!(item.health, 0, "subtract 0.5 before truncating health");
-                assert_eq!(game.entities.dropped.len(), 1);
-                assert_eq!(game.entities.dropped[0].stack, diamonds);
-                assert_eq!(game.entities.dropped[0].core.position, item.core.position);
+                assert_eq!(game.lv.entities.dropped.len(), 1);
+                assert_eq!(game.lv.entities.dropped[0].stack, diamonds);
+                assert_eq!(
+                    game.lv.entities.dropped[0].core.position,
+                    item.core.position
+                );
                 assert_eq!(
                     item.core.velocity.x.to_bits(),
                     before.to_bits(),
@@ -190,12 +193,12 @@ pub(crate) mod sweep_tests {
                     .registry
                     .default_state("minecraft:short_grass")
                     .unwrap();
-                game.world.set(1, 104, 0, grass).unwrap();
-                game.server.chunk_ticking.tickets.update(None);
+                game.lv.world.set(1, 104, 0, grass).unwrap();
+                game.server.lv.chunk_ticking.tickets.update(None);
                 game.server.ticked_entities_through = u32::MAX;
                 for (health, count) in [(5, 3), (1, 2)] {
                     part.contacts.lock().unwrap().clear();
-                    game.entities.dropped.clear();
+                    game.lv.entities.dropped.clear();
                     for (x, count, ticks, health) in [(1.25, 1, 39, health), (0.75, 2, 0, 5)] {
                         game.spawn_item(
                             ItemStack::new("minecraft:stone", count),
@@ -203,21 +206,21 @@ pub(crate) mod sweep_tests {
                             [0.0; 3],
                             20,
                         );
-                        let item = game.entities.dropped.last_mut().unwrap();
+                        let item = game.lv.entities.dropped.last_mut().unwrap();
                         item.no_gravity = true;
                         item.health = health;
                         item.ticks = ticks;
                     }
-                    let neighbour = game.entities.dropped[1].core.id;
+                    let neighbour = game.lv.entities.dropped[1].core.id;
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
                         || game.tick_items(),
                     );
                     assert_eq!(*part.contacts.lock().unwrap(), [[1, 104, 0]]);
-                    assert_eq!(game.entities.dropped.len(), 1);
-                    assert_eq!(game.entities.dropped[0].core.id, neighbour);
-                    assert_eq!(game.entities.dropped[0].stack.count, count);
+                    assert_eq!(game.lv.entities.dropped.len(), 1);
+                    assert_eq!(game.lv.entities.dropped[0].core.id, neighbour);
+                    assert_eq!(game.lv.entities.dropped[0].stack.count, count);
                 }
             });
         });
@@ -234,11 +237,11 @@ pub(crate) mod sweep_tests {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        game.world.set(1, 100, 0, stone).unwrap();
+        game.lv.world.set(1, 100, 0, stone).unwrap();
         let mut item = sunrise_sim::entities::ItemEntity::new(
             7,
             sunrise_items::items::ItemStack::new("minecraft:stone", 1),
@@ -357,7 +360,7 @@ pub(crate) mod sweep_tests {
                     state("minecraft:air"),
                 );
                 let mut item = single_stone_item(game);
-                game.world.set(2, 100, 0, dirt).unwrap();
+                game.lv.world.set(2, 100, 0, dirt).unwrap();
 
                 let dirt_api = dirt.try_into_api().unwrap();
                 let cobble_api = cobblestone.try_into_api().unwrap();
@@ -371,7 +374,7 @@ pub(crate) mod sweep_tests {
                     invalid: invalid_api,
                 });
 
-                let drops_before = game.entities.dropped.len();
+                let drops_before = game.lv.entities.dropped.len();
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
@@ -405,15 +408,15 @@ pub(crate) mod sweep_tests {
                     Some(true),
                     "valid write right after second refusal still succeeds"
                 );
-                assert_eq!(game.world.block(1, 100, 0), cobblestone);
-                assert_eq!(game.world.block(2, 100, 0), air);
-                assert_eq!(game.world.block(3, 100, 0), oak_planks);
+                assert_eq!(game.lv.world.block(1, 100, 0), cobblestone);
+                assert_eq!(game.lv.world.block(2, 100, 0), air);
+                assert_eq!(game.lv.world.block(3, 100, 0), oak_planks);
                 assert_eq!(
-                    game.entities.dropped.len(),
+                    game.lv.entities.dropped.len(),
                     drops_before + 1,
                     "destroy_block with drop = true drops neighbor resources"
                 );
-                let dropped = &game.entities.dropped[drops_before];
+                let dropped = &game.lv.entities.dropped[drops_before];
                 assert_eq!(dropped.stack.item.as_ref(), "minecraft:dirt");
                 assert_eq!(dropped.core.position.x.floor() as i32, 2);
             });
@@ -505,7 +508,7 @@ pub(crate) mod sweep_tests {
                 let state = |name| game.pack.assets.registry.default_state(name).unwrap();
                 let grass = state("minecraft:short_grass");
                 let dirt = state("minecraft:dirt");
-                game.world.set(1, 100, 0, grass).unwrap();
+                game.lv.world.set(1, 100, 0, grass).unwrap();
                 *part.dirt.lock().unwrap() = Some(dirt.try_into_api().unwrap());
                 for x in [1.5, 5.5, 8.5, 11.5] {
                     game.spawn_item(
@@ -514,13 +517,14 @@ pub(crate) mod sweep_tests {
                         [0.0; 3],
                         20,
                     );
-                    game.entities.dropped.last_mut().unwrap().no_gravity = true;
+                    game.lv.entities.dropped.last_mut().unwrap().no_gravity = true;
                 }
-                let ids = std::array::from_fn::<_, 3, _>(|i| game.entities.dropped[i + 1].core.id);
+                let ids =
+                    std::array::from_fn::<_, 3, _>(|i| game.lv.entities.dropped[i + 1].core.id);
                 let [direct, causing, stale] = ids.map(|id| game.entity(id).unwrap());
                 *part.sources.lock().unwrap() = Some([direct, causing, stale]);
-                game.entities.dropped.remove(3);
-                game.server.chunk_ticking.tickets.update(None);
+                game.lv.entities.dropped.remove(3);
+                game.server.lv.chunk_ticking.tickets.update(None);
                 game.server.ticked_entities_through = u32::MAX;
 
                 sunrise_sim::block_contact::in_level(
@@ -534,8 +538,8 @@ pub(crate) mod sweep_tests {
                     *hits.lock().unwrap(),
                     [(ids[0] as i32, ids[1] as i32, Some([5.5, 100.25, 0.5]))]
                 );
-                assert_eq!(game.entities.dropped[0].health, 4);
-                assert_eq!(game.world.block(1, 100, 0), dirt);
+                assert_eq!(game.lv.entities.dropped[0].health, 4);
+                assert_eq!(game.lv.world.block(1, 100, 0), dirt);
             });
         });
     }
@@ -770,7 +774,7 @@ pub(crate) mod sweep_tests {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
                 game.ui.difficulty = 0; // Peaceful
-                game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
+                game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
                 open_to_lan(game);
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                 let stone = game
@@ -786,11 +790,11 @@ pub(crate) mod sweep_tests {
                     .default_state("minecraft:dirt")
                     .unwrap();
                 *part.dirt.lock().unwrap() = Some(dirt.try_into_api().unwrap());
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                game.world.set(1, 100, 0, stone).unwrap();
+                game.lv.world.set(1, 100, 0, stone).unwrap();
                 let mut player =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(1.5, 100.0, 0.5));
                 player.mod_fire_immune = true;
@@ -911,11 +915,12 @@ pub(crate) mod sweep_tests {
         mod_platform::testing::with_mods(vec![entry()].into(), || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
-                game.world
+                game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.server.chunk_ticking.tickets.update(Some(Sources {
+                game.server.lv.chunk_ticking.tickets.update(Some(Sources {
                     players: vec![(0, 0)],
                     forced: Vec::new(),
                     portal: Vec::new(),
@@ -939,15 +944,15 @@ pub(crate) mod sweep_tests {
                     })
                     .unwrap();
                 let water = registry.default_state("minecraft:water").unwrap();
-                game.world.set(1, 100, 0, stone).unwrap();
-                game.world.set(2, 100, 0, chest).unwrap();
+                game.lv.world.set(1, 100, 0, stone).unwrap();
+                game.lv.world.set(2, 100, 0, chest).unwrap();
                 *probe.water.lock().unwrap() = Some(water.try_into_api().unwrap());
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 for (id, x) in [(200, 1.5), (201, 6.5)] {
                     let mut mob = Mob::new(id, pig.clone(), Vec3::new(x, 100.0, 0.5), 0.0);
                     mob.no_ai = true;
                     mob.no_gravity = true;
-                    game.entities.mobs.push(mob);
+                    game.lv.entities.mobs.push(mob);
                 }
                 *probe.source.lock().unwrap() =
                     Some((game.entity(200).unwrap(), game.entity(201).unwrap()));
@@ -958,7 +963,7 @@ pub(crate) mod sweep_tests {
                     || game.tick_creatures().unwrap(),
                 );
                 assert_eq!(*probe.result.lock().unwrap(), Some([true; 4]));
-                assert_eq!(game.world.block(2, 100, 0), water);
+                assert_eq!(game.lv.world.block(2, 100, 0), water);
                 assert!(seen.lock().unwrap().iter().any(|(direct, causing, ty)| {
                     (*direct, *causing, ty.as_str()) == (200, 201, "minecraft:explosion")
                 }));
@@ -1013,11 +1018,12 @@ pub(crate) mod sweep_tests {
         mod_platform::testing::with_mods(vec![entry()].into(), || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
-                game.world
+                game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.server.chunk_ticking.tickets.update(Some(Sources {
+                game.server.lv.chunk_ticking.tickets.update(Some(Sources {
                     players: vec![(0, 0)],
                     forced: Vec::new(),
                     portal: Vec::new(),
@@ -1032,10 +1038,10 @@ pub(crate) mod sweep_tests {
                 let grass = state("minecraft:short_grass");
                 for x in 0..16 {
                     for z in 0..16 {
-                        game.world.set(x, 99, z, stone).unwrap();
+                        game.lv.world.set(x, 99, z, stone).unwrap();
                     }
                 }
-                game.world.set(8, 100, 8, grass).unwrap();
+                game.lv.world.set(8, 100, 8, grass).unwrap();
                 let kind = game
                     .res
                     .mob_types()
@@ -1047,7 +1053,7 @@ pub(crate) mod sweep_tests {
                 mob.no_gravity = true;
                 mob.persistent = true;
                 mob.random = LegacyRandom::new(118);
-                game.entities.mobs.push(mob);
+                game.lv.entities.mobs.push(mob);
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
@@ -1066,6 +1072,7 @@ pub(crate) mod sweep_tests {
                 assert!(hurt);
                 assert_eq!(at_hurt_return.map(f64::to_bits), expected);
                 let mob = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1093,10 +1100,11 @@ pub(crate) mod sweep_tests {
 
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.server.chunk_ticking.tickets.update(Some(Sources {
+            game.server.lv.chunk_ticking.tickets.update(Some(Sources {
                 players: vec![(0, 0)],
                 forced: Vec::new(),
                 portal: Vec::new(),
@@ -1109,7 +1117,7 @@ pub(crate) mod sweep_tests {
             let state = |name| game.pack.assets.registry.default_state(name).unwrap();
             let snow = state("minecraft:powder_snow");
             let air = state("minecraft:air");
-            game.world.set(8, 100, 8, snow).unwrap();
+            game.lv.world.set(8, 100, 8, snow).unwrap();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             let mut mob = Mob::new(200, kind, Vec3::new(7.5, 100.25, 8.5), 0.0);
             mob.ai.goals = GoalSelector::default();
@@ -1119,19 +1127,20 @@ pub(crate) mod sweep_tests {
             mob.core.velocity = Vec3::new(0.25, 0.0, 0.0);
             mob.fire_ticks = 21;
             mob.random = LegacyRandom::new(1);
-            game.entities.mobs.push(mob);
+            game.lv.entities.mobs.push(mob);
             sunrise_sim::block_contact::in_level(
                 sunrise_sim::parallel::TickThread::mint(),
                 Some("minecraft:overworld"),
                 || game.tick_creatures().unwrap(),
             );
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == 200)
                 .unwrap();
-            assert_eq!(game.world.block(8, 100, 8), air);
+            assert_eq!(game.lv.world.block(8, 100, 8), air);
             assert_eq!((mob.fire_ticks, mob.ticks_frozen, mob.health), (0, 1, 10.0));
             // Java Random(seed=1) after the ambient nextInt(1000) and the two
             // extinguish nextFloat() calls. No periodic fire damage at 21 ticks.
@@ -1222,7 +1231,7 @@ pub(crate) mod sweep_tests {
                     0.0,
                 );
                 bundle_item.previous = sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5);
-                let dropped_before = game.entities.dropped.len();
+                let dropped_before = game.lv.entities.dropped.len();
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
@@ -1230,8 +1239,9 @@ pub(crate) mod sweep_tests {
                 );
                 assert!(bundle_item.health <= 0);
                 assert!(
-                    game.entities.dropped.len() > dropped_before
+                    game.lv.entities.dropped.len() > dropped_before
                         && game
+                            .lv
                             .entities
                             .dropped
                             .iter()
@@ -1342,13 +1352,13 @@ pub(crate) mod sweep_tests {
                     .registry
                     .default_state("minecraft:air")
                     .unwrap();
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
 
                 // 1) Igniting in `run_before(Extinguish)` melts powder snow before Extinguish runs.
-                game.world.set(1, 100, 0, snow).unwrap();
+                game.lv.world.set(1, 100, 0, snow).unwrap();
                 let mut player = sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
@@ -1367,7 +1377,7 @@ pub(crate) mod sweep_tests {
                     false,
                 );
                 assert_eq!(
-                    game.world.block(1, 100, 0),
+                    game.lv.world.block(1, 100, 0),
                     air,
                     "igniting before Extinguish triggers vanilla powder-snow melt"
                 );
@@ -1378,7 +1388,7 @@ pub(crate) mod sweep_tests {
 
                 // 2) Killing in `run_before(Extinguish)` stops the flush before powder-snow melt.
                 *part.kill_in_snow.lock().unwrap() = true;
-                game.world.set(1, 100, 0, snow).unwrap();
+                game.lv.world.set(1, 100, 0, snow).unwrap();
                 let mut player = sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
@@ -1397,13 +1407,13 @@ pub(crate) mod sweep_tests {
                     false,
                 );
                 assert_eq!(
-                    game.world.block(1, 100, 0),
+                    game.lv.world.block(1, 100, 0),
                     snow,
                     "death before PowderSnowMelt stops the flush before melting the snow"
                 );
 
                 // 3) Standing in fire: `run_after(FireIgnite)` sees post-ignition fire_ticks.
-                game.world.set(1, 100, 0, fire).unwrap();
+                game.lv.world.set(1, 100, 0, fire).unwrap();
                 let mut player = sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),

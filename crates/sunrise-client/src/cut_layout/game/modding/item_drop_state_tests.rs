@@ -156,10 +156,10 @@ fn golem_dies(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]) -
         Some(ItemStack::new("minecraft:diamond", 1)),
     );
     golem.health = 0.0;
-    game.entities.mobs.push(golem.clone());
-    let before = game.entities.dropped.len();
+    game.lv.entities.mobs.push(golem.clone());
+    let before = game.lv.entities.dropped.len();
     game.mob_die(&golem);
-    game.entities.dropped[before..].to_vec()
+    game.lv.entities.dropped[before..].to_vec()
 }
 
 fn ids(items: &[ItemEntity]) -> Vec<u32> {
@@ -167,7 +167,8 @@ fn ids(items: &[ItemEntity]) -> Vec<u32> {
 }
 
 fn on_ground(game: &sunrise_gameplay::game::ServerGame<'_>, ids: &[u32]) -> usize {
-    game.entities
+    game.lv
+        .entities
         .dropped
         .iter()
         .filter(|d| ids.contains(&d.core.id))
@@ -232,9 +233,9 @@ fn item_world(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.load_server_loot();
     game.native_lifecycle
         .begin_open(Some(mod_api::Authority::IntegratedServer));
-    game.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+    game.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
     let column = Arc::new(sunrise_level::chunk::Chunk::empty(0, 0));
-    game.world.chunks.insert((0, 0), column);
+    game.lv.world.chunks.insert((0, 0), column);
 }
 
 const CENTRE: [f64; 3] = [8.5, 64.0, 8.5];
@@ -266,6 +267,7 @@ fn an_unlimited_lifetime_drop_outlives_an_ordinary_one() {
                 "unlimited: still there"
             );
             for item in game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -291,6 +293,7 @@ fn the_largest_age_wraps_on_its_first_tick() {
             game.server.ticked_entities_through = game.server.next_entity;
             game.tick_items();
             let ages: Vec<i32> = game
+                .lv
                 .entities
                 .dropped
                 .iter()

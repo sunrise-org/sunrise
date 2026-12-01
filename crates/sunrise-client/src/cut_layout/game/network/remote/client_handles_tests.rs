@@ -324,10 +324,11 @@ fn client_handle_reads_answer_from_the_clients_copy() {
         assert_eq!(living.with_hand_item(game, Hand::Off, |_| ()), None);
 
         // Blocks of the chunks the client holds; nothing loads another.
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        let chunks = game.world.chunks.len();
+        let chunks = game.lv.world.chunks.len();
         let at = [3, 64, 5];
         assert!(level.is_loaded(game, at));
         assert!(!level.is_loaded(game, [160, 64, 0]));
@@ -342,7 +343,7 @@ fn client_handle_reads_answer_from_the_clients_copy() {
         assert!(level.block_state(game, at).is_some());
         assert_eq!(level.block(game, [160, 64, 0]), None);
         assert_eq!(level.block_property(game, [160, 64, 0], "facing"), None);
-        assert_eq!(game.world.chunks.len(), chunks);
+        assert_eq!(game.lv.world.chunks.len(), chunks);
 
         // The time of day, as the server's clock last set it.
         game.set_registries({

@@ -19,23 +19,24 @@ impl ServerGame<'_> {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let mut cart = self
             .common
+            .lv
             .entities
             .carts
-            .extract(self.common.entities.carts[index].core.join)
+            .extract(self.common.lv.entities.carts[index].core.join)
             .unwrap();
         let result = work(self, &mut cart);
-        self.common.entities.carts.put_back(index, cart);
+        self.common.lv.entities.carts.put_back(index, cart);
         result
     }
     /// `getDismountLocationForPassenger`: beside the cart's motion direction,
     /// else on top.
     pub(in crate::game) fn dismount_cart(&mut self, i: usize) {
-        let id = self.common.entities.carts[i].core.id;
+        let id = self.common.lv.entities.carts[i].core.id;
         if self.common.riding == Some(id) && !self.native_may_leave(id) {
             return;
         }
         self.common.riding = None;
-        if self.dismount_in_portal(self.common.entities.carts[i].core.position) {
+        if self.dismount_in_portal(self.common.lv.entities.carts[i].core.position) {
             return;
         }
         let target = self.cart_player_dismount_target(i);
@@ -58,6 +59,7 @@ impl ServerGame<'_> {
     ) -> Option<R> {
         let i = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -68,12 +70,19 @@ impl ServerGame<'_> {
         );
         match self
             .common
+            .lv
             .world
             .block_entities
             .get_mut(&(i32::MAX - 15, CART_KEY_Y, id as i32))
         {
             Some(BlockEntity::Chest(open)) => Some(edit(open)),
-            _ => Some(self.common.entities.carts.update(i, |c| edit(&mut c.items))),
+            _ => Some(
+                self.common
+                    .lv
+                    .entities
+                    .carts
+                    .update(i, |c| edit(&mut c.items)),
+            ),
         }
     }
 
@@ -91,7 +100,7 @@ impl ServerGame<'_> {
         for stack in items {
             let count = stack.as_ref().map_or(0, |s| s.count);
             let pieces = sunrise_world::level::removal::drop_item_stack_at(
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
                 at,
                 count,
             );
@@ -171,36 +180,38 @@ impl ServerGame<'_> {
         fire: bool,
         hit: CartHit,
     ) -> bool {
-        let id = self.common.entities.carts[i].core.id;
-        let join = self.common.entities.carts[i].core.join;
+        let id = self.common.lv.entities.carts[i].core.id;
+        let join = self.common.lv.entities.carts[i].core.join;
         let target = crate::game::commands::Target::Cart(id);
-        if self.common.persist.destroying_vehicles.contains(&target)
+        if self.common.lv.persist.destroying_vehicles.contains(&target)
             || self
                 .common
+                .lv
                 .persist
                 .preparing_vehicle_removals
                 .contains(&target)
         {
             return false;
         }
-        let kind = self.common.entities.carts[i].kind.id();
+        let kind = self.common.lv.entities.carts[i].kind.id();
         let mut cancel = false;
         self.native_vehicle_damage(kind, &mut damage, &mut cancel);
         if cancel {
             return false;
         }
-        let Some(i) = self.common.entities.carts.iter().position(|c| {
+        let Some(i) = self.common.lv.entities.carts.iter().position(|c| {
             c.core.id == id
                 && c.core.join == join
                 && !self
                     .common
+                    .lv
                     .persist
                     .removals
                     .contains(&crate::game::commands::Target::Cart(id))
         }) else {
             return true;
         };
-        let destroyed = self.common.entities.carts.update(i, |c| {
+        let destroyed = self.common.lv.entities.carts.update(i, |c| {
             c.hurt_dir = -c.hurt_dir;
             c.hurt_time = 10;
             c.damage += damage * 10.0;
@@ -209,14 +220,14 @@ impl ServerGame<'_> {
             cart_is_destroyed(creative, c.damage, fire && c.kind == CartKind::Tnt)
         });
         // VehicleEntity.hurtServer: `gameEvent(ENTITY_DAMAGE, source.getEntity())`.
-        let hurt_at = self.common.entities.carts[i].core.position.components();
+        let hurt_at = self.common.lv.entities.carts[i].core.position.components();
         self.entity_event_by("minecraft:entity_damage", hurt_at, hit.by);
         if destroyed {
-            let speed = self.common.entities.carts[i].core.velocity.x
-                * self.common.entities.carts[i].core.velocity.x
-                + self.common.entities.carts[i].core.velocity.z
-                    * self.common.entities.carts[i].core.velocity.z;
-            let tnt_prime = self.common.entities.carts[i].kind == CartKind::Tnt
+            let speed = self.common.lv.entities.carts[i].core.velocity.x
+                * self.common.lv.entities.carts[i].core.velocity.x
+                + self.common.lv.entities.carts[i].core.velocity.z
+                    * self.common.lv.entities.carts[i].core.velocity.z;
+            let tnt_prime = self.common.lv.entities.carts[i].kind == CartKind::Tnt
                 && (fire || speed >= f64::from(0.01f32));
             if tnt_prime {
                 self.with_extracted_cart_global_lease(i, |game, c| {
@@ -228,18 +239,19 @@ impl ServerGame<'_> {
                     }
                 });
             } else {
-                let join = self.common.entities.carts[i].core.join;
-                let at = self.common.entities.carts[i].core.position.components();
-                self.native_vehicle_destroy(self.common.entities.carts[i].kind.id(), at);
-                if !self.common.entities.carts.iter().any(|c| {
+                let join = self.common.lv.entities.carts[i].core.join;
+                let at = self.common.lv.entities.carts[i].core.position.components();
+                self.native_vehicle_destroy(self.common.lv.entities.carts[i].kind.id(), at);
+                if !self.common.lv.entities.carts.iter().any(|c| {
                     c.core.id == id
                         && c.core.join == join
-                        && !self.common.persist.removals.contains(&target)
+                        && !self.common.lv.persist.removals.contains(&target)
                 }) {
                     return true;
                 }
                 let Some(cart) = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()

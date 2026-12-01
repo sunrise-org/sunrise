@@ -33,7 +33,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             sunrise_sim::mobs::finalize::detect_equipment_updates(
-                &mut game.common.entities.mobs[0],
+                &mut game.common.lv.entities.mobs[0],
                 game.common.motion.attributes(),
                 items,
                 || false,
@@ -61,12 +61,17 @@ pub(crate) mod tests {
         use sunrise_core::nbt::Tag;
         use sunrise_sim::mobs::gear;
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             let zombie = living(game, 12);
             let attack = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 gear::attack_damage(
-                    game.entities.mobs.iter().find(|m| m.core.id == 12).unwrap(),
+                    game.lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == 12)
+                        .unwrap(),
                     Some(game.res.items()),
                 )
             };
@@ -107,7 +112,7 @@ pub(crate) mod tests {
         use mod_api::EquipmentSlot;
         use sunrise_core::nbt::Tag;
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             let zombie = living(game, 12);
             let mut own = ItemStack::new("minecraft:diamond_chestplate", 1);
@@ -125,7 +130,7 @@ pub(crate) mod tests {
             // A finalize write, whose rebuild keeps the equipment's rows.
             assert!(zombie.set_attribute_base(game, "minecraft:max_health", 25.0));
             let mut synced = Vec::new();
-            let mob = game.entities.mobs[0].clone();
+            let mob = game.lv.entities.mobs[0].clone();
             game.mob_attributes(
                 &mob,
                 &mut sunrise_gameplay::game::server_side::lan_attributes::SpeedByType::default(),
@@ -167,16 +172,19 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn a_base_write_preserves_covered_for_damage_and_attribute_sync() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let kind = game
                 .res
                 .mob_types()
                 .get("minecraft:shulker")
                 .unwrap()
                 .clone();
-            game.entities.mobs.push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
             let catalog = game.motion.attributes().clone();
-            let m = &mut game.entities.mobs[0];
+            let m = &mut game.lv.entities.mobs[0];
             // The permanent row installed by Shulker.setRawPeekAmount(0).
             m.extra
                 .live
@@ -195,7 +203,7 @@ pub(crate) mod tests {
                 )
                 .unwrap();
             let saved = sunrise_sim::entity_nbt::mob_to_nbt(
-                &game.entities.mobs[0],
+                &game.lv.entities.mobs[0],
                 [0; 4],
                 None,
                 None,
@@ -204,6 +212,7 @@ pub(crate) mod tests {
             );
             let loaded_id = game.load_mob(saved.clone(), None).unwrap();
             let loaded = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -212,18 +221,18 @@ pub(crate) mod tests {
             assert_eq!(sunrise_sim::mobs::armor::values(loaded), (20.0, 0.0));
             game.apply_entity_nbt(Target::Mob(12), saved).unwrap();
             assert_eq!(
-                sunrise_sim::mobs::armor::values(&game.entities.mobs[0]),
+                sunrise_sim::mobs::armor::values(&game.lv.entities.mobs[0]),
                 (20.0, 0.0)
             );
             let shulker = living(game, 12);
             assert!(shulker.set_attribute_base(game, "minecraft:max_health", 40.0));
             // No handle read in between: damage must not need a read to restore the map.
             assert_eq!(
-                sunrise_sim::mobs::armor::values(&game.entities.mobs[0]),
+                sunrise_sim::mobs::armor::values(&game.lv.entities.mobs[0]),
                 (20.0, 0.0)
             );
             let mut synced = Vec::new();
-            let m = game.entities.mobs[0].clone();
+            let m = game.lv.entities.mobs[0].clone();
             game.mob_attributes(
                 &m,
                 &mut sunrise_gameplay::game::server_side::lan_attributes::SpeedByType::default(),
@@ -349,7 +358,7 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn a_zombie_reads_its_defaults() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             assert_eq!(
                 read(game, 12, "minecraft:max_health"),
@@ -369,18 +378,18 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn a_read_builds_the_map_once() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
-            assert!(game.entities.mobs[0].extra.live.built().is_none());
+            assert!(game.lv.entities.mobs[0].extra.live.built().is_none());
             read(game, 12, "minecraft:max_health");
-            let first: *const _ = game.entities.mobs[0].extra.live.built().unwrap();
+            let first: *const _ = game.lv.entities.mobs[0].extra.live.built().unwrap();
             read(game, 12, "minecraft:attack_damage");
             read(game, 12, "minecraft:max_health");
-            let again: *const _ = game.entities.mobs[0].extra.live.built().unwrap();
+            let again: *const _ = game.lv.entities.mobs[0].extra.live.built().unwrap();
             assert!(std::ptr::eq(first, again));
             // A changed base drops it; the next read builds it from the new base.
-            game.entities.mobs[0].extra.live.invalidate();
-            assert!(game.entities.mobs[0].extra.live.built().is_none());
+            game.lv.entities.mobs[0].extra.live.invalidate();
+            assert!(game.lv.entities.mobs[0].extra.live.built().is_none());
             assert_eq!(
                 read(game, 12, "minecraft:max_health"),
                 (Some(20.0), Some(20.0))
@@ -391,10 +400,11 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn a_held_sword_raises_the_attack_damage_until_it_is_put_away() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             let damage = "minecraft:attack_damage";
-            game.entities.mobs[0].set_equipment_stack(MAINHAND, stack("minecraft:diamond_sword"));
+            game.lv.entities.mobs[0]
+                .set_equipment_stack(MAINHAND, stack("minecraft:diamond_sword"));
             detect_test_mob_equipment(game);
             // +6 from the sword's `base_attack_damage` modifier; the base stays.
             assert_eq!(read(game, 12, damage), (Some(9.0), Some(3.0)));
@@ -402,14 +412,15 @@ pub(crate) mod tests {
             detect_test_mob_equipment(game);
             assert_eq!(read(game, 12, damage), (Some(9.0), Some(3.0)));
             // Another sword takes the first one's modifier off before its own.
-            game.entities.mobs[0].set_equipment_stack(MAINHAND, stack("minecraft:netherite_sword"));
+            game.lv.entities.mobs[0]
+                .set_equipment_stack(MAINHAND, stack("minecraft:netherite_sword"));
             detect_test_mob_equipment(game);
             assert_eq!(read(game, 12, damage), (Some(10.0), Some(3.0)));
-            game.entities.mobs[0].set_equipment_stack(MAINHAND, None);
+            game.lv.entities.mobs[0].set_equipment_stack(MAINHAND, None);
             detect_test_mob_equipment(game);
             assert_eq!(read(game, 12, damage), (Some(3.0), Some(3.0)));
             // A sword on the head is in no slot its modifiers name.
-            game.entities.mobs[0].set_equipment_stack(HEAD, stack("minecraft:diamond_sword"));
+            game.lv.entities.mobs[0].set_equipment_stack(HEAD, stack("minecraft:diamond_sword"));
             detect_test_mob_equipment(game);
             assert_eq!(read(game, 12, damage), (Some(3.0), Some(3.0)));
         });
@@ -418,13 +429,14 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn a_stand_and_the_dragon_wear_armor_modifiers() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             let armor = "minecraft:armor";
-            game.entities.armor_stands[0]
+            game.lv.entities.armor_stands[0]
                 .equipment
                 .set(HEAD, stack("minecraft:diamond_helmet"));
-            game.entities
+            game.lv
+                .entities
                 .dragon
                 .as_mut()
                 .unwrap()
@@ -433,7 +445,7 @@ pub(crate) mod tests {
             game.refresh_stand_and_dragon_equipment_attributes();
             assert_eq!(read(game, 13, armor), (Some(3.0), Some(0.0)));
             assert_eq!(read(game, 14, armor), (Some(8.0), Some(0.0)));
-            game.entities.armor_stands[0].equipment.set(HEAD, None);
+            game.lv.entities.armor_stands[0].equipment.set(HEAD, None);
             game.refresh_stand_and_dragon_equipment_attributes();
             assert_eq!(read(game, 13, armor), (Some(0.0), Some(0.0)));
             assert_eq!(read(game, 14, armor), (Some(8.0), Some(0.0)));
@@ -443,14 +455,14 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn a_stale_handle_reads_none() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             let living = game.living(game.entity(12).unwrap()).unwrap();
             assert_eq!(
                 living.attribute_value(game, "minecraft:max_health"),
                 Some(20.0)
             );
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             assert_eq!(living.attribute_value(game, "minecraft:max_health"), None);
             assert_eq!(living.attribute_base(game, "minecraft:max_health"), None);
         });
@@ -460,7 +472,7 @@ pub(crate) mod tests {
     fn a_saved_base_and_modifier_are_read_and_saved_again() {
         use sunrise_core::nbt::Tag;
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             let saved = Tag::List(vec![Tag::compound([
                 ("id", Tag::String("minecraft:max_health".into())),
@@ -474,7 +486,7 @@ pub(crate) mod tests {
                     ])]),
                 ),
             ])]);
-            game.entities.armor_stands[0]
+            game.lv.entities.armor_stands[0]
                 .live
                 .load(Some(&saved), |_| true);
             assert_eq!(
@@ -482,7 +494,7 @@ pub(crate) mod tests {
                 (Some(60.0), Some(40.0))
             );
             let mut list = Vec::new();
-            game.entities.armor_stands[0].live.save_into(&mut list);
+            game.lv.entities.armor_stands[0].live.save_into(&mut list);
             assert_eq!(Tag::List(list), saved);
         });
     }
@@ -493,7 +505,7 @@ pub(crate) mod tests {
     fn a_stacks_own_modifiers_replace_its_items() {
         use sunrise_core::nbt::Tag;
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             let damage = "minecraft:attack_damage";
             let mut own = ItemStack::new("minecraft:diamond_sword", 1);
@@ -507,11 +519,12 @@ pub(crate) mod tests {
                     ("slot", Tag::String("mainhand".into())),
                 ])])),
             );
-            game.entities.mobs[0].set_equipment_stack(MAINHAND, Some(own));
+            game.lv.entities.mobs[0].set_equipment_stack(MAINHAND, Some(own));
             detect_test_mob_equipment(game);
             // +1 from its own list, not the sword's +6.
             assert_eq!(read(game, 12, damage), (Some(4.0), Some(3.0)));
-            game.entities.mobs[0].set_equipment_stack(MAINHAND, stack("minecraft:diamond_sword"));
+            game.lv.entities.mobs[0]
+                .set_equipment_stack(MAINHAND, stack("minecraft:diamond_sword"));
             detect_test_mob_equipment(game);
             assert_eq!(read(game, 12, damage), (Some(9.0), Some(3.0)));
         });
@@ -526,7 +539,7 @@ pub(crate) mod tests {
         with_game(|game| {
             spawn(game);
             let read_at = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                let m = &game.entities.mobs[0];
+                let m = &game.lv.entities.mobs[0];
                 let gear = m.extra.gear_knockback.as_deref();
                 (
                     gear.map(std::ptr::from_ref),
@@ -534,7 +547,7 @@ pub(crate) mod tests {
                 )
             };
             let close = |value: Option<f64>, to: f64| value.is_some_and(|v| (v - to).abs() < 1e-6);
-            game.entities.mobs[0]
+            game.lv.entities.mobs[0]
                 .set_equipment_stack(CHEST, stack("minecraft:netherite_chestplate"));
             game.refresh_gear_knockback_resistance();
             let (first, value) = read_at(game);
@@ -552,11 +565,11 @@ pub(crate) mod tests {
                     ("slot", Tag::String("chest".into())),
                 ])])),
             );
-            game.entities.mobs[0].set_equipment_stack(CHEST, Some(own));
+            game.lv.entities.mobs[0].set_equipment_stack(CHEST, Some(own));
             game.refresh_gear_knockback_resistance();
             let (second, value) = read_at(game);
             assert!(second != first && close(value, 0.5), "{value:?}");
-            game.entities.mobs[0].set_equipment_stack(CHEST, None);
+            game.lv.entities.mobs[0].set_equipment_stack(CHEST, None);
             game.refresh_gear_knockback_resistance();
             assert_eq!(read_at(game), (None, None));
         });
@@ -569,7 +582,7 @@ pub(crate) mod tests {
         use AttributeOperation::*;
         use ModifierLifetime::*;
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             let speed = "minecraft:movement_speed";
             let zombie = living(game, 12);
@@ -597,8 +610,8 @@ pub(crate) mod tests {
             ));
             let value = base * 2.0 * 1.5;
             assert_eq!(read(game, 12, speed), (Some(value), Some(base)));
-            assert_eq!(game.entities.mobs[0].attrs.speed, value);
-            let saved = sunrise_sim::entity_nbt::attribute_entries(&game.entities.mobs[0]);
+            assert_eq!(game.lv.entities.mobs[0].attrs.speed, value);
+            let saved = sunrise_sim::entity_nbt::attribute_entries(&game.lv.entities.mobs[0]);
             assert_eq!(saved_ids(saved.iter().map(|(_, e)| e)), ["test:fast"]);
             // Replacing takes the new lifetime: no longer saved.
             assert!(zombie.replace_attribute_modifier(
@@ -607,7 +620,7 @@ pub(crate) mod tests {
                 modifier("test:fast", 1.0, AddMultipliedBase),
                 Transient
             ));
-            let saved = sunrise_sim::entity_nbt::attribute_entries(&game.entities.mobs[0]);
+            let saved = sunrise_sim::entity_nbt::attribute_entries(&game.lv.entities.mobs[0]);
             assert!(saved_ids(saved.iter().map(|(_, e)| e)).is_empty());
             assert_eq!(read(game, 12, speed), (Some(value), Some(base)));
             let boost = Identifier::parse("test:boost").unwrap();
@@ -616,7 +629,7 @@ pub(crate) mod tests {
             assert_eq!(read(game, 12, speed), (Some(base * 2.0), Some(base)));
             assert!(zombie.set_attribute_base(game, speed, 0.5));
             assert_eq!(read(game, 12, speed), (Some(1.0), Some(0.5)));
-            assert_eq!(game.entities.mobs[0].attrs.speed, 1.0);
+            assert_eq!(game.lv.entities.mobs[0].attrs.speed, 1.0);
         });
     }
     /// An attribute only the live map keeps keeps a mod's writes when the map
@@ -627,7 +640,7 @@ pub(crate) mod tests {
         use AttributeOperation::*;
         use ModifierLifetime::*;
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             spawn(game);
             let gravity = "minecraft:gravity";
             let zombie = living(game, 12);
@@ -646,18 +659,18 @@ pub(crate) mod tests {
             ));
             let both = Some((0.1 - 0.05) * 2.0);
             assert_eq!(read(game, 12, gravity), (both, Some(0.1)));
-            game.entities.mobs[0].extra.live.invalidate();
+            game.lv.entities.mobs[0].extra.live.invalidate();
             assert_eq!(read(game, 12, gravity), (both, Some(0.1)));
             let mut list = Vec::new();
-            game.entities.mobs[0].extra.live.save_into(&mut list);
+            game.lv.entities.mobs[0].extra.live.save_into(&mut list);
             assert_eq!(saved_ids(&list), ["test:heavy"]);
             let float = Identifier::parse("test:float").unwrap();
             assert!(zombie.remove_attribute_modifier(game, gravity, &float));
-            game.entities.mobs[0].extra.live.invalidate();
+            game.lv.entities.mobs[0].extra.live.invalidate();
             assert_eq!(read(game, 12, gravity), (Some(0.2), Some(0.1)));
             // A change to `finalize`'s store rebuilds the map without losing them.
             sunrise_sim::mobs::finalize::set_base(
-                &mut game.entities.mobs[0],
+                &mut game.lv.entities.mobs[0],
                 sunrise_sim::mobs::finalize::Attr::MaxHealth,
                 30.0,
             );
@@ -667,7 +680,7 @@ pub(crate) mod tests {
             let map = game.generic_attributes(Target::Mob(12)).unwrap();
             assert_eq!(map.value(key).unwrap(), 0.2);
             let mut synced = Vec::new();
-            let zombie_mob = game.entities.mobs[0].clone();
+            let zombie_mob = game.lv.entities.mobs[0].clone();
             game.mob_attributes(
                 &zombie_mob,
                 &mut sunrise_gameplay::game::server_side::lan_attributes::SpeedByType::default(),
@@ -686,7 +699,7 @@ pub(crate) mod tests {
             // A mob's armor goes to its armor map, which its damage reads.
             assert!(zombie.set_attribute_base(game, "minecraft:armor", 10.0));
             assert_eq!(
-                sunrise_sim::mobs::armor::values(&game.entities.mobs[0]).0,
+                sunrise_sim::mobs::armor::values(&game.lv.entities.mobs[0]).0,
                 10.0
             );
             assert_eq!(read(game, 12, "minecraft:armor").1, Some(10.0));
@@ -746,7 +759,7 @@ pub(crate) mod tests {
             assert_eq!(read(game, 100, health), (Some(20.0), Some(20.0)));
             // A stale handle writes nothing.
             let zombie = living(game, 12);
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             assert!(!zombie.set_attribute_base(game, "minecraft:gravity", 1.0));
         });
     }
@@ -793,14 +806,14 @@ pub(crate) mod tests {
         let mods = vec![mod_api::ModEntry::new("plated", Box::new(Plated))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 spawn(game);
                 let chestplate = stack("minecraft:netherite_chestplate");
-                game.entities.mobs[0].set_equipment_stack(CHEST, chestplate);
+                game.lv.entities.mobs[0].set_equipment_stack(CHEST, chestplate);
                 game.refresh_gear_knockback_resistance();
                 detect_test_mob_equipment(game);
                 // Netherite's own 0.1, and the mod's 0.4.
-                let resistance = game.entities.mobs[0].knockback_resistance();
+                let resistance = game.lv.entities.mobs[0].knockback_resistance();
                 assert!((resistance - 0.5).abs() < 1e-6, "{resistance}");
                 let toughness = read(game, 12, "minecraft:armor_toughness");
                 assert_eq!(toughness, (Some(0.0), Some(0.0)));

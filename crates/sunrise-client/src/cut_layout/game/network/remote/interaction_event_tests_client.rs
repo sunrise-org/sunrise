@@ -59,7 +59,7 @@ fn client_block_part_replaces_the_template_for_either_hand() {
                 .registry
                 .default_state("minecraft:lever")
                 .unwrap();
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             game.set_test_forced_hit(Some(hit()));
             game.offhand = Some(ItemStack::new("minecraft:stick", 1));
             let block = Step::Phase(UsePhase::Block, LogicalSide::Client);
@@ -84,7 +84,7 @@ fn client_block_part_replaces_the_template_for_either_hand() {
                         "{hand:?} {answer:?}"
                     );
                     assert_eq!(game.swings_started - before, swings);
-                    assert_eq!(game.world.block(0, 64, 0), lever);
+                    assert_eq!(game.lv.world.block(0, 64, 0), lever);
                     let state = observer.0.lock().unwrap();
                     assert_eq!(state.use_item_on_packets, 1);
                     assert_eq!(state.use_item_packets, 0);
@@ -119,8 +119,8 @@ fn client_empty_block_part_runs_only_for_the_selected_main_hand_fallback() {
                     &[("face", "floor")],
                 )
                 .unwrap();
-            game.world.set(0, 63, 0, stone).unwrap();
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 63, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             game.set_test_forced_hit(Some(hit()));
             game.offhand = Some(ItemStack::new("minecraft:stick", 1));
             for hand in [Hand::Main, Hand::Off] {
@@ -143,7 +143,7 @@ fn client_empty_block_part_runs_only_for_the_selected_main_hand_fallback() {
                         hand == Hand::Main
                     );
                     assert_eq!(game.swings_started, before);
-                    assert_eq!(game.world.block(0, 64, 0), lever);
+                    assert_eq!(game.lv.world.block(0, 64, 0), lever);
                     let state = observer.0.lock().unwrap();
                     assert_eq!(state.use_item_on_packets, 1);
                     let mut expected = vec![Step::Phase(UsePhase::Block, LogicalSide::Client)];
@@ -173,7 +173,7 @@ fn client_empty_block_part_runs_only_for_the_selected_main_hand_fallback() {
                     "{answer:?}"
                 );
                 assert_eq!(game.swings_started, before);
-                assert_eq!(game.world.block(0, 64, 0), lever);
+                assert_eq!(game.lv.world.block(0, 64, 0), lever);
                 let state = observer.0.lock().unwrap();
                 assert_eq!(state.use_item_on_packets, 1);
                 assert_eq!(state.use_item_packets, 0);
@@ -194,7 +194,7 @@ fn client_empty_block_part_runs_only_for_the_selected_main_hand_fallback() {
             let before = game.swings_started;
             assert!(game.remote_use_item_on(Hand::Main, mod_api::InteractionAttempt::Press, None));
             assert_eq!(game.swings_started - before, 1);
-            assert_ne!(game.world.block(0, 64, 0), lever);
+            assert_ne!(game.lv.world.block(0, 64, 0), lever);
             assert_eq!(observer.0.lock().unwrap().use_item_on_packets, 1);
         });
     });
@@ -220,8 +220,8 @@ fn an_unrepresentable_held_stack_defers_to_client_block_prediction() {
                     &[("face", "floor")],
                 )
                 .unwrap();
-            game.world.set(0, 63, 0, stone).unwrap();
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 63, 0, stone).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             game.set_test_forced_hit(Some(hit()));
             let selected = game.selected;
             game.inventory[selected] = Some(ItemStack::new("minecraft:stick", 0));
@@ -236,7 +236,7 @@ fn an_unrepresentable_held_stack_defers_to_client_block_prediction() {
             let before = game.swings_started;
             assert!(game.remote_use_item_on(Hand::Main, mod_api::InteractionAttempt::Press, None));
             assert_eq!(game.swings_started - before, 1);
-            assert_ne!(game.world.block(0, 64, 0), lever);
+            assert_ne!(game.lv.world.block(0, 64, 0), lever);
             let state = observer.0.lock().unwrap();
             assert!(state.steps.is_empty());
             assert_eq!(state.use_item_on_packets, 1);
@@ -252,7 +252,7 @@ fn a_stale_client_block_click_discards_the_part_decision() {
         let stone = registry.default_state("minecraft:stone").unwrap();
         let lever = registry.default_state("minecraft:lever").unwrap();
         for replace_target in [true, false] {
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             let selected = game.selected;
             game.inventory[selected] = Some(ItemStack::new("minecraft:stick", 1));
             let held = game.inventory[selected].clone();
@@ -262,7 +262,7 @@ fn a_stale_client_block_click_discards_the_part_decision() {
                 game.with_block_click_part(&click, lever, held.as_ref(), |game, answer| {
                     calls += 1;
                     if replace_target {
-                        game.world.set(0, 64, 0, stone).unwrap();
+                        game.lv.world.set(0, 64, 0, stone).unwrap();
                     } else {
                         let selected = game.selected;
                         game.inventory[selected].as_mut().unwrap().count += 1;
@@ -293,7 +293,8 @@ fn a_slot_changing_client_part_keeps_the_original_slot_for_the_block_request() {
         with_client_game(|game| {
             let mut reader = logged_in(game);
             game.set_local_mode(sunrise_command::args::GameMode::Creative);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let lever = game
@@ -302,7 +303,7 @@ fn a_slot_changing_client_part_keeps_the_original_slot_for_the_block_request() {
                 .registry
                 .default_state("minecraft:lever")
                 .unwrap();
-            game.world.set(0, 64, 0, lever).unwrap();
+            game.lv.world.set(0, 64, 0, lever).unwrap();
             game.set_test_forced_hit(Some(hit()));
             game.selected = 2;
             game.inventory[2] = Some(ItemStack::new("minecraft:stick", 1));
@@ -321,7 +322,7 @@ fn a_slot_changing_client_part_keeps_the_original_slot_for_the_block_request() {
                 game.swings_started, before,
                 "the stale answer must not swing"
             );
-            assert_eq!(game.world.block(0, 64, 0), lever);
+            assert_eq!(game.lv.world.block(0, 64, 0), lever);
             let packets = sent(&mut reader);
             assert!(
                 matches!(

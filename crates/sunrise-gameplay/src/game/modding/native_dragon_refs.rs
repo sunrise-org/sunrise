@@ -11,7 +11,12 @@ impl crate::game::ServerGame<'_> {
         let Target::Dragon(id) = self.native_entity_target(entity)? else {
             return None;
         };
-        self.common.entities.dragon.as_ref().filter(|d| d.id == id)
+        self.common
+            .lv
+            .entities
+            .dragon
+            .as_ref()
+            .filter(|d| d.id == id)
     }
     pub(in crate::game::server_side) fn native_dragon_mut(
         &mut self,
@@ -20,7 +25,12 @@ impl crate::game::ServerGame<'_> {
         let Target::Dragon(id) = self.native_entity_target(entity)? else {
             return None;
         };
-        self.common.entities.dragon.as_mut().filter(|d| d.id == id)
+        self.common
+            .lv
+            .entities
+            .dragon
+            .as_mut()
+            .filter(|d| d.id == id)
     }
 
     /// The entity as the ender dragon, or None for another kind, a stale
@@ -58,7 +68,7 @@ impl crate::game::ServerGame<'_> {
     /// fight of a dragon in the level in place when that is the End.
     fn native_dragon_fight(&self, dragon: DragonRef) -> Option<&Fight> {
         self.native_dragon(dragon.entity())?;
-        (self.common.dim == Dim::End && self.server.fight.loaded).then_some(&self.server.fight)
+        (self.common.lv.dim == Dim::End && self.server.fight.loaded).then_some(&self.server.fight)
     }
 
     /// `EnderDragonFight.aliveCrystals`: the crystals the last scan found
@@ -87,8 +97,8 @@ impl crate::game::ServerGame<'_> {
     fn native_fight_write_allowed(&self, level: LevelRef) -> bool {
         self.common.is_logical_server()
             && self.level_handle_current(level)
-            && self.common.dim == Dim::End
-            && self.common.dim.key() == level.dimension()
+            && self.common.lv.dim == Dim::End
+            && self.common.lv.dim.key() == level.dimension()
     }
 
     /// `EnderDragonFight.tryRespawn`. True when a respawn started.
@@ -116,6 +126,7 @@ impl crate::game::ServerGame<'_> {
         match target {
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()

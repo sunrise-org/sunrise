@@ -138,7 +138,7 @@ impl ClientGame<'_> {
         }
         let (game_time, partial, animation_time) = clock.unwrap_or_else(|| {
             (
-                self.common.world.game_time,
+                self.common.lv.world.game_time,
                 self.common.clock.fraction() as f32,
                 self.animation_time(),
             )

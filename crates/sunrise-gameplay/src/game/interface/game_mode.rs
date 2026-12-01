@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(bounds) = flying
         {
             let mut scene = SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             };
@@ -87,6 +87,7 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -95,6 +96,7 @@ impl crate::game::ServerGame<'_> {
             self.dismount(i);
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()

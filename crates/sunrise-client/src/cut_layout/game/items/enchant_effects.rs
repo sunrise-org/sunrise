@@ -35,7 +35,7 @@ pub(crate) mod tests {
                 let victim = Vec3::new(3.5, 64.0, 5.5);
                 let shooter = Vec3::new(40.5, 64.0, 5.5);
                 for column in [(0, 0), (2, 0)] {
-                    fixture_resident_column(&mut game.world, column);
+                    fixture_resident_column(&mut game.lv.world, column);
                 }
                 let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                 for kind in [
@@ -61,7 +61,7 @@ pub(crate) mod tests {
                     game.armor[1] = Some(chest);
                     let mob = Mob::new(41, cow.clone(), shooter, 0.0);
                     let before = mob.health;
-                    game.entities.mobs.push(mob);
+                    game.lv.entities.mobs.push(mob);
                     let mut shot = Projectile::new(kind, victim, Some(Who::Mob(41)));
                     shot.core.id = 90;
                     shot.previous = victim.add_vector(Vec3::new(1.0, 1.0, 0.0));
@@ -75,7 +75,7 @@ pub(crate) mod tests {
                     .unwrap();
                     // The shooter is out of blast range, so only the victim's enchantment
                     // can have hurt it. Thorns' level makes the trigger deterministic.
-                    let mob = game.entities.mobs.pop().unwrap();
+                    let mob = game.lv.entities.mobs.pop().unwrap();
                     assert!(
                         mob.health < before,
                         "{:?} did not trigger Thorns",
@@ -98,7 +98,7 @@ pub(crate) mod tests {
         }
         run_with_game_stack(|| {
             with_game(|game| {
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 let at = Vec3::new(3.5, 64.0, 5.5);
                 let zombie = game
                     .res
@@ -109,7 +109,7 @@ pub(crate) mod tests {
                 let mut mob = Mob::new(41, zombie, at, 0.0);
                 mob.random.set_seed(42);
                 mob.silent = true;
-                game.entities.mobs.push(mob);
+                game.lv.entities.mobs.push(mob);
                 game.start_audio_capture();
                 let effect = serde_json::json!({
                     "sound": "minecraft:entity.zombie.ambient", "volume": 0.75,
@@ -118,16 +118,22 @@ pub(crate) mod tests {
                 game.play_enchantment_sound(&effect, 1, 41, at.components());
                 assert!(game.server.pending_sounds.is_empty());
                 let mut expected = LegacyRandom::new(42);
-                assert_eq!(game.entities.mobs[0].random.next_int(), expected.next_int());
+                assert_eq!(
+                    game.lv.entities.mobs[0].random.next_int(),
+                    expected.next_int()
+                );
 
-                game.entities.mobs[0].silent = false;
+                game.lv.entities.mobs[0].silent = false;
                 game.play_enchantment_sound(&effect, 1, 41, at.components());
                 let [heard] = game.server.pending_sounds.as_slice() else {
                     panic!("expected one sound from the audible actor");
                 };
                 assert_eq!(heard.source, mod_api::SoundSource::Hostile.index());
                 assert_eq!(heard.pitch, expected.next_float() + 0.5);
-                assert_eq!(game.entities.mobs[0].random.next_int(), expected.next_int());
+                assert_eq!(
+                    game.lv.entities.mobs[0].random.next_int(),
+                    expected.next_int()
+                );
             });
         });
     }
@@ -199,12 +205,12 @@ pub(crate) mod tests {
                 .clone();
             let mut mob = Mob::new(901, kind, Vec3::ZERO, 0.0);
             finalize::set_item_stack(&mut mob, 5, ItemStack::new("minecraft:iron_helmet", 1));
-            game.entities.mobs.push(mob);
+            game.lv.entities.mobs.push(mob);
             for rule in [Rule::Set(i32::MIN), Rule::Cancel] {
                 wear.set(rule);
                 game.wear_mob_piece(901, 5, 1);
                 assert_eq!(
-                    finalize::item_stack(game.entities.mobs.last().unwrap(), 5)
+                    finalize::item_stack(game.lv.entities.mobs.last().unwrap(), 5)
                         .unwrap()
                         .damage,
                     0
@@ -214,14 +220,14 @@ pub(crate) mod tests {
             wear.set(Rule::Set(164));
             game.wear_mob_piece(901, 5, 1);
             assert_eq!(
-                finalize::item_stack(game.entities.mobs.last().unwrap(), 5)
+                finalize::item_stack(game.lv.entities.mobs.last().unwrap(), 5)
                     .unwrap()
                     .damage,
                 164
             );
             wear.set(Rule::Set(i32::MAX));
             game.wear_mob_piece(901, 5, 1);
-            assert!(finalize::item_stack(game.entities.mobs.last().unwrap(), 5).is_none());
+            assert!(finalize::item_stack(game.lv.entities.mobs.last().unwrap(), 5).is_none());
             assert_eq!(wear.take_asked(), [1, 1]);
             game.wear_mob_piece(901, 5, 1);
             assert!(wear.take_asked().is_empty());
@@ -246,7 +252,10 @@ pub(crate) mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.entities.mobs.push(Mob::new(2, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(2, kind, Vec3::ZERO, 0.0));
             game.thorns(2);
             assert!(game.armor[1].is_none());
             let mut boots = ItemStack::new("minecraft:diamond_boots", 1);

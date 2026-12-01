@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
             self.stop_sound_for(&[target], sound, source);
         } else {
             self.after_commit(After::LevelWrite(Box::new(PendingWrite::PlayerStopSound {
-                level: self.common.dim,
+                level: self.common.lv.dim,
                 player,
                 sound: sound.map(str::to_owned),
                 source,
@@ -74,11 +74,11 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         if !self.has_level_transaction() {
-            let seed = self.common.world.random.next_long();
+            let seed = self.common.lv.world.random.next_long();
             self.play_sound_to(target, sound, at, volume, pitch, source.index(), seed);
         } else {
             self.after_commit(After::LevelWrite(Box::new(PendingWrite::PlayerSound {
-                level: self.common.dim,
+                level: self.common.lv.dim,
                 player,
                 sound: sound.to_owned(),
                 at,

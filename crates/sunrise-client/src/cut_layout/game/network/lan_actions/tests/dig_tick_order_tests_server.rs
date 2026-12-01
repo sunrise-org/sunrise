@@ -38,7 +38,8 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                 // the first tick's scheduled functions replace the game's tree.
                 game.open_world_datapacks(&[], None).unwrap();
                 open_to_lan(game);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
 
@@ -79,7 +80,7 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                 let levitation = sunrise_level::brewing::effect("levitation").unwrap().id;
                 for (conn, ticks) in [(1, 19), (4, 20)] {
                     let mut player = guest(conn);
-                    player.dimension = game.dim.id().into();
+                    player.dimension = game.lv.dim.id().into();
                     player.loaded = true;
                     player.position = [5.5 + f64::from(conn), 64.0, 8.5];
                     game.server.lan.as_mut().unwrap().hub.guests.push(player);
@@ -154,12 +155,13 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                 game.native_level_opened(Dim::Overworld);
                 for (dim, conns) in [(Dim::Overworld, [1, 3]), (Dim::Nether, [2, 4])] {
                     game.enter_level(dim).unwrap();
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     if dim == Dim::Overworld {
                         let [x, y, z] = DELAYED;
-                        game.world.set(x, y, z, stone).unwrap();
+                        game.lv.world.set(x, y, z, stone).unwrap();
                     }
                     for conn in conns {
                         let mut player = guest(conn);
@@ -173,7 +175,7 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                             assert!(!game.guest_body_ticks(&player));
                         }
                         let pos = [x, 63, 8];
-                        game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+                        game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
                         let host = game.server.lan.as_mut().unwrap();
                         host.hub.guests.push(player);
                         let play = host.play.entry(conn).or_default();

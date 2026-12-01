@@ -43,14 +43,17 @@ pub(crate) mod tests {
         use sunrise_client::entities::ArmorStand;
 
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let kind = game
                 .res
                 .mob_types()
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.entities.mobs.push(Mob::new(21, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
             let zombie = game.living(game.entity(21).unwrap()).unwrap();
             // The same load-owned slot is used for application, enumeration and diagnostics.
             let speed = ActiveEffect::new(
@@ -89,7 +92,8 @@ pub(crate) mod tests {
             );
             assert_eq!(first, [speed]);
 
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(22, Vec3::ZERO, 0.0));
             let stand = game.living(game.entity(22).unwrap()).unwrap();
@@ -107,9 +111,12 @@ pub(crate) mod tests {
     fn an_effects_icon_flag_is_written_and_read_for_players_and_mobs() {
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            game.entities.mobs.push(Mob::new(23, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(23, kind, Vec3::ZERO, 0.0));
             game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             game.player.as_mut().unwrap().entity_id = 20;
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
@@ -131,14 +138,17 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn resolved_keys_keep_the_mobs_hidden_effect_identity() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            game.entities.mobs.push(Mob::new(22, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(22, kind, Vec3::ZERO, 0.0));
             let cow = game.living(game.entity(22).unwrap()).unwrap();
             let key = mod_platform::__private::part_tests::effect_key("speed");
             assert!(game.living_add_effect(cow, &effect("speed", 2, 1)));
             assert!(!game.living_add_effect(cow, &effect("speed", 5, 0)));
-            let mob = &game.entities.mobs[0];
+            let mob = &game.lv.entities.mobs[0];
             assert_eq!(mob.extra.effect_chains[0].id, "minecraft:speed");
             assert_eq!(mob.extra.effect_chains[0].registry_index, Some(0));
             assert_eq!(game.living_effect(cow, key).unwrap().id, key);
@@ -152,17 +162,20 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn effect_writes_on_a_removed_mob_change_nothing() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            game.entities.mobs.push(Mob::new(24, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(24, kind, Vec3::ZERO, 0.0));
             let cow = game.living(game.entity(24).unwrap()).unwrap();
             let speed = mod_platform::__private::part_tests::effect_key("speed");
             assert!(game.living_add_effect(cow, &effect("speed", 200, 0)));
-            game.entities.mobs[0].removed = true;
+            game.lv.entities.mobs[0].removed = true;
             assert!(!game.living_add_effect(cow, &effect("slowness", 200, 0)));
             assert!(!game.living_remove_effect(cow, speed));
             assert!(!game.living_remove_all_effects(cow));
-            let held: Vec<_> = game.entities.mobs[0]
+            let held: Vec<_> = game.lv.entities.mobs[0]
                 .extra
                 .effects
                 .iter()
@@ -178,23 +191,26 @@ pub(crate) mod tests {
         use sunrise_core::random::RandomSource;
         use sunrise_items::items::ItemStack;
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            game.entities.mobs.push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
             let cow = game.living(game.entity(12).unwrap()).unwrap();
             let item = |id| ItemStack::new(id, 1);
-            let mut expected = game.entities.mobs[0].random.clone();
-            let mut level_random = game.world.random.clone();
+            let mut expected = game.lv.entities.mobs[0].random.clone();
+            let mut level_random = game.lv.world.random.clone();
             expected.next_float();
             assert_eq!(
                 game.living_apply_consume_effect(cow, &item("minecraft:pufferfish"), 0),
                 Some(true)
             );
             assert_eq!(
-                game.entities.mobs[0].random.next_float(),
+                game.lv.entities.mobs[0].random.next_float(),
                 expected.next_float()
             );
-            assert_eq!(game.world.random.next_float(), level_random.next_float());
+            assert_eq!(game.lv.world.random.next_float(), level_random.next_float());
             assert!(game.living_potion_affected(
                 cow,
                 mod_platform::__private::part_tests::effect_key("minecraft:poison")
@@ -251,14 +267,17 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn a_mob_takes_effects_by_the_games_own_paths() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             for (id, kind) in [
                 (12, "minecraft:zombie"),
                 (13, "minecraft:spider"),
                 (14, "minecraft:cow"),
             ] {
                 let kind = game.res.mob_types().get(kind).unwrap().clone();
-                game.entities.mobs.push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                game.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
             }
             let zombie = game.living(game.entity(12).unwrap()).unwrap();
             let spider = game.living(game.entity(13).unwrap()).unwrap();
@@ -316,12 +335,12 @@ pub(crate) mod tests {
             // remove_effect takes its absorption hearts with it; a second
             // remove has nothing to do.
             assert!(game.living_add_effect(zombie, &effect("minecraft:absorption", 100, 1)));
-            game.entities.mobs[0].absorption = 8.0;
+            game.lv.entities.mobs[0].absorption = 8.0;
             assert!(game.living_remove_effect(
                 zombie,
                 mod_platform::__private::part_tests::effect_key("minecraft:absorption")
             ));
-            assert_eq!(game.entities.mobs[0].absorption, 0.0);
+            assert_eq!(game.lv.entities.mobs[0].absorption, 0.0);
             assert!(!game.living_remove_effect(
                 zombie,
                 mod_platform::__private::part_tests::effect_key("minecraft:absorption")

@@ -43,10 +43,11 @@ impl crate::game::ClientGame<'_> {
         let s = 0.25;
         let uv = [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]];
         for p in hooks {
-            let light =
-                self.common
-                    .world
-                    .light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
+            let light = self.common.lv.world.light(
+                p.x.floor() as i32,
+                p.y.floor() as i32,
+                p.z.floor() as i32,
+            );
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let corners = [
                 p - right * s - up * s,
@@ -104,7 +105,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         // DATA_HOOKED_ENTITY (the hooked id plus one, 0 for none): a hook on a
         // client follows what it hooked (`FishingHook.onSyncedDataUpdated`).
-        let time = self.common.world.game_time;
+        let time = self.common.lv.world.game_time;
         let hooked = |value: &Value| match value {
             Value::Int(v) if *v > 0 => State::Hooked(*v as u32 - 1),
             _ => State::Flying,
@@ -161,6 +162,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 let owner = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -313,6 +315,7 @@ impl crate::game::ClientGame<'_> {
                 let before = h.position;
                 let owner = game
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -367,7 +370,7 @@ impl crate::game::ClientGame<'_> {
         use sunrise_items::equipment::{BODY, SADDLE};
         let level = self.native_client_level();
         let side = sunrise_gameplay_common::game::native_surface::GameSide {
-            dim: self.common.dim,
+            dim: self.common.lv.dim,
             level,
             facts: self.common.res.facts(),
             biomes: self.common.res.biomes(),
@@ -407,7 +410,7 @@ impl crate::game::ClientGame<'_> {
                 .and_then(|remote| remote.tags.as_ref()),
         };
         let motion = sunrise_sim::motion::BodyMotion {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             collision: self.common.collision,
             facts: self.common.res.facts(),
             blocks: Some(&self.common.res.motion().blocks),

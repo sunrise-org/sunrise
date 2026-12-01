@@ -44,7 +44,11 @@ impl crate::game::ClientGame<'_> {
         if &*stack.item == "minecraft:honeycomb" {
             // HoneycombItem.useOn.
             let registry = self.common.pack.assets.registry;
-            let clicked = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+            let clicked = self
+                .common
+                .lv
+                .world
+                .block(hit.pos[0], hit.pos[1], hit.pos[2]);
             let old = registry.state(clicked);
             let waxes = old
                 .and_then(|old| self.common.res.transformers().waxed(registry, old))
@@ -221,6 +225,7 @@ impl crate::game::ClientGame<'_> {
             ));
             if !self
                 .common
+                .lv
                 .border
                 .contains(f64::from(block.x), f64::from(block.z))
             {
@@ -259,6 +264,7 @@ impl crate::game::ClientGame<'_> {
             // turn to its item: a crossbow aimed at it shoots.
             let is_painting = self
                 .common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -266,6 +272,7 @@ impl crate::game::ClientGame<'_> {
             let held = self.with_hand(hand, |g| g.held().cloned());
             let frame_passes = self
                 .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -275,6 +282,7 @@ impl crate::game::ClientGame<'_> {
                 });
             let boat_passes = self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -290,6 +298,7 @@ impl crate::game::ClientGame<'_> {
                 });
             let (cart_passes, is_rideable_cart) = self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -298,6 +307,7 @@ impl crate::game::ClientGame<'_> {
                     let ridden = self.common.riding == Some(c.core.id)
                         || self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -316,6 +326,7 @@ impl crate::game::ClientGame<'_> {
             // something already sits on it, CONSUME (no swing) otherwise.
             let is_cushion = self
                 .common
+                .lv
                 .entities
                 .cushions
                 .iter()
@@ -331,11 +342,12 @@ impl crate::game::ClientGame<'_> {
             // EndCrystal, EnderDragonPart, PrimedTnt, and FallingBlock keep Entity.interact's PASS.
             let crystal_passes = self
                 .common
+                .lv
                 .entities
                 .crystals
                 .iter()
                 .any(|c| c.id as i32 == hit.id)
-                || self.common.entities.dragon.as_ref().is_some_and(|d| {
+                || self.common.lv.entities.dragon.as_ref().is_some_and(|d| {
                     sunrise_gameplay_common::game::dragon_common::dragon_part_index(
                         d.id,
                         hit.id as u32,
@@ -344,12 +356,14 @@ impl crate::game::ClientGame<'_> {
                 });
             let tnt_or_falling_passes = self
                 .common
+                .lv
                 .entities
                 .tnts
                 .iter()
                 .any(|t| t.core.id as i32 == hit.id)
                 || self
                     .common
+                    .lv
                     .entities
                     .falling
                     .iter()
@@ -380,17 +394,18 @@ impl crate::game::ClientGame<'_> {
             // Minecart.interact resets the passenger's easing baseline on
             // a successful boarding click, not on SetPassengers (commands
             // can mount a player without this interaction).
-            if let Some(i) = self.common.entities.carts.iter().position(|c| {
+            if let Some(i) = self.common.lv.entities.carts.iter().position(|c| {
                 c.core.id as i32 == hit.id
                     && c.kind == sunrise_gameplay_common::game::minecarts::CartKind::Rideable
             }) {
                 self.common
+                    .lv
                     .entities
                     .carts
                     .update(i, |c| c.player_rotation_offset = c.rotation_offset);
             }
             // MinecartCommandBlock.interact on the client: the editor opens.
-            if self.common.entities.carts.iter().any(|c| {
+            if self.common.lv.entities.carts.iter().any(|c| {
                 c.core.id as i32 == hit.id
                     && c.kind == sunrise_gameplay_common::game::minecarts::CartKind::CommandBlock
             }) {
@@ -408,7 +423,7 @@ impl crate::game::ClientGame<'_> {
         if let Some((i, distance, location)) = self.mob_hit()
             && self.before_block(distance)
         {
-            let id = self.common.entities.mobs[i].core.id as i32;
+            let id = self.common.lv.entities.mobs[i].core.id as i32;
             self.send(interact_packet(id, location));
             if let Some(done) = self.entity_interaction(hand, id) {
                 return done;
@@ -560,7 +575,7 @@ impl crate::game::ClientGame<'_> {
                         })
                     }));
             let [x, y, z] = hit.pos;
-            let state = self.common.world.block(x, y, z);
+            let state = self.common.lv.world.block(x, y, z);
             let block_answer = if !spectator && block_used {
                 if let Some(answer) =
                     self.use_item_on_block(&hit, hand, held.as_ref(), mod_api::UsePhase::Block)
@@ -733,7 +748,11 @@ impl crate::game::ClientGame<'_> {
             // candle cake (CandleCakeBlock.useItemOn).
             if hand == Hand::Main && !spectator && vanilla_block {
                 self.redstone_ore_particles(hit.pos);
-                let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+                let state = self
+                    .common
+                    .lv
+                    .world
+                    .block(hit.pos[0], hit.pos[1], hit.pos[2]);
                 let name = self.block_name(hit.pos);
                 let lit = self
                     .common
@@ -971,6 +990,7 @@ impl crate::game::ClientGame<'_> {
             .copied()
             .or_else(|| {
                 self.common
+                    .lv
                     .entities
                     .knots
                     .iter()

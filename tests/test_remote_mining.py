@@ -93,9 +93,10 @@ mod play {
 }
 enum S { PlayerAction(play::PlayerAction) }
 fn face_direction(face: u8) -> u8 { face }
+struct CommonLevel { world: World }
 struct CommonGame {
     mining: Option<Mining>, creative: bool,
-    world: World, res: Resources, player: Option<Player>,
+    lv: Box<CommonLevel>, res: Resources, player: Option<Player>,
 }
 impl CommonGame {
     fn held(&self) -> Option<&Stack> { None }
@@ -129,7 +130,7 @@ impl ClientGame {
         Self {
             common: CommonGame {
                 mining: None, creative,
-                world: World::default(),
+                lv: Box::new(CommonLevel { world: World::default() }),
                 res: Resources { facts: Facts { hardness, name: "block".into(),
                     requires_tool: false, sounds: Sounds { hit: "hit".into(), volume: 1.0, pitch: 1.0 } }, speed, tool_allows_creative: true },
                 player: Some(Player { ground: Ground { on_ground: true } }),
@@ -151,7 +152,7 @@ impl ClientGame {
         self.common.res.speed / self.common.res.facts.hardness / 30.0
     }
     fn next_sequence(&mut self) -> i32 { self.sequence += 1; self.sequence }
-    fn predict_break(&mut self, pos: [i32; 3], _: u32, _: i32) { self.common.world.broken.push(pos); }
+    fn predict_break(&mut self, pos: [i32; 3], _: u32, _: i32) { self.common.lv.world.broken.push(pos); }
     fn send(&mut self, S::PlayerAction(packet): S) { self.packets.push(packet); }
     fn crack_particle(&mut self, _: [i32; 3], _: u8, _: u32) {}
     // RedStoneOreBlock.attack's dust (sculk.rs): no particles in this fixture.
@@ -193,7 +194,7 @@ fn main() {
         for tick in 0..8 {
             game.hit.pos[0] = tick;
             game.remote_mining(tick == 0);
-            assert_eq!(game.common.world.broken.len(), tick as usize + 1,
+            assert_eq!(game.common.lv.world.broken.len(), tick as usize + 1,
                 "instant break must happen every held tick");
             let remote = game.client.remote.as_ref().unwrap();
             assert_eq!(remote.destroy_delay, 0);
@@ -209,14 +210,14 @@ fn main() {
     // Gradual breaking still sends STOP and waits five continuation ticks.
     let mut game = ClientGame::new(1.0, 15.0, false);
     game.remote_mining(true);
-    assert!(game.common.world.broken.is_empty());
+    assert!(game.common.lv.world.broken.is_empty());
     // The dig plays the hit sound once, when it starts (#2277): the server's
     // destroy progress level events play it while the block is mined.
     assert_eq!(game.audio.played, ["hit"]);
     game.remote_mining(false);
-    assert!(game.common.world.broken.is_empty());
+    assert!(game.common.lv.world.broken.is_empty());
     game.remote_mining(false);
-    assert_eq!(game.common.world.broken.len(), 1);
+    assert_eq!(game.common.lv.world.broken.len(), 1);
     assert_eq!(game.audio.played, ["hit"], "the client must not play the mining sound in the loop");
     // Half the block a tick: -1 at the start, stage 5 on the next tick, and -1 once the
     // finished break resets the progress.
@@ -238,17 +239,17 @@ fn main() {
     assert_eq!(game.client.remote.as_ref().unwrap().destroy_delay, 5);
     for _ in 0..5 {
         game.remote_mining(false);
-        assert_eq!(game.common.world.broken.len(), 1);
+        assert_eq!(game.common.lv.world.broken.len(), 1);
     }
     game.remote_mining(false);
-    assert_eq!(game.common.world.broken.len(), 2);
+    assert_eq!(game.common.lv.world.broken.len(), 2);
     assert_eq!(game.client.remote.as_ref().unwrap().destroy_delay, 5);
     // A restricted tool must neither predict a break nor send START in Creative.
     let mut game = ClientGame::new(1.0, 1.0, true);
     game.common.res.tool_allows_creative = false;
     game.remote_mining(true);
     game.remote_mining(false);
-    assert!(game.common.world.broken.is_empty());
+    assert!(game.common.lv.world.broken.is_empty());
     assert!(game.packets.is_empty());
     // Survival still mines with the same tool. Switching to Creative aborts the crack.
     game.common.creative = false;
@@ -266,7 +267,7 @@ fn main() {
     );
     assert!(!stopped.is_destroying);
     assert!(game.common.mining.is_none());
-    assert!(game.common.world.broken.is_empty());
+    assert!(game.common.lv.world.broken.is_empty());
     // An adventure player without can_break (#3027): startDestroyBlock
     // refuses before predicting, so nothing breaks, cracks or is sent.
     for (hardness, speed) in [(0.0, 1.0), (1.0, 15.0)] {
@@ -276,7 +277,7 @@ fn main() {
         for _ in 0..40 {
             game.remote_mining(false);
         }
-        assert!(game.common.world.broken.is_empty());
+        assert!(game.common.lv.world.broken.is_empty());
         assert!(game.packets.is_empty());
         assert!(game.audio.played.is_empty());
         assert!(game.common.mining.is_none());
@@ -304,7 +305,7 @@ fn main() {
             (0, [3, 64, 0]),
         ]
     );
-    assert_eq!(game.common.world.broken, [[2, 64, 0], [3, 64, 0]]);
+    assert_eq!(game.common.lv.world.broken, [[2, 64, 0], [3, 64, 0]]);
 }
 '''.replace("METHOD", source)
         with tempfile.TemporaryDirectory(prefix="remote-mining-") as directory:

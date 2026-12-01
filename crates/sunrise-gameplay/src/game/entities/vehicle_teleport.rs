@@ -316,7 +316,7 @@ impl ServerGame<'_> {
     ) -> sunrise_game_data::Result<Option<bool>> {
         if let Target::General(id) = target {
             // Entity.teleport's stopRiding(): a targeted rider leaves its vehicle first.
-            if self.common.dim != destination
+            if self.common.lv.dim != destination
                 && self
                     .common
                     .general_row(id)
@@ -399,12 +399,17 @@ impl ServerGame<'_> {
             return Ok(None);
         };
         self.in_target_level(target, |game| {
-            let source = game.dim;
+            let source = game.lv.dim;
             // Entity.teleportCrossDimension carries the riders; nothing rides
             // these kinds but a mob a server seats on a primed TNT.
             if source == destination
                 || game.lone_traveller_box(id).is_none()
-                || game.entities.mobs.iter().any(|m| m.extra.mount == Some(id))
+                || game
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .any(|m| m.extra.mount == Some(id))
             {
                 return Ok(Some(false));
             }
@@ -480,7 +485,7 @@ impl ServerGame<'_> {
             return Ok(false);
         };
         self.in_target_level(target, |game| {
-            let source = game.dim;
+            let source = game.lv.dim;
             if source == destination {
                 return Ok(false);
             }
@@ -497,6 +502,7 @@ impl ServerGame<'_> {
                 );
             }
             if game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -524,6 +530,7 @@ impl ServerGame<'_> {
                     rotation.filter(|_| turn_riders),
                 );
                 let row = game
+                    .lv
                     .entities
                     .general
                     .rows
@@ -551,7 +558,7 @@ impl ServerGame<'_> {
             if let Some(from) = from
                 && game.options.dedicated.is_some()
             {
-                game.native_entity_teleport(game.dim.id(), root, from, at);
+                game.native_entity_teleport(game.lv.dim.id(), root, from, at);
             }
             match kept {
                 Some(kept) => game.restore_transition_motion(target, kept),
@@ -661,6 +668,7 @@ impl ServerGame<'_> {
             Target::Frame(id) => {
                 if let Some(f) = self
                     .common
+                    .lv
                     .entities
                     .item_frames
                     .iter_mut()
@@ -672,6 +680,7 @@ impl ServerGame<'_> {
             Target::Painting(id) => {
                 if let Some(p) = self
                     .common
+                    .lv
                     .entities
                     .paintings
                     .iter_mut()
@@ -758,6 +767,7 @@ impl ServerGame<'_> {
         }
         let row = self
             .common
+            .lv
             .entities
             .general
             .rows
@@ -787,6 +797,7 @@ impl ServerGame<'_> {
             }
         } else if let Some(row) = self
             .common
+            .lv
             .entities
             .general
             .rows
@@ -957,6 +968,7 @@ impl ServerGame<'_> {
             Target::Mob(id) => {
                 if let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -975,8 +987,8 @@ impl ServerGame<'_> {
                 }
             }
             Target::Other(id) => {
-                if let Some(i) = self.server.others.0.iter().position(|e| e.id == id) {
-                    self.server.others.0.update(i, |o| {
+                if let Some(i) = self.server.lv.others.0.iter().position(|e| e.id == id) {
+                    self.server.lv.others.0.update(i, |o| {
                         if yaw.is_finite() {
                             o.yaw = yaw;
                         }
@@ -989,6 +1001,7 @@ impl ServerGame<'_> {
             Target::Stand(id) => {
                 if let Some(a) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -1000,12 +1013,13 @@ impl ServerGame<'_> {
             Target::Boat(id) if yaw.is_finite() => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
                     .position(|b| b.core.id == id)
                 {
-                    self.common.entities.boats.update(i, |b| {
+                    self.common.lv.entities.boats.update(i, |b| {
                         b.yaw = yaw;
                         if let Some(pitch) = pitch {
                             b.pitch = pitch;
@@ -1018,12 +1032,13 @@ impl ServerGame<'_> {
             Target::Cart(id) if yaw.is_finite() => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
                     .position(|c| c.core.id == id)
                 {
-                    self.common.entities.carts.update(i, |c| {
+                    self.common.lv.entities.carts.update(i, |c| {
                         c.yaw = yaw;
                         if let Some(pitch) = pitch {
                             c.pitch = pitch;
@@ -1037,20 +1052,28 @@ impl ServerGame<'_> {
             Target::Fangs(id) if yaw.is_finite() => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .fangs
                     .list
                     .iter()
                     .position(|e| e.id == id)
                 {
-                    self.common.entities.fangs.list.update(i, |f| {
+                    self.common.lv.entities.fangs.list.update(i, |f| {
                         f.yaw = yaw;
                     });
                 }
             }
             Target::Bolt(id) => {
-                if let Some(i) = self.common.entities.bolts.iter().position(|e| e.id == id) {
-                    self.common.entities.bolts.update(i, |b| {
+                if let Some(i) = self
+                    .common
+                    .lv
+                    .entities
+                    .bolts
+                    .iter()
+                    .position(|e| e.id == id)
+                {
+                    self.common.lv.entities.bolts.update(i, |b| {
                         if yaw.is_finite() {
                             b.rotation[0] = yaw;
                         }

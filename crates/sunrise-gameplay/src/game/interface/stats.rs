@@ -273,7 +273,7 @@ impl crate::game::ServerGame<'_> {
             p.position.y.floor() as i32,
             p.position.z.floor() as i32,
         ];
-        let eye_in_water = self.common.res.facts().get(self.common.world.block(
+        let eye_in_water = self.common.res.facts().get(self.common.lv.world.block(
             feet[0],
             (p.position.y + f64::from(p.dimensions.eye_height)).floor() as i32,
             feet[2],
@@ -282,7 +282,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(feet[0], feet[1], feet[2]))
+            .get(self.common.lv.world.block(feet[0], feet[1], feet[2]))
             .fluid
             == sunrise_items::blocks::Fluid::Water;
         let on_ground = p.ground.on_ground;
@@ -294,6 +294,7 @@ impl crate::game::ServerGame<'_> {
         let climbing = p.last_climbable.is_some() && d.y > 0.0;
         let riding = self.common.riding.map(|id| {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -322,6 +323,7 @@ impl crate::game::ServerGame<'_> {
             Some(Err(())) => {
                 if self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -330,6 +332,7 @@ impl crate::game::ServerGame<'_> {
                     self.award_custom_stat("boat_one_cm", total)
                 } else if self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -379,14 +382,14 @@ impl crate::game::ServerGame<'_> {
                 .ui
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_PHANTOMS)
-            || self.common.dim != Dim::Overworld
+            || self.common.lv.dim != Dim::Overworld
         {
             return;
         }
         if self.common.stats.phantom_tick_down() > 0 {
             return;
         }
-        let r = &mut self.common.world.random;
+        let r = &mut self.common.lv.world.random;
         self.common
             .stats
             .phantom_tick_add((60 + r.next_int_bound(60).unwrap_or(0)) * 20);
@@ -406,7 +409,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if let Some(host) = self.server.lan.as_ref() {
-            let level = self.common.dim.id();
+            let level = self.common.lv.dim.id();
             for g in host.hub.guests.iter().filter(|g| {
                 g.placed
                     && g.participates_online()
@@ -436,7 +439,7 @@ impl crate::game::ServerGame<'_> {
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_MOBS)
         {
-            self.tick_phantom_spawner(self.server.chunk_spawn_enemies);
+            self.tick_phantom_spawner(self.server.lv.chunk_spawn_enemies);
         }
     }
     /// One player's turn of `PhantomSpawner.tick`.
@@ -456,7 +459,7 @@ impl crate::game::ServerGame<'_> {
         let mut phantoms = None;
         if let Some((player, name)) = identity {
             phantoms = Some(phantom_group_size(
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
                 difficulty_id,
             ));
             self.native_player_spawn_phantoms(player, &name, pos, &mut result, &mut phantoms);
@@ -464,7 +467,7 @@ impl crate::game::ServerGame<'_> {
         let attempt = match result.unwrap_or(PhantomSpawnResult::Default) {
             PhantomSpawnResult::Allow => true,
             PhantomSpawnResult::Default => {
-                pos[1] >= self.common.dim.sea_level()
+                pos[1] >= self.common.lv.dim.sea_level()
                     && self.mob_world_base(&[]).can_see_sky(pos[0], pos[1], pos[2])
             }
             PhantomSpawnResult::Deny => false,
@@ -477,7 +480,7 @@ impl crate::game::ServerGame<'_> {
         let difficulty = self
             .common
             .local_difficulty([position.x, position.y, position.z]);
-        let r = &mut self.common.world.random;
+        let r = &mut self.common.lv.world.random;
         if difficulty.effective <= r.next_float() * 3.0 {
             return;
         }
@@ -494,12 +497,12 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .is_air(self.common.world.block(at[0], at[1], at[2]))
+            .is_air(self.common.lv.world.block(at[0], at[1], at[2]))
         {
             return;
         }
         let group = phantoms
-            .unwrap_or_else(|| phantom_group_size(&mut self.common.world.random, difficulty_id));
+            .unwrap_or_else(|| phantom_group_size(&mut self.common.lv.world.random, difficulty_id));
         for _ in 0..group {
             let _ = self.spawn_mob(
                 "minecraft:phantom",

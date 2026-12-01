@@ -30,24 +30,25 @@ impl crate::game::ServerGame<'_> {
         }
         let canceled =
             self.native_separate_projectile_impact(id, "minecraft:firework_rocket", owner, hit);
-        let at = self.common.entities.rockets.locate(join)?;
+        let at = self.common.lv.entities.rockets.locate(join)?;
         if self
             .common
+            .lv
             .persist
             .removals
             .contains(&super::super::commands::Target::Rocket(id))
         {
-            drop(self.common.entities.rockets.extract(join)?);
-            self.common.entities.rockets.retire_extracted(id, join);
+            drop(self.common.lv.entities.rockets.extract(join)?);
+            self.common.lv.entities.rockets.retire_extracted(id, join);
             crate::game::record_departure!(
-                self.common.dim,
+                self.common.lv.dim,
                 id,
                 "minecraft:firework_rocket",
                 Some("discarded")
             );
             return None;
         }
-        let r = self.common.entities.rockets[at].clone();
+        let r = self.common.lv.entities.rockets[at].clone();
         let changed = r.core.position != position
             || r.core.velocity != velocity
             || target != self.native_impact_target(hit);

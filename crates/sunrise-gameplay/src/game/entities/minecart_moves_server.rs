@@ -26,7 +26,7 @@ impl ServerGame<'_> {
             c.core.velocity = Vec3::ZERO;
         }
         let scene = SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -42,7 +42,7 @@ impl ServerGame<'_> {
             blocks: scene,
             entities: &entities,
             border: Some((
-                self.common.border.geometry(),
+                self.common.lv.border.geometry(),
                 [c.core.position.x, c.core.position.z],
             )),
         };
@@ -62,7 +62,7 @@ impl ServerGame<'_> {
             );
             let side = game_side!(self);
             let motion = sunrise_sim::motion::BodyMotion {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 collision: self.common.collision,
                 facts: self.common.res.facts(),
                 blocks: Some(&self.common.motion.blocks),
@@ -94,12 +94,14 @@ impl ServerGame<'_> {
                     .finish_cart_landing(landing, effect, |game, power| game.explode_cart(c, power))
                     || !self
                         .common
+                        .lv
                         .entities
                         .carts
                         .iter()
                         .any(|row| row.core.id == id && row.core.join == join)
                     || self
                         .common
+                        .lv
                         .persist
                         .removals
                         .contains(&super::commands::Target::Cart(id))

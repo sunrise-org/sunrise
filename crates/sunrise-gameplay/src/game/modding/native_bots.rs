@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
         // Game.sync_player_body's part that depends on the blocks.
         body.nudge = sunrise_gameplay_common::game::closest_space_nudge(
             &body,
-            &self.common.world,
+            &self.common.lv.world,
             self.common.collision,
             self.level_suffocation(),
         );
@@ -93,7 +93,7 @@ impl crate::game::ServerGame<'_> {
             side: &side,
             entities: &[],
             player: &mut body,
-            scene: &mut self.common.world,
+            scene: &mut self.common.lv.world,
             assets: &self.common.pack.assets,
             collision_binding: self.common.collision,
             resources: self.common.motion,
@@ -141,7 +141,7 @@ impl crate::game::ServerGame<'_> {
             g.placed
                 && !g.dead
                 && g.uuid == uuid
-                && g.dimension == self.common.dim.id()
+                && g.dimension == self.common.lv.dim.id()
                 && g.vehicle.is_none()
                 && !g.spectator()
         })?;
@@ -191,7 +191,7 @@ impl crate::game::ServerGame<'_> {
         level: mod_api::LevelRef,
     ) -> Option<(&World, bool)> {
         self.level_in_place(level)
-            .then_some((&self.common.world, false))
+            .then_some((&self.common.lv.world, false))
     }
 }
 
@@ -266,15 +266,16 @@ mod tests {
         with_game(|game| {
             open_to_lan(game);
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(1, 63, 1, stone).unwrap();
+            game.lv.world.set(1, 63, 1, stone).unwrap();
             let mut guest = guest(1);
             guest.position = [1.5, 64.0, 1.5];
             guest.on_ground = true;
@@ -364,15 +365,16 @@ mod tests {
                         .bind_damage_catalog(&game.health_resources.damage);
                     game.server_items = Some(std::sync::Arc::new(items));
                     game.server
+                        .lv
                         .streaming
-                        .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
                     let magma = game
                         .pack
                         .assets
                         .registry
                         .default_state("minecraft:magma_block")
                         .unwrap();
-                    game.world.set(1, 63, 1, magma).unwrap();
+                    game.lv.world.set(1, 63, 1, magma).unwrap();
                     let at = Vec3::new(1.5, 64.0, 1.5);
                     let mut guest = guest(1);
                     guest.position = [at.x, at.y, at.z];
@@ -444,8 +446,9 @@ mod tests {
         with_game(|game| {
             open_to_lan(game);
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
             let mut guest = guest(1);
             guest.position = [1.5, 64.0, 1.5];
             guest.on_ground = false;

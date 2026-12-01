@@ -202,6 +202,7 @@ impl crate::game::ClientGame<'_> {
         let mut screen = BlockEditScreen::new(pos, editor);
         let opening = self
             .common
+            .lv
             .world
             .block_entities
             .get(&pos)
@@ -228,7 +229,7 @@ impl crate::game::ClientGame<'_> {
         if !self.common.can_use_game_master_blocks() {
             return;
         }
-        match self.common.world.block_entities.get(&pos) {
+        match self.common.lv.world.block_entities.get(&pos) {
             Some(BlockEntity::StructureBlock(_)) => self.open_structure_block(pos),
             Some(BlockEntity::JigsawBlock(_)) => self.open_jigsaw_block(pos),
             Some(BlockEntity::TestBlock(_)) => self.open_test_block(pos),
@@ -324,6 +325,7 @@ impl crate::game::ClientGame<'_> {
 
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         self.common
+            .lv
             .world
             .block_entities
             .get_or_insert_with(pos, || {
@@ -349,6 +351,7 @@ impl crate::game::ClientGame<'_> {
         let mut screen = self.client.block_editor.0.take()?;
         let result = self
             .common
+            .lv
             .world
             .block_entities
             .get_mut(&screen.pos)
@@ -845,7 +848,7 @@ impl crate::game::ClientGame<'_> {
         let Some(mut screen) = self.client.block_editor.0.take() else {
             return;
         };
-        if let Some(entity) = self.common.world.block_entities.get(&screen.pos) {
+        if let Some(entity) = self.common.lv.world.block_entities.get(&screen.pos) {
             screen.editor.status(entity, status, size);
         }
         screen.values = screen

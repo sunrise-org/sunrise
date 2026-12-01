@@ -34,6 +34,7 @@ impl ServerGame<'_> {
     pub fn settle_hurt_teleports(&mut self) -> Result<()> {
         let pending: Vec<u32> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -49,6 +50,7 @@ impl ServerGame<'_> {
             // sound, `InfestedMobEffect.onMobHurt`'s silverfish.
             let Some(i) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -56,12 +58,13 @@ impl ServerGame<'_> {
             else {
                 continue;
             };
-            let hurt = std::mem::take(&mut self.common.entities.mobs[i].outbox);
+            let hurt = std::mem::take(&mut self.common.lv.entities.mobs[i].outbox);
             if !hurt.is_empty() {
                 self.handle_mob_events(hurt)?;
             }
             let Some(i) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -69,13 +72,14 @@ impl ServerGame<'_> {
             else {
                 continue;
             };
-            let shulker = self.common.entities.mobs[i].species() == Species::Shulker;
+            let shulker = self.common.lv.entities.mobs[i].species() == Species::Shulker;
             // A shulker's teleport reads the mobs around it (`noCollision`,
             // the crowding count of `hitByShulkerBullet`), itself included as
             // in its own tick; an enderman's reads only blocks.
             let uuid = self.common.level.player_uuid;
             let others: Vec<_> = if shulker {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -86,11 +90,11 @@ impl ServerGame<'_> {
             };
             // The world is read while the mob moves: take it out, then put it
             // back where it was (the mob order stays).
-            let mut mob = self.common.entities.mobs.swap_remove(i);
+            let mut mob = self.common.lv.entities.mobs.swap_remove(i);
             let from = mob.core.position;
             let mut events = Vec::new();
             // `hitByShulkerBullet` draws its crowding check from the level's random.
-            let mut level_random = self.common.world.random.clone();
+            let mut level_random = self.common.lv.world.random.clone();
             {
                 let world = self.mob_world_base(&others);
                 if shulker {
@@ -108,11 +112,11 @@ impl ServerGame<'_> {
                     );
                 }
             }
-            self.common.world.random = level_random;
+            self.common.lv.world.random = level_random;
             let to = mob.core.position;
-            self.common.entities.mobs.push(mob);
-            let last = self.common.entities.mobs.len() - 1;
-            self.common.entities.mobs.swap(i, last);
+            self.common.lv.entities.mobs.push(mob);
+            let last = self.common.lv.entities.mobs.len() - 1;
+            self.common.lv.entities.mobs.swap(i, last);
             // The hurt's teleport (`teleportTo`) is one position update, told at once.
             self.entity_section_moved(id, Some([from.x, from.y, from.z]), [to.x, to.y, to.z]);
             self.handle_mob_events(events)?;
@@ -130,7 +134,7 @@ impl ServerGame<'_> {
     ) -> Result<()> {
         // Runtime ids identify the actual mob in this level. An obsolete attempt
         // must not clear another mob's hand or a subsequently changed stack.
-        if !self.common.entities.mobs.iter().any(|m| {
+        if !self.common.lv.entities.mobs.iter().any(|m| {
             m.core.id == mob
                 && m.alive()
                 && !m.removed
@@ -189,6 +193,7 @@ impl ServerGame<'_> {
         // stale attempt instead of overwriting its writes or normalizing twice.
         let kind = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -203,8 +208,8 @@ impl ServerGame<'_> {
         let Some(kind) = kind else {
             return self.server_process_level_events();
         };
-        if self.common.world.block(pos[0], pos[1], pos[2]) != candidate.target
-            || self.common.world.block(pos[0], pos[1] - 1, pos[2]) != candidate.below
+        if self.common.lv.world.block(pos[0], pos[1], pos[2]) != candidate.target
+            || self.common.lv.world.block(pos[0], pos[1] - 1, pos[2]) != candidate.below
         {
             return self.server_process_level_events();
         }
@@ -222,7 +227,7 @@ impl ServerGame<'_> {
             Some(sunrise_sim::mobs::Who::Mob(mob)),
             Some(candidate.state),
         );
-        if let Some(m) = self.common.entities.mobs.iter_mut().find(|m| {
+        if let Some(m) = self.common.lv.entities.mobs.iter_mut().find(|m| {
             m.core.id == mob
                 && !m.removed
                 && m.species() == Species::Enderman
@@ -268,6 +273,7 @@ impl ServerGame<'_> {
             .chain(self.lan_block_trigger_boxes().into_iter().map(boxed))
             .chain(
                 self.common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -275,6 +281,7 @@ impl ServerGame<'_> {
             )
             .chain(
                 self.common
+                    .lv
                     .entities
                     .paintings
                     .iter()
@@ -282,6 +289,7 @@ impl ServerGame<'_> {
             )
             .chain(
                 self.common
+                    .lv
                     .entities
                     .crystals
                     .iter()

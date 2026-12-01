@@ -162,6 +162,7 @@ impl crate::game::ClientGame<'_> {
         };
         let row = RemoteGeneral::new(type_slot, uuid, position, rotation, render_attachments);
         self.common
+            .lv
             .persist
             .uuids
             .insert(id as u32, sunrise_sim::lan::playerdata::uuid_ints(uuid));

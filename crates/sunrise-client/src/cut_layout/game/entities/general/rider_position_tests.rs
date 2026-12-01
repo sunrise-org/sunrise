@@ -79,7 +79,7 @@ fn with_cart(test: impl FnOnce(&mut ServerGame<'_>, Arc<Lever>)) {
             game.native_level_opened(Dim::Overworld);
             game.build_registries();
             game.reset_entity_residency();
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             test(game, lever)
         })
     });
@@ -125,6 +125,7 @@ fn cart_with_rider(game: &mut ServerGame<'_>) -> (u32, u32) {
     )
     .unwrap();
     let ids: Vec<u32> = game
+        .lv
         .entities
         .general
         .rows
@@ -135,7 +136,7 @@ fn cart_with_rider(game: &mut ServerGame<'_>) -> (u32, u32) {
 }
 
 fn tick(game: &mut ServerGame<'_>) {
-    game.server.chunk_ticking.tickets.update(None);
+    game.server.lv.chunk_ticking.tickets.update(None);
     game.begin_ordered_ticks();
     game.tick_general().unwrap();
 }

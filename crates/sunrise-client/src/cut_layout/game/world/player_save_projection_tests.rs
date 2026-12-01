@@ -50,10 +50,12 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         let scratch = tempfile::tempdir().unwrap();
         game.server.world_root = scratch.path().join("h157-owner");
         std::fs::create_dir_all(&game.server.world_root).unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
@@ -63,7 +65,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         let owner_uuid = game.level.ensure_player_uuid();
         assert!(game.run_command("tick freeze"));
         assert!(game.clock.frozen());
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let tracker = (game.server.sculk.tracker, game.server.sculk.tracker_loaded);
         let mut failures = Vec::new();
         let initial = game.player_nbt().expect("actual owner getter");
@@ -234,7 +236,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             "guest store reads its live body",
             &mut failures,
         );
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         assert_eq!(
             (game.server.sculk.tracker, game.server.sculk.tracker_loaded),
             tracker,

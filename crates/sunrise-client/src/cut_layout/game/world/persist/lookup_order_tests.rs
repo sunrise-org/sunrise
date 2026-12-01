@@ -40,11 +40,11 @@ fn name(tag: &Tag) -> i32 {
 
 /// Every lookup member's name, in lookup order.
 fn lookup_order(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Vec<i32> {
-    let level = game.level(game.dim.id()).unwrap();
+    let level = game.level(game.lv.dim.id()).unwrap();
     let members = collect_game_all_entities(game, level).unwrap();
     members
         .into_iter()
-        .filter_map(|e| game.persist.uuids.get(&e.id()).copied())
+        .filter_map(|e| game.lv.persist.uuids.get(&e.id()).copied())
         .filter(|uuid| uuid[0] == 2703)
         .map(|uuid| uuid[3])
         .collect()
@@ -79,7 +79,8 @@ pub(crate) fn run_chunk_loaded_families_keep_vanilla_lookup_and_save_order() {
         let a = (0, 0);
         let b = (1, 0);
         for key in [a, b] {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
         }
@@ -124,8 +125,8 @@ pub(crate) fn run_chunk_loaded_families_keep_vanilla_lookup_and_save_order() {
             ),
             saved("minecraft:snowball", 12, [21.5, 70.0, 2.5], vec![]),
         ];
-        game.world.queue_entity_nbt(a, first);
-        game.world.queue_entity_nbt(b, second);
+        game.lv.world.queue_entity_nbt(a, first);
+        game.lv.world.queue_entity_nbt(b, second);
         game.spawn_loaded_entities();
         let mut lookup = vec![snapshot(game)];
         // The chunk unloads with what it stores, then loads that again.
@@ -133,7 +134,7 @@ pub(crate) fn run_chunk_loaded_families_keep_vanilla_lookup_and_save_order() {
         let unload = saved_order(&unloaded);
         lookup.push(snapshot(game));
         for (key, tags) in unloaded {
-            game.world.queue_entity_nbt(key, tags);
+            game.lv.world.queue_entity_nbt(key, tags);
         }
         game.spawn_loaded_entities();
         lookup.push(snapshot(game));
@@ -154,9 +155,9 @@ pub(crate) fn run_chunk_loaded_families_keep_vanilla_lookup_and_save_order() {
             Vec3::new(21.5, 70.0, 2.5),
             None,
         );
-        game.entities.projectiles.push(arrow);
+        game.lv.entities.projectiles.push(arrow);
         game.restore_vehicle_tree_state(tag, state).unwrap();
-        let projectiles = &mut game.common.entities.projectiles;
+        let projectiles = &mut game.common.lv.entities.projectiles;
         let next = &mut game.server.next_entity;
         for index in 0..projectiles.len() {
             if projectiles[index].core.id == 0 {
@@ -170,14 +171,15 @@ pub(crate) fn run_chunk_loaded_families_keep_vanilla_lookup_and_save_order() {
                 projectiles.id_assigned(index);
             }
         }
-        let arrow = game.entities.projectiles.last().unwrap().core.id;
-        game.persist.uuids.insert(arrow, [2703, 0, 0, 14]);
+        let arrow = game.lv.entities.projectiles.last().unwrap().core.id;
+        game.lv.persist.uuids.insert(arrow, [2703, 0, 0, 14]);
         lookup.push(snapshot(game));
         // The TNT falls from section 4 into section -2, behind the armor stand.
         // Its id since the reload: the map still holds the one it had before.
-        let uuids = &game.common.persist.uuids;
+        let uuids = &game.common.lv.persist.uuids;
         let tnt = game
             .common
+            .lv
             .entities
             .tnts
             .iter_mut()
@@ -229,11 +231,12 @@ pub(crate) fn run_a_crossing_without_a_listener_saves_after_the_entity_already_i
             mod_api::HookId::EntityEnteringSection
         ));
         let key = (0, 0);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
         // The pig joins first, in section 0; the zombie after it, in section 4.
-        game.world.queue_entity_nbt(
+        game.lv.world.queue_entity_nbt(
             key,
             vec![
                 saved("minecraft:pig", 1, [3.5, 10.0, 3.5], vec![]),
@@ -248,14 +251,15 @@ pub(crate) fn run_a_crossing_without_a_listener_saves_after_the_entity_already_i
         // The pig walks up into section 4, which already holds the zombie.
         let id = game.mob_by_uuid([2703, 0, 0, 1]).unwrap();
         let pig = game
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id)
             .unwrap();
-        let from = game.entities.mobs[pig].core.position;
+        let from = game.lv.entities.mobs[pig].core.position;
         let to = Vec3::new(from.x, 70.0, from.z);
-        game.entities.mobs.update(pig, |m| m.core.position = to);
+        game.lv.entities.mobs.update(pig, |m| m.core.position = to);
         game.entity_section_step(id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
         // Vanilla's onMove puts it at the end of that section, after the zombie.
         assert_eq!(save(game), vec![vec![0, 0, 2, 1]]);

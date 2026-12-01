@@ -30,14 +30,14 @@ impl crate::game::CommonGame<'_> {
     /// The boxes of the mobs a spear can hit: alive, and not the vehicle
     /// ridden (`PiercingWeapon.canHitEntity`), with their index.
     pub fn hittable_mob_boxes(&self) -> Vec<(usize, Aabb)> {
-        (self.entities.mobs.iter().enumerate())
+        (self.lv.entities.mobs.iter().enumerate())
             .filter(|(_, m)| m.alive() && !m.removed && self.riding != Some(m.core.id))
             .map(|(i, m)| (i, m.bounds()))
             .collect()
     }
     /// Record `LivingEntity.onKineticHit` if the feedback cooldown has elapsed.
     pub fn kinetic_hit_feedback(&mut self, entity: i32) -> bool {
-        let now = self.world.game_time;
+        let now = self.lv.world.game_time;
         if self
             .kinetic_feedback
             .get(&entity)

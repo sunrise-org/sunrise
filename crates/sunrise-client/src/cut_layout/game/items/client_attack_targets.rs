@@ -59,7 +59,8 @@ pub(crate) mod tests {
                 game.client.title.0 = None;
                 game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
                 game.entity_reach = 3.0;
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
                 let kind = game
@@ -112,7 +113,7 @@ pub(crate) mod tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(1, 2, 0, stone).unwrap();
+                game.lv.world.set(1, 2, 0, stone).unwrap();
                 *state.targets.lock().unwrap() = vec![first];
                 assert!(game.mod_attack_targets());
                 assert!(

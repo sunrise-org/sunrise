@@ -26,7 +26,8 @@ fn game(
 fn set_up(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.build_registries();
     game.set_allow_commands(true);
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
@@ -53,7 +54,7 @@ fn use_block(
     pos: [i32; 3],
     stack: Option<ItemStack>,
 ) -> bool {
-    game.entities.dropped.clear();
+    game.lv.entities.dropped.clear();
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
     *game.held_mut() = stack;
@@ -121,10 +122,10 @@ fn block_drops_off_stops_the_pop_of_bone_meal_and_harvests() {
     assert!(game.run_command("gamerule block_drops false"));
     for (block, _, _, meal, off, _) in CASES {
         place(game, off, block);
-        let before = game.world.random.clone();
+        let before = game.lv.world.random.clone();
         assert!(use_block(game, off, stack(meal)), "{block} was used");
         assert!(
-            game.entities.dropped.is_empty(),
+            game.lv.entities.dropped.is_empty(),
             "{block} drops nothing with block_drops off"
         );
         if meal {
@@ -135,7 +136,7 @@ fn block_drops_off_stops_the_pop_of_bone_meal_and_harvests() {
                 expected.next_double();
             }
             assert_eq!(
-                game.world.random.next_double(),
+                game.lv.world.random.next_double(),
                 expected.next_double(),
                 "{block}: the gated pop still draws its offsets"
             );
@@ -151,11 +152,11 @@ fn block_drops_off_stops_the_pop_of_bone_meal_and_harvests() {
     place(game, on, block);
     assert!(use_block(game, on, stack(meal)));
     assert_eq!(
-        game.entities.dropped.len(),
+        game.lv.entities.dropped.len(),
         1,
         "the rule on pops {item} again"
     );
-    assert_eq!(&*game.entities.dropped[0].stack.item, item);
+    assert_eq!(&*game.lv.entities.dropped[0].stack.item, item);
 }
 
 #[test]
@@ -171,20 +172,20 @@ fn block_drops_on_keeps_the_pop() {
     );
     for (block, item, drops, meal, _, on) in CASES {
         place(game, on, block);
-        let mut expected = game.world.random.clone();
+        let mut expected = game.lv.world.random.clone();
         assert!(use_block(game, on, stack(meal)), "{block} was used");
         assert_eq!(
-            game.entities.dropped.len(),
+            game.lv.entities.dropped.len(),
             drops,
             "{block} pops its stacks"
         );
-        for dropped in &game.entities.dropped {
+        for dropped in &game.lv.entities.dropped {
             assert_eq!(&*dropped.stack.item, item);
         }
         if meal {
             // `Block.popResource`'s own offsets from the level random.
             let at = sunrise_gameplay_common::game::spill_common::pop_position(&mut expected, on);
-            let p = game.entities.dropped[0].core.position;
+            let p = game.lv.entities.dropped[0].core.position;
             assert_eq!([p.x, p.y, p.z], at, "{block} pops where vanilla pops it");
         }
     }
@@ -230,6 +231,7 @@ fn harvest(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Vec<String> {
     place(game, at, "minecraft:sweet_berry_bush[age=3]");
     assert!(use_block(game, at, None));
     let mut dropped: Vec<String> = game
+        .lv
         .entities
         .dropped
         .iter()
@@ -350,7 +352,7 @@ fn a_harvest_reads_the_vehicle_the_player_rides() {
     let (_published, mut game) = harvest_game(&mut resources, table);
     assert!(harvest(&mut game).is_empty(), "no vehicle, no drop");
     assert!(game.run_command("summon minecraft:pig 12.5 100 2.5 {NoAI:1b}"));
-    game.riding = Some(game.entities.mobs.last().unwrap().core.id);
+    game.riding = Some(game.lv.entities.mobs.last().unwrap().core.id);
     assert_eq!(harvest(&mut game), ["minecraft:apple"]);
 }
 

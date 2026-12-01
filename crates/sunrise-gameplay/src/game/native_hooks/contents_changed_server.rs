@@ -41,6 +41,7 @@ impl crate::game::ServerGame<'_> {
         }
         let observers = self
             .common
+            .lv
             .world
             .block_entities
             .contents_watches

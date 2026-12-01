@@ -197,7 +197,7 @@ impl ServerGame<'_> {
         pitch: f32,
         except_actor: bool,
     ) {
-        let mob = &self.common.entities.mobs[index];
+        let mob = &self.common.lv.entities.mobs[index];
         let (at, id, silent) = (
             [
                 mob.core.position.x,
@@ -227,7 +227,7 @@ impl ServerGame<'_> {
             [1.0; 3]
         };
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             particle,
             at,
             spread: velocity,

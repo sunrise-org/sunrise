@@ -14,8 +14,9 @@ fn light(game: &mut sunrise_gameplay::game::ServerGame<'_>, around: i32) {
     for x in around - 2..=around + 2 {
         for z in around - 2..=around + 2 {
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
         }
     }
 }
@@ -252,14 +253,15 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
     for x in chunk - 1..=chunk + 1 {
         for z in chunk - 1..=chunk + 1 {
             game.server
+                .lv
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
         }
     }
     // Exercise the queued command arrival without opening a second saved level.
     game.server.level_teleports.push(LevelTeleport {
         conn: CONN,
-        dim: game.dim,
+        dim: game.lv.dim,
         at,
         rotation: None,
         motion: sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
@@ -305,7 +307,7 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     let host = game.server.lan.as_mut().unwrap();
     host.hub.ticks = 20_000;
     host.play
@@ -320,7 +322,7 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
         "the held tick did not advance active mining"
     );
     assert_eq!(
-        game.world.block(pos[0], pos[1], pos[2]),
+        game.lv.world.block(pos[0], pos[1], pos[2]),
         stone,
         "the held tick did not complete the due destroy"
     );
@@ -376,7 +378,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
             let chunk = pos[0] >> 4;
             game.level.world_spawn = Some(pos);
             assert!(game.ui.rules.set_string("respawn_radius", "0"));
-            let elsewhere = personal.then(|| (game.dim.id().into(), pos, 93.0, 12.0, true));
+            let elsewhere = personal.then(|| (game.lv.dim.id().into(), pos, 93.0, 12.0, true));
             game.server
                 .lan
                 .as_mut()
@@ -394,8 +396,9 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
             for x in chunk - 1..=chunk + 1 {
                 for z in chunk - 1..=chunk + 1 {
                     game.server
+                        .lv
                         .streaming
-                        .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                        .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
                 }
             }
             game.guest_respawn(CONN);
@@ -479,7 +482,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                 game.tick_guests();
             }
             assert!(
-                game.entities.dropped.is_empty(),
+                game.lv.entities.dropped.is_empty(),
                 "pickups resume after arrival"
             );
             assert!(
@@ -543,8 +546,9 @@ fn a_world_spawn_search_keeps_movement_held_between_candidate_chunks() {
         for x in -3..=5 {
             for z in -3..=5 {
                 game.server
+                    .lv
                     .streaming
-                    .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                    .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
             }
         }
         game.tick_server_travel();

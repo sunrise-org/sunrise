@@ -12,7 +12,7 @@ impl crate::game::ClientGame<'_> {
         use sunrise_client::border_render::{self, BorderRenderer};
         let distance = f64::from(self.effective_render_distance() * 16);
         border_render::extract(
-            &self.common.border,
+            &self.common.lv.border,
             partial,
             camera,
             distance,

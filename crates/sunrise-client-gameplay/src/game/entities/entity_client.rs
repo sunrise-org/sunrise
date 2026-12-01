@@ -239,12 +239,13 @@ impl ClientGame<'_> {
                 local_player,
                 dragon: self
                     .common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
                     .map(|dragon| dragon.join),
                 crystals: if draw_crystals {
-                    &self.common.entities.crystals
+                    &self.common.lv.entities.crystals
                 } else {
                     &[]
                 },
@@ -336,13 +337,14 @@ impl ClientGame<'_> {
             Mover::Cart(c) => {
                 for o in
                     self.common
+                        .lv
                         .entities
                         .carts
                         .iter()
                         .filter(|o| o.core.id != c.core.id)
                         .map(|c| cart(|id, p, bounds| self.client_copy_box(id, p, bounds), c))
                         .chain(
-                            self.common.entities.boats.iter().map(|b| {
+                            self.common.lv.entities.boats.iter().map(|b| {
                                 boat(|id, p, bounds| self.client_copy_box(id, p, bounds), b)
                             }),
                         )
@@ -352,7 +354,7 @@ impl ClientGame<'_> {
                     }
                 }
                 let reach = cart_reach(c);
-                for (j, m) in self.common.entities.mobs.iter().enumerate() {
+                for (j, m) in self.common.lv.entities.mobs.iter().enumerate() {
                     if m.bounds().intersects(reach) {
                         let cand = m.solid_candidate();
                         if solids.accepts(&cand, || None) {
@@ -371,7 +373,7 @@ impl ClientGame<'_> {
                 }
             }
             Mover::Boat { id, area } => {
-                for (j, m) in self.common.entities.mobs.iter().enumerate() {
+                for (j, m) in self.common.lv.entities.mobs.iter().enumerate() {
                     if !m.removed && m.bounds().intersects(area) {
                         let cand = m.solid_candidate();
                         if solids.accepts(&cand, || {
@@ -383,6 +385,7 @@ impl ClientGame<'_> {
                 }
                 for (c, target) in self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -392,7 +395,7 @@ impl ClientGame<'_> {
                             Target::Boat(b.core.id),
                         )
                     })
-                    .chain(self.common.entities.carts.iter().map(|c| {
+                    .chain(self.common.lv.entities.carts.iter().map(|c| {
                         (
                             cart(|id, p, bounds| self.client_copy_box(id, p, bounds), c),
                             Target::Cart(c.core.id),

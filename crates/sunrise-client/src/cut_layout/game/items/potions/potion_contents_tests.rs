@@ -67,7 +67,7 @@ fn a_splash_potion_applies_its_custom_effects_and_duration_scale() {
         .potion_extra
         .push(("custom_color".into(), Tag::Int(0x0020_4080)));
     game.start_audio_capture();
-    game.server.lan_events.clear();
+    game.server.lv.lan_events.clear();
     let at = Vec3::new(0.5, 64.0, 0.5);
     game.splash(
         &stack,
@@ -94,6 +94,7 @@ fn a_splash_potion_applies_its_custom_effects_and_duration_scale() {
     );
     let splash: Vec<_> = game
         .server
+        .lv
         .lan_events
         .iter()
         .filter(|e| e.kind == 2002)
@@ -137,11 +138,11 @@ fn a_lingering_potion_of_custom_effects_makes_its_cloud() {
         Vec3::ZERO,
     );
     assert_eq!(
-        game.entities.breath_clouds.len(),
+        game.lv.entities.breath_clouds.len(),
         1,
         "a cloud for custom-only contents"
     );
-    let cloud = game.entities.breath_clouds[0].potion.as_ref().unwrap();
+    let cloud = game.lv.entities.breath_clouds[0].potion.as_ref().unwrap();
     assert_eq!(
         cloud.contents.effects().collect::<Vec<_>>(),
         [EffectInstance::new("minecraft:poison", 900, 0)]
@@ -173,7 +174,7 @@ fn a_water_potion_refills_an_axolotl_once() {
     assert!(game.run_command(
         "summon minecraft:axolotl 0.5 64 0.5 {NoAI:1b,PersistenceRequired:1b,Silent:1b}"
     ));
-    game.entities.mobs[0].air = 0;
+    game.lv.entities.mobs[0].air = 0;
     let water = ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:water");
     game.splash(
         &water,
@@ -187,7 +188,7 @@ fn a_water_potion_refills_an_axolotl_once() {
         Vec3::ZERO,
     );
     assert_eq!(
-        game.entities.mobs[0].air, 1800,
+        game.lv.entities.mobs[0].air, 1800,
         "one rehydrate, capped at the max"
     );
 }
@@ -208,12 +209,12 @@ fn a_water_potion_with_custom_effects_does_not_douse_fire() {
         .registry
         .default_state("minecraft:campfire")
         .unwrap();
-    game.world.set(pos[0], pos[1], pos[2], campfire).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], campfire).unwrap();
     let lit = |game: &sunrise_gameplay::game::ServerGame<'_>| {
         game.pack
             .assets
             .registry
-            .state(game.world.block(pos[0], pos[1], pos[2]))
+            .state(game.lv.world.block(pos[0], pos[1], pos[2]))
             .and_then(|s| s.properties.get("lit"))
             .is_some_and(|v| v == "true")
     };

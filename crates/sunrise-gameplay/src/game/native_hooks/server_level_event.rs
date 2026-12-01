@@ -29,7 +29,7 @@ impl ServerGame<'_> {
             return false;
         }
         let mut canceled = false;
-        let dimension = self.dim.id();
+        let dimension = self.lv.dim.id();
         self.native_server_level_event(dimension, id, pos, data, global, &mut canceled);
         canceled
     }

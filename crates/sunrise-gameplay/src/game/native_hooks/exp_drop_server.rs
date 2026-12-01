@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
         key: (i32, i32, i32),
         block: &str,
     ) -> Option<LiveBlockEntity> {
-        let entity = self.common.world.block_entities.get(&key)?.clone();
+        let entity = self.common.lv.world.block_entities.get(&key)?.clone();
         let data = (self.native_authoritative()
             && mod_api::__private::listened(mod_api::HookId::BlockDrops))
         .then(|| self.saved_block_entity_data(key, &entity, block))

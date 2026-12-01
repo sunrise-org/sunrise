@@ -123,16 +123,19 @@ impl ServerGame<'_> {
         ) else {
             return false;
         };
-        if !self.level_in_place(level) || !self.common.world.shape.contains_y(pos[1]) {
+        if !self.level_in_place(level) || !self.common.lv.world.shape.contains_y(pos[1]) {
             return false;
         }
-        self.common.block_ticks.queue_block_event(BlockEventData {
-            pos: sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
-            block,
-            param_a: a,
-            param_b: b,
-            note_override: None,
-        });
+        self.common
+            .lv
+            .block_ticks
+            .queue_block_event(BlockEventData {
+                pos: sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+                block,
+                param_a: a,
+                param_b: b,
+                note_override: None,
+            });
         true
     }
     /// Explodes at `center` as vanilla's full `Level.explode(source,
@@ -182,7 +185,7 @@ impl ServerGame<'_> {
             return false;
         }
         let chunk = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
-        if !self.common.world.chunks.contains_key(&chunk) {
+        if !self.common.lv.world.chunks.contains_key(&chunk) {
             return false;
         }
         let block = [

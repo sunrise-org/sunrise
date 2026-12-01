@@ -46,6 +46,7 @@ impl crate::game::ServerGame<'_> {
     pub fn lan_open_mount(&mut self, conn: u32, mob: u32) {
         let Some(index) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -53,7 +54,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let columns = mount_columns(&self.common.entities.mobs[index]);
+        let columns = mount_columns(&self.common.lv.entities.mobs[index]);
         if self.guest_may_open(conn, "minecraft:horse_inventory", None) != Some(true) {
             return;
         }
@@ -83,7 +84,7 @@ impl crate::game::ServerGame<'_> {
         let env = self.menu_env();
         let mut menu = Menu::new(Kind::Mount(columns));
         menu.set_registry_id(Some("sunrise:mount_inventory"));
-        menu.mount = Some(self.common.entities.mobs[index].kind.id.to_string());
+        menu.mount = Some(self.common.lv.entities.mobs[index].kind.id.to_string());
         let (saddle, body, items) = self.mount_contents(index);
         menu.load_slot(0, saddle);
         menu.load_slot(1, body.flatten());
@@ -105,6 +106,7 @@ impl crate::game::ServerGame<'_> {
         let (mob, columns) = (gm.mob, gm.columns);
         let Some(index) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -158,7 +160,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         };
         let window = MountClickWindow {
-            dim: self.common.dim,
+            dim: self.common.lv.dim,
             conn,
             generation: host.hub.guests[gi].menu_generation,
             window: open.window,
@@ -167,6 +169,7 @@ impl crate::game::ServerGame<'_> {
         if !host.hub.guests[gi].spectator()
             && let Some(index) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -189,10 +192,11 @@ impl crate::game::ServerGame<'_> {
                         .lan
                         .as_ref()
                         .and_then(|host| live_guest(window, host));
-                    let Some(gi) = live.filter(|_| game.dim == window.dim) else {
+                    let Some(gi) = live.filter(|_| game.lv.dim == window.dim) else {
                         return refuse();
                     };
                     let Some(index) = game
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -244,8 +248,8 @@ impl crate::game::ServerGame<'_> {
 
     /// The engine menu's mount slots back on mount `index`.
     pub fn lan_mount_store(&mut self, index: usize, columns: usize, menu: &Menu) {
-        let body =
-            shows_body(self.common.entities.mobs[index].species()).then(|| menu.slot(1).cloned());
+        let body = shows_body(self.common.lv.entities.mobs[index].species())
+            .then(|| menu.slot(1).cloned());
         let items = (0..columns * 3)
             .map(|k| menu.slot(2 + k).cloned())
             .collect();
@@ -346,7 +350,7 @@ impl crate::game::ServerGame<'_> {
         Option<Option<ItemStack>>,
         Vec<Option<ItemStack>>,
     ) {
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         let species = m.species();
         let body = shows_body(species).then(|| m.equipment_stacks()[6].clone());
         let size = mount_columns(m) * 3;
@@ -364,7 +368,7 @@ impl crate::game::ServerGame<'_> {
         body: Option<Option<ItemStack>>,
         items: Vec<Option<ItemStack>>,
     ) {
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         let at = m.center();
         let saddle_put_on = saddle.is_some() && !m.extra.saddled();
         let put_on = if saddle_put_on {
@@ -393,7 +397,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|b| b.is_some() && m.extra.body_id().is_none());
         self.journal_equipment(id);
-        let m = &mut self.common.entities.mobs[index];
+        let m = &mut self.common.lv.entities.mobs[index];
         m.set_saddle(saddle);
         if let Some(body) = body {
             m.extra.set_body_stack(body);
@@ -410,12 +414,12 @@ impl crate::game::ServerGame<'_> {
         if self.has_open_transaction() {
             self.journal_chunk_save(chunk, SaveChunkScope::Transaction);
         } else {
-            self.common.world.modified.insert(chunk);
+            self.common.lv.world.modified.insert(chunk);
         }
         let equips = saddle_put_on || body_on;
         if equips || saddle_off || body_off {
             self.after_commit(After::MountEquipment {
-                dim: self.common.dim,
+                dim: self.common.lv.dim,
                 id,
                 at: [pos.x, pos.y, pos.z],
                 sound: sound.map(|sound| (sound, at)),

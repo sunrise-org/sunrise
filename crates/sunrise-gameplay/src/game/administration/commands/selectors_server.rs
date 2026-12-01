@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
         if s.kind != 's' {
             source_candidates.extend(self.player_candidates(s, alive_only));
         }
-        let source_dim = self.common.dim;
+        let source_dim = self.common.lv.dim;
         // A selector with a spatial constraint reaches the level the command
         // runs in only; an unbounded one reaches every loaded level
         // (EntitySelector.findEntities).
@@ -79,6 +79,7 @@ impl crate::game::ServerGame<'_> {
                 for i in (1..out.len()).rev() {
                     let j = self
                         .common
+                        .lv
                         .world
                         .random
                         .next_int_bound(i as i32 + 1)

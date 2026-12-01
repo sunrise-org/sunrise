@@ -15,7 +15,7 @@ mod tests {
     /// entity in an accessible section (`LevelEntityGetter`), and every entity here stands in it.
     fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -29,7 +29,8 @@ mod tests {
         kind: &str,
     ) -> EntityRef {
         let kind = game.res.mob_types().get(kind).unwrap().clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(id, kind, Vec3::new(0.5, 70.0, 0.5), 0.0));
         game.entity(id).unwrap()
@@ -117,7 +118,8 @@ mod tests {
             assert!(mob.set_custom_name(game, None).unwrap());
             assert_eq!(mob.custom_name(game).unwrap(), None);
 
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(16, Vec3::ZERO, 0.0));
             let stand = game.entity(16).unwrap();
@@ -128,14 +130,15 @@ mod tests {
             let stone = sunrise_items::items::ItemStack::new("minecraft:stone", 1);
             game.spawn_item(stone, [0.5, 70.0, 0.5], [0.0; 3], 0);
             let item = game
-                .entity(game.entities.dropped.last().unwrap().core.id)
+                .entity(game.lv.entities.dropped.last().unwrap().core.id)
                 .unwrap();
             assert_eq!(item.custom_name(game).unwrap(), None);
             assert!(item.set_custom_name(game, Some(name.clone())).unwrap());
             assert_eq!(item.custom_name(game).unwrap(), Some(name));
 
             // A mob a spawn named with a plain name: no styled text, the name all the same.
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == 15)
@@ -147,17 +150,20 @@ mod tests {
             );
 
             // A cushion keeps its name on itself, not in the saved data.
-            game.entities.cushions.push(sunrise_sim::entities::Cushion {
-                attachment_lifetime: Default::default(),
-                join: Default::default(),
-                id: 17,
-                position: Vec3::new(2.5, 70.0, 2.5),
-                pos: [2, 70, 2],
-                yaw: 0.0,
-                color: 0,
-                check_interval: 0,
-                custom_name: Some(Tag::String("Seat".into())),
-            });
+            game.lv
+                .entities
+                .cushions
+                .push(sunrise_sim::entities::Cushion {
+                    attachment_lifetime: Default::default(),
+                    join: Default::default(),
+                    id: 17,
+                    position: Vec3::new(2.5, 70.0, 2.5),
+                    pos: [2, 70, 2],
+                    yaw: 0.0,
+                    color: 0,
+                    check_interval: 0,
+                    custom_name: Some(Tag::String("Seat".into())),
+                });
             let cushion = game.entity(17).unwrap();
             assert_eq!(
                 cushion.custom_name(game).unwrap(),
@@ -166,7 +172,7 @@ mod tests {
 
             // An experience orb, a kind whose name only its saved `CustomName` holds.
             game.spawn_orbs([0.5, 70.0, 0.5], 3);
-            let orb_id = game.entities.orbs.last().unwrap().core.id;
+            let orb_id = game.lv.entities.orbs.last().unwrap().core.id;
             let orb = game.entity(orb_id).unwrap();
             assert_eq!(orb.custom_name(game).unwrap(), None);
             game.put_saved(orb_id, "CustomName", Some(Tag::String("Shiny".into())));
@@ -214,13 +220,20 @@ mod tests {
             // The saved data loads back with the styled name and the flag.
             let t = game.native_entity_target(mob).unwrap();
             game.apply_entity_nbt(t, Tag::Compound(saved)).unwrap();
-            let m = game.entities.mobs.iter().find(|m| m.core.id == 12).unwrap();
+            let m = game
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == 12)
+                .unwrap();
             assert_eq!(m.custom_name_text.as_ref(), Some(&name));
             assert_eq!(mob.name(game).as_deref(), Some("Grumbles"));
             assert_eq!(mob.custom_name_visible(game), Some(true));
 
             // An armor stand keeps its name in its own field.
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
             let stand = game.entity(13).unwrap();
@@ -243,7 +256,7 @@ mod tests {
             let mut dragon =
                 sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = 14;
-            game.entities.dragon.replace(dragon);
+            game.lv.entities.dragon.replace(dragon);
             let dragon = game.entity(14).unwrap();
             assert!(
                 !dragon
@@ -280,7 +293,8 @@ mod tests {
                 let mob = push_mob(game, id, kind);
                 assert_eq!(mob.classification(game), Some(category), "{kind}");
             }
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(27, Vec3::ZERO, 0.0));
             let stand = game.entity(27).unwrap();
@@ -288,7 +302,7 @@ mod tests {
             let mut dragon =
                 sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = 28;
-            game.entities.dragon.replace(dragon);
+            game.lv.entities.dragon.replace(dragon);
             let dragon = game.entity(28).unwrap();
             assert_eq!(dragon.classification(game), Some(MobCategory::Monster));
         });

@@ -85,7 +85,7 @@ impl ServerGame<'_> {
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ServerGame<'_> {
     pub fn test_save_root(&self) -> std::path::PathBuf {
-        self.server.save.0.root.clone()
+        self.server.lv.save.0.root.clone()
     }
 
     pub fn test_acquire_session_lock(&mut self, root: &std::path::Path) {
@@ -101,11 +101,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn test_update_tickets(&mut self, sources: Option<sunrise_sim::ticket_levels::Sources>) {
-        self.server.chunk_ticking.tickets.update(sources);
+        self.server.lv.chunk_ticking.tickets.update(sources);
     }
 
     pub fn test_block_ticking(&self, cx: i32, cz: i32) -> bool {
         self.server
+            .lv
             .chunk_ticking
             .tickets
             .levels()
@@ -113,6 +114,6 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn test_last_other_id(&self) -> u32 {
-        self.server.others.0.last().unwrap().id
+        self.server.lv.others.0.last().unwrap().id
     }
 }

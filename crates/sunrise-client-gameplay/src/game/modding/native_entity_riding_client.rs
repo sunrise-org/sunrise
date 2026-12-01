@@ -12,7 +12,7 @@ impl crate::game::ClientGame<'_> {
         let (remote, id) = self.native_client_entity_context(entity)?;
         if id == remote.entity_id
             || remote.tracked_entity(id).is_some()
-            || self.common.entities.dragon.as_ref().is_some_and(|d| {
+            || self.common.lv.entities.dragon.as_ref().is_some_and(|d| {
                 d.id != 0
                     && id != 0
                     && sunrise_gameplay_common::game::dragon_common::dragon_part_index(
@@ -20,7 +20,12 @@ impl crate::game::ClientGame<'_> {
                         entity.id(),
                     )
                     .is_some()
-                    && !self.common.persist.removals.contains(&Target::Dragon(d.id))
+                    && !self
+                        .common
+                        .lv
+                        .persist
+                        .removals
+                        .contains(&Target::Dragon(d.id))
                     && !self.target_removed(&Target::DragonPart(entity.id()))
             })
         {

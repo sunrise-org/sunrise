@@ -185,7 +185,7 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -334,7 +334,7 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
             // Click the end of a scaffold extending six blocks from support.
             // Its horizontal walk reaches distance seven, where only vanilla's
             // skipped survival check lets the item place.
-            game.world.set(4, 64, 4, scaffolding).unwrap();
+            game.lv.world.set(4, 64, 4, scaffolding).unwrap();
             game.with_level(|b, level, ticks| {
                 let context = PlaceContext {
                     clicked_pos: BlockPos::new(4, 64, 4),
@@ -367,15 +367,16 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
             remote.entity_id = 7;
             remote.profile = 42;
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             game.set_local_mode(sunrise_command::args::GameMode::Survival);
             let registry = game.pack.assets.registry;
             let air = registry.default_state("minecraft:air").unwrap();
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(4, 64, 4, stone).unwrap();
-            game.world.set(4, 65, 4, stone).unwrap();
+            game.lv.world.set(4, 64, 4, stone).unwrap();
+            game.lv.world.set(4, 65, 4, stone).unwrap();
             let hit = sunrise_gameplay_common::game::Hit {
                 pos: [4, 64, 4],
                 face: [0, 1, 0],
@@ -413,7 +414,7 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
             let pos = placed.pos;
             assert_eq!(pos, BlockPos::new(4, 61, 4));
             assert!(placed.changes.contains(&(pos, stone)));
-            assert_eq!(game.world.block(pos.x, pos.y, pos.z), air);
+            assert_eq!(game.lv.world.block(pos.x, pos.y, pos.z), air);
 
             game.player.as_mut().unwrap().position = Vec3::new(4.5, 63.0, 4.5);
             assert!(
@@ -422,20 +423,20 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
                 "the player obstructs the final destination"
             );
             game.player.as_mut().unwrap().position = Vec3::new(12.5, 64.0, 12.5);
-            game.world.set(4, 65, 4, air).unwrap();
+            game.lv.world.set(4, 65, 4, air).unwrap();
             assert_eq!(
                 game.remote_can_place(&hit, &decline).unwrap().pos,
                 BlockPos::new(4, 65, 4)
             );
             let soil = registry.default_state("minecraft:dirt").unwrap();
-            game.world.set(4, 64, 4, soil).unwrap();
+            game.lv.world.set(4, 64, 4, soil).unwrap();
             assert!(game.remote_would_place(&hit, &stack("minecraft:dandelion")));
             assert!(
                 game.remote_can_place(&hit, &stack("minecraft:dandelion"))
                     .is_none(),
                 "the final destination lacks support"
             );
-            game.world.set(4, 64, 4, air).unwrap();
+            game.lv.world.set(4, 64, 4, air).unwrap();
             assert!(
                 game.remote_can_place(&hit, &stack("minecraft:dirt"))
                     .is_none()

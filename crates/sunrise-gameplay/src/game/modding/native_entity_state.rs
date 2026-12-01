@@ -77,8 +77,8 @@ impl crate::game::ServerGame<'_> {
         let left = match target {
             Target::Player => return self.guest_main_arm(self.server.lan_acting?),
             Target::Guest(conn) => return self.guest_main_arm(conn),
-            Target::Mob(_) => self.common.entities.mobs
-                [self.common.entities.mobs.locate(location?.join)?]
+            Target::Mob(_) => self.common.lv.entities.mobs
+                [self.common.lv.entities.mobs.locate(location?.join)?]
             .main_arm_left(),
             Target::Stand(_) | Target::Dragon(_) => false,
             _ => return None,
@@ -158,6 +158,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some(),
             Some(Target::Mob(id)) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -176,7 +177,7 @@ impl crate::game::ServerGame<'_> {
             Body::Player(p) => Some(p.is_in_lava()),
             Body::Mob(m) => Some(m.fluids.in_lava),
             Body::Other(Target::General(id)) => {
-                Some(self.common.entities.general.row(id)?.fluids.in_lava)
+                Some(self.common.lv.entities.general.row(id)?.fluids.in_lava)
             }
             Body::Other(_) => None,
         }
@@ -197,6 +198,7 @@ impl crate::game::ServerGame<'_> {
             Target::Mob(id) => {
                 let Some(mob) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -210,6 +212,7 @@ impl crate::game::ServerGame<'_> {
             Target::Stand(id) => {
                 let Some(stand) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -255,6 +258,7 @@ impl crate::game::ServerGame<'_> {
             Target::Falling(id) => {
                 return Some(
                     self.common
+                        .lv
                         .entities
                         .falling
                         .iter()
@@ -266,6 +270,7 @@ impl crate::game::ServerGame<'_> {
             Target::Projectile(id) => {
                 let p = self
                     .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -324,6 +329,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Projectile(id)) => {
                 let Some(projectile) = self
                     .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -408,6 +414,7 @@ impl crate::game::ServerGame<'_> {
             },
             Some(Target::Mob(id)) => match self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -446,11 +453,18 @@ impl crate::game::ServerGame<'_> {
                     .is_some(),
             ),
             Target::Mob(id) => {
-                let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let m = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?;
                 Some(m.is_invisible())
             }
             Target::Stand(id) => Some(
                 self.common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -459,6 +473,7 @@ impl crate::game::ServerGame<'_> {
             ),
             Target::Frame(id) => Some(
                 self.common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -490,6 +505,7 @@ impl crate::game::ServerGame<'_> {
                 }),
             Some(Target::Mob(id)) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -532,6 +548,7 @@ impl crate::game::ServerGame<'_> {
         match self.native_entity_target(entity) {
             Some(Target::Mob(id)) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -543,6 +560,7 @@ impl crate::game::ServerGame<'_> {
                 }),
             Some(Target::Stand(id)) => self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter_mut()
@@ -555,6 +573,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Frame(id)) => {
                 let Some(frame) = self
                     .common
+                    .lv
                     .entities
                     .item_frames
                     .iter_mut()
@@ -565,6 +584,7 @@ impl crate::game::ServerGame<'_> {
                 frame.invisible = invisible;
                 let pos = frame.pos;
                 self.common
+                    .lv
                     .world
                     .modified
                     .insert((pos[0] >> 4, pos[2] >> 4));
@@ -679,29 +699,32 @@ pub mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.entities.mobs.push(Mob::new(42, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(42, kind, Vec3::ZERO, 0.0));
             let entity = game.entity(42).unwrap();
             assert!(entity.set_air_supply(game, -7));
-            assert_eq!(game.entities.mobs[0].air, -7);
+            assert_eq!(game.lv.entities.mobs[0].air, -7);
             assert!(entity.set_remaining_fire_ticks(game, 37));
-            assert_eq!(game.entities.mobs[0].fire_ticks, 37);
+            assert_eq!(game.lv.entities.mobs[0].fire_ticks, 37);
             assert!(entity.clear_fire(game));
-            assert_eq!(game.entities.mobs[0].fire_ticks, 0);
+            assert_eq!(game.lv.entities.mobs[0].fire_ticks, 0);
             assert!(game.entity_set_remaining_fire_ticks(entity, -12));
             assert!(game.entity_clear_fire(entity));
-            assert_eq!(game.entities.mobs[0].fire_ticks, -12);
+            assert_eq!(game.lv.entities.mobs[0].fire_ticks, -12);
             assert!(entity.set_ticks_frozen(game, 31));
-            assert_eq!(game.entities.mobs[0].ticks_frozen, 31);
+            assert_eq!(game.lv.entities.mobs[0].ticks_frozen, 31);
             assert!(entity.set_invisible(game, true));
-            assert!(game.entities.mobs[0].invisible);
-            game.entities.mobs[0].add_effect("minecraft:invisibility", 100, 0);
+            assert!(game.lv.entities.mobs[0].invisible);
+            game.lv.entities.mobs[0].add_effect("minecraft:invisibility", 100, 0);
             assert!(entity.set_invisible(game, false));
             assert_eq!(entity.is_invisible(game), Some(false));
             assert!(entity.set_glowing(game, true));
-            assert!(game.entities.mobs[0].glowing);
+            assert!(game.lv.entities.mobs[0].glowing);
             assert!(entity.set_no_gravity(game, true));
-            assert!(game.entities.mobs[0].no_gravity);
-            assert!(game.entities.mobs[0].needs_sync);
+            assert!(game.lv.entities.mobs[0].no_gravity);
+            assert!(game.lv.entities.mobs[0].needs_sync);
         });
     }
 
@@ -731,16 +754,17 @@ pub mod tests {
                 [0.0; 3],
                 0,
             );
-            let item = game.entity(game.entities.dropped[0].core.id).unwrap();
+            let item = game.entity(game.lv.entities.dropped[0].core.id).unwrap();
             assert_eq!(item.no_gravity(game), Some(false));
 
             assert!(item.set_no_gravity(game, true));
-            assert!(game.entities.dropped[0].no_gravity);
-            assert!(game.entities.dropped[0].needs_sync);
+            assert!(game.lv.entities.dropped[0].no_gravity);
+            assert!(game.lv.entities.dropped[0].needs_sync);
             assert_eq!(item.no_gravity(game), Some(true));
 
             // Every kind keeps the flag (#5082): a stand too.
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(43, Vec3::ZERO, 0.0));
             let stand = game.entity(43).unwrap();
@@ -778,7 +802,8 @@ pub mod tests {
         with_player(|game, player| {
             // `EntityFluidInteraction.update` needs the chunks around the box loaded as well.
             for chunk in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert(chunk, Arc::new(Chunk::empty(chunk.0, chunk.1)));
             }
@@ -788,7 +813,7 @@ pub mod tests {
                 .registry
                 .default_state("minecraft:lava")
                 .unwrap();
-            assert!(game.world.set_stored(0, 64, 0, lava));
+            assert!(game.lv.world.set_stored(0, 64, 0, lava));
             game.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 0.5);
             let tick_lava = |game: &mut crate::game::ServerGame<'_>| {
                 let side = game_side!(game);
@@ -796,7 +821,7 @@ pub mod tests {
                     side: &side,
                     entities: &[],
                     player: game.common.player.as_mut().unwrap(),
-                    scene: &mut game.common.world,
+                    scene: &mut game.common.lv.world,
                     assets: &game.common.pack.assets,
                     collision_binding: game.common.collision,
                     resources: game.common.motion,
@@ -850,15 +875,19 @@ pub mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.entities.mobs.push(Mob::new(42, kind, Vec3::ZERO, 0.0));
-            game.entities.mobs[0].fire_ticks = 37;
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(42, kind, Vec3::ZERO, 0.0));
+            game.lv.entities.mobs[0].fire_ticks = 37;
             let mob = game.entity(42).unwrap();
             assert_eq!(mob.fire_ticks(game), Some(37));
 
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(43, Vec3::ZERO, 0.0));
-            game.entities.armor_stands[0].fire_ticks = 23;
+            game.lv.entities.armor_stands[0].fire_ticks = 23;
             let stand = game.entity(43).unwrap();
             assert_eq!(stand.fire_ticks(game), Some(23));
 
@@ -873,8 +902,8 @@ pub mod tests {
                 [0.0; 3],
                 0,
             );
-            game.entities.dropped[0].fire_ticks = 19;
-            let item = game.entity(game.entities.dropped[0].core.id).unwrap();
+            game.lv.entities.dropped[0].fire_ticks = 19;
+            let item = game.entity(game.lv.entities.dropped[0].core.id).unwrap();
             assert_eq!(item.fire_ticks(game), Some(19));
 
             let mut snowball = sunrise_sim::projectiles::Projectile::new(
@@ -884,7 +913,7 @@ pub mod tests {
             );
             snowball.core.id = 45;
             snowball.fire_ticks = 159;
-            game.entities.projectiles.push(snowball);
+            game.lv.entities.projectiles.push(snowball);
             let proj = game.entity(45).unwrap();
             assert_eq!(proj.fire_ticks(game), Some(159));
             assert_eq!(proj.is_on_fire(game), Some(true));
@@ -902,14 +931,15 @@ pub mod tests {
             );
             arrow.core.id = 46;
             arrow.arrow.as_mut().unwrap().fire_ticks = 80;
-            game.entities.projectiles.push(arrow);
+            game.lv.entities.projectiles.push(arrow);
             let arrow_ref = game.entity(46).unwrap();
             assert_eq!(arrow_ref.fire_ticks(game), Some(80));
             assert_eq!(arrow_ref.is_on_fire(game), Some(true));
             assert!(arrow_ref.clear_fire(game));
             assert_eq!(arrow_ref.fire_ticks(game), Some(0));
 
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .push(super::super::boats_common::Boat::new(
                     44,
@@ -938,7 +968,8 @@ pub mod tests {
         use sunrise_sim::motion::PlayerMotion;
 
         with_resident_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.server.settings.simulation_distance = 4;
@@ -954,11 +985,12 @@ pub mod tests {
                 .clone();
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 65.0, 8.5)));
             for z in [8, 12] {
-                game.world.set(0, 63, z, stone).unwrap();
+                game.lv.world.set(0, 63, z, stone).unwrap();
             }
-            game.world.set(0, 64, 8, portal).unwrap();
-            game.world.set(0, 65, 8, portal).unwrap();
-            game.entities
+            game.lv.world.set(0, 64, 8, portal).unwrap();
+            game.lv.world.set(0, 65, 8, portal).unwrap();
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(40, zombie, Vec3::new(0.5, 64.0, 8.5), 0.0));
             use sunrise_gameplay_common::game::GameGameExt1 as _;
@@ -977,7 +1009,7 @@ pub mod tests {
             game.find_entity_portals();
             game.handle_entity_portals();
             assert!(
-                game.entities.mobs.iter().any(|m| m.core.id == 40),
+                game.lv.entities.mobs.iter().any(|m| m.core.id == 40),
                 "the mob stays in its portal"
             );
             let held = mob.portal_cooldown(game).unwrap();
@@ -988,7 +1020,8 @@ pub mod tests {
             );
 
             // Out of the portal, the value counts down one per tick.
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == 40)
@@ -1003,7 +1036,8 @@ pub mod tests {
             assert_eq!(mob.portal_cooldown(game), Some(held - 1));
 
             // 0 lets it enter on the next tick.
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == 40)
@@ -1015,7 +1049,7 @@ pub mod tests {
             game.find_entity_portals();
             game.handle_entity_portals();
             assert!(
-                !game.entities.mobs.iter().any(|m| m.core.id == 40),
+                !game.lv.entities.mobs.iter().any(|m| m.core.id == 40),
                 "0 lets the mob through"
             );
         });
@@ -1051,7 +1085,7 @@ pub mod tests {
                 .unwrap();
             game.server.next_entity += 1;
             let id = game.server.next_entity;
-            game.entities.falling.push(FallingBlock {
+            game.lv.entities.falling.push(FallingBlock {
                 size_answer: None,
                 ground: Default::default(),
                 fire_ticks: 0,
@@ -1078,7 +1112,8 @@ pub mod tests {
             let falling = game.entity(id).unwrap();
             assert!(!falling.set_portal_cooldown(game, 40));
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .falling
                     .iter()
                     .find(|f| f.core.id == id)
@@ -1113,7 +1148,7 @@ pub mod tests {
                 [0.0; 3],
                 0,
             );
-            let item = game.entity(game.entities.dropped[0].core.id).unwrap();
+            let item = game.entity(game.lv.entities.dropped[0].core.id).unwrap();
             assert!(item.set_portal_cooldown(game, 40));
             assert_eq!(item.portal_cooldown(game), Some(40));
         });
@@ -1137,7 +1172,9 @@ pub mod tests {
                 Vec3::ZERO,
                 None,
             ));
-            let arrow = game.entity(game.entities.projectiles[0].core.id).unwrap();
+            let arrow = game
+                .entity(game.lv.entities.projectiles[0].core.id)
+                .unwrap();
             assert!(arrow.set_portal_cooldown(game, 40));
             assert_eq!(arrow.portal_cooldown(game), Some(40));
         });
@@ -1157,7 +1194,9 @@ pub mod tests {
                 Vec3::ZERO,
                 None,
             ));
-            let charge = game.entity(game.entities.projectiles[0].core.id).unwrap();
+            let charge = game
+                .entity(game.lv.entities.projectiles[0].core.id)
+                .unwrap();
             assert!(!charge.set_portal_cooldown(game, 40));
             assert_eq!(charge.portal_cooldown(game), None);
         });

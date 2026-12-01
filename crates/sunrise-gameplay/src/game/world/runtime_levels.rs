@@ -908,7 +908,7 @@ impl crate::game::ServerGame<'_> {
             || !self.arrival_chunks(dim).is_empty()
             || (self.common.options.dedicated.is_none()
                 && self.common.player.is_some()
-                && self.common.dim == dim)
+                && self.common.lv.dim == dim)
     }
 
     /// A handle to the server level `key`, of the generation it is open with.
@@ -984,7 +984,7 @@ impl crate::game::ServerGame<'_> {
             return Err("injected level construction failure".into());
         }
         let mut parked = self.open_runtime_level(dim)?;
-        parked.world.game_time = self.common.world.game_time;
+        parked.lv.world.game_time = self.common.lv.world.game_time;
         self.server.levels.0.parked.insert(dim, parked);
         self.server.levels.0.runtime.mark_open(id);
         self.native_level_opened(dim);
@@ -998,15 +998,15 @@ impl crate::game::ServerGame<'_> {
             return Err("a player came in".into());
         }
         // The level in place is parked by leaving it; the Overworld is always there to enter.
-        let back = self.common.dim;
-        if self.common.dim == dim {
+        let back = self.common.lv.dim;
+        if self.common.lv.dim == dim {
             self.enter_level(Dim::Overworld)?;
         }
         if self.server.levels.0.parked.contains_key(&dim)
             && let Err(why) = self.close_parked_level(dim)
         {
             // The level stays as it was, and in place if it was.
-            if self.common.dim != back {
+            if self.common.lv.dim != back {
                 self.enter_level(back)?;
             }
             return Err(why);

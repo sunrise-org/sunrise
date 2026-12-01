@@ -159,6 +159,7 @@ impl crate::game::ClientGame<'_> {
         let order = |id: u32| r.ticked_before_player.contains(&id) == before_player;
         for m in self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -214,6 +215,7 @@ impl crate::game::ClientGame<'_> {
         // A boat pushes from its own tick, in the same order as the mobs.
         for b in self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -436,7 +438,7 @@ impl crate::game::ClientGame<'_> {
         let mob = self
             .common
             .mob_index
-            .get(&self.common.entities.mobs, id as u32)
+            .get(&self.common.lv.entities.mobs, id as u32)
             .map(|m| sunrise_game_data::sound_source::SoundEntityState {
                 position: [m.core.position.x, m.core.position.y, m.core.position.z],
                 silent: m.silent,
@@ -444,6 +446,7 @@ impl crate::game::ClientGame<'_> {
             });
         let dragon = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()

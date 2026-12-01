@@ -92,10 +92,10 @@ impl crate::game::CommonGame<'_> {
     /// Index the first position of each moving piston in `block_ticks` and `world`.
     pub fn build_piston_index(&self) -> PistonIndex {
         let mut index = PistonIndex::default();
-        for (i, (p, _)) in self.block_ticks.moving_pistons.iter().enumerate() {
+        for (i, (p, _)) in self.lv.block_ticks.moving_pistons.iter().enumerate() {
             index.ticked.entry(*p).or_insert(i);
         }
-        for (i, (p, _)) in self.world.moving_pistons.iter().enumerate() {
+        for (i, (p, _)) in self.lv.world.moving_pistons.iter().enumerate() {
             index.drawn.entry(*p).or_insert(i);
         }
         index
@@ -105,7 +105,7 @@ impl crate::game::CommonGame<'_> {
     /// its tick gave it. One no longer moving keeps its entry until
     /// `sync_moving_pistons`.
     pub fn advance_piston_collision(&mut self, pos: BlockPos, index: &PistonIndex) {
-        let ticked = &self.block_ticks.moving_pistons;
+        let ticked = &self.lv.block_ticks.moving_pistons;
         // The index holds while the pushes leave both lists as they were;
         // otherwise the first match is searched for, as before.
         let found = index
@@ -118,7 +118,7 @@ impl crate::game::CommonGame<'_> {
             return;
         };
         let at = [pos.x, pos.y, pos.z];
-        let drawn = &mut self.world.moving_pistons;
+        let drawn = &mut self.lv.world.moving_pistons;
         let slot = index
             .drawn
             .get(&at)
@@ -146,7 +146,7 @@ impl crate::game::CommonGame<'_> {
 
     /// Whether a pushed body is a shulker, which a shulker's lid leaves out.
     pub(in crate::game) fn pushed_shulker(&self, target: MoveWho) -> bool {
-        matches!(target, MoveWho::Entity(EntityHandle::Mob(i)) if self.entities.mobs[i].species() == Species::Shulker)
+        matches!(target, MoveWho::Entity(EntityHandle::Mob(i)) if self.lv.entities.mobs[i].species() == Species::Shulker)
     }
 
     /// Whether a body moves with `noPhysics`, which `Entity.move` follows with `setPos` the
@@ -155,7 +155,7 @@ impl crate::game::CommonGame<'_> {
     pub fn pushed_no_physics(&self, target: MoveWho) -> bool {
         match target {
             MoveWho::Entity(handle) => with_entity!(self, handle, entity => {
-                let stored = self.persist.no_physics.get(&entity.id()).copied();
+                let stored = self.lv.persist.no_physics.get(&entity.id()).copied();
                 entity.no_physics(stored)
             }),
             _ => false,
@@ -177,14 +177,15 @@ impl crate::game::CommonGame<'_> {
     /// `Entity.limitPistonMovement` for a listed entity: each axis may travel at most 0.51
     /// blocks per game tick, shared across engine piston passes and mod `move_by` on both sides.
     pub fn limit_listed_piston(&mut self, handle: EntityHandle, movement: Vec3) -> Option<Vec3> {
-        let time = self.world.game_time;
+        let time = self.lv.world.game_time;
         let limit = |state: &mut PistonMovement| state.limit(movement, || Ok::<i64, ()>(time)).ok();
         match handle {
-            EntityHandle::Mob(i) => limit(&mut self.entities.mobs[i].piston),
+            EntityHandle::Mob(i) => limit(&mut self.lv.entities.mobs[i].piston),
             _ => {
                 let (id, join) =
                     with_entity!(self, handle, entity => (entity.id(), entity.join_seq()));
                 let entry = self
+                    .lv
                     .persist
                     .piston_movement
                     .entry(id)
@@ -211,7 +212,7 @@ impl crate::game::CommonGame<'_> {
         };
         let no_block_collision = {
             let mut scene = SceneCollisions {
-                world: &self.world,
+                world: &self.lv.world,
                 binding: self.collision,
                 subject: None,
             };
@@ -265,11 +266,11 @@ pub trait PistonPushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         '__sg: '__loan,
     {
         match target {
-            MoveWho::Entity(EntityHandle::Mob(i)) => {
-                Some(self.entities.mobs[i].support_collision(Some(&self.items().entity_type_tags)))
-            }
+            MoveWho::Entity(EntityHandle::Mob(i)) => Some(
+                self.lv.entities.mobs[i].support_collision(Some(&self.items().entity_type_tags)),
+            ),
             MoveWho::Entity(EntityHandle::ArmorStand(i)) => {
-                Some(self.entities.armor_stands[i].support_collision())
+                Some(self.lv.entities.armor_stands[i].support_collision())
             }
             _ => None,
         }

@@ -85,10 +85,12 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
             mod_platform::testing::with_mods(mods, || {
                 with_game(|game| {
                     game.options.dedicated = Some(Vec::new());
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(ChunkPos::new(0, 0))
                         .unwrap();
                     let registry = game.pack.assets.registry;
@@ -132,8 +134,8 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                         };
 
                     // 1. Block item aimed at a valid destination (air above): PASS + placed + lit.
-                    game.world.set(2, 64, 4, ore).unwrap();
-                    game.world.set(2, 65, 4, air).unwrap();
+                    game.lv.world.set(2, 64, 4, ore).unwrap();
+                    game.lv.world.set(2, 65, 4, air).unwrap();
                     let before_attempts = probe.0.load(Ordering::SeqCst);
                     let (consumed, fell_through) = click_server(
                         game,
@@ -144,14 +146,14 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     assert!(fell_through, "valid destination passes to BlockItem.place");
                     assert!(!game.server.use_failed);
                     assert_eq!(probe.0.load(Ordering::SeqCst), before_attempts + 1);
-                    assert_eq!(game.world.block(2, 64, 4), lit_ore);
-                    assert_eq!(game.world.block(2, 65, 4), cobble);
+                    assert_eq!(game.lv.world.block(2, 64, 4), lit_ore);
+                    assert_eq!(game.lv.world.block(2, 65, 4), cobble);
                     assert_eq!(game.held().unwrap().count, 1);
 
                     // 2. Block item aimed at an invalid destination (solid stone above):
                     //    SUCCESS + lit + no placement attempt.
-                    game.world.set(4, 64, 4, ore).unwrap();
-                    game.world.set(4, 65, 4, stone).unwrap();
+                    game.lv.world.set(4, 64, 4, ore).unwrap();
+                    game.lv.world.set(4, 65, 4, stone).unwrap();
                     let before_attempts = probe.0.load(Ordering::SeqCst);
                     let (consumed, fell_through) = click_server(
                         game,
@@ -166,14 +168,14 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                         before_attempts,
                         "blocked destination must not attempt BlockItem.place"
                     );
-                    assert_eq!(game.world.block(4, 64, 4), lit_ore);
-                    assert_eq!(game.world.block(4, 65, 4), stone);
+                    assert_eq!(game.lv.world.block(4, 64, 4), lit_ore);
+                    assert_eq!(game.lv.world.block(4, 65, 4), stone);
                     assert_eq!(game.held().unwrap().count, 2);
 
                     // 3. Consumable block item aimed at a blocked destination:
                     //    SUCCESS + no placement attempt + does not start eating.
-                    game.world.set(5, 64, 4, deepslate_ore).unwrap();
-                    game.world.set(5, 65, 4, stone).unwrap();
+                    game.lv.world.set(5, 64, 4, deepslate_ore).unwrap();
+                    game.lv.world.set(5, 65, 4, stone).unwrap();
                     let before_attempts = probe.0.load(Ordering::SeqCst);
                     let (consumed, fell_through) = click_server(
                         game,
@@ -188,7 +190,7 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                         "SUCCESS must not fall through to eating"
                     );
                     assert_eq!(probe.0.load(Ordering::SeqCst), before_attempts);
-                    assert_eq!(game.world.block(5, 64, 4), lit_deepslate);
+                    assert_eq!(game.lv.world.block(5, 64, 4), lit_deepslate);
                     assert_eq!(game.held().unwrap().count, 2);
 
                     // 4. Replaceable-by-same-item rules (`BlockState.canBeReplaced`):
@@ -198,9 +200,9 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     //    east face: `RedStoneOreBlock.interact` lights the ore with
                     //    `setBlockAndUpdate` before the gate, and grass standing on the ore
                     //    itself would break in that shape update (case 4c).
-                    game.world.set(6, 64, 8, ore).unwrap();
-                    game.world.set(7, 63, 8, dirt).unwrap();
-                    game.world.set(7, 64, 8, grass).unwrap();
+                    game.lv.world.set(6, 64, 8, ore).unwrap();
+                    game.lv.world.set(7, 63, 8, dirt).unwrap();
+                    game.lv.world.set(7, 64, 8, grass).unwrap();
                     let before_attempts = probe.0.load(Ordering::SeqCst);
                     let (consumed, fell_through) = click_server(
                         game,
@@ -211,12 +213,12 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     assert!(!fell_through, "short_grass cannot replace short_grass");
                     assert!(!game.server.use_failed);
                     assert_eq!(probe.0.load(Ordering::SeqCst), before_attempts);
-                    assert_eq!(game.world.block(6, 64, 8), lit_ore);
-                    assert_eq!(game.world.block(7, 64, 8), grass);
+                    assert_eq!(game.lv.world.block(6, 64, 8), lit_ore);
+                    assert_eq!(game.lv.world.block(7, 64, 8), grass);
                     assert_eq!(game.held().unwrap().count, 2);
 
-                    game.world.set(7, 64, 4, ore).unwrap();
-                    game.world.set(7, 65, 4, bottom_slab).unwrap();
+                    game.lv.world.set(7, 64, 4, ore).unwrap();
+                    game.lv.world.set(7, 65, 4, bottom_slab).unwrap();
                     let before_attempts = probe.0.load(Ordering::SeqCst);
                     let (consumed, fell_through) = click_server(
                         game,
@@ -227,10 +229,10 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     assert!(fell_through, "oak_slab merges into adjacent bottom slab");
                     assert!(!game.server.use_failed);
                     assert_eq!(probe.0.load(Ordering::SeqCst), before_attempts + 1);
-                    assert_eq!(game.world.block(7, 64, 4), lit_ore);
+                    assert_eq!(game.lv.world.block(7, 64, 4), lit_ore);
                     assert_eq!(
                         registry
-                            .state(game.world.block(7, 65, 4))
+                            .state(game.lv.world.block(7, 65, 4))
                             .unwrap()
                             .properties["type"],
                         "double"
@@ -240,8 +242,8 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     // 4c. Grass standing on the ore: lighting it updates the grass's shape,
                     //     the grass can't survive on ore and breaks, and `canPlace` then
                     //     sees air: PASS, as in vanilla. Placing grass on ore then fails.
-                    game.world.set(11, 64, 4, ore).unwrap();
-                    game.world.set(11, 65, 4, grass).unwrap();
+                    game.lv.world.set(11, 64, 4, ore).unwrap();
+                    game.lv.world.set(11, 65, 4, grass).unwrap();
                     let before_attempts = probe.0.load(Ordering::SeqCst);
                     let (_, fell_through) = click_server(
                         game,
@@ -253,13 +255,13 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                         "the grass broke before BlockPlaceContext.canPlace"
                     );
                     assert_eq!(probe.0.load(Ordering::SeqCst), before_attempts + 1);
-                    assert_eq!(game.world.block(11, 64, 4), lit_ore);
-                    assert_eq!(game.world.block(11, 65, 4), air);
+                    assert_eq!(game.lv.world.block(11, 64, 4), lit_ore);
+                    assert_eq!(game.lv.world.block(11, 65, 4), air);
                     assert_eq!(game.held().unwrap().count, 2);
 
                     // 5. Non-block item and empty hand aimed at a valid spot: SUCCESS + lit.
-                    game.world.set(8, 64, 4, ore).unwrap();
-                    game.world.set(8, 65, 4, air).unwrap();
+                    game.lv.world.set(8, 64, 4, ore).unwrap();
+                    game.lv.world.set(8, 65, 4, air).unwrap();
                     let (consumed, fell_through) = click_server(
                         game,
                         top_hit([8, 64, 4]),
@@ -268,16 +270,16 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     assert!(consumed);
                     assert!(!fell_through);
                     assert!(!game.server.use_failed);
-                    assert_eq!(game.world.block(8, 64, 4), lit_ore);
-                    assert_eq!(game.world.block(8, 65, 4), air);
+                    assert_eq!(game.lv.world.block(8, 64, 4), lit_ore);
+                    assert_eq!(game.lv.world.block(8, 65, 4), air);
 
-                    game.world.set(9, 64, 4, ore).unwrap();
-                    game.world.set(9, 65, 4, air).unwrap();
+                    game.lv.world.set(9, 64, 4, ore).unwrap();
+                    game.lv.world.set(9, 65, 4, air).unwrap();
                     let (consumed, fell_through) = click_server(game, top_hit([9, 64, 4]), None);
                     assert!(consumed);
                     assert!(!fell_through);
                     assert!(!game.server.use_failed);
-                    assert_eq!(game.world.block(9, 64, 4), lit_ore);
+                    assert_eq!(game.lv.world.block(9, 64, 4), lit_ore);
                 });
 
                 // 6. Client prediction (`remote_block_reacts` / `client_block_answer`):
@@ -286,10 +288,12 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(pipe, "RedstoneOreClient").unwrap();
                     game.client.remote.as_mut().unwrap().logged_in = true;
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(ChunkPos::new(0, 0))
                         .unwrap();
                     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
@@ -317,8 +321,8 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
 
                     // Air above redstone ore: cobblestone and redstone (item != block name) PASS;
                     // stick and empty hand return SUCCESS.
-                    game.world.set(2, 64, 4, ore).unwrap();
-                    game.world.set(2, 65, 4, air).unwrap();
+                    game.lv.world.set(2, 64, 4, ore).unwrap();
+                    game.lv.world.set(2, 65, 4, air).unwrap();
                     assert_eq!(
                         client_click(game, top_hit([2, 64, 4]), Some("minecraft:cobblestone")),
                         InteractionResult::Pass
@@ -337,20 +341,20 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     );
 
                     // Solid stone above: cobblestone returns SUCCESS on both redstone ores.
-                    game.world.set(2, 65, 4, stone).unwrap();
+                    game.lv.world.set(2, 65, 4, stone).unwrap();
                     assert_eq!(
                         client_click(game, top_hit([2, 64, 4]), Some("minecraft:cobblestone")),
                         InteractionResult::Success
                     );
-                    game.world.set(2, 64, 4, deepslate_ore).unwrap();
+                    game.lv.world.set(2, 64, 4, deepslate_ore).unwrap();
                     assert_eq!(
                         client_click(game, top_hit([2, 64, 4]), Some("minecraft:cobblestone")),
                         InteractionResult::Success
                     );
 
                     // Replaceability nuances on client: slab merges (PASS), same grass refuses (SUCCESS).
-                    game.world.set(2, 64, 4, ore).unwrap();
-                    game.world.set(2, 65, 4, bottom_slab).unwrap();
+                    game.lv.world.set(2, 64, 4, ore).unwrap();
+                    game.lv.world.set(2, 65, 4, bottom_slab).unwrap();
                     assert_eq!(
                         client_click(game, top_hit([2, 64, 4]), Some("minecraft:oak_slab")),
                         InteractionResult::Pass
@@ -361,9 +365,9 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     );
                     // The client never lights the ore (only `spawnParticles`), so grounded
                     // grass beside it is what `canPlace` reads.
-                    game.world.set(2, 64, 8, ore).unwrap();
-                    game.world.set(3, 63, 8, dirt).unwrap();
-                    game.world.set(3, 64, 8, grass).unwrap();
+                    game.lv.world.set(2, 64, 8, ore).unwrap();
+                    game.lv.world.set(3, 63, 8, dirt).unwrap();
+                    game.lv.world.set(3, 64, 8, grass).unwrap();
                     assert_eq!(
                         client_click(
                             game,
@@ -383,7 +387,7 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
 
                     // Off-hand client prediction (`remote_use_item_on` -> `client_block_answer`):
                     // blocked destination consumes as SUCCESS without attempting placement.
-                    game.world.set(2, 65, 4, stone).unwrap();
+                    game.lv.world.set(2, 65, 4, stone).unwrap();
                     game.offhand = Some(ItemStack::new("minecraft:cobblestone", 2));
                     let before_swings = game.swings_started;
                     let before_attempts = probe.0.load(Ordering::SeqCst);
@@ -395,7 +399,7 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     assert_eq!(game.swings_started, before_swings + 1);
                     assert_eq!(probe.0.load(Ordering::SeqCst), before_attempts);
                     assert_eq!(game.offhand.as_ref().unwrap().count, 2);
-                    assert_eq!(game.world.block(2, 65, 4), stone);
+                    assert_eq!(game.lv.world.block(2, 65, 4), stone);
                 });
             });
         },

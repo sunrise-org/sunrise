@@ -37,6 +37,7 @@ impl ServerGame<'_> {
                 self.journal_mob_health(id);
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()

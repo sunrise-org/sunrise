@@ -63,7 +63,7 @@ fn loaded_queue_join_save_refuses_without_losing_remaining_rows() {
                 ])
             })
             .collect();
-        game.world.queue_entity_nbt((0, 0), tags);
+        game.lv.world.queue_entity_nbt((0, 0), tags);
         let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
             "save-loaded-join",
             Box::new(SaveOnLoadedJoin {
@@ -81,9 +81,9 @@ fn loaded_queue_join_save_refuses_without_losing_remaining_rows() {
             2,
             "both loaded rows must notify"
         );
-        assert_eq!(game.entities.dropped.len(), 2, "both rows remain live");
-        game.server.save.0.flush().unwrap();
-        let disk = game.server.save.0.load_entities(0, 0).unwrap();
+        assert_eq!(game.lv.entities.dropped.len(), 2, "both rows remain live");
+        game.server.lv.save.0.flush().unwrap();
+        let disk = game.server.lv.save.0.load_entities(0, 0).unwrap();
         assert!(
             succeeded.load(Ordering::SeqCst) == 0 && disk.is_empty(),
             "nested save result {}; disk contains {} rows while both rows remain live",
@@ -92,7 +92,7 @@ fn loaded_queue_join_save_refuses_without_losing_remaining_rows() {
         );
         game.save_game().unwrap();
         assert_eq!(
-            game.server.save.0.load_entities(0, 0).unwrap().len(),
+            game.server.lv.save.0.load_entities(0, 0).unwrap().len(),
             2,
             "settled save must keep both rows"
         );

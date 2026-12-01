@@ -19,8 +19,8 @@ pub(crate) mod lectern_book_removal_tests {
             .registry
             .default_state("minecraft:lectern")
             .unwrap();
-        game.world.set(key.0, key.1, key.2, state).unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.set(key.0, key.1, key.2, state).unwrap();
+        game.lv.world.block_entities.insert(
             key,
             BlockEntity::Lectern(Lectern {
                 book: Some(ItemStack::new("minecraft:written_book", 1)),
@@ -37,7 +37,7 @@ pub(crate) mod lectern_book_removal_tests {
             .pack
             .assets
             .registry
-            .state(game.world.block(key.0, key.1, key.2))
+            .state(game.lv.world.block(key.0, key.1, key.2))
             .and_then(|s| s.properties.get("has_book").cloned());
         assert_eq!(
             has_book.as_deref(),
@@ -107,7 +107,7 @@ pub(crate) mod lectern_books_tag_tests {
             .default_state("minecraft:lectern")
             .unwrap();
         let key = (8, 64, 8);
-        game.world.set(key.0, key.1, key.2, state).unwrap();
+        game.lv.world.set(key.0, key.1, key.2, state).unwrap();
 
         // A book the pack put in the tag is placed; one it did not is not.
         let stone = ItemStack::new("minecraft:stone", 1);
@@ -117,7 +117,7 @@ pub(crate) mod lectern_books_tag_tests {
             game.use_lectern([8, 64, 8], Some(&book)),
             "the pack's `#minecraft:lectern_books` entry was refused"
         );
-        let Some(BlockEntity::Lectern(lectern)) = game.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Lectern(lectern)) = game.lv.world.block_entities.get(&key) else {
             panic!("no lectern block entity");
         };
         assert_eq!(

@@ -26,13 +26,13 @@ enum Backing {
 impl crate::game::ServerGame<'_> {
     fn native_projectile_backing(&self, projectile: ProjectileRef) -> Option<Backing> {
         match self.native_entity_target(projectile.entity())? {
-            Target::Projectile(id) => (self.common.entities.projectiles.iter())
+            Target::Projectile(id) => (self.common.lv.entities.projectiles.iter())
                 .position(|p| p.core.id == id)
                 .map(Backing::List),
-            Target::Trident(id) => (self.common.entities.tridents.iter())
+            Target::Trident(id) => (self.common.lv.entities.tridents.iter())
                 .position(|t| t.core.id == id)
                 .map(Backing::Trident),
-            Target::Rocket(id) => (self.common.entities.rockets.iter())
+            Target::Rocket(id) => (self.common.lv.entities.rockets.iter())
                 .position(|r| r.core.id == id)
                 .map(Backing::Rocket),
             _ => None,
@@ -50,6 +50,7 @@ impl crate::game::ServerGame<'_> {
 
     fn native_projectile(&self, projectile: ProjectileRef) -> Option<&Projectile> {
         self.common
+            .lv
             .entities
             .projectiles
             .get(self.native_projectile_index(projectile)?)
@@ -66,7 +67,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The owner a target names, as a resolved entity in the level in place.
     fn native_owner_entity(&self, target: Target) -> Option<EntityRef> {
-        if self.target_level(target) != self.common.dim {
+        if self.target_level(target) != self.common.lv.dim {
             return None;
         }
         let id = sunrise_gameplay_common::game::entity_ids::entity_id_bits(
@@ -90,21 +91,21 @@ impl crate::game::ServerGame<'_> {
             let Target::General(id) = self.native_entity_target(entity)? else {
                 return None;
             };
-            let rows = &self.common.entities.general.rows;
+            let rows = &self.common.lv.entities.general.rows;
             let owner = rows.iter().find(|row| row.core.id == id)?.owner?;
             return self.native_owner_entity(self.target_by_uuid(ints_uuid(owner))?);
         };
         let target = match backing {
             Backing::List(i) => {
-                let uuid = self.common.entities.projectiles[i].owner_uuid?;
+                let uuid = self.common.lv.entities.projectiles[i].owner_uuid?;
                 self.target_by_uuid(ints_uuid(uuid))?
             }
             // A trident belongs to the guest who threw it, else the host.
-            Backing::Trident(i) => self.common.entities.tridents[i]
+            Backing::Trident(i) => self.common.lv.entities.tridents[i]
                 .guest
                 .map_or(Target::Player, Target::Guest),
             Backing::Rocket(i) => {
-                let r = &self.common.entities.rockets[i];
+                let r = &self.common.lv.entities.rockets[i];
                 match r.owner {
                     Some(Who::Player) => r.guest.map_or(Target::Player, Target::Guest),
                     Some(Who::Mob(id)) => Target::Mob(id),
@@ -151,7 +152,7 @@ impl crate::game::ServerGame<'_> {
         let (who, uuid, guest) = fields;
         match backing {
             Backing::List(i) => {
-                self.common.entities.projectiles.update(i, |p| {
+                self.common.lv.entities.projectiles.update(i, |p| {
                     (p.owner, p.owner_uuid, p.guest) = fields;
                     p.owner_vehicle = vehicle;
                     // `AbstractArrow.setOwner(Entity)`: a player's arrow may be picked up.
@@ -164,10 +165,10 @@ impl crate::game::ServerGame<'_> {
                 if who != Some(Who::Player) {
                     return false;
                 }
-                self.common.entities.tridents[i].guest = guest;
+                self.common.lv.entities.tridents[i].guest = guest;
             }
             Backing::Rocket(i) => {
-                self.common.entities.rockets[i].set_owner(who, uuid, guest);
+                self.common.lv.entities.rockets[i].set_owner(who, uuid, guest);
             }
         }
         true
@@ -239,7 +240,7 @@ impl crate::game::ServerGame<'_> {
         match backing {
             // `deflect` takes the `EntityReference` overload of `setOwner`: an
             // arrow's pickup does not change, unlike `set_owner`.
-            Backing::List(i) => self.common.entities.projectiles.update(i, |p| {
+            Backing::List(i) => self.common.lv.entities.projectiles.update(i, |p| {
                 let applied = p.deflect(turn, power, owner, by_attack);
                 if applied {
                     p.owner_vehicle = vehicle;
@@ -250,7 +251,7 @@ impl crate::game::ServerGame<'_> {
                 if owner.0 != Some(Who::Player) {
                     return false;
                 }
-                let t = &mut self.common.entities.tridents[i];
+                let t = &mut self.common.lv.entities.tridents[i];
                 if let Some((velocity, rotation)) =
                     turn.apply(t.core.velocity, power, &mut t.random)
                 {
@@ -261,7 +262,7 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Backing::Rocket(i) => {
-                let r = &mut self.common.entities.rockets[i];
+                let r = &mut self.common.lv.entities.rockets[i];
                 if let Some((velocity, _)) = turn.apply(r.core.velocity, power, &mut r.random) {
                     r.core.velocity = velocity;
                 }
@@ -295,7 +296,7 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = self.native_projectile_index(projectile) else {
             return false;
         };
-        self.common.entities.projectiles.update(index, |p| {
+        self.common.lv.entities.projectiles.update(index, |p| {
             let Some(arrow) = p.arrow.as_mut() else {
                 return false;
             };
@@ -317,7 +318,7 @@ impl crate::game::ServerGame<'_> {
             .native_projectile_backing(projectile)
             .ok_or(PierceLevelError::Stale)?;
         match backing {
-            Backing::List(index) if self.common.entities.projectiles[index].arrow.is_some() => {
+            Backing::List(index) if self.common.lv.entities.projectiles[index].arrow.is_some() => {
                 Ok(index)
             }
             _ => Err(PierceLevelError::NotArrow),
@@ -330,7 +331,7 @@ impl crate::game::ServerGame<'_> {
         projectile: ProjectileRef,
     ) -> Result<i8, PierceLevelError> {
         let index = self.native_arrow_index(projectile)?;
-        Ok(self.common.entities.projectiles[index]
+        Ok(self.common.lv.entities.projectiles[index]
             .arrow
             .as_ref()
             .unwrap()
@@ -345,6 +346,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<(), PierceLevelError> {
         let index = self.native_arrow_index(projectile)?;
         self.common
+            .lv
             .entities
             .projectiles
             .update(index, |p| p.arrow.as_mut().unwrap().pierce = level as u8);
@@ -369,7 +371,7 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = self.native_projectile_index(projectile) else {
             return false;
         };
-        self.common.entities.projectiles.update(index, |p| {
+        self.common.lv.entities.projectiles.update(index, |p| {
             let ProjectileKind::Arrow { base_damage, .. } = &mut p.kind else {
                 return false;
             };
@@ -394,7 +396,7 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = self.native_projectile_index(projectile) else {
             return false;
         };
-        self.common.entities.projectiles.update(index, |p| {
+        self.common.lv.entities.projectiles.update(index, |p| {
             if !matches!(p.kind, ProjectileKind::Arrow { .. }) {
                 return false;
             }

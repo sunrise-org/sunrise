@@ -63,10 +63,12 @@ fn game(
     game.build_registries();
     game.set_allow_commands(true);
     for x in 0..2 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, 0))
             .unwrap();
     }
@@ -281,7 +283,7 @@ fn an_empty_handed_guest_is_the_killer_and_a_missing_one_is_not() {
     );
     let p = first.player.as_ref().unwrap().position;
     assert_eq!(
-        ([p.x, p.y, p.z], first.dim),
+        ([p.x, p.y, p.z], first.lv.dim),
         ([4.5, 100.0, 4.5], Dim::Overworld)
     );
     let g = first.server.lan.as_ref().unwrap().hub.guest(2).unwrap();

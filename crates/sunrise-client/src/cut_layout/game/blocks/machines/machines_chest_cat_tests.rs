@@ -31,8 +31,9 @@ fn game<'a>(
         for z in -1..=1 {
             let mut chunk = Chunk::empty(x, z);
             chunk.lit = true;
-            game.world.chunks.insert((x, z), Arc::new(chunk));
-            game.block_ticks
+            game.lv.world.chunks.insert((x, z), Arc::new(chunk));
+            game.lv
+                .block_ticks
                 .add_empty_chunk(BlockPos::new(x * 16, 0, z * 16).chunk())
                 .unwrap();
         }
@@ -53,6 +54,7 @@ fn game<'a>(
     game.update_chunk_tickets();
     assert!(
         game.server
+            .lv
             .chunk_ticking
             .tickets
             .levels()
@@ -71,7 +73,7 @@ fn poke(game: &mut sunrise_gameplay::game::ServerGame<'_>, block: &str) {
         COMPARATOR.2 + 1
     )));
     for _ in 0..4 {
-        game.world.game_time += 1;
+        game.lv.world.game_time += 1;
         game.update_chunk_tickets();
         game.tick_blocks().unwrap();
     }
@@ -85,7 +87,7 @@ fn summon_cat(game: &mut sunrise_gameplay::game::ServerGame<'_>, sitting: bool) 
 }
 
 fn wire_power(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
-    let state = game.world.block(WIRE.0, WIRE.1, WIRE.2);
+    let state = game.lv.world.block(WIRE.0, WIRE.1, WIRE.2);
     let info = game
         .pack
         .assets

@@ -86,7 +86,8 @@ fn drawing_game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
     game
@@ -109,10 +110,10 @@ fn place_shelf(
         state.properties.insert("facing".into(), facing.into());
         registry.resolve(&state).unwrap()
     };
-    game.world.set(pos[0], pos[1], pos[2], state).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
     let mut shelf = Shelf::default();
     shelf.items[1] = Some(stack.clone());
-    game.world.block_entities.insert(
+    game.lv.world.block_entities.insert(
         (pos[0], pos[1], pos[2]),
         BlockEntity::Shelf(Box::new(shelf)),
     );
@@ -165,7 +166,8 @@ fn a_compass_on_a_shelf_points_from_that_shelf() {
     let south = [0, 200, 0];
     place_shelf(&mut game, south, "south", &compass);
     let south_sprite = drawn_sprite(&game, &drawn_vertices(&game, south));
-    game.world
+    game.lv
+        .world
         .block_entities
         .remove(&(south[0], south[1], south[2]));
     let north = [0, 200, 4];

@@ -53,10 +53,12 @@ pub(crate) fn game<'a>(
     game.build_registries();
     game.set_allow_commands(true);
     for x in 0..2 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, 0))
             .unwrap();
     }
@@ -185,7 +187,7 @@ fn a_guests_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
     let hub = &mut game.server.lan.as_mut().unwrap().hub;
     hub.guests
         .update(1, |builder| builder.position = [10.5, 100.0, 8.5]);
-    let air = game.world.block(cell[0], cell[1], cell[2]);
+    let air = game.lv.world.block(cell[0], cell[1], cell[2]);
     let hit = Hit {
         pos: floor,
         face: [0, 1, 0],
@@ -214,7 +216,7 @@ fn a_guests_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
             g.server.guest_use = None;
         })
         .unwrap();
-        let placed = game.world.block(cell[0], cell[1], cell[2]) != air;
+        let placed = game.lv.world.block(cell[0], cell[1], cell[2]) != air;
         assert_eq!(placed, death_time >= 20, "death tick {death_time}");
     }
 }

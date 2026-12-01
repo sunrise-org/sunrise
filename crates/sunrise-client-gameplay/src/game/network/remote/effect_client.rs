@@ -40,7 +40,7 @@ impl crate::game::ClientGame<'_> {
         let (list, darkness) = if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, id)
+            .get_mut(&mut self.common.lv.entities.mobs, id)
         {
             (
                 &mut m.extra.client_effects.list,
@@ -48,6 +48,7 @@ impl crate::game::ClientGame<'_> {
             )
         } else if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()

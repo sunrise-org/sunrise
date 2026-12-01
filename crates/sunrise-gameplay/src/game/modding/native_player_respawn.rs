@@ -60,7 +60,7 @@ impl crate::game::ServerGame<'_> {
             PlayerRead::Guest(guest) => guest.respawn_elsewhere.clone(),
         };
         let config = saved.as_ref().and_then(RespawnConfig::from_saved);
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         let found = self.in_level_for_read(back, config.map(|c| c.dim), |game| {
             let c = config.expect("a level only with a point");
             Ok(game.respawn_point_target(c))
@@ -88,7 +88,7 @@ impl crate::game::ServerGame<'_> {
         read: impl FnOnce(&mut Self) -> Result<T, RespawnTargetUnavailable>,
     ) -> Option<Result<T, RespawnTargetUnavailable>> {
         let dim = dim?;
-        if dim != self.common.dim
+        if dim != self.common.lv.dim
             && (self.server.lan_acting.is_some()
                 || !self.common.player_state.cloning_players.is_empty())
         {
@@ -110,7 +110,7 @@ impl crate::game::ServerGame<'_> {
     /// height, where it reads air without loading).
     fn respawn_point_target(&mut self, c: RespawnConfig) -> Option<RespawnTarget> {
         let [x, y, z] = c.pos;
-        if self.common.world.shape.contains_y(y)
+        if self.common.lv.world.shape.contains_y(y)
             && let Err(e) = self.load_full_chunk(None, (x >> 4, z >> 4))
         {
             log::warn!(
@@ -140,6 +140,7 @@ impl crate::game::ServerGame<'_> {
                 Ok(at) => at,
                 Err(chunk) => {
                     self.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(chunk, sunrise_sim::ticket_levels::SpawnTicketKind::Search);

@@ -92,7 +92,14 @@ impl crate::game::ClientGame<'_> {
             .flatten()
             .any(|s| gold_tag.is_some_and(|t| t.contains(&*s.item)));
         let vehicle = self.common.riding.and_then(|id| {
-            if let Some(b) = self.common.entities.boats.iter().find(|b| b.core.id == id) {
+            if let Some(b) = self
+                .common
+                .lv
+                .entities
+                .boats
+                .iter()
+                .find(|b| b.core.id == id)
+            {
                 let w = 0.6875;
                 return Some(Vehicle {
                     nautilus: false,
@@ -111,7 +118,13 @@ impl crate::game::ClientGame<'_> {
                     velocity: b.core.velocity,
                 });
             }
-            let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+            let m = self
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)?;
             matches!(m.species(), Species::Nautilus | Species::ZombieNautilus).then(|| Vehicle {
                 nautilus: true,
                 bounds: m.bounds(),
@@ -180,12 +193,12 @@ impl crate::game::ClientGame<'_> {
     ) -> sunrise_gameplay_common::game::native_surface::GameSide<'_> {
         use sunrise_items::equipment::{BODY, SADDLE};
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = self.common.dim.key();
+            let key = self.common.lv.dim.key();
             mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(epoch, key, 0))
         });
         sunrise_gameplay_common::game::native_surface::GameSide {
-            dim: self.common.dim,
+            dim: self.common.lv.dim,
             level,
             facts: self.common.res.facts(),
             tables: BlockTables::new(&self.common.res, &self.common.pack),

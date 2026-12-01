@@ -52,24 +52,26 @@ fn end_game<'a>(
         Some(crate::game::Dim::Overworld)
     );
     assert!(game.dimension_type().has_ender_dragon_fight, "the End");
-    let layout = game.world.layout();
+    let layout = game.lv.world.layout();
     for x in -1..2 {
         for z in -1..2 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::with_layout(x, z, layout)));
         }
     }
     // Direct insertion bypasses the streamer's light queue. /forceload waits
     // for the center column to be lit; the surrounding eight are already resident.
-    game.world.dirty_light.insert((0, 0));
+    game.lv.world.dirty_light.insert((0, 0));
     assert!(game.run_command("forceload add 0 0"));
     game
 }
 
 /// The level's dragon fireballs: its projectiles of that kind.
 fn dragon_fireballs<'a>(game: &'a ServerGame<'_>) -> Vec<&'a sunrise_sim::projectiles::Projectile> {
-    game.entities
+    game.lv
+        .entities
         .projectiles
         .iter()
         .filter(|p| p.kind == sunrise_sim::projectiles::ProjectileKind::DragonFireball)
@@ -127,7 +129,7 @@ fn the_dragons_fireball_first_world_tick() {
     eprintln!(
         "H127 after one End tick: fireballs {}, breath clouds {}, dim end {}",
         dragon_fireballs(&game).len(),
-        game.entities.breath_clouds.len(),
+        game.lv.entities.breath_clouds.len(),
         game.dimension_type().has_ender_dragon_fight
     );
     let v = Vec3::new(0.06, 0.0, 0.08);

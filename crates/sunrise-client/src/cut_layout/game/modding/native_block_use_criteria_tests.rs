@@ -21,7 +21,7 @@ fn with_isolated_guests(
 
 fn install(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.build_registries();
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         Arc::new({
             let mut chunk = Chunk::empty(0, 0);
@@ -253,7 +253,7 @@ fn block_use_resolves_saved_event_block_without_requiring_the_location_neighbour
             let biomes = g.res.biomes();
             let save = Arc::new(SaveDir::new(
                 saves.path().to_owned(),
-                g.world.shape,
+                g.lv.world.shape,
                 Some(g.res.shared_items()),
             ));
             let column = (20, 22);
@@ -281,19 +281,20 @@ fn block_use_resolves_saved_event_block_without_requiring_the_location_neighbour
                 1,
             );
             streamer.radius = -1;
-            let previous = std::mem::replace(&mut g.server.streaming, streamer);
+            let previous = std::mem::replace(&mut g.server.lv.streaming, streamer);
             let p = g.player(12).unwrap();
             let key = mod_api::__private::item_key("minecraft:stone").unwrap();
             let original = mod_api::ItemStack::new(key, 2).unwrap();
-            assert!(!g.world.chunks.contains_key(&column));
+            assert!(!g.lv.world.chunks.contains_key(&column));
             assert_eq!(p.trigger_item_used_on_block(g, at, &original), Ok(()));
             assert_eq!(
                 g.server
+                    .lv
                     .streaming
-                    .latest_status(&g.world, column.0, column.1),
+                    .latest_status(&g.lv.world, column.0, column.1),
                 Some(Status::Full)
             );
-            assert!(g.world.chunks.get(&column).unwrap().lit);
+            assert!(g.lv.world.chunks.get(&column).unwrap().lit);
             assert!(has(g, "item2"));
             assert!(has(g, "event_chest_entity"));
             assert!(!has(g, "event_wrong_entity"));
@@ -304,7 +305,7 @@ fn block_use_resolves_saved_event_block_without_requiring_the_location_neighbour
             assert!(!has(g, "default_has_entity"));
             assert!(!has(g, "event_air"));
             assert!(!has(g, "position_requires_chunk"));
-            assert!(!g.server.streaming.commanded().contains(&column));
+            assert!(!g.server.lv.streaming.commanded().contains(&column));
 
             // A resident column still at InitializeLight must wait for lighting before
             // same-column location_check predicates read light.
@@ -312,22 +313,28 @@ fn block_use_resolves_saved_event_block_without_requiring_the_location_neighbour
             let mut chunk = Chunk::empty(unlit.0, unlit.1);
             let section = chunk.section_index(65).unwrap();
             Arc::make_mut(&mut chunk.sections[section]).light = Light::Uniform(0);
-            g.world.chunks.insert(unlit, Arc::new(chunk));
+            g.lv.world.chunks.insert(unlit, Arc::new(chunk));
             assert_eq!(
-                g.server.streaming.latest_status(&g.world, unlit.0, unlit.1),
+                g.server
+                    .lv
+                    .streaming
+                    .latest_status(&g.lv.world, unlit.0, unlit.1),
                 Some(Status::InitializeLight)
             );
-            assert_eq!(g.world.light(unlit.0 * 16, 65, unlit.1 * 16), 0);
+            assert_eq!(g.lv.world.light(unlit.0 * 16, 65, unlit.1 * 16), 0);
             let p13 = g.player(13).unwrap();
             assert_eq!(
                 p13.trigger_block_use(g, [unlit.0 * 16, 64, unlit.1 * 16]),
                 Ok(())
             );
             assert_eq!(
-                g.server.streaming.latest_status(&g.world, unlit.0, unlit.1),
+                g.server
+                    .lv
+                    .streaming
+                    .latest_status(&g.lv.world, unlit.0, unlit.1),
                 Some(Status::Full)
             );
-            assert!(g.world.chunks.get(&unlit).unwrap().lit);
+            assert!(g.lv.world.chunks.get(&unlit).unwrap().lit);
             assert!(
                 g.server
                     .lan
@@ -339,8 +346,8 @@ fn block_use_resolves_saved_event_block_without_requiring_the_location_neighbour
                     .advancements
                     .has("test:same_column_light", "seen")
             );
-            assert!(!g.server.streaming.commanded().contains(&unlit));
-            g.server.streaming = previous;
+            assert!(!g.server.lv.streaming.commanded().contains(&unlit));
+            g.server.lv.streaming = previous;
         },
     );
 }
@@ -355,7 +362,7 @@ fn an_already_acting_guest_is_reached_in_their_own_level_and_the_outer_level_ret
         "cut_layout::game::native_block_use_criteria_tests::an_already_acting_guest_is_reached_in_their_own_level_and_the_outer_level_returns",
         |g| {
             install(g);
-            let outer = g.dim;
+            let outer = g.lv.dim;
             assert_ne!(outer, Dim::Nether);
             g.server
                 .lan
@@ -366,9 +373,9 @@ fn an_already_acting_guest_is_reached_in_their_own_level_and_the_outer_level_ret
                 .unwrap();
             // A nested call: the guest's body is in place while the level is the outer one.
             g.server.lan_acting = Some(12);
-            let seen = g.for_player(Target::Guest(12), |g| g.dim);
+            let seen = g.for_player(Target::Guest(12), |g| g.lv.dim);
             assert_eq!(seen, Some(Dim::Nether));
-            assert_eq!(g.dim, outer, "the outer level is restored");
+            assert_eq!(g.lv.dim, outer, "the outer level is restored");
             assert_eq!(
                 g.server.lan_acting,
                 Some(12),
@@ -390,7 +397,7 @@ fn an_unreachable_guest_level_cannot_award_criteria_in_the_current_level() {
             install(g);
             let root = tempfile::tempdir().unwrap();
             g.options.resources = root.path().join("missing-resources");
-            let here = g.dim;
+            let here = g.lv.dim;
             let player = g.player(12).unwrap();
             g.server
                 .lan
@@ -407,7 +414,7 @@ fn an_unreachable_guest_level_cannot_award_criteria_in_the_current_level() {
                 Err(TriggerCriterionError::PlayerUnavailable)
             );
             assert!(!has(g, "default_unconditional"));
-            assert_eq!(g.dim, here);
+            assert_eq!(g.lv.dim, here);
             assert!(g.server.lan_acting.is_none());
         },
     );

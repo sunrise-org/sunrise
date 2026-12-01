@@ -179,8 +179,8 @@ fn init_lights_world<'g, G: SideGame<'g>>(game: &mut G) -> States {
     assert_eq!(light.emission(states.lamp.0), 4);
     let mut chunk = Chunk::empty(0, 0);
     chunk.lit = true;
-    game.world.chunks.insert((0, 0), Arc::new(chunk));
-    game.world.light_edits.clear();
+    game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+    game.lv.world.light_edits.clear();
     states
 }
 
@@ -250,7 +250,7 @@ fn light_query_uses_the_supplied_state_and_its_declared_default() {
     with_lights(
         "cut_layout::game::dynamic_light_emission_tests::light_query_uses_the_supplied_state_and_its_declared_default",
         |game, level, States { plain, .. }, depth| {
-            game.world.set(1, 65, 2, plain).unwrap();
+            game.lv.world.set(1, 65, 2, plain).unwrap();
             let host: &dyn Host = game;
             let static_state = host.block_state_id(PLAIN).unwrap();
             let dynamic = host.block_state_id(LAMP).unwrap();
@@ -281,7 +281,7 @@ fn light_query_uses_the_supplied_state_and_its_declared_default() {
                 Err(LevelReadError::Stale)
             );
             assert!(depth.take().is_empty());
-            assert_eq!(game.world.chunks.len(), 1);
+            assert_eq!(game.lv.world.chunks.len(), 1);
         },
     );
 }
@@ -297,14 +297,15 @@ fn assert_live_answers<'g, G: SideGame<'g> + Host>(
 ) {
     let fixed = game.pack.assets.registry.default_state(FIXED).unwrap();
     let pos = [1, 70, 2];
-    game.world
+    game.lv
+        .world
         .set_with_notification(1, 70, 2, fixed, false)
         .unwrap();
     ask_edited(game);
-    game.world.light_edits.clear();
+    game.lv.world.light_edits.clear();
     assert_eq!(answer(game, 70), Some(5));
     assert_eq!(level.brightness(game, LightLayer::Block, pos), Some(0));
-    let before = game.world.chunks.get(&(0, 0)).unwrap().clone();
+    let before = game.lv.world.chunks.get(&(0, 0)).unwrap().clone();
     before_query(game);
     let host: &dyn Host = game;
     let lamp = host.block_state_id(LAMP).unwrap();
@@ -326,14 +327,14 @@ fn assert_live_answers<'g, G: SideGame<'g> + Host>(
         );
     }
     after_query(game);
-    assert_eq!(game.world.chunks.len(), 1);
+    assert_eq!(game.lv.world.chunks.len(), 1);
     assert!(Arc::ptr_eq(
         &before,
-        game.world.chunks.get(&(0, 0)).unwrap()
+        game.lv.world.chunks.get(&(0, 0)).unwrap()
     ));
     assert_eq!(answer(game, 70), Some(5));
-    assert!(game.world.light_checks.is_empty());
-    assert!(game.world.light_edits.is_empty());
+    assert!(game.lv.world.light_checks.is_empty());
+    assert!(game.lv.world.light_edits.is_empty());
     assert_eq!(level.brightness(game, LightLayer::Block, pos), Some(0));
 }
 
@@ -348,7 +349,7 @@ fn light_query_reads_live_answers_in_the_named_level_without_publication() {
                 level,
                 &depth,
                 "minecraft:overworld",
-                |game| game.test_ask_edited_light_emission(game.dim),
+                |game| game.test_ask_edited_light_emission(game.lv.dim),
                 |game| {
                     assert_eq!(game.enter_command_level(Dim::Nether), Some(Dim::Overworld));
                 },
@@ -386,10 +387,11 @@ fn light_providers_can_delegate_but_an_active_cycle_refuses() {
             assert_eq!(calls.load(Ordering::Relaxed), 2);
 
             let placed = game.pack.assets.registry.default_state(PROXY).unwrap();
-            game.world
+            game.lv
+                .world
                 .set_with_notification(1, 66, 2, placed, false)
                 .unwrap();
-            game.test_ask_edited_light_emission(game.dim);
+            game.test_ask_edited_light_emission(game.lv.dim);
             assert_eq!(
                 calls.load(Ordering::Relaxed),
                 3,
@@ -408,7 +410,7 @@ fn light_providers_can_delegate_but_an_active_cycle_refuses() {
 
 /// The stored answer of the cell at (1, y, 2) of chunk (0, 0).
 fn answer(game: &sunrise_gameplay_common::game::CommonGame<'_>, y: i32) -> Option<u8> {
-    let chunk = game.world.chunks.get(&(0, 0)).unwrap();
+    let chunk = game.lv.world.chunks.get(&(0, 0)).unwrap();
     let cell = chunk.dynamic_cell(1, y, 2).unwrap();
     chunk.dynamic_emission.get(&cell).copied()
 }
@@ -420,14 +422,16 @@ fn a_dynamic_light_part_answers_by_position_for_declared_blocks_only() {
         "cut_layout::game::dynamic_light_emission_tests::a_dynamic_light_part_answers_by_position_for_declared_blocks_only",
         |game, _, States { lamp, plain, air }, depth| {
             for (y, state) in [(-10, lamp), (64, lamp), (65, lamp), (66, lamp), (67, lamp)] {
-                game.world
+                game.lv
+                    .world
                     .set_with_notification(1, y, 2, state, false)
                     .unwrap();
             }
-            game.world
+            game.lv
+                .world
                 .set_with_notification(1, 68, 2, plain, false)
                 .unwrap();
-            game.test_ask_edited_light_emission(game.dim);
+            game.test_ask_edited_light_emission(game.lv.dim);
             assert_eq!(
                 depth.take(),
                 [[1, -10, 2], [1, 64, 2], [1, 65, 2], [1, 66, 2], [1, 67, 2]],
@@ -442,13 +446,14 @@ fn a_dynamic_light_part_answers_by_position_for_declared_blocks_only() {
 
             // A bulk edit of the section holding y 64 to 67 replaces only the cell at y 66.
             let s = game
+                .lv
                 .world
                 .chunks
                 .get(&(0, 0))
                 .unwrap()
                 .section_index(64)
                 .unwrap();
-            let chunk = Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap());
+            let chunk = Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap());
             let mut values: [u32; 4096] = std::array::from_fn(|i| chunk.sections[s].get(i));
             values[2 << 8 | 2 << 4 | 1] = air.0;
             chunk.replace_blocks(s, &values);
@@ -458,11 +463,11 @@ fn a_dynamic_light_part_answers_by_position_for_declared_blocks_only() {
             );
 
             // The column comes in again, its answers gone: every lamp is asked once more.
-            let mut reloaded = (**game.world.chunks.get(&(0, 0)).unwrap()).clone();
+            let mut reloaded = (**game.lv.world.chunks.get(&(0, 0)).unwrap()).clone();
             reloaded.dynamic_emission.clear();
             reloaded.dynamic_pending = true;
-            game.world.chunks.remove(&(0, 0));
-            game.world.chunks.insert((0, 0), Arc::new(reloaded));
+            game.lv.world.chunks.remove(&(0, 0));
+            game.lv.world.chunks.insert((0, 0), Arc::new(reloaded));
             game.ask_chunk_light_emission((0, 0));
             let mut asked = depth.take();
             asked.sort();
@@ -471,7 +476,7 @@ fn a_dynamic_light_part_answers_by_position_for_declared_blocks_only() {
                 [-10, 64, 65, 66, 67].map(|y| answer(game, y)),
                 [Some(9), Some(12), None, None, Some(15)]
             );
-            assert!(!game.world.chunks.get(&(0, 0)).unwrap().dynamic_pending);
+            assert!(!game.lv.world.chunks.get(&(0, 0)).unwrap().dynamic_pending);
         },
     );
 }
@@ -483,7 +488,8 @@ fn an_edit_pending_when_its_level_parks_uses_that_levels_dynamic_emission() {
         "cut_layout::game::dynamic_light_emission_tests::an_edit_pending_when_its_level_parks_uses_that_levels_dynamic_emission",
         |game, overworld, States { lamp, .. }, depth| {
             depth.glow.store(11, Ordering::Relaxed);
-            game.world
+            game.lv
+                .world
                 .set_with_notification(1, 70, 2, lamp, false)
                 .unwrap();
             assert!(depth.take().is_empty());
@@ -493,12 +499,13 @@ fn an_edit_pending_when_its_level_parks_uses_that_levels_dynamic_emission() {
                 .0
                 .parked_mut(Dim::Overworld)
                 .unwrap()
+                .server
                 .streaming
                 .paused = false;
 
             game.update_parked_light(&[Dim::Nether]);
 
-            assert_eq!(game.dim, Dim::Nether);
+            assert_eq!(game.lv.dim, Dim::Nether);
             assert_eq!(depth.take(), [[1, 70, 2]]);
             assert_eq!(
                 game.level_brightness(overworld, LightLayer::Block, [1, 70, 2]),
@@ -524,7 +531,7 @@ fn a_full_read_prepares_a_saved_columns_dynamic_light() {
             let biomes = game.res.biomes();
             let save = Arc::new(SaveDir::new(
                 scratch.path().to_owned(),
-                game.world.shape,
+                game.lv.world.shape,
                 Some(game.res.shared_items()),
             ));
             let column = (20, 22);
@@ -544,22 +551,23 @@ fn a_full_read_prepares_a_saved_columns_dynamic_light() {
                 1,
             );
             streaming.radius = -1;
-            let previous = std::mem::replace(&mut game.server.streaming, streaming);
+            let previous = std::mem::replace(&mut game.server.lv.streaming, streaming);
 
-            assert!(!game.world.chunks.contains_key(&column));
+            assert!(!game.lv.world.chunks.contains_key(&column));
             assert!(game.test_load_full_column(column));
             assert_eq!(
                 game.server
+                    .lv
                     .streaming
-                    .latest_status(&game.world, column.0, column.1),
+                    .latest_status(&game.lv.world, column.0, column.1),
                 Some(Status::Full)
             );
-            assert_eq!(game.world.light(x, y, z) & 15, 12);
-            assert_eq!(game.world.light(x + 1, y, z) & 15, 11);
+            assert_eq!(game.lv.world.light(x, y, z) & 15, 12);
+            assert_eq!(game.lv.world.light(x + 1, y, z) & 15, 11);
             assert_eq!(depth.take(), [[x, y, z]]);
             game.test_ask_loaded_light_emission(0);
             assert!(depth.take().is_empty());
-            game.server.streaming = previous;
+            game.server.lv.streaming = previous;
         },
     );
 }
@@ -575,16 +583,18 @@ fn check_light_and_a_light_update_ask_the_part_again() {
         "cut_layout::game::dynamic_light_emission_tests::check_light_and_a_light_update_ask_the_part_again",
         |game, level, States { lamp, plain, .. }, depth| {
             depth.glow.store(5, Ordering::Relaxed);
-            game.world
+            game.lv
+                .world
                 .set_with_notification(1, 70, 2, lamp, false)
                 .unwrap();
-            game.world
+            game.lv
+                .world
                 .set_with_notification(1, 71, 2, plain, false)
                 .unwrap();
-            game.test_ask_edited_light_emission(game.dim);
+            game.test_ask_edited_light_emission(game.lv.dim);
             assert_eq!(depth.take(), [[1, 70, 2]]);
             assert_eq!(answer(game, 70), Some(5));
-            game.world.light_edits.clear();
+            game.lv.world.light_edits.clear();
 
             // The part's input changes without a block change: the answer stays until a check.
             depth.glow.store(11, Ordering::Relaxed);
@@ -593,31 +603,31 @@ fn check_light_and_a_light_update_ask_the_part_again() {
             }
             assert!(game.level_check_light(level, [1, 71, 2]));
             assert_eq!(
-                game.world.light_edits,
+                game.lv.world.light_edits,
                 [((1, 70, 2), lamp.0, lamp.0), ((1, 71, 2), plain.0, plain.0)],
                 "repeated checks queue one edit"
             );
             assert_eq!(answer(game, 70), Some(5));
-            game.test_ask_edited_light_emission(game.dim);
+            game.test_ask_edited_light_emission(game.lv.dim);
             assert_eq!(
                 depth.take(),
                 [[1, 70, 2]],
                 "asked once, the undeclared block not at all"
             );
             assert_eq!(answer(game, 70), Some(11));
-            game.world.light_edits.clear();
+            game.lv.world.light_edits.clear();
 
             // After the ask a check queues again.
             assert!(game.level_check_light(level, [1, 70, 2]));
-            assert_eq!(game.world.light_edits.len(), 1);
-            game.world.light_edits.clear();
+            assert_eq!(game.lv.world.light_edits.len(), 1);
+            game.lv.world.light_edits.clear();
 
             let nether = LevelRef::new(level.epoch(), mod_api::DimensionKey::NETHER);
             assert!(
                 !game.level_check_light(nether, [1, 70, 2]),
                 "another dimension"
             );
-            assert!(game.world.light_edits.is_empty());
+            assert!(game.lv.world.light_edits.is_empty());
         },
     );
 }
@@ -630,17 +640,19 @@ fn a_light_update_asks_the_part_again_on_the_client() {
         |_, _, _, _, _| {},
         |game, _, States { lamp, .. }, depth, _| {
             depth.glow.store(11, Ordering::Relaxed);
-            game.world
+            game.lv
+                .world
                 .set_with_notification(1, 70, 2, lamp, false)
                 .unwrap();
             game.ask_edited_light_emission();
             assert_eq!(depth.take(), [[1, 70, 2]]);
             assert_eq!(answer(game, 70), Some(11));
-            game.world.light_edits.clear();
+            game.lv.world.light_edits.clear();
 
             // A light update for another section asks nothing; one for the lamp's asks it once.
             depth.glow.store(3, Ordering::Relaxed);
             let s = game
+                .lv
                 .world
                 .chunks
                 .get(&(0, 0))
@@ -847,7 +859,7 @@ fn client_chunk_arrival_and_check_light_relight_from_synced_block_entity_data() 
             assert!(level.check_light(&mut side, pos));
         }
         assert_eq!(
-            game.world.light_edits,
+            game.lv.world.light_edits,
             [((1, 64, 2), copycat.0, copycat.0)],
             "repeated checks queue one local edit"
         );

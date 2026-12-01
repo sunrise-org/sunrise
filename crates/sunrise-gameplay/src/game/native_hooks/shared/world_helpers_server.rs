@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
         flags: i32,
     ) -> bool {
         if !self.common.is_logical_server()
-            || dimension != self.common.dim.id()
+            || dimension != self.common.lv.dim.id()
             || self.common.pack.assets.registry.state(state).is_none()
         {
             return false;

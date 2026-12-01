@@ -62,7 +62,7 @@ fn a_mod_cancels_a_level_event_before_it_goes_out() {
             );
             quiet.cancel.lock().unwrap().push(2001);
             assert!(sent(game).is_empty(), "a canceled break event goes nowhere");
-            let level = game.dim.id().to_owned();
+            let level = game.lv.dim.id().to_owned();
             assert_eq!(
                 quiet.heard.lock().unwrap()[..2],
                 [

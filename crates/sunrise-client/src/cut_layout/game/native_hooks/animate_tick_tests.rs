@@ -86,7 +86,8 @@ pub(crate) fn with_hearts(
             let _server = logged_client(game);
             for cx in -2..=2 {
                 for cz in -2..=2 {
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
                 }

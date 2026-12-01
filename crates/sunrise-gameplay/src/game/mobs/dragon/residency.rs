@@ -4,20 +4,21 @@ impl crate::game::ServerGame<'_> {
     /// Install a replacement only after retiring the previous parts' sidecars.
     pub fn replace_resident_dragon(&mut self, dragon: Dragon) {
         self.discard_resident_dragon();
-        self.common.entities.dragon.replace(dragon);
+        self.common.lv.entities.dragon.replace(dragon);
     }
 
     /// Physical retirement must forget sidecar data before IDs can be reused,
     /// not merely unregister the attachment index when the parts are dropped.
     pub fn discard_resident_dragon(&mut self) {
         self.forget_dragon_sidecars_before_discard();
-        self.common.entities.dragon.discard();
+        self.common.lv.entities.dragon.discard();
     }
 
     #[inline(always)]
     fn forget_dragon_sidecars_before_discard(&mut self) {
         if let Some(id) = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -46,13 +47,16 @@ impl crate::game::ServerGame<'_> {
         else {
             return None;
         };
-        if location.owner.dimension != self.common.dim.key() {
+        if location.owner.dimension != self.common.lv.dim.key() {
             return None;
         }
         let Source::DragonPart(offset) = location.source else {
             return None;
         };
-        Some((self.common.entities.dragon.as_ref()?, usize::from(offset)))
+        Some((
+            self.common.lv.entities.dragon.as_ref()?,
+            usize::from(offset),
+        ))
     }
 
     pub(in crate::game) fn server_resident_dragon_part_index(&self, id: u32) -> Option<usize> {
@@ -61,7 +65,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game::server_side) fn assign_resident_crystal_ids(&mut self) {
         crate::game::entity_residency::assign_resident_ids!(
-            self.common.entities.crystals,
+            self.common.lv.entities.crystals,
             c,
             &mut self.server.next_entity,
             None
@@ -83,16 +87,20 @@ mod departure_order_tests {
             game.replace_resident_dragon(dragon);
             let ids = (0..8).map(|part| dragon_part_id(100, part)).chain([100]);
             for id in ids.clone() {
-                game.common.persist.no_physics.insert(id, true);
-                game.common.persist.uuids.insert(id, [0, 0, 0, id as i32]);
+                game.common.lv.persist.no_physics.insert(id, true);
+                game.common
+                    .lv
+                    .persist
+                    .uuids
+                    .insert(id, [0, 0, 0, id as i32]);
             }
 
             game.discard_resident_dragon();
 
-            assert!(game.common.entities.dragon.as_ref().is_none());
+            assert!(game.common.lv.entities.dragon.as_ref().is_none());
             for id in ids {
-                assert!(!game.common.persist.no_physics.contains_key(&id));
-                assert!(!game.common.persist.uuids.contains_key(&id));
+                assert!(!game.common.lv.persist.no_physics.contains_key(&id));
+                assert!(!game.common.lv.persist.uuids.contains_key(&id));
             }
         });
     }

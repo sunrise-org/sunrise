@@ -87,7 +87,7 @@ impl SideOps for crate::game::server_side::ServerState {
         }
     }
     fn side_tx_invalidate_placement_hopper(game: &mut Self::Game<'_>, pos: (i32, i32, i32)) {
-        game.server.hoppers.remove(&pos);
+        game.server.lv.hoppers.remove(&pos);
     }
     fn side_tx_journal_block_entity(game: &mut Self::Game<'_>, pos: (i32, i32, i32)) {
         {

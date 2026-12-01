@@ -17,7 +17,7 @@ fn a_lan_hub_click_is_decided_the_same_way() {
     with_mod(|| {
         with_guests(|game| {
             let pos = (1, 64, 1);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -27,16 +27,16 @@ fn a_lan_hub_click_is_decided_the_same_way() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(pos.0, pos.1, pos.2, stone).unwrap();
+            game.lv.world.set(pos.0, pos.1, pos.2, stone).unwrap();
             PLAYER.set(12);
             let open = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     pos,
                     sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
                 );
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.open_container(
-                    &game.common.world,
+                    &game.common.lv.world,
                     12,
                     "minecraft:generic_9x3",
                     sunrise_core::nbt::Tag::String("test".into()),
@@ -65,7 +65,7 @@ fn a_lan_hub_click_is_decided_the_same_way() {
                         carried: None,
                     }),
                 );
-                let slot = game.world.block_entities.get(&pos).unwrap().slots()[0]
+                let slot = game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                     .as_ref()
                     .map_or(0, |s| s.count);
                 let host = game.server.lan.as_ref().unwrap();

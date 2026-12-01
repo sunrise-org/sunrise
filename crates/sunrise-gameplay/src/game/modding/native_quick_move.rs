@@ -111,7 +111,7 @@ impl crate::game::ServerGame<'_> {
         }
         let (size, window, menu_type) = (menu.size, menu.window, menu.mod_type);
         let generation = g.menu_generation;
-        let Some(BlockEntity::Mod(entity)) = self.common.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos) else {
             return None;
         };
         if !mod_api::__private::block_entity_type_listens(
@@ -137,11 +137,11 @@ impl crate::game::ServerGame<'_> {
             .and_then(|t| t.links)
             .is_some_and(|link| link.slots().contains(&slot))
         {
-            let (pos, slot) = menu.linked_slots(&self.common.world)?.backing(slot)??;
+            let (pos, slot) = menu.linked_slots(&self.common.lv.world)?.backing(slot)??;
             Source::Linked {
                 pos,
                 slot,
-                generation: self.common.world.block_entities.generation(&pos)?,
+                generation: self.common.lv.world.block_entities.generation(&pos)?,
             }
         } else {
             match at {
@@ -228,9 +228,9 @@ impl crate::game::ServerGame<'_> {
                     slot: link_slot,
                     generation,
                 } => {
-                    game.world.block_entities.generation(&link_pos) == Some(generation)
+                    game.lv.world.block_entities.generation(&link_pos) == Some(generation)
                         && open
-                            .linked_slots(&game.world)
+                            .linked_slots(&game.lv.world)
                             .and_then(|links| links.backing(slot))
                             .flatten()
                             == Some((link_pos, link_slot))
@@ -260,10 +260,11 @@ impl crate::game::ServerGame<'_> {
             game.storage_transaction(|game, _| {
                 game.transactions.last_mut().unwrap().menu_click_active = Some(conn);
                 // Only a listening menu pays for the snapshot.
-                let before = changed_menu.and_then(|_| match game.world.block_entities.get(&pos) {
-                    Some(BlockEntity::Mod(entity)) => Some(entity.items.clone()),
-                    _ => None,
-                });
+                let before =
+                    changed_menu.and_then(|_| match game.lv.world.block_entities.get(&pos) {
+                        Some(BlockEntity::Mod(entity)) => Some(entity.items.clone()),
+                        _ => None,
+                    });
                 let mut handled = false;
                 let mut access = ResidentBlockEntityAccess::for_handle(game, subject, state);
                 let panicked = sunrise_gameplay_common::game::native_hooks::native_menu_quick_move(
@@ -283,6 +284,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let source_stack = match source {
                     Source::Own(slot) => game
+                        .lv
                         .world
                         .block_entities
                         .get(&pos)
@@ -290,6 +292,7 @@ impl crate::game::ServerGame<'_> {
                         .and_then(Option::as_ref),
                     Source::Player(slot) => game.inventory[slot].as_ref(),
                     Source::Linked { pos, slot, .. } => game
+                        .lv
                         .world
                         .block_entities
                         .get(&pos)
@@ -323,6 +326,7 @@ impl crate::game::ServerGame<'_> {
                     Source::Own(slot) => {
                         game.journal_block_entity(pos);
                         let dest = game
+                            .lv
                             .world
                             .block_entities
                             .get_mut(&pos)
@@ -339,6 +343,7 @@ impl crate::game::ServerGame<'_> {
                     Source::Linked { pos, slot, .. } => {
                         game.journal_block_entity_slot(pos, slot);
                         let dest = game
+                            .lv
                             .world
                             .block_entities
                             .get_mut(&pos)
@@ -351,7 +356,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     Source::CraftingResult(layout) => {
                         let gi = game.guest_index(conn).ok_or(QuickMoveOutcome::Rejected)?;
-                        let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&pos)
+                        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&pos)
                         else {
                             return Err(QuickMoveOutcome::Rejected);
                         };
@@ -386,7 +391,7 @@ impl crate::game::ServerGame<'_> {
                         .as_ref()
                         .and_then(|host| host.hub.guest(conn))
                         .map(|guest| guest.uuid)
-                    && let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&pos)
+                    && let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&pos)
                 {
                     let after = entity.items.clone();
                     let menu = SlotChangedMenu {
@@ -481,7 +486,7 @@ impl Admitted {
             pos,
             size,
             menu_generation: guest.menu_generation,
-            generation: game.world.block_entities.generation(&pos),
+            generation: game.lv.world.block_entities.generation(&pos),
         })
     }
 
@@ -505,6 +510,7 @@ impl Admitted {
             && !guest.spectator()
             && !guest.dead
             && game
+                .lv
                 .world
                 .block_entities
                 .generation(&self.pos)

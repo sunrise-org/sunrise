@@ -17,6 +17,7 @@ impl ServerGame<'_> {
                 .map_or_else(String::new, |g| g.name.clone()),
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -37,7 +38,7 @@ impl ServerGame<'_> {
             other => KillDisplay::Entity {
                 kind: self.target_type(other),
                 uuid: sunrise_gameplay_common::game::commands_common::target_id(other)
-                    .and_then(|id| self.common.persist.uuid_of(id)),
+                    .and_then(|id| self.common.lv.persist.uuid_of(id)),
                 name: self.target_base_name(other),
             },
         }

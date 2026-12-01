@@ -13,7 +13,8 @@ use sunrise_sim::mobs::Mob;
 #[ignore = "daily"]
 fn a_mob_presses_a_plate_only_inside_the_simulation_distance() {
     with_game(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.server.settings.simulation_distance = 4;
@@ -37,13 +38,14 @@ fn a_mob_presses_a_plate_only_inside_the_simulation_distance() {
             Vec3::new(8.5, 65.0, 8.5),
         ));
         for (cx, x, id) in [(2, 40, 1), (8, 136, 2)] {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((cx, 0), Arc::new(Chunk::empty(cx, 0)));
             game.load_ticking_neighbourhood(cx, 0);
-            game.world.set(x, 63, 8, stone).unwrap();
-            game.world.set(x, 64, 8, plate).unwrap();
-            game.entities.mobs.push(Mob::new(
+            game.lv.world.set(x, 63, 8, stone).unwrap();
+            game.lv.world.set(x, 64, 8, plate).unwrap();
+            game.lv.entities.mobs.push(Mob::new(
                 id,
                 zombie.clone(),
                 Vec3::new(f64::from(x) + 0.5, 64.0, 8.5),
@@ -61,7 +63,7 @@ fn a_mob_presses_a_plate_only_inside_the_simulation_distance() {
             game.tick_blocks().unwrap();
         }
         let powered = |game: &sunrise_gameplay::game::ServerGame<'_>, x: i32| {
-            let state = game.world.block(x, 64, 8);
+            let state = game.lv.world.block(x, 64, 8);
             registry
                 .state(state)
                 .unwrap()

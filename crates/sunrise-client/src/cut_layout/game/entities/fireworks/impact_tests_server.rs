@@ -14,14 +14,14 @@ fn rocket_impact_listener_can_save_the_advanced_rocket() {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(2, 64, 0, stone).unwrap();
+                game.lv.world.set(2, 64, 0, stone).unwrap();
                 launch(game, 100);
                 game.tick_rockets();
 
                 let hits = observed.hits.lock().unwrap();
                 assert_eq!(hits.len(), 1);
                 assert_eq!(hits[0].projectile, 71);
-                let saved = game.server.save.0.load_entities(0, 0).unwrap();
+                let saved = game.server.lv.save.0.load_entities(0, 0).unwrap();
                 let rocket = saved
                     .iter()
                     .find(|tag| {

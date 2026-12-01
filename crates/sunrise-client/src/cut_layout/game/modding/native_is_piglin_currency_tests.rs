@@ -81,10 +81,12 @@ fn field(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.options.dedicated = Some(Vec::new());
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
@@ -114,13 +116,14 @@ fn add_piglin(
     main: Option<&str>,
     baby: bool,
 ) -> u32 {
-    let before: Vec<u32> = game.entities.mobs.iter().map(|m| m.core.id).collect();
+    let before: Vec<u32> = game.lv.entities.mobs.iter().map(|m| m.core.id).collect();
     let baby = if baby { ",IsBaby:1b" } else { "" };
     let command = format!(
         "summon minecraft:piglin {x} 100 {z} {{PersistenceRequired:1b,IsImmuneToZombification:1b{baby}}}"
     );
     assert!(game.run_command(&command), "{command}");
     let m = game
+        .lv
         .entities
         .mobs
         .iter_mut()
@@ -132,11 +135,17 @@ fn add_piglin(
 }
 
 fn mob<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>, id: u32) -> &'a Mob {
-    game.entities.mobs.iter().find(|m| m.core.id == id).unwrap()
+    game.lv
+        .entities
+        .mobs
+        .iter()
+        .find(|m| m.core.id == id)
+        .unwrap()
 }
 
 fn index(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> usize {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id)
@@ -157,8 +166,8 @@ fn click(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, held: ItemS
 /// game applies what they raised with the next tick's events.
 fn hit(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32) {
     let i = index(game, id);
-    piglin::stop_admiring(&mut game.entities.mobs[i]);
-    piglin::stop_admiring(&mut game.entities.mobs[i]);
+    piglin::stop_admiring(&mut game.lv.entities.mobs[i]);
+    piglin::stop_admiring(&mut game.lv.entities.mobs[i]);
     step(game, 1);
 }
 
@@ -184,7 +193,7 @@ fn off_hand(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> Option<It
 
 /// Thrown barter items (no other items are on the ground in these tests).
 fn thrown(game: &sunrise_gameplay::game::ServerGame<'_>) -> usize {
-    game.entities.dropped.len()
+    game.lv.entities.dropped.len()
 }
 
 #[test]
@@ -238,7 +247,7 @@ fn a_part_makes_a_coin_currency_and_refuses_the_gold_ingot_isolated() {
             assert_eq!(mob(game, p).extra.main_hand_id(), None);
             assert_eq!(stored(mob(game, p), EMERALD), 0);
             assert!(thrown(game) > 0, "the barter is thrown at the 120th tick");
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
 
             // A hit: an adult admiring a coin loses it, nothing thrown or stored. Were the coin
             // asked about without its data, it would be kept instead.
@@ -295,8 +304,8 @@ fn a_part_makes_a_coin_currency_and_refuses_the_gold_ingot_isolated() {
             let adult = Mob::new(101, kind.clone(), sunrise_core::geometry::Vec3::ZERO, 0.0);
             let mut baby = Mob::new(102, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
             baby.extra.age = -24000;
-            client.entities.mobs.push(adult);
-            client.entities.mobs.push(baby);
+            client.lv.entities.mobs.push(adult);
+            client.lv.entities.mobs.push(baby);
             client.common.inventory[client.common.selected] = Some(coins(1));
             assert!(client.remote_mob_would_take(0, Hand::Main));
             assert!(!client.remote_mob_would_take(1, Hand::Main));
@@ -355,7 +364,7 @@ fn without_parts_only_the_gold_ingot_is_currency_isolated() {
         hit(game, p);
         assert_eq!(off_hand(game, p), None);
         let i = index(game, p);
-        let main = sunrise_sim::mobs::finalize::item_stack(&game.entities.mobs[i], 0).unwrap();
+        let main = sunrise_sim::mobs::finalize::item_stack(&game.lv.entities.mobs[i], 0).unwrap();
         assert_eq!(&*main.item, GOLDEN_SWORD);
         assert_eq!(main.custom_data(), Some(&coin_data()));
         assert_eq!(thrown(game), 0);
@@ -377,6 +386,7 @@ fn without_parts_only_the_gold_ingot_is_currency_isolated() {
             .unwrap()
             .clone();
         client
+            .lv
             .entities
             .mobs
             .push(Mob::new(101, kind, sunrise_core::geometry::Vec3::ZERO, 0.0));

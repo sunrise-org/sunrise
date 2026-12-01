@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let now = self.common.world.game_time;
+        let now = self.common.lv.world.game_time;
         let combat = self.guest_combat_record(conn);
         let player_credit = combat.and_then(|c| c.player_credit(now));
         let who = if let Some(credit) = player_credit {
@@ -106,6 +106,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -344,7 +345,7 @@ impl crate::game::ServerGame<'_> {
                 let me = self.common.player_text(&name, uuid);
                 let text = match cause.as_deref() {
                     Some(key) => sunrise_game_data::text::Text::translate(key, &[me]),
-                    None if at[1] < self.common.world.below_world_y() => {
+                    None if at[1] < self.common.lv.world.below_world_y() => {
                         sunrise_game_data::text::Text::translate("death.attack.outOfWorld", &[me])
                     }
                     None => self.guest_death_message(conn, me),
@@ -393,7 +394,7 @@ impl crate::game::ServerGame<'_> {
             // combat entry (`/kill`), and the last-hurt-by-player memory.
             let recently_hit = self
                 .guest_combat_record(conn)
-                .is_some_and(|c| c.recently_hit_by_player(self.common.world.game_time));
+                .is_some_and(|c| c.recently_hit_by_player(self.common.lv.world.game_time));
             let dropping = sunrise_gameplay_common::game::creatures::DyingDrops {
                 entity: id as u32,
                 kind: "minecraft:player",
@@ -423,7 +424,7 @@ impl crate::game::ServerGame<'_> {
             // the orbs still join the level after the items.
             let orbs = drops.is_some().then(|| {
                 // LivingEntity.dropExperience: Player.isAlwaysExperienceDropper.
-                let now = self.common.world.game_time;
+                let now = self.common.lv.world.game_time;
                 let attacker = if mod_api::__private::mods().is_empty() {
                     None
                 } else {
@@ -512,6 +513,7 @@ impl crate::game::ServerGame<'_> {
             }),
             None => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -527,11 +529,18 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn guest_kill_credit_type(&self, conn: u32) -> Option<String> {
         let id = self
             .guest_combat_record(conn)?
-            .kill_credit(self.common.world.game_time)?;
+            .kill_credit(self.common.lv.world.game_time)?;
         if self.combat_player(id).is_some() {
             return Some("minecraft:player".into());
         }
-        if let Some(m) = self.common.entities.mobs.iter().find(|m| m.core.id == id) {
+        if let Some(m) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        {
             return Some(m.kind.id.clone());
         }
         // A mob that blew up this tick has left the list, but vanilla's player
@@ -547,6 +556,7 @@ impl crate::game::ServerGame<'_> {
             return Some(kind.clone());
         }
         self.common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -700,7 +710,7 @@ impl crate::game::ServerGame<'_> {
         let clock_rate = self.network_clock_rate();
         let world_spawn = self.world_spawn_position();
         let ctx = TickCtx {
-            world: &mut self.common.world,
+            world: &mut self.common.lv.world,
             entities: &[],
             next_entity: &mut self.server.next_entity,
             spawn: world_spawn,
@@ -719,9 +729,9 @@ impl crate::game::ServerGame<'_> {
             tick_frozen: self.common.clock.frozen(),
             tick_steps: self.common.clock.step_state(),
             collision: Some(self.common.collision),
-            border: &self.common.border,
-            streaming: Some(&self.server.streaming),
-            ticking: Some(self.server.chunk_ticking.tickets.levels()),
+            border: &self.common.lv.border,
+            streaming: Some(&self.server.lv.streaming),
+            ticking: Some(self.server.lv.chunk_ticking.tickets.levels()),
         };
         if let Some(host) = self.server.lan.as_mut() {
             if missing {
@@ -762,15 +772,15 @@ impl crate::game::ServerGame<'_> {
             {
                 // PlayerList.respawn uses Level.getBlockState, which loads the saved point's
                 // column to FULL (unless it is outside the level's addressable bounds).
-                let placement = self.common.dim;
+                let placement = self.common.lv.dim;
                 let anchor = match self.enter_level(config.dim) {
                     Ok(()) => {
                         let [x, y, z] = config.pos;
                         let chunk = (x >> 4, z >> 4);
-                        if !self.common.world.shape.contains_y(y) {
+                        if !self.common.lv.world.shape.contains_y(y) {
                             false
                         } else if self.load_full_chunk(None, chunk).is_ok() {
-                            self.common.is_anchor(self.common.world.block(x, y, z))
+                            self.common.is_anchor(self.common.lv.world.block(x, y, z))
                         } else {
                             log::error!(
                                 "could not load the respawn sound's saved point at {config:?}"
@@ -792,7 +802,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // Send only to this connection, using the placement level's RNG.
                 if anchor {
-                    let seed = self.common.world.random.next_long();
+                    let seed = self.common.lv.world.random.next_long();
                     self.play_sound_to(
                         Target::Guest(conn),
                         "minecraft:block.respawn_anchor.deplete",
@@ -821,7 +831,7 @@ impl crate::game::ServerGame<'_> {
                 host.hub.set_game_mode(
                     conn,
                     to.id(),
-                    &self.common.world,
+                    &self.common.lv.world,
                     Some(self.common.collision),
                 );
             }

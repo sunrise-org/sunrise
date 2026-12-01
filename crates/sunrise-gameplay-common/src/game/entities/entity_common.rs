@@ -50,14 +50,14 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> sunrise_sim::cushion::Wor
     fn collision_shapes(&self, bounds: Aabb) -> Vec<sunrise_core::geometry::VoxelShape> {
         let binding = self.0.res.collision();
         let mut world = SceneCollisions {
-            world: &self.0.world,
+            world: &self.0.lv.world,
             binding,
             subject: None,
         };
         // Include neighbour blocks whose collision shape can reach outside their cell.
         blocks_in(bounds.inflate(Vec3::new(1.0, 1.0, 1.0)))
             .filter_map(|p| {
-                let state = self.0.world.block(p[0], p[1], p[2]);
+                let state = self.0.lv.world.block(p[0], p[1], p[2]);
                 binding
                     .collision_shape(&mut world, state, p)
                     .ok()
@@ -68,7 +68,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> sunrise_sim::cushion::Wor
 
     fn suffocating(&self, p: [i32; 3]) -> bool {
         self.0
-            .state_suffocating(self.0.world.block(p[0], p[1], p[2]))
+            .state_suffocating(self.0.lv.world.block(p[0], p[1], p[2]))
     }
 }
 
@@ -127,7 +127,7 @@ impl crate::game::CommonGame<'_> {
         let clicked = self
             .res
             .facts()
-            .get(self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]));
+            .get(self.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]));
         let pos = if clicked.replaceable {
             hit.pos
         } else {
@@ -152,12 +152,13 @@ impl crate::game::CommonGame<'_> {
             Vec3::new(hi.x - e, hi.y - e, hi.z - e),
         );
         let mut scene = SceneCollisions {
-            world: &self.world,
+            world: &self.lv.world,
             binding: self.collision,
             subject: None,
         };
         if !scene.unobstructed(bounds).unwrap_or(false)
             || self
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -176,7 +177,7 @@ impl crate::game::CommonGame<'_> {
             Vec3::new(hi[0], hi[1], hi[2]),
         );
         let mut scene = SceneCollisions {
-            world: &self.world,
+            world: &self.lv.world,
             binding: self.collision,
             subject: None,
         };
@@ -191,14 +192,18 @@ impl crate::game::CommonGame<'_> {
         for x in slo[0].floor() as i32..=shi[0].floor() as i32 {
             for y in slo[1].floor() as i32..=shi[1].floor() as i32 {
                 for z in slo[2].floor() as i32..=shi[2].floor() as i32 {
-                    let f = self.res.facts().get(self.world.block(x, y, z));
+                    let f = self.res.facts().get(self.lv.world.block(x, y, z));
                     if !(f.legacy_solid || f.has_class("DiodeBlock")) {
                         return false;
                     }
                 }
             }
         }
-        painting_coexists(p, &self.entities.paintings, &self.entities.item_frames)
+        painting_coexists(
+            p,
+            &self.lv.entities.paintings,
+            &self.lv.entities.item_frames,
+        )
     }
 
     /// `LivingEntity.dismountVehicle` from a removed vehicle whose position was at `vehicle_y`.
@@ -228,7 +233,7 @@ impl crate::game::CommonGame<'_> {
         h: f64,
         vehicle_y: f64,
     ) -> Vec3 {
-        let [min_x, min_z, max_x, max_z] = self.border.bounds();
+        let [min_x, min_z, max_x, max_z] = self.lv.border.bounds();
         let border = sunrise_world::level::portal_travel::BorderBounds {
             min_x,
             min_z,
@@ -246,7 +251,7 @@ impl crate::game::CommonGame<'_> {
                 size,
                 &border,
                 |q| {
-                    b.collision_shape(self.world.block(q.x, q.y, q.z))
+                    b.collision_shape(self.lv.world.block(q.x, q.y, q.z))
                         .map(|s| s.moved(Vec3::new(f64::from(q.x), f64::from(q.y), f64::from(q.z))))
                 },
             );
@@ -276,7 +281,7 @@ impl crate::game::CommonGame<'_> {
         side: &'a dyn sunrise_sim::motion::SideLevel,
     ) -> sunrise_sim::motion::BodyMotion<'a> {
         sunrise_sim::motion::BodyMotion {
-            world: &self.world,
+            world: &self.lv.world,
             collision: self.collision,
             facts: self.res.facts(),
             blocks: Some(&self.res.motion().blocks),
@@ -354,7 +359,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `CushionItem.useOn` up to its `FAIL`s.
     fn cushion_spawn(&self, hit: &Hit) -> Option<(Vec3, Aabb)> {
         let mut adjusted = *hit;
-        let state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let state = self.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         if self.items().block_in_tag(
             "minecraft:cushion_uses_collision_shape",
             &self.res.facts().get(state).name,
@@ -365,7 +370,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let end = point.add_vector(point.subtract(start).normalize().scale(0.001));
             let binding = self.res.collision();
             let mut world = SceneCollisions {
-                world: &self.world,
+                world: &self.lv.world,
                 binding,
                 subject: None,
             };
@@ -387,7 +392,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let clicked = self
             .res
             .facts()
-            .get(self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]));
+            .get(self.lv.world.block(hit.pos[0], hit.pos[1], hit.pos[2]));
         let pos = if clicked.replaceable {
             hit.pos
         } else {
@@ -425,8 +430,11 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> (bool, bool) {
         let no_physics = escape_speed.is_some();
         let before = item.core.velocity;
-        let heights =
-            item.push_by_fluid(&self.world, &self.res.motion().fluids, &self.loop_context);
+        let heights = item.push_by_fluid(
+            &self.lv.world,
+            &self.res.motion().fluids,
+            &self.loop_context,
+        );
         item.water_entry(heights.0 > 0.0, item.ticks == 0, before, splash);
         let in_lava = item.ticks > 0 && heights.1 > 0.0;
         item.lava_fall(in_lava);
@@ -447,6 +455,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             // `hasVisualFire` without checking `ItemEntity.fireImmune`; clients apply
             // `fireImmune` when evaluating `Entity.isOnFire`.
             let has_visual_fire = self
+                .lv
                 .persist
                 .raw
                 .get(&item.core.id)
@@ -454,14 +463,14 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             item.synced_fire = item.fire_ticks > 0 || has_visual_fire;
         }
         let mut step = item.tick_move_before_block_effects(
-            &self.world,
+            &self.lv.world,
             self.res.facts(),
             self.collision,
             no_physics,
             escape_speed,
             heights,
             entity_boxes,
-            Some(self.border.geometry()),
+            Some(self.lv.border.geometry()),
             Some(&self.res.motion().blocks),
             &self.loop_context,
         );
@@ -482,7 +491,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             );
         }
         if let Some(pos) = step.vertical_contact {
-            let state = self.world.block(pos.x, pos.y, pos.z);
+            let state = self.lv.world.block(pos.x, pos.y, pos.z);
             let position = item.core.position;
             let mut discarded = false;
             if crate::game::api_values::block_state::block_listens(
@@ -492,7 +501,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 let mut stack = Some(item.stack.clone());
                 self.native_item_after_vertical_collision(
                     crate::game::native_hooks::ItemAfterVerticalCollisionCall {
-                        dimension: self.dim.id(),
+                        dimension: self.lv.dim.id(),
                         client,
                         entity: item.core.id,
                         state,
@@ -520,16 +529,16 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 return (false, true);
             }
         }
-        item.finish_move_block_effects(&self.world, self.res.facts(), step);
+        item.finish_move_block_effects(&self.lv.world, self.res.facts(), step);
         item.push_by_bubble_column(
-            &self.world,
+            &self.lv.world,
             self.pack.assets.registry,
             self.res.facts(),
             self.collision,
         );
         let side = game_side!(self, self.side_game_side_fields());
         let alive = item.tick_settle(
-            &self.world,
+            &self.lv.world,
             self.pack.assets.registry,
             self.res.facts(),
             step,
@@ -537,8 +546,11 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             &side,
         );
         let before = item.core.velocity;
-        let (water, _) =
-            item.push_by_fluid(&self.world, &self.res.motion().fluids, &self.loop_context);
+        let (water, _) = item.push_by_fluid(
+            &self.lv.world,
+            &self.res.motion().fluids,
+            &self.loop_context,
+        );
         item.water_entry(water > 0.0, false, before, splash);
         (alive, false)
     }

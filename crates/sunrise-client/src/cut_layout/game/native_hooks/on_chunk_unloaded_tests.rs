@@ -105,9 +105,9 @@ pub(crate) fn prepared_root() -> std::path::PathBuf {
 /// nothing is left on its way (a ticket removed mid-generation is another matter).
 pub(crate) fn pump_until(game: &mut sunrise_gameplay::game::ServerGame<'_>, resident: bool) {
     let deadline = Instant::now() + Duration::from_secs(120);
-    while game.world.chunks.contains_key(&CHUNK) != resident || game.server.streaming.busy() {
+    while game.lv.world.chunks.contains_key(&CHUNK) != resident || game.server.lv.streaming.busy() {
         assert!(Instant::now() < deadline, "chunk {CHUNK:?} did not change");
-        game.server.streaming.wait(Duration::from_millis(5));
+        game.server.lv.streaming.wait(Duration::from_millis(5));
         game.side_update_world();
     }
 }
@@ -146,7 +146,7 @@ fn a_client_tells_a_forgotten_column_but_not_its_level_going() {
                 sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
             client
                 .streaming
-                .insert_remote(&mut common.world, Chunk::empty(x, z));
+                .insert_remote(&mut common.lv.world, Chunk::empty(x, z));
         }
         for [x, y, z] in POTS.into_iter().chain([other]) {
             let pot = ModBlockEntity::new(
@@ -157,12 +157,14 @@ fn a_client_tells_a_forgotten_column_but_not_its_level_going() {
                     ..Default::default()
                 },
             );
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert((x, y, z), BlockEntity::Mod(Box::new(pot)));
         }
         let [x, y, z] = CHEST;
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert((x, y, z), BlockEntity::Chest(vec![]));
 
@@ -176,7 +178,7 @@ fn a_client_tells_a_forgotten_column_but_not_its_level_going() {
         );
 
         game.forget_all_remote_columns();
-        assert!(game.world.block_entities.is_empty());
+        assert!(game.lv.world.block_entities.is_empty());
         assert!(CALLS.lock().unwrap().is_empty(), "told when the level went");
     });
 }

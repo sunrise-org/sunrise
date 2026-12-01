@@ -94,7 +94,7 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if self.score.board.teams.is_empty() {
             return None;
         }
-        let uuid = *self.persist.uuids.get(&id)?;
+        let uuid = *self.lv.persist.uuids.get(&id)?;
         let own = self.scoreboard_name(id, uuid);
         self.score.board.players_team(&own)
     }
@@ -119,7 +119,7 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     where
         '__sg: '__loan,
     {
-        let uuid = *self.persist.uuids.get(&id)?;
+        let uuid = *self.lv.persist.uuids.get(&id)?;
         let own = self.scoreboard_name(id, uuid);
         if let Some(team) = self.score.board.players_team(&own) {
             return Some(team);
@@ -135,7 +135,8 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let Target::Mob(pet) = self.target_by_uuid(ints_uuid(uuid))? else {
                 return None;
             };
-            self.entities
+            self.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == pet && m.extra.tame)?

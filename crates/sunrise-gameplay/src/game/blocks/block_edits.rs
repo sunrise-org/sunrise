@@ -37,7 +37,7 @@ impl ServerGame<'_> {
         })?;
         // (what the registry, the tags and the facts tell of a state, beside the world being changed)
         self.ensure_stateful_entity_table();
-        let stateful = self.common.world.block_entities.stateful_entities();
+        let stateful = self.common.lv.world.block_entities.stateful_entities();
         let registry = self.common.pack.assets.registry;
         // (the tags as `block_matches` reads them for commands)
         let world_items = match &self.server.world_tables.0 {
@@ -46,7 +46,7 @@ impl ServerGame<'_> {
         };
         let tags = [&self.common.res.items().block_tags, &world_items.block_tags];
         let facts = self.common.res.facts();
-        let watched = std::mem::take(&mut self.common.world.watched);
+        let watched = std::mem::take(&mut self.common.lv.world.watched);
         let matches = |f: usize, s| filters[f].matches(registry, tags, BlockStateId(s));
         let track = |s| {
             let f = facts.get(BlockStateId(s));
@@ -57,8 +57,8 @@ impl ServerGame<'_> {
         };
         let mut steps = StrictBlockSteps::new();
         let (out, publication) =
-            if let Some(frame) = self.common.transactions.level_frame(self.common.dim) {
-                let (out, publication) = self.common.world.stage_edit_runs(
+            if let Some(frame) = self.common.transactions.level_frame(self.common.lv.dim) {
+                let (out, publication) = self.common.lv.world.stage_edit_runs(
                     &runs,
                     matches,
                     track,
@@ -84,9 +84,9 @@ impl ServerGame<'_> {
                 );
                 (out, Some(publication))
             } else {
-                (self.common.world.edit_runs(&runs, matches, track), None)
+                (self.common.lv.world.edit_runs(&runs, matches, track), None)
             };
-        self.common.world.watched = watched;
+        self.common.lv.world.watched = watched;
         // The block entities the new blocks bring, as `native_set_block` makes them (a mod block's own,
         // included), in the order `replace_block_entities` takes them: the positions needing a fresh entity.
         let resources = Arc::clone(&self.common.res);
@@ -97,9 +97,10 @@ impl ServerGame<'_> {
             .iter()
             .filter(|&&((x, y, z), old, new)| {
                 name(old) != name(new)
-                    || (!self.common.world.block_entities.is_taken(&(x, y, z))
+                    || (!self.common.lv.world.block_entities.is_taken(&(x, y, z))
                         && !self
                             .common
+                            .lv
                             .world
                             .block_entities
                             .get(&(x, y, z))
@@ -115,9 +116,10 @@ impl ServerGame<'_> {
             // removes a resident. Keep its drops suppressed just as in an immediate bulk edit.
             for &(pos, old, new) in &out.tracked {
                 if name(old) != name(new)
-                    || (!self.common.world.block_entities.is_taken(&pos)
+                    || (!self.common.lv.world.block_entities.is_taken(&pos)
                         && !self
                             .common
+                            .lv
                             .world
                             .block_entities
                             .get(&pos)
@@ -128,7 +130,7 @@ impl ServerGame<'_> {
             }
         }
         let removed = replace_block_entities(
-            &mut self.common.world,
+            &mut self.common.lv.world,
             &out.tracked,
             |s| facts.get(BlockStateId(s)).name.clone(),
             |_| made.next().flatten(),
@@ -157,9 +159,9 @@ impl ServerGame<'_> {
         tracked: Vec<Tracked>,
         removed: Vec<[i32; 3]>,
     ) {
-        self.common.world.publish_bulk(publication);
+        self.common.lv.world.publish_bulk(publication);
         for (pos, old, new) in tracked {
-            publish_tracked(&mut self.common.world, pos, old, new);
+            publish_tracked(&mut self.common.lv.world, pos, old, new);
         }
         for pos in removed {
             self.jukebox_removed(pos);
@@ -337,10 +339,11 @@ mod tests {
         use sunrise_items::items::ItemStack;
 
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let state = |name| game.pack.assets.registry.default_state(name).unwrap();
             let (chest, stone, hopper) = (
                 state("minecraft:chest"),
@@ -360,7 +363,8 @@ mod tests {
                     ),
                     Ok(true)
                 );
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .get_mut(&(pos[0], pos[1], pos[2]))
                     .unwrap()
@@ -368,8 +372,8 @@ mod tests {
             }
             let h1 = game.block_entity(level, to_stone).unwrap();
             let h2 = game.block_entity(level, to_hopper).unwrap();
-            let (lease1, entity1) = game.world.block_entities.take(&(1, 64, 0)).unwrap();
-            let (lease2, entity2) = game.world.block_entities.take(&(2, 64, 0)).unwrap();
+            let (lease1, entity1) = game.lv.world.block_entities.take(&(1, 64, 0)).unwrap();
+            let (lease2, entity2) = game.lv.world.block_entities.take(&(2, 64, 0)).unwrap();
 
             let edit = BlockEdit {
                 palette: vec![
@@ -402,27 +406,27 @@ mod tests {
                 ((), false)
             });
 
-            assert_eq!(game.world.block(1, 64, 0), chest);
-            assert_eq!(game.world.block(2, 64, 0), chest);
-            assert!(game.world.block_entities.put(lease1, entity1));
-            assert!(game.world.block_entities.put(lease2, entity2));
+            assert_eq!(game.lv.world.block(1, 64, 0), chest);
+            assert_eq!(game.lv.world.block(2, 64, 0), chest);
+            assert!(game.lv.world.block_entities.put(lease1, entity1));
+            assert!(game.lv.world.block_entities.put(lease2, entity2));
             assert_eq!(game.block_entity(level, to_stone), Some(h1));
             assert_eq!(game.block_entity(level, to_hopper), Some(h2));
             for pos in [(1, 64, 0), (2, 64, 0)] {
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[0],
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[0],
                     Some(diamond.clone())
                 );
             }
 
-            let (lease, entity) = game.world.block_entities.take(&(1, 64, 0)).unwrap();
+            let (lease, entity) = game.lv.world.block_entities.take(&(1, 64, 0)).unwrap();
             game.storage_scope(|game, _| {
                 assert_eq!(level.edit_blocks(game, &edit), Ok(2));
                 ((), true)
             });
-            assert!(!game.world.block_entities.put(lease, entity));
-            assert_eq!(game.world.block(1, 64, 0), stone);
-            assert!(game.world.block_entities.get(&(1, 64, 0)).is_none());
+            assert!(!game.lv.world.block_entities.put(lease, entity));
+            assert_eq!(game.lv.world.block(1, 64, 0), stone);
+            assert!(game.lv.world.block_entities.get(&(1, 64, 0)).is_none());
         });
     }
 
@@ -436,11 +440,12 @@ mod tests {
         use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world.block_log = Some(Vec::new());
-            let level = game.level(game.dim.id()).unwrap();
+            game.lv.world.block_log = Some(Vec::new());
+            let level = game.level(game.lv.dim.id()).unwrap();
             let state = |name| game.pack.assets.registry.default_state(name).unwrap();
             let (air, stone, chest, dirt) = (
                 state("minecraft:air"),
@@ -481,9 +486,9 @@ mod tests {
                     })
                     .collect(),
             };
-            game.world.modified.clear();
-            game.world.dirty_light.clear();
-            game.world.block_log.as_mut().unwrap().clear();
+            game.lv.world.modified.clear();
+            game.lv.world.dirty_light.clear();
+            game.lv.world.block_log.as_mut().unwrap().clear();
 
             for commit in [false, true] {
                 game.storage_scope(|game, _| {
@@ -504,29 +509,42 @@ mod tests {
                             Ok(true)
                         );
                     }
-                    assert!(game.world.bulk_log.is_empty());
-                    assert!(game.world.dirty_light.is_empty());
-                    assert!(game.world.modified.is_empty());
-                    assert!(game.world.block_log.as_ref().unwrap().is_empty());
+                    assert!(game.lv.world.bulk_log.is_empty());
+                    assert!(game.lv.world.dirty_light.is_empty());
+                    assert!(game.lv.world.modified.is_empty());
+                    assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
                     ((), commit)
                 });
                 assert_eq!(
-                    game.world.block(1, 64, 0),
+                    game.lv.world.block(1, 64, 0),
                     if commit { dirt } else { chest }
                 );
-                assert_eq!(game.world.block(2, 64, 0), if commit { chest } else { air });
-                assert_eq!(game.world.block(3, 64, 0), if commit { dirt } else { air });
+                assert_eq!(
+                    game.lv.world.block(2, 64, 0),
+                    if commit { chest } else { air }
+                );
+                assert_eq!(
+                    game.lv.world.block(3, 64, 0),
+                    if commit { dirt } else { air }
+                );
                 assert_eq!(
                     game.block_entity(level, original),
                     (!commit).then_some(holder)
                 );
                 assert_eq!(game.block_entity(level, new_holder).is_some(), commit);
-                assert_eq!(game.world.modified.contains(&(0, 0)), commit);
-                assert_eq!(game.world.dirty_light.contains(&(0, 0)), commit);
-                assert_eq!(game.world.bulk_log.contains(&(0, 0)), commit);
+                assert_eq!(game.lv.world.modified.contains(&(0, 0)), commit);
+                assert_eq!(game.lv.world.dirty_light.contains(&(0, 0)), commit);
+                assert_eq!(game.lv.world.bulk_log.contains(&(0, 0)), commit);
             }
             assert_eq!(explicit.sync(game), Ok(()));
-            assert!(game.world.block_log.as_ref().unwrap().contains(&(4, 64, 0)));
+            assert!(
+                game.lv
+                    .world
+                    .block_log
+                    .as_ref()
+                    .unwrap()
+                    .contains(&(4, 64, 0))
+            );
         });
     }
 
@@ -539,10 +557,11 @@ mod tests {
         use sunrise_gameplay_common::game::{Dim, api_values::TryIntoApi as _};
 
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world.block_log = Some(Vec::new());
+            game.lv.world.block_log = Some(Vec::new());
             let state = |name| game.pack.assets.registry.default_state(name).unwrap();
             let (stone, dirt, cobblestone) = (
                 state("minecraft:stone"),
@@ -560,10 +579,11 @@ mod tests {
                 Ok(true)
             );
             let back = game.enter_command_level(Dim::Nether).unwrap();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world.block_log = Some(Vec::new());
+            game.lv.world.block_log = Some(Vec::new());
             let nether = game.level("minecraft:the_nether").unwrap();
             assert_eq!(
                 nether.set_block(
@@ -574,13 +594,13 @@ mod tests {
                 ),
                 Ok(true)
             );
-            game.world.modified.clear();
-            game.world.dirty_light.clear();
-            game.world.bulk_log.clear();
+            game.lv.world.modified.clear();
+            game.lv.world.dirty_light.clear();
+            game.lv.world.bulk_log.clear();
             game.enter_command_level(back).unwrap();
-            game.world.modified.clear();
-            game.world.dirty_light.clear();
-            game.world.bulk_log.clear();
+            game.lv.world.modified.clear();
+            game.lv.world.dirty_light.clear();
+            game.lv.world.bulk_log.clear();
 
             let edit = BlockEdit {
                 palette: vec![cobblestone.try_into_api().unwrap()],
@@ -600,9 +620,9 @@ mod tests {
                 // Only the overworld transaction is open. The parked nether commits immediately.
                 assert_eq!(nether.edit_blocks(game, &edit), Ok(1));
                 let back = game.enter_command_level(Dim::Nether).unwrap();
-                assert_eq!(game.world.block(1, 64, 0), cobblestone);
-                assert!(game.world.modified.contains(&(0, 0)));
-                assert!(game.world.bulk_log.contains(&(0, 0)));
+                assert_eq!(game.lv.world.block(1, 64, 0), cobblestone);
+                assert!(game.lv.world.modified.contains(&(0, 0)));
+                assert!(game.lv.world.bulk_log.contains(&(0, 0)));
                 // The parked overworld still has its own open frame.
                 assert_eq!(overworld.edit_blocks(game, &edit), Ok(1));
                 let parked = game.server.levels.0.parked_world(Dim::Overworld).unwrap();
@@ -622,9 +642,9 @@ mod tests {
                 game.enter_command_level(back).unwrap();
                 ((), false)
             });
-            assert_eq!(game.world.block(1, 64, 0), stone);
-            assert!(game.world.modified.is_empty());
-            assert!(game.world.bulk_log.is_empty());
+            assert_eq!(game.lv.world.block(1, 64, 0), stone);
+            assert!(game.lv.world.modified.is_empty());
+            assert!(game.lv.world.bulk_log.is_empty());
             assert_eq!(
                 game.server
                     .levels

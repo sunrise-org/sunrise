@@ -124,14 +124,14 @@ pub(crate) fn run_mob_pearls_use_the_hook_and_recheck_listener_writes_without_pl
                 mob.core.velocity = Vec3::new(0.5, -0.25, 0.75);
                 mob.fall_distance = 9.0;
                 let health = mob.health;
-                game.entities.mobs.push(mob);
+                game.lv.entities.mobs.push(mob);
                 let mut pearl = Projectile::new(
                     ProjectileKind::EnderPearl,
                     Vec3::new(6.0, 75.0, 6.0),
                     Some(Who::Mob(id)),
                 );
                 pearl.core.id = 100 + id;
-                let mut expected_random = game.world.random.clone();
+                let mut expected_random = game.lv.world.random.clone();
                 game.projectile_hit(
                     &pearl,
                     Hit::Block {
@@ -142,11 +142,12 @@ pub(crate) fn run_mob_pearls_use_the_hook_and_recheck_listener_writes_without_pl
                 )
                 .unwrap();
                 assert_eq!(
-                    game.world.random.next_long(),
+                    game.lv.world.random.next_long(),
                     expected_random.next_long(),
                     "mob pearl handling makes no player endermite draw"
                 );
                 let mob = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -172,6 +173,7 @@ pub(crate) fn run_mob_pearls_use_the_hook_and_recheck_listener_writes_without_pl
                 }
                 assert!(
                     !game
+                        .lv
                         .entities
                         .mobs
                         .iter()

@@ -57,7 +57,8 @@ pub(crate) fn game<'a>(
     game.build_registries();
     game.set_allow_commands(true);
     for x in 0..2 {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
     }
@@ -201,6 +202,7 @@ fn a_saddled_camels_riding_jump_posts_entity_action() {
     jump(&mut game, 100);
     // The jump is accepted: Camel.handleStartJump's setDashing(true).
     let camel = game
+        .lv
         .entities
         .mobs
         .iter()

@@ -110,6 +110,7 @@ fn spawn_summon_and_disk_load_initialize_before_first_attachment_read() {
             );
             game.spawn_entity_from_nbt(tag("minecraft:pig", 100));
             let summoned = game
+                .lv
                 .persist
                 .uuids
                 .iter()
@@ -133,11 +134,13 @@ fn spawn_summon_and_disk_load_initialize_before_first_attachment_read() {
             .enumerate()
             {
                 let uuid = 101 + i as i32;
-                game.world
+                game.lv
+                    .world
                     .loaded_entities
                     .push(((0, 0), vec![tag(kind, uuid).into()]));
                 game.spawn_loaded_entities();
                 let id = *game
+                    .lv
                     .persist
                     .uuids
                     .iter()
@@ -184,11 +187,11 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                 .clone()
                 .expect("Listener registered");
             game.options.dedicated = Some(Vec::new());
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             // A borrowed simulation pass can insert without running Game's spawn helper.
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
             let id = game.take_entity_id();
-            game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
                 id,
                 kind,
                 sunrise_core::geometry::Vec3::new(1.0, 70.0, 3.0),
@@ -209,19 +212,19 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                 .unwrap();
             // Portals move a live entity using its saved representation, retaining its map.
             let state = game.take_transferred_entity_state(id);
-            game.entities.mobs.retain(|mob| mob.core.id != id);
+            game.lv.entities.mobs.retain(|mob| mob.core.id != id);
             game.detach_entity(id);
             game.enter_level(Dim::Nether).unwrap();
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let moved = game.load_mob_transferred(saved, None, Some(state)).unwrap();
-            assert_eq!(game.persist.uuid_of(moved), Some(uuid));
+            assert_eq!(game.lv.persist.uuid_of(moved), Some(uuid));
             assert_eq!(
                 value_key.get(game, Holder::Entity(moved), Clone::clone),
                 Ok(41)
             );
             assert_eq!(calls.lock().unwrap().len(), 1);
             game.forget_entity(moved);
-            game.entities.mobs.retain(|mob| mob.core.id != moved);
+            game.lv.entities.mobs.retain(|mob| mob.core.id != moved);
             let replacement = game.load_mob(tag("minecraft:cow", uuid[0]), None).unwrap();
             assert_eq!(
                 value_key.get(game, Holder::Entity(replacement), Clone::clone),
@@ -255,6 +258,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                 game.load_listed(kind, Some(uuid), None, data.clone())
                     .unwrap();
                 let source = *game
+                    .lv
                     .persist
                     .uuids
                     .iter()
@@ -268,7 +272,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                 assert!(game.entity_discard(entity));
                 game.native_removals_flush();
                 game.forget_entity(source);
-                let destination = if game.dim == Dim::Nether {
+                let destination = if game.lv.dim == Dim::Nether {
                     Dim::Overworld
                 } else {
                     Dim::Nether
@@ -277,6 +281,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                 game.load_listed_transferred(kind, Some(uuid), None, data, state)
                     .unwrap();
                 let arrived = *game
+                    .lv
                     .persist
                     .uuids
                     .iter()
@@ -305,8 +310,8 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
             game.entity_initialization
                 .initialized
                 .extend([removed, retained, parked, player]);
-            game.persist.uuids.insert(900_001, [901, 2, 3, 4]);
-            game.persist.uuids.insert(900_002, [901, 2, 3, 4]);
+            game.lv.persist.uuids.insert(900_001, [901, 2, 3, 4]);
+            game.lv.persist.uuids.insert(900_002, [901, 2, 3, 4]);
             game.prune_entity_initializations(&HashSet::from([900_002]));
             assert!(!game.entity_initialization.initialized.contains(&removed));
             for holder in [retained, parked, player] {
@@ -474,7 +479,7 @@ fn server_players_initialize_on_join_and_new_respawn_but_not_rebind() {
                 .clone()
                 .expect("Listener registered");
             game.options.dedicated = Some(Vec::new());
-            game.server.world_root = game.server.save.0.root.clone();
+            game.server.world_root = game.server.lv.save.0.root.clone();
             game.server
                 .lan
                 .as_mut()
@@ -700,7 +705,7 @@ fn player_construction_precedes_disk_load_and_clone() {
                 let saved_key = saved_slot.lock().unwrap().clone().unwrap();
                 let copied_key = copied_slot.lock().unwrap().clone().unwrap();
                 game.options.dedicated = Some(Vec::new());
-                game.server.world_root = game.server.save.0.root.clone();
+                game.server.world_root = game.server.lv.save.0.root.clone();
                 let mut saved = sunrise_mod_runtime::attachments::Attachments::default();
                 let saved_raw = sunrise_mod_runtime::attachments::AttachmentType {
                     namespace: "constructing",
@@ -893,9 +898,13 @@ fn a_loaded_entity_reads_its_saved_attachments_over_the_listeners_and_is_named_b
                     ),
                 );
             }
-            game.world.loaded_entities.push(((0, 0), vec![pig.into()]));
+            game.lv
+                .world
+                .loaded_entities
+                .push(((0, 0), vec![pig.into()]));
             game.spawn_loaded_entities();
             let id = *game
+                .lv
                 .persist
                 .uuids
                 .iter()
@@ -960,8 +969,8 @@ fn a_loaded_entity_reads_its_saved_attachments_over_the_listeners_and_is_named_b
             );
             let child_state = game.take_transferred_entity_state(ghost);
             let parent_state = game.take_transferred_entity_state(id);
-            game.persist.off_level.remove(&ghost);
-            game.entities.mobs.retain(|mob| mob.core.id != id);
+            game.lv.persist.off_level.remove(&ghost);
+            game.lv.entities.mobs.retain(|mob| mob.core.id != id);
             game.detach_entity(ghost);
             game.detach_entity(id);
             game.enter_level(Dim::Nether).unwrap();
@@ -995,7 +1004,7 @@ fn a_loaded_entity_reads_its_saved_attachments_over_the_listeners_and_is_named_b
                     .unwrap(),
                 7
             );
-            game.persist.off_level.remove(&refused);
+            game.lv.persist.off_level.remove(&refused);
             game.forget_entity(refused);
             game.prune_entity_attachments();
             assert_eq!(
@@ -1007,7 +1016,7 @@ fn a_loaded_entity_reads_its_saved_attachments_over_the_listeners_and_is_named_b
             assert!(rows.try_next().unwrap().is_some());
             assert!(rows.try_next().unwrap().is_none());
             game.forget_entity(arrived);
-            game.entities.mobs.retain(|mob| mob.core.id != arrived);
+            game.lv.entities.mobs.retain(|mob| mob.core.id != arrived);
             let rebuilt = game.load_mob(tag("minecraft:pig", 200), None).unwrap();
             assert_eq!(
                 saved_key.get(game, Holder::Entity(rebuilt), Clone::clone),
@@ -1035,7 +1044,7 @@ fn mob_constructor_first_store_binds_only_the_resident_lifetime() {
                 .clone()
                 .expect("Listener registered");
             game.options.dedicated = Some(Vec::new());
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             game.native_level_opened(Dim::Overworld);
             let id = game
                 .spawn_mob_spawned(
@@ -1045,7 +1054,8 @@ fn mob_constructor_first_store_binds_only_the_resident_lifetime() {
                 )
                 .unwrap();
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == id)
@@ -1142,7 +1152,7 @@ fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
             with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(Dim::Overworld);
-                let before = game.persist.uuids.clone();
+                let before = game.lv.persist.uuids.clone();
                 assert!(
                     game.spawn_mob_spawned(
                         "cow",
@@ -1154,7 +1164,7 @@ fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
                     .is_none()
                 );
                 assert_eq!(calls.lock().unwrap().len(), 1);
-                assert_eq!(*game.persist.uuids, before);
+                assert_eq!(*game.lv.persist.uuids, before);
                 assert!(game.entity_attachments.is_empty());
                 assert!(game.entity_initialization.initialized.is_empty());
             });
@@ -1175,12 +1185,12 @@ fn dragon_part_constructor_first_read_indexes_payload_and_same_id_replacement_re
                 .clone()
                 .expect("Listener registered");
             let remove_dragon = |game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32| {
-                if game.entities.dragon.as_ref().is_some_and(|d| d.id == id) {
+                if game.lv.entities.dragon.as_ref().is_some_and(|d| d.id == id) {
                     for part in 0..8 {
                         game.forget_entity(id + 1 + part);
                     }
                     game.forget_entity(id);
-                    game.entities.dragon.discard();
+                    game.lv.entities.dragon.discard();
                 }
             };
             let spawn_dragon = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -1196,14 +1206,14 @@ fn dragon_part_constructor_first_read_indexes_payload_and_same_id_replacement_re
                 d.id = id;
                 d.phase = sunrise_gameplay_common::game::dragon_common::Phase::from_id(10);
                 d.join = sunrise_sim::join_seq::JoinSeq::next();
-                if let Some(old) = game.entities.dragon.as_ref().map(|d| d.id) {
+                if let Some(old) = game.lv.entities.dragon.as_ref().map(|d| d.id) {
                     remove_dragon(game, old);
                 }
-                game.entities.dragon.replace(d);
+                game.lv.entities.dragon.replace(d);
                 game.place_dragon_parts();
             };
             game.options.dedicated = Some(Vec::new());
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             game.native_level_opened(Dim::Overworld);
             spawn_dragon(game, 420, [1.0, 80.0, 1.0], 0.0);
             let holder = Holder::Entity(421);
@@ -1213,7 +1223,11 @@ fn dragon_part_constructor_first_read_indexes_payload_and_same_id_replacement_re
                 value_key.get_existing(game, holder, |value| value.cloned()),
                 Ok(Some(41))
             );
-            assert!(game.entities.dragon.as_mut().unwrap().parts[0].2.is_bound());
+            assert!(
+                game.lv.entities.dragon.as_mut().unwrap().parts[0]
+                    .2
+                    .is_bound()
+            );
             let batch = game.query(&value_key).unwrap();
             let mut rows = batch.iter();
             let row = rows.try_next().unwrap().unwrap();

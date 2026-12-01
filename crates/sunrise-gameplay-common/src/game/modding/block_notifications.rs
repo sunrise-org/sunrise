@@ -4,7 +4,7 @@ use sunrise_level::world::World;
 
 impl crate::game::CommonGame<'_> {
     pub fn notify_block_clients(&mut self, pos: (i32, i32, i32)) {
-        notify_block_clients(&mut self.world, pos);
+        notify_block_clients(&mut self.lv.world, pos);
     }
 }
 

@@ -37,7 +37,8 @@ fn a_predicted_break_leaves_the_unsupported_plants_around_it() {
             sunrise_client::level_loading::Reason::Other,
         );
         game.client.remote.as_mut().unwrap().logged_in = true;
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let registry = &game.pack.assets.registry;
@@ -66,11 +67,11 @@ fn a_predicted_break_leaves_the_unsupported_plants_around_it() {
             ([5, 64, 6], orchid),
         ];
         for &([x, y, z], state) in &put {
-            game.world.set(x, y, z, state).unwrap();
+            game.lv.world.set(x, y, z, state).unwrap();
         }
         let changed = |game: &sunrise_client_gameplay::game::ClientGame<'_>| -> Vec<[i32; 3]> {
             (put.iter())
-                .filter(|&&([x, y, z], state)| game.world.block(x, y, z) != state)
+                .filter(|&&([x, y, z], state)| game.lv.world.block(x, y, z) != state)
                 .map(|&(pos, _)| pos)
                 .collect()
         };

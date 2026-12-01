@@ -247,7 +247,7 @@ impl crate::game::ClientGame<'_> {
             sunrise_gameplay_common::game::native_block_tables::BlockTables::of(&self.common);
         let mut rays = ColliderRays {
             scene: SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             },
@@ -384,7 +384,7 @@ impl crate::game::ClientGame<'_> {
         };
         let p = self.common.player.as_ref()?;
         let sleeping = self.common.sleeping.map(|head| {
-            let state = self.common.world.block(head[0], head[1], head[2]);
+            let state = self.common.lv.world.block(head[0], head[1], head[2]);
             let props = self
                 .common
                 .pack
@@ -404,7 +404,14 @@ impl crate::game::ClientGame<'_> {
         let mount = self
             .common
             .riding
-            .and_then(|id| self.common.entities.mobs.iter().find(|m| m.core.id == id))
+            .and_then(|id| {
+                self.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+            })
             .map(Mob::camera_scale_and_distance);
         // AbstractBoat.positionRider turns a passenger by the boat's
         // deltaRotation after its yRotO was saved, and LocalPlayer.getViewYRot
@@ -413,12 +420,26 @@ impl crate::game::ClientGame<'_> {
         let ride_turn = self
             .common
             .riding
-            .and_then(|id| self.common.entities.boats.iter().find(|b| b.core.id == id))
+            .and_then(|id| {
+                self.common
+                    .lv
+                    .entities
+                    .boats
+                    .iter()
+                    .find(|b| b.core.id == id)
+            })
             .map_or_else(
                 || {
                     self.common
                         .riding
-                        .and_then(|id| self.common.entities.carts.iter().find(|c| c.core.id == id))
+                        .and_then(|id| {
+                            self.common
+                                .lv
+                                .entities
+                                .carts
+                                .iter()
+                                .find(|c| c.core.id == id)
+                        })
                         .map_or(0.0, |c| c.passenger_yaw_delta)
                 },
                 |b| b.delta_rotation,
@@ -551,6 +572,7 @@ impl crate::game::ClientGame<'_> {
         let spectator = self.own_player_is_spectator();
         let boat_yaw = self.common.riding.and_then(|id| {
             self.common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -749,11 +771,14 @@ impl crate::game::ClientGame<'_> {
         // Entity.turn ends in AbstractBoat.onPassengerTurned: clampRotation
         // keeps the view within 105 degrees of the boat at every turn, not
         // only at the tick, so it never swings past and back.
-        if let Some(b) = self
-            .common
-            .riding
-            .and_then(|id| self.common.entities.boats.iter().find(|b| b.core.id == id))
-        {
+        if let Some(b) = self.common.riding.and_then(|id| {
+            self.common
+                .lv
+                .entities
+                .boats
+                .iter()
+                .find(|b| b.core.id == id)
+        }) {
             let (yaw, clamped) =
                 sunrise_level::camera_math::clamp_boat_rotation(self.common.yaw, b.yaw);
             self.common.yaw = yaw;
@@ -829,6 +854,7 @@ impl crate::game::ClientGame<'_> {
             }
             let stand = self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -879,7 +905,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .map_or_else(|| m.eye_height(), |p| f64::from(p.dimensions.eye_height));
         let probe = entity_light_block(m.core.position, m.extra.crouching, eye);
-        let light = self.common.world.light(probe[0], probe[1], probe[2]);
+        let light = self.common.lv.world.light(probe[0], probe[1], probe[2]);
         let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
         let atlas = &self.client.gui.atlas;
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);

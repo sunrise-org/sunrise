@@ -96,7 +96,7 @@ pub(crate) mod tests {
         .unwrap();
         game.build_registries();
         let kind = game.res.mob_types()["minecraft:pig"].clone();
-        game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+        game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
             12500,
             kind,
             Vec3::new(4.5, 200.0, 4.5),
@@ -134,15 +134,15 @@ pub(crate) mod tests {
             ),
         ] {
             let text = sunrise_game_data::scoreboard::comp_text(&name);
-            game.entities.mobs[0].custom_name = Some(text.plain());
-            game.entities.mobs[0].custom_name_text = Some(text);
+            game.lv.entities.mobs[0].custom_name = Some(text.plain());
+            game.lv.entities.mobs[0].custom_name_text = Some(text);
             for key in ["components", "minecraft:components"] {
                 assert!(matches(&game, key, name.clone()), "{key}: {name}");
                 assert!(!matches(&game, key, unequal.clone()), "{key}: {unequal}");
             }
         }
-        game.entities.mobs[0].custom_name = None;
-        game.entities.mobs[0].custom_name_text = None;
+        game.lv.entities.mobs[0].custom_name = None;
+        game.lv.entities.mobs[0].custom_name_text = None;
         for key in ["components", "minecraft:components"] {
             assert!(!matches(&game, key, serde_json::json!("Bob")));
         }
@@ -192,7 +192,7 @@ pub(crate) mod tests {
             mob.no_gravity = true;
             mob
         };
-        game.entities.mobs.push(actor(32300));
+        game.lv.entities.mobs.push(actor(32300));
         let matches = |game: &sunrise_gameplay::game::ServerGame<'_>, id, effects: Value| {
             let view = game.entity_view_of(Target::Mob(id));
             assert_eq!(view.kind, "minecraft:zombie");
@@ -205,9 +205,9 @@ pub(crate) mod tests {
         };
         let speed_two = serde_json::json!({"minecraft:speed": {"amplifier": 2}});
         assert!(!matches(&game, 32300, speed_two.clone()));
-        game.entities.mobs[0].add_effect_with("minecraft:speed", -1, 2, false, false);
+        game.lv.entities.mobs[0].add_effect_with("minecraft:speed", -1, 2, false, false);
         assert_eq!(
-            game.entities.mobs[0].extra.effects,
+            game.lv.entities.mobs[0].extra.effects,
             vec![sunrise_sim::mobs::StoredEffect::new(
                 "minecraft:speed",
                 -1,
@@ -224,7 +224,7 @@ pub(crate) mod tests {
             32300,
             serde_json::json!({"minecraft:speed": {"amplifier": 5}})
         ));
-        game.entities.mobs[0].add_effect("minecraft:fire_resistance", 400, 0);
+        game.lv.entities.mobs[0].add_effect("minecraft:fire_resistance", 400, 0);
         assert!(matches(
             &game,
             32300,
@@ -235,7 +235,7 @@ pub(crate) mod tests {
         ));
         let mut finite = actor(32301);
         finite.add_effect("minecraft:speed", 400, 0);
-        game.entities.mobs.push(finite);
+        game.lv.entities.mobs.push(finite);
         assert!(matches(
             &game,
             32301,
@@ -460,16 +460,16 @@ pub(crate) mod random_chance_command_tests {
             ("NoGravity", Tag::Byte(1)),
         ]);
         let id = game.load_mob(tag, None).unwrap();
-        assert_eq!(game.persist.uuids.get(&id), Some(&[122, 0, 0, 1]));
+        assert_eq!(game.lv.persist.uuids.get(&id), Some(&[122, 0, 0, 1]));
         assert_eq!(game.entity_view_of(Target::Mob(id)).kind, "minecraft:pig");
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         assert!(game.run_command("execute as 0000007a-0000-0000-0000-000000000001 if predicate h122:pig run scoreboard players set identity h122 1"));
         assert_eq!(game.score.board.score("identity", "h122").unwrap().value, 1);
         for row in &rows {
             let seed = row["seed"].as_i64().unwrap();
             let name = format!("h122:case_{}", row["case"]);
             assert!(game.server.fns.0.store.predicates.contains_key(&name));
-            game.world.random.set_seed(seed);
+            game.lv.world.random.set_seed(seed);
             game.run_command("scoreboard players set branch h122 -99");
             game.server.exec.0 = Default::default();
             let source = game.player_source();
@@ -483,7 +483,7 @@ pub(crate) mod random_chance_command_tests {
                 },
                 "{row}"
             );
-            let continuation: Vec<i64> = (0..4).map(|_| game.world.random.next_long()).collect();
+            let continuation: Vec<i64> = (0..4).map(|_| game.lv.world.random.next_long()).collect();
             let expected: Vec<i64> = row["continuation"]
                 .as_array()
                 .unwrap()
@@ -492,7 +492,7 @@ pub(crate) mod random_chance_command_tests {
                 .collect();
             assert_eq!(continuation, expected, "actual world RNG {row}");
         }
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -520,16 +520,17 @@ pub(crate) mod custom_data_equipment_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.build_registries();
             game.set_allow_commands(true);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
             assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let rich = r#"{h289:1b,nested:{k:7,extra:9},entries:[{k:1b,extra:2b},{k:2b}],wide:9007199254740993L,spare:"keep"}"#;
             let mut failures = Vec::new();
             for (i, data) in [(1, Some(rich)), (2, None)] {
@@ -542,20 +543,27 @@ pub(crate) mod custom_data_equipment_tests {
                 assert!(game.run_command(&format!(
                 "summon minecraft:pig {x} 200 4.5 {{UUID:[I;289,1,0,{i}],NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b,Health:10f,equipment:{{mainhand:{{id:\"minecraft:stick\",count:1{components}}}}}}}"
             )));
-                assert!(game.world.loaded(i, 4));
+                assert!(game.lv.world.loaded(i, 4));
                 assert_eq!(
-                    &*game.res.facts().get(game.world.block(i, 199, 4)).name,
+                    &*game.res.facts().get(game.lv.world.block(i, 199, 4)).name,
                     "minecraft:stone"
                 );
                 assert!(game.run_command(&format!("execute as {actor} if entity @s[type=pig,nbt={{UUID:[I;289,1,0,{i}],NoAI:1b,Health:10f,Pos:[{x}d,200d,4.5d]}}]")));
                 let id = *game
+                    .lv
                     .persist
                     .uuids
                     .iter()
                     .find(|(_, value)| **value == uuid)
                     .expect("actual admitted UUID")
                     .0;
-                let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+                let mob = game
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                    .unwrap();
                 assert!(mob.no_ai);
                 let stack = finalize::item_stack(mob, finalize::MAINHAND)
                     .expect("actual loaded equipment stack");
@@ -581,6 +589,7 @@ pub(crate) mod custom_data_equipment_tests {
                     // Contradictory retained raw equipment must not replace actual stack state.
                     let (wrong, _) = parse_snbt(r#"{equipment:{mainhand:{id:"minecraft:stick",count:1,components:{"minecraft:custom_data":{h289:2b}}}}}"#).unwrap();
                     let raw = game
+                        .lv
                         .persist
                         .raw
                         .entry(id)
@@ -594,7 +603,13 @@ pub(crate) mod custom_data_equipment_tests {
                     assert!(stack.custom_data().is_none());
                     assert!(game.run_command(&format!("execute unless data entity {actor} equipment.mainhand.components.\"minecraft:custom_data\"")));
                 }
-                let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+                let mob = game
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                    .unwrap();
                 let view = game.mob_entity(mob);
                 assert_eq!(
                     (
@@ -629,7 +644,7 @@ pub(crate) mod custom_data_equipment_tests {
                 }
                 // Existing non-equipment views are unprojected and retain unsupported legacy behavior.
                 assert!(game.loot_item_filter(&item_predicate("{h289:99b}"), &stack));
-                assert_eq!(game.world.game_time, clock, "zero observation ticks");
+                assert_eq!(game.lv.world.game_time, clock, "zero observation ticks");
             }
             assert!(
                 failures.is_empty(),
@@ -655,12 +670,13 @@ pub(crate) mod movement_predicate_tests {
         let game = fixture.game_mut();
         game.build_registries();
         game.set_allow_commands(true);
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
         assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-        assert!(game.world.loaded(4, 4));
+        assert!(game.lv.world.loaded(4, 4));
         let scratch = tempfile::tempdir().unwrap();
         let root = scratch.path().join("movement-world");
         let pack = root.join("datapacks/movement");
@@ -705,19 +721,26 @@ pub(crate) mod movement_predicate_tests {
         game.reload_datapacks(false, &[]).unwrap();
         assert!(game.run_command("scoreboard objectives add motion dummy"));
         assert!(game.run_command("execute if predicate motion:always"));
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let actor = "000002a1-0000-0000-0000-000000000001";
         assert!(game.run_command("summon pig 4.5 200 4.5 {UUID:[I;673,0,0,1],NoAI:1b,NoGravity:1b,Health:10f,Motion:[0d,0d,0d]}"));
         assert!(game.run_command(&format!("execute as {actor} if entity @s[type=pig,nbt={{UUID:[I;673,0,0,1],Health:10f,Pos:[4.5d,200d,4.5d],Motion:[0d,0d,0d],NoAI:1b,NoGravity:1b}}]")));
         assert!(game.run_command(&format!("execute as {actor} if predicate motion:identity")));
         let id = *game
+            .lv
             .persist
             .uuids
             .iter()
             .find(|(_, u)| **u == [673, 0, 0, 1])
             .unwrap()
             .0;
-        let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+        let mob = game
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+            .unwrap();
         assert_eq!(mob.core.velocity, Vec3::ZERO);
         assert_eq!(mob.fall_distance, 0.0);
         assert!(mob.no_ai && mob.no_gravity);
@@ -750,7 +773,7 @@ pub(crate) mod movement_predicate_tests {
                 }
             }
         }
-        assert_eq!(game.world.game_time, clock, "zero observation ticks");
+        assert_eq!(game.lv.world.game_time, clock, "zero observation ticks");
         assert!(
             failures.is_empty(),
             "actual movement predicate mismatches: {failures:?}"

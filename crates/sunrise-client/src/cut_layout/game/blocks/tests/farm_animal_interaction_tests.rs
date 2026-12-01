@@ -55,10 +55,12 @@ fn game_at<'a>(
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
@@ -68,9 +70,10 @@ fn game_at<'a>(
 }
 
 fn spawn(game: &mut sunrise_gameplay::game::ServerGame<'_>, kind: &str, id: u32, at: [f64; 3]) {
-    game.entities.mobs.clear();
+    game.lv.entities.mobs.clear();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    game.entities
+    game.lv
+        .entities
         .mobs
         .push(Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0));
 }
@@ -116,14 +119,14 @@ fn milk_sounds_carry_pitch_one_and_draw_no_level_random() {
         spawn(&mut game, kind, 7, [2.5, 64.0, 2.5]);
         game.inventory[0] = Some(ItemStack::new(item, 1));
         game.start_audio_capture();
-        let before = game.world.random.state();
+        let before = game.lv.world.random.state();
         assert!(game.interact_mob(target(7)).unwrap(), "{kind}");
         let sounds = std::mem::take(&mut game.server.pending_sounds);
         let heard: Vec<_> = sounds.iter().filter(|s| s.event == sound).collect();
         assert_eq!(heard.len(), 1, "{kind}: {sounds:?}");
         assert_eq!(heard[0].pitch, 1.0, "{kind} milk pitch");
         assert_eq!(
-            game.world.random.state(),
+            game.lv.world.random.state(),
             before,
             "{kind} milk drew the level random"
         );
@@ -165,7 +168,7 @@ fn a_brown_mooshroom_milks_the_effects_of_a_mod_block_item() {
     let mut resources = None;
     let mut game = game_at(&mut resources, root);
     spawn(&mut game, "minecraft:mooshroom", 7, [2.5, 64.0, 2.5]);
-    game.entities.mobs[0].extra.variant = 1;
+    game.lv.entities.mobs[0].extra.variant = 1;
     game.inventory[0] = Some(ItemStack::new("stewtest:herb", 1));
     assert!(game.interact_mob(target(7)).unwrap());
     assert!(game.inventory[0].is_none());
@@ -181,7 +184,7 @@ fn a_brown_mooshroom_milks_the_effects_of_a_mod_block_item() {
             (Arc::from("minecraft:speed"), 24)
         ]
     );
-    assert!(game.entities.mobs[0].extra.stew_effects.is_none());
+    assert!(game.lv.entities.mobs[0].extra.stew_effects.is_none());
     drop(game);
     std::fs::remove_dir_all(scratch).unwrap();
 }

@@ -177,11 +177,11 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                 );
                 assert!(game.natural_level().mob_type("minecraft:arrow").is_none());
                 game.set_difficulty_forced(2);
-                game.world.game_time = 1;
+                game.lv.world.game_time = 1;
                 game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 70.0, 0.5)));
                 let mut chunk = Chunk::empty(0, 0);
                 chunk.lit = true;
-                game.world.chunks.insert((0, 0), Arc::new(chunk));
+                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 let stone = game
                     .pack
                     .assets
@@ -190,7 +190,7 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                     .unwrap();
                 // The arrow's half-width is 0.25: its box misses the adjacent stone,
                 // whereas the old unit box for non-MobTypes would overlap it.
-                game.world.set(3, 70, 2, stone).unwrap();
+                game.lv.world.set(3, 70, 2, stone).unwrap();
                 let key = (2, 70, 2);
                 let pos = BlockPos::new(2, 70, 2);
                 let mut entity = Compound::default();
@@ -210,7 +210,7 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                     next: Some(Next::Own(SpawnData::new(entity.clone(), None, None))),
                     ..Default::default()
                 };
-                game.world.random.set_seed(7);
+                game.lv.world.random.set_seed(7);
                 game.server_tick_spawner_of(key, &mut ordinary, None)
                     .unwrap();
                 assert_eq!(
@@ -221,7 +221,7 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                     ordinary.spawn_delay, 0,
                     "the refusal stopped before creation"
                 );
-                assert_eq!(game.world.random.next_int(), -1_552_468_968);
+                assert_eq!(game.lv.world.random.next_int(), -1_552_468_968);
 
                 ordinary.next = Some(Next::Own(SpawnData::new(
                     entity.clone(),
@@ -256,11 +256,11 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                         )),
                         ..Default::default()
                     };
-                    game.world.random.set_seed(7);
+                    game.lv.world.random.set_seed(7);
                     game.server_tick_trial_spawner(key, &mut trial, TrialState::Active, false)
                         .unwrap();
                     assert_eq!(
-                        game.world.random.next_int(),
+                        game.lv.world.random.next_int(),
                         -1_552_468_968,
                         "{id} advanced the live stream"
                     );
@@ -346,7 +346,7 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
         || {
             with_game(|game| {
                 game.set_difficulty_forced(2);
-                game.world.day_time = 6000;
+                game.lv.world.day_time = 6000;
                 game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                 let stone = game
                     .pack
@@ -356,18 +356,20 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                     .unwrap();
 
                 // Java's Random(3) wins the 1-in-5 roll and picks (37, -42) from the origin.
-                game.world.random = LevelRandom::for_level(LegacyRandom::new(3));
+                game.lv.world.random = LevelRandom::for_level(LegacyRandom::new(3));
                 for cx in 1..=2 {
                     for cz in -4..=-2 {
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
                     }
                 }
-                game.world.set(37, 63, -42, stone).unwrap();
+                game.lv.world.set(37, 63, -42, stone).unwrap();
                 game.tick_patrol_spawner();
                 assert!(
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .iter()
                         .any(|mob| mob.species() == Species::Pillager
@@ -376,12 +378,12 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                 );
 
                 // Java's Random(7) picks (11, 10) from (8, 8); the dark stone column is in the village.
-                game.world.day_time = 18001;
+                game.lv.world.day_time = 18001;
                 let mut chunk = Chunk::empty(0, 0);
                 let section = chunk.section_index(64).unwrap();
                 Arc::make_mut(&mut chunk.sections[section]).light = Light::Uniform(0);
-                game.world.chunks.insert((0, 0), Arc::new(chunk));
-                game.world.set(11, 63, 10, stone).unwrap();
+                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+                game.lv.world.set(11, 63, 10, stone).unwrap();
                 let id = game
                     .spawn_mob(
                         "minecraft:villager",
@@ -390,14 +392,15 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                         SpawnSite::Plain,
                     )
                     .unwrap();
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter_mut()
                     .find(|mob| mob.core.id == id)
                     .unwrap()
                     .extra
                     .home = Some([8, 64, 8]);
-                game.world.random = LevelRandom::for_level(LegacyRandom::new(7));
+                game.lv.world.random = LevelRandom::for_level(LegacyRandom::new(7));
                 game.server.raiding.0.siege = VillageSiege {
                     tonight: true,
                     set_up: true,
@@ -407,7 +410,8 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                 };
                 game.tick_village_siege();
                 assert!(
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .iter()
                         .any(|mob| mob.species() == Species::Zombie

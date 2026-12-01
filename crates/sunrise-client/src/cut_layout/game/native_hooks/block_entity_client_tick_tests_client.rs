@@ -65,7 +65,7 @@ fn a_clients_frames_tick_its_declared_copies_until_they_go() {
                 sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
             client
                 .streaming
-                .insert_remote(&mut common.world, Chunk::empty(x, z));
+                .insert_remote(&mut common.lv.world, Chunk::empty(x, z));
         }
         let registry = game.pack.assets.registry;
         let hum = registry.default_state(HUM).unwrap();
@@ -80,7 +80,7 @@ fn a_clients_frames_tick_its_declared_copies_until_they_go() {
             (CRATE_AT, boxed, CRATE, 50),
         ];
         for (n, ([x, y, z], state, id, speed)) in placed.into_iter().enumerate() {
-            game.world.set(x, y, z, state).unwrap();
+            game.lv.world.set(x, y, z, state).unwrap();
             let entity = ModBlockEntity::new(
                 id.into(),
                 ModBlockEntityFields {
@@ -88,7 +88,8 @@ fn a_clients_frames_tick_its_declared_copies_until_they_go() {
                     ..Default::default()
                 },
             );
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert((x, y, z), BlockEntity::Mod(Box::new(entity)));
             if n == 0 {
@@ -107,8 +108,9 @@ fn a_clients_frames_tick_its_declared_copies_until_they_go() {
                 };
                 let [x, y, z] = SPAWNER_AT;
                 let state = registry.default_state("minecraft:spawner").unwrap();
-                game.world.set(x, y, z, state).unwrap();
-                game.world
+                game.lv.world.set(x, y, z, state).unwrap();
+                game.lv
+                    .world
                     .block_entities
                     .insert((x, y, z), BlockEntity::Spawner(Box::new(spawner)));
             }
@@ -170,7 +172,7 @@ fn a_clients_frames_tick_its_declared_copies_until_they_go() {
 
         // A copy removed is not told again; its column's other hum still is.
         let [x, y, z] = HUMS[1];
-        game.world.block_entities.remove(&(x, y, z));
+        game.lv.world.block_entities.remove(&(x, y, z));
         assert_eq!(
             frame(game, 1),
             ticked(&[(HUMS[0], 31), (OTHER, 40), (CRATE_AT, 50)])

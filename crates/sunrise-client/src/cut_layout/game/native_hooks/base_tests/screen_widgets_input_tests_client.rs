@@ -30,7 +30,8 @@ fn inventory_release_post_distinguishes_quick_craft_from_swallowed_release() {
     with_input_game(|game, id, state| {
         use sunrise_level::{chunk::Chunk, containers::BlockEntity};
         let pos = (0, 0, 0);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let chest = game
@@ -39,8 +40,9 @@ fn inventory_release_post_distinguishes_quick_craft_from_swallowed_release() {
             .registry
             .default_state("minecraft:chest")
             .unwrap();
-        game.world.set(pos.0, pos.1, pos.2, chest).unwrap();
-        game.world
+        game.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(pos, BlockEntity::Chest(vec![None; 27]));
         game.client

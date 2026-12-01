@@ -30,6 +30,7 @@ impl crate::game::ServerGame<'_> {
         if let Target::Mob(m) = t
             && !self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -47,7 +48,14 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn camera_extra(&self, id: i32) -> Option<CameraExtra> {
         let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
         let at = |v: Vec3| [v.x, v.y, v.z];
-        if let Some(t) = self.common.entities.tnts.iter().find(|t| t.core.id == id) {
+        if let Some(t) = self
+            .common
+            .lv
+            .entities
+            .tnts
+            .iter()
+            .find(|t| t.core.id == id)
+        {
             return Some(CameraExtra {
                 position: at(t.core.position),
                 rotation: [0.0; 2],
@@ -56,6 +64,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(f) = self
             .common
+            .lv
             .entities
             .falling
             .iter()
@@ -104,12 +113,14 @@ impl crate::game::ServerGame<'_> {
             // Projectile.isPickable: the bound `#redirectable_projectile`
             // (ShulkerBullet's is `true`, AbstractArrow's adds not in the ground).
             Some(Target::Projectile(id)) => self
+                .lv
                 .entities
                 .projectiles
                 .iter()
                 .find(|p| p.core.id == id)
                 .is_some_and(|p| self.projectile_is_pickable(p)),
             Some(Target::Trident(id)) => self
+                .lv
                 .entities
                 .tridents
                 .iter()
@@ -120,6 +131,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Mob(_)) => self.camera_state(id).is_some(),
             Some(Target::Stand(s)) => self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -162,6 +174,7 @@ impl crate::game::ServerGame<'_> {
         let block = at.map(|v| v.floor() as i32);
         if !self
             .common
+            .lv
             .border
             .contains(f64::from(block[0]), f64::from(block[2]))
         {
@@ -199,7 +212,7 @@ impl crate::game::ServerGame<'_> {
             },
             None => guest.position,
         };
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         if level != back
             && let Err(error) = self.enter_level(level)
         {

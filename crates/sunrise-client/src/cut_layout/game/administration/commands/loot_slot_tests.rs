@@ -38,11 +38,12 @@ pub(crate) fn with_game(check: impl FnOnce(&mut sunrise_gameplay::game::ServerGa
     game.build_registries();
 
     game.set_allow_commands(true);
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
     );
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("forceload add 0 0"));

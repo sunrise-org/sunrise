@@ -79,14 +79,15 @@ fn drawn(
     };
     let state = state(&spec);
     let column = (pos[0] >> 4, pos[2] >> 4);
-    game.world.block_entities.clear();
-    game.world.moving_pistons.clear();
-    game.world.moving_piston_fallback.clear();
-    game.world.chunks.clear();
-    game.world
+    game.lv.world.block_entities.clear();
+    game.lv.world.moving_pistons.clear();
+    game.lv.world.moving_piston_fallback.clear();
+    game.lv.world.chunks.clear();
+    game.lv
+        .world
         .chunks
         .insert(column, Arc::new(Chunk::empty(column.0, column.1)));
-    game.world.set(pos[0], pos[1], pos[2], state).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
     let key = (pos[0], pos[1], pos[2]);
     let mut out = Vec::new();
     match block {
@@ -98,7 +99,7 @@ fn drawn(
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.moving_pistons.push((
+            game.lv.world.moving_pistons.push((
                 pos,
                 MovingPistonState {
                     moved_state: stone,
@@ -112,19 +113,19 @@ fn drawn(
             game.moving_piston_geometry(camera, 0.0, &mut out);
         }
         "minecraft:beacon" => {
-            game.world.block_entities.insert(key, entity.unwrap());
+            game.lv.world.block_entities.insert(key, entity.unwrap());
             game.beacon_geometry(camera, 0.0, &mut out);
         }
         "minecraft:suspicious_sand" => {
-            game.world.block_entities.insert(key, entity.unwrap());
+            game.lv.world.block_entities.insert(key, entity.unwrap());
             game.brushable_geometry(camera, &mut out);
         }
         b if b.ends_with("_shelf") => {
-            game.world.block_entities.insert(key, entity.unwrap());
+            game.lv.world.block_entities.insert(key, entity.unwrap());
             game.shelf_geometry(camera, &mut out);
         }
         _ => {
-            game.world.block_entities.insert(key, entity.unwrap());
+            game.lv.world.block_entities.insert(key, entity.unwrap());
             game.campfire_geometry(camera, &mut out);
         }
     }

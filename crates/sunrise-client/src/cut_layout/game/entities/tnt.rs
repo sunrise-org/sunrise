@@ -78,13 +78,13 @@ pub(crate) mod tests {
         // (`ChunkMap.prepareEntityTickingChunk`).
         for z in -2..=2 {
             for x in -2..=2 {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (x, z),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(x, z)),
                 );
             }
         }
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         Some(game)
     }
     #[test]
@@ -97,25 +97,25 @@ pub(crate) mod tests {
         let mut resources = None;
         let mut game = server_game(&mut resources).expect("set SUNRISE_TEST_RESOURCES");
         game.add_primed_tnt(BlockPos::new(8, 64, 8), 0.0, 80, None, None);
-        assert!(!game.entities.tnts[0].used_portal);
-        let id = game.entities.tnts[0].core.id;
+        assert!(!game.lv.entities.tnts[0].used_portal);
+        let id = game.lv.entities.tnts[0].core.id;
         game.teleport_to_in_level(Target::Tnt(id), [8.5, 64.0, 8.5], None, [false; 3], false);
-        assert!(game.entities.tnts[0].used_portal);
+        assert!(game.lv.entities.tnts[0].used_portal);
         let saved = game.tnt_nbt(0);
-        game.entities.tnts.clear();
+        game.lv.entities.tnts.clear();
         game.load_tnt(saved, None);
-        assert!(!game.entities.tnts[0].used_portal);
+        assert!(!game.lv.entities.tnts[0].used_portal);
         let mut transfer = game.tnt_nbt(0);
         sunrise_gameplay::game::server_side::persist::mark_fresh(&mut transfer);
-        game.entities.tnts.clear();
-        game.world.loaded_entities.push((
+        game.lv.entities.tnts.clear();
+        game.lv.world.loaded_entities.push((
             (0, 0),
             vec![sunrise_level::world::PendingEntity::after_tnt_portal(
                 transfer,
             )],
         ));
         game.spawn_loaded_entities();
-        assert!(game.entities.tnts[0].used_portal);
+        assert!(game.lv.entities.tnts[0].used_portal);
         assert!(game.tnt_nbt(0).get("sunrise:tnt_used_portal").is_none());
     }
     #[test]
@@ -133,15 +133,15 @@ pub(crate) mod tests {
             if let Tag::Compound(fields) = &mut saved {
                 fields.insert("sunrise:tnt_used_portal".into(), Tag::Byte(marker));
             }
-            game.entities.tnts.clear();
-            game.world.queue_entity_nbt((0, 0), vec![saved]);
+            game.lv.entities.tnts.clear();
+            game.lv.world.queue_entity_nbt((0, 0), vec![saved]);
             game.spawn_loaded_entities();
-            assert_eq!(game.entities.tnts.len(), 1);
+            assert_eq!(game.lv.entities.tnts.len(), 1);
             assert!(
-                !game.entities.tnts[0].used_portal,
+                !game.lv.entities.tnts[0].used_portal,
                 "ordinary NBT marker {marker}"
             );
-            game.entities.tnts.clear();
+            game.lv.entities.tnts.clear();
         }
     }
     #[test]
@@ -178,7 +178,7 @@ pub(crate) mod tests {
             (-1, false),
             (-1, true),
         ] {
-            game.world.set(8, 64, 8, portal).unwrap();
+            game.lv.world.set(8, 64, 8, portal).unwrap();
             let kind = game
                 .res
                 .mob_types()
@@ -190,7 +190,7 @@ pub(crate) mod tests {
             cube.extra.set_body(Some("minecraft:tnt".into()));
             // Fuse 1: explodes on this tick.
             cube.extra.sulfur_fuse = sunrise_sim::mobs::sulfur_cube::Fuse::set(1);
-            game.entities.mobs.push(cube);
+            game.lv.entities.mobs.push(cube);
             game.server.portals.level.entities.insert(
                 9123,
                 PortalState {
@@ -203,7 +203,7 @@ pub(crate) mod tests {
             game.handle_entity_portals();
             game.tick_creatures().unwrap();
             assert_eq!(
-                game.world.block(8, 64, 8) == portal,
+                game.lv.world.block(8, 64, 8) == portal,
                 cooldown > 0,
                 "cooldown {cooldown}, Silent={silent}"
             );
@@ -214,7 +214,7 @@ pub(crate) mod tests {
             );
         }
         // An unrelated native/sourceless blast never inherits the cube's calculator.
-        game.world.set(8, 64, 8, portal).unwrap();
+        game.lv.world.set(8, 64, 8, portal).unwrap();
         game.server_explode(
             [8.5, 64.0625, 8.5],
             4.0,
@@ -222,7 +222,7 @@ pub(crate) mod tests {
             false,
         )
         .unwrap();
-        assert_ne!(game.world.block(8, 64, 8), portal);
+        assert_ne!(game.lv.world.block(8, 64, 8), portal);
     }
     #[test]
     #[ignore = "daily"]
@@ -275,9 +275,9 @@ pub(crate) mod tests {
             if let (Some(value), Tag::Compound(fields)) = (value, &mut tag) {
                 fields.insert("fuse".into(), value);
             }
-            let i = game.entities.tnts.len();
+            let i = game.lv.entities.tnts.len();
             game.load_tnt(tag.clone(), Some([90, 0, 0, i as i32 + 1]));
-            let t = &game.entities.tnts[i];
+            let t = &game.lv.entities.tnts[i];
             assert_eq!(t.fuse, expected, "{tag:?}");
             assert_eq!(t.core.velocity, Vec3::new(0.125, 0.0, 0.0));
             assert!(t.no_gravity);
@@ -320,27 +320,30 @@ pub(crate) mod tests {
         let mut game = server_game(&mut resources).expect("prepared Game resources are required");
         game.build_registries();
         game.set_allow_commands(true);
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
             .unwrap();
-        assert!(game.server.streaming.forced.contains(&(0, 0)));
+        assert!(game.server.lv.streaming.forced.contains(&(0, 0)));
         // The existing unit helper supplies a resident column. The paired
         // runtime harness separately admits actual ticket/streaming readiness.
-        assert!(game.world.chunks.contains_key(&(0, 0)));
+        assert!(game.lv.world.chunks.contains_key(&(0, 0)));
         assert!(game.run_command(
             "summon pig 8.5 200 5.5 {UUID:[I;89,0,0,3],Health:10f,NoAI:1b,NoGravity:1b}"
         ));
         assert!(game.run_command("summon tnt 5.5 200 5.5 {UUID:[I;89,0,0,1],fuse:40s,Motion:[0d,0d,0d],NoGravity:1b,explosion_power:2f,owner:[I;89,0,0,3],Tags:[keep],Silent:1b}"));
         let pig = game
+            .lv
             .entities
             .mobs
             .iter()
-            .find(|m| game.persist.uuid_of(m.core.id) == Some([89, 0, 0, 3]))
+            .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([89, 0, 0, 3]))
             .unwrap()
             .core
             .id;
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == pig)
@@ -349,17 +352,17 @@ pub(crate) mod tests {
                 .id,
             "minecraft:pig"
         );
-        assert_eq!(game.entities.tnts.len(), 1);
-        let id = game.entities.tnts[0].core.id;
-        assert_eq!(game.persist.uuid_of(id), Some([89, 0, 0, 1]));
-        assert_eq!(game.entities.tnts[0].fuse, 40);
-        assert_eq!(game.entities.tnts[0].core.velocity, Vec3::ZERO);
-        assert!(game.entities.tnts[0].no_gravity);
+        assert_eq!(game.lv.entities.tnts.len(), 1);
+        let id = game.lv.entities.tnts[0].core.id;
+        assert_eq!(game.lv.persist.uuid_of(id), Some([89, 0, 0, 1]));
+        assert_eq!(game.lv.entities.tnts[0].fuse, 40);
+        assert_eq!(game.lv.entities.tnts[0].core.velocity, Vec3::ZERO);
+        assert!(game.lv.entities.tnts[0].no_gravity);
         // Preserve a live owner referencing an actually registered mob.
-        game.entities.tnts[0].owner = Some(Who::Mob(pig));
-        let before = game.entities.tnts[0].clone();
+        game.lv.entities.tnts[0].owner = Some(Who::Mob(pig));
+        let before = game.lv.entities.tnts[0].clone();
         let next_id = game.server.next_entity;
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         assert!(before.core.join.is_joined());
         let reference = Target::Tnt(id);
         let saved_before = game.command_target_nbt(reference).unwrap();
@@ -376,8 +379,14 @@ pub(crate) mod tests {
             game.server.next_entity, next_id,
             "adoption must not spawn another entity"
         );
-        assert_eq!(game.entities.tnts.len(), 1);
-        let live = game.entities.tnts.iter().find(|t| t.core.id == id).unwrap();
+        assert_eq!(game.lv.entities.tnts.len(), 1);
+        let live = game
+            .lv
+            .entities
+            .tnts
+            .iter()
+            .find(|t| t.core.id == id)
+            .unwrap();
         assert_eq!(live.fuse, 60, "the actual modeled counter changes");
         assert_eq!(live.core.velocity, Vec3::new(0.125, 0.0, -0.25));
         assert_eq!(live.core.position, before.core.position);
@@ -388,8 +397,8 @@ pub(crate) mod tests {
         assert_eq!(live.guest, before.guest);
         assert_eq!(live.power, before.power);
         assert_eq!(live.no_gravity, before.no_gravity);
-        assert_eq!(game.world.game_time, clock);
-        assert_eq!(game.persist.uuid_of(id), Some([89, 0, 0, 1]));
+        assert_eq!(game.lv.world.game_time, clock);
+        assert_eq!(game.lv.persist.uuid_of(id), Some([89, 0, 0, 1]));
         let saved = game.command_target_nbt(reference).unwrap();
         assert_eq!(saved.get("fuse"), Some(&Tag::Short(60)));
         assert_eq!(
@@ -436,12 +445,12 @@ pub(crate) mod tests {
                     .registry
                     .default_state("minecraft:glass")
                     .unwrap();
-                game.world.set(8, 64, 8, glass).unwrap();
+                game.lv.world.set(8, 64, 8, glass).unwrap();
                 game.server.pending_sounds.clear();
                 game.add_primed_tnt(BlockPos::new(8, 64, 8), 0.0, 1, None, None);
-                game.entities.tnts[0].no_gravity = true;
-                game.entities.tnts[0].core.velocity = Vec3::ZERO;
-                let id = game.entities.tnts[0].core.id;
+                game.lv.entities.tnts[0].no_gravity = true;
+                game.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
+                let id = game.lv.entities.tnts[0].core.id;
                 set_silent(&mut game, id, silent);
                 let before = particle_count(&game);
                 game.tick_one_tnt(0, &[]).unwrap();
@@ -450,9 +459,9 @@ pub(crate) mod tests {
                     particle_count(&game) > before,
                     sound_count(&game, "minecraft:entity.generic.explode") != 0
                 ));
-                assert!(game.entities.tnts.is_empty(), "the fuse still expires");
+                assert!(game.lv.entities.tnts.is_empty(), "the fuse still expires");
                 assert!(
-                    game.res.facts().is_air(game.world.block(8, 64, 8)),
+                    game.res.facts().is_air(game.lv.world.block(8, 64, 8)),
                     "silence keeps block destruction"
                 );
                 assert!(particle_count(&game) > before, "the blast remains visible");
@@ -495,7 +504,7 @@ pub(crate) mod tests {
                 for potion in ["awkward", "swiftness", "healing"] {
                     for silent in [false, true] {
                         game.server.pending_sounds.clear();
-                        game.server.lan_events.clear();
+                        game.server.lv.lan_events.clear();
                         let stack = ItemStack::new(&format!("minecraft:{kind}"), 1)
                             .with_potion(&format!("minecraft:{potion}"));
                         let mut projectile = Projectile::new(
@@ -506,7 +515,7 @@ pub(crate) mod tests {
                         projectile.core.id = game.take_entity_id();
                         set_silent(&mut game, projectile.core.id, silent);
                         let before = particle_count(&game);
-                        let clouds = game.entities.breath_clouds.len();
+                        let clouds = game.lv.entities.breath_clouds.len();
                         game.projectile_hit(
                             &projectile,
                             Hit::Block {
@@ -531,7 +540,7 @@ pub(crate) mod tests {
                             "{kind} {potion} Silent={silent}"
                         );
                         assert_eq!(
-                            game.entities.breath_clouds.len() - clouds,
+                            game.lv.entities.breath_clouds.len() - clouds,
                             usize::from(kind == "lingering_potion" && potion != "awkward"),
                             "silence leaves the lingering cloud intact"
                         );
@@ -562,6 +571,7 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                 let mob = game
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -573,7 +583,7 @@ pub(crate) mod tests {
                 let mut events = Vec::new();
                 sunrise_sim::mobs::hostile::creeper_tick(mob, &mut events);
                 assert!(mob.removed);
-                game.entities.mobs.retain(|m| m.core.id != id);
+                game.lv.entities.mobs.retain(|m| m.core.id != id);
                 game.server.pending_sounds.clear();
                 let particles = particle_count(&game);
                 game.handle_mob_events(events).unwrap();
@@ -602,7 +612,7 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(8, 63, 8, stone).unwrap();
+            game.lv.world.set(8, 63, 8, stone).unwrap();
             for kind in ["splash_potion", "lingering_potion", "experience_bottle"] {
                 for silent in [false, true, false] {
                     let mut shot =
@@ -614,20 +624,21 @@ pub(crate) mod tests {
                         );
                     shot.core.velocity = Vec3::new(0.0, -1.0, 0.0);
                     game.add_projectile(shot);
-                    let id = game.entities.projectiles.last().unwrap().core.id;
+                    let id = game.lv.entities.projectiles.last().unwrap().core.id;
                     set_silent(&mut game, id, silent);
                     game.server.pending_sounds.clear();
-                    game.server.lan_events.clear();
+                    game.server.lv.lan_events.clear();
                     let particles = particle_count(&game);
-                    let clouds = game.entities.breath_clouds.len();
+                    let clouds = game.lv.entities.breath_clouds.len();
                     let xp: u32 = game
+                        .lv
                         .entities
                         .orbs
                         .iter()
                         .map(|o| o.points() * o.count)
                         .sum();
                     game.tick_creature_entities().unwrap();
-                    assert!(!game.entities.projectiles.iter().any(|p| p.core.id == id));
+                    assert!(!game.lv.entities.projectiles.iter().any(|p| p.core.id == id));
                     assert!(particle_count(&game) > particles, "{kind} keeps its splash");
                     assert_eq!(
                         sound_count(&game, "minecraft:entity.splash_potion.break"),
@@ -635,10 +646,11 @@ pub(crate) mod tests {
                         "{kind} Silent={silent}"
                     );
                     assert_eq!(
-                        game.entities.breath_clouds.len() - clouds,
+                        game.lv.entities.breath_clouds.len() - clouds,
                         usize::from(kind == "lingering_potion")
                     );
                     let gained = game
+                        .lv
                         .entities
                         .orbs
                         .iter()
@@ -677,7 +689,7 @@ pub(crate) mod tests {
                 1.1,
                 6.0,
             );
-            let id = game.entities.projectiles.last().unwrap().core.id;
+            let id = game.lv.entities.projectiles.last().unwrap().core.id;
             let selector = format!("@e[type=minecraft:{kind},x=8.5,y=100,z=8.5,distance=..12]");
             // Found as shot and again after it flew a tick.
             for _ in 0..2 {
@@ -691,7 +703,7 @@ pub(crate) mod tests {
                 game.tick_creature_entities().unwrap();
             }
             assert!(game.run_command(&format!("kill {selector}")), "{kind}");
-            assert!(!game.entities.projectiles.iter().any(|p| p.core.id == id));
+            assert!(!game.lv.entities.projectiles.iter().any(|p| p.core.id == id));
         }
     }
     #[test]
@@ -710,8 +722,8 @@ pub(crate) mod tests {
             for seed in [0, 1, -1, 42, i64::MIN, i64::MAX] {
                 let mut audible = None;
                 for silent in [false, true] {
-                    game.world.random.set_seed(seed);
-                    game.entities.orbs.clear();
+                    game.lv.world.random.set_seed(seed);
+                    game.lv.entities.orbs.clear();
                     let mut projectile = Projectile::new(
                         ProjectileKind::ExperienceBottle,
                         Vec3::new(8.5, 64.0, 8.5),
@@ -729,12 +741,13 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                     let xp: u32 = game
+                        .lv
                         .entities
                         .orbs
                         .iter()
                         .map(|o| o.points() * o.count)
                         .sum();
-                    let next = game.world.random.next_long();
+                    let next = game.lv.world.random.next_long();
                     assert!((3..=11).contains(&xp));
                     if let Some((audible_xp, audible_next)) = audible {
                         assert_eq!(
@@ -769,18 +782,18 @@ pub(crate) mod tests {
         };
         game.add_primed_tnt(BlockPos::new(8, 64, 8), 0.0, 80, None, None);
         // Hang it in the empty chunk, so it neither falls out nor lands.
-        game.entities.tnts[0].no_gravity = true;
-        game.entities.tnts[0].core.velocity = Vec3::ZERO;
+        game.lv.entities.tnts[0].no_gravity = true;
+        game.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
         game.tick_world(true).unwrap();
-        assert_eq!(game.entities.tnts.len(), 1);
+        assert_eq!(game.lv.entities.tnts.len(), 1);
         assert_eq!(
-            game.entities.tnts[0].fuse, 79,
+            game.lv.entities.tnts[0].fuse, 79,
             "its first tick is the next level tick"
         );
         let mut exploded_on = None;
         for tick in 2..=90 {
             game.tick_world(true).unwrap();
-            if game.entities.tnts.is_empty() {
+            if game.lv.entities.tnts.is_empty() {
                 exploded_on = Some(tick);
                 break;
             }
@@ -803,33 +816,33 @@ pub(crate) mod tests {
             .registry
             .default_state("minecraft:tnt")
             .unwrap();
-        game.world.set(9, 64, 8, block).unwrap();
+        game.lv.world.set(9, 64, 8, block).unwrap();
         game.add_primed_tnt(BlockPos::new(8, 64, 8), 0.0, 1, None, None);
-        game.entities.tnts[0].no_gravity = true;
-        game.entities.tnts[0].core.velocity = Vec3::ZERO;
-        let first = game.entities.tnts[0].core.id;
+        game.lv.entities.tnts[0].no_gravity = true;
+        game.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
+        let first = game.lv.entities.tnts[0].core.id;
         for _ in 0..3 {
             game.tick_world(true).unwrap();
-            if game.entities.tnts.iter().all(|t| t.core.id != first) {
+            if game.lv.entities.tnts.iter().all(|t| t.core.id != first) {
                 break;
             }
         }
         assert!(
-            game.entities.tnts.iter().all(|t| t.core.id != first),
+            game.lv.entities.tnts.iter().all(|t| t.core.id != first),
             "the first TNT went off"
         );
         assert_eq!(
-            game.entities.tnts.len(),
+            game.lv.entities.tnts.len(),
             1,
             "its blast primed the TNT block"
         );
-        let primed = &game.entities.tnts[0];
+        let primed = &game.lv.entities.tnts[0];
         assert_eq!(
             primed.core.position, primed.previous,
             "not ticked in the tick the blast primed it"
         );
         game.tick_world(true).unwrap();
-        let primed = &game.entities.tnts[0];
+        let primed = &game.lv.entities.tnts[0];
         assert_ne!(
             primed.core.position, primed.previous,
             "ticked on the next tick"
@@ -863,8 +876,9 @@ pub(crate) mod entity_collision_tests {
                     chunk.set(x, 199, z, stone.0);
                 }
             }
-            game.world.chunks.insert((0, 0), Arc::new(chunk));
-            game.block_ticks
+            game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
@@ -880,9 +894,10 @@ pub(crate) mod entity_collision_tests {
             for _ in 0..40 {
                 game.tick_world(true).unwrap();
             }
-            let boat_top = game.entities.boats[0].bounds().max_position().y;
+            let boat_top = game.lv.entities.boats[0].bounds().max_position().y;
             let tnt_at = |z: f64| {
-                game.entities
+                game.lv
+                    .entities
                     .tnts
                     .iter()
                     .find(|t| (t.core.position.z - z).abs() < 0.5)
@@ -892,24 +907,25 @@ pub(crate) mod entity_collision_tests {
             assert_eq!(tnt_at(4.5), boat_top, "the TNT rests on the boat");
             assert_eq!(tnt_at(12.5), 200.0, "the other TNT lands on the stone");
             assert_eq!(
-                game.entities.orbs[0].core.position.y, boat_top,
+                game.lv.entities.orbs[0].core.position.y, boat_top,
                 "the orb rests on the boat"
             );
             // FallingBlockEntity.tick: it stops on the shulker, but the air
             // under it would let it fall on (`wouldContinueFalling`), so it breaks
             // into an item there instead of passing through to the stone.
             assert_ne!(
-                game.world.block(8, 200, 8),
+                game.lv.world.block(8, 200, 8),
                 sand,
                 "the sand does not fall through"
             );
             assert_ne!(
-                game.world.block(8, 201, 8),
+                game.lv.world.block(8, 201, 8),
                 sand,
                 "nor is it placed over air"
             );
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter()
                     .any(|i| &*i.stack.item == "minecraft:sand"),

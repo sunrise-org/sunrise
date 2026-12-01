@@ -59,7 +59,7 @@ impl ClientGame<'_> {
             return Err(LevelReadError::Stale);
         }
         if level.dimension() == remote.level_key {
-            return Ok(&self.common.world);
+            return Ok(&self.common.lv.world);
         }
         remote
             .viewed

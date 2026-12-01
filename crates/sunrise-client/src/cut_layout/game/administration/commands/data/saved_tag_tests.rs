@@ -12,7 +12,7 @@ fn tag_commands_and_explicit_empty_loads_save_without_empty_tags() {
     with_command_game("tags", tag_commands_and_explicit_empty);
 }
 pub(crate) fn tag_commands_and_explicit_empty(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    let start = game.world.game_time;
+    let start = game.lv.world.game_time;
     let uuid = "00000148-0000-0000-0000-000000000001";
     assert!(game.run_command("summon pig 4.5 200 4.5 {UUID:[I;328,0,0,1],Health:10f,NoAI:1b,NoGravity:1b,PortalCooldown:17}"));
     let target = game.target_with_uuid([328, 0, 0, 1]).unwrap();
@@ -64,7 +64,7 @@ pub(crate) fn tag_commands_and_explicit_empty(game: &mut sunrise_gameplay::game:
         game.data_of(&DataRef::Entity(empty)).unwrap().get("Tags"),
         Some(&Tag::List(vec![Tag::String("keep".into())]))
     );
-    assert_eq!(game.world.game_time, start);
+    assert_eq!(game.lv.world.game_time, start);
 }
 
 /// `/data get` on a cloud that was never saved shows `Entity.saveWithoutId`'s
@@ -169,10 +169,10 @@ fn the_last_tag_leaves_no_key_and_a_spawner_keeps_its_tags() {
             .cloned()
             .expect("the spawner's saved entity");
         assert_eq!(saved.get("Tags"), Some(&tag_list(&["audit"])));
-        let before = game.entities.ominous_spawners.len();
+        let before = game.lv.entities.ominous_spawners.len();
         game.load_ominous_item_spawner(saved);
-        assert_eq!(game.entities.ominous_spawners.len(), before + 1);
-        let reloaded = game.entities.ominous_spawners.last().unwrap().id;
+        assert_eq!(game.lv.entities.ominous_spawners.len(), before + 1);
+        let reloaded = game.lv.entities.ominous_spawners.last().unwrap().id;
         assert_eq!(game.tags_of(Target::Spawner(reloaded)), ["audit"]);
     });
 }

@@ -103,10 +103,12 @@ fn a_block_part_hears_a_piston_destroy_it_before_the_move_overwrites_its_cells()
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
@@ -119,12 +121,13 @@ fn a_block_part_hears_a_piston_destroy_it_before_the_move_overwrites_its_cells()
             ]
             .map(|name| registry.default_state(name).unwrap());
             let is_moving = |game: &sunrise_gameplay::game::ServerGame<'_>, x, z| {
-                registry.state(game.world.block(x, 64, z)).unwrap().name
+                registry.state(game.lv.world.block(x, 64, z)).unwrap().name
                     == "minecraft:moving_piston"
             };
             let moved = |game: &sunrise_gameplay::game::ServerGame<'_>, x, z| {
                 let at = BlockPos::new(x, 64, z);
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .moving_pistons
                     .iter()
                     .find(|(p, _)| *p == at)
@@ -156,7 +159,8 @@ fn a_block_part_hears_a_piston_destroy_it_before_the_move_overwrites_its_cells()
                 });
             };
             let torches = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter()
                     .filter(|d| &*d.stack.item == "minecraft:torch")
@@ -183,17 +187,17 @@ fn a_block_part_hears_a_piston_destroy_it_before_the_move_overwrites_its_cells()
                 Some(&(BlockPos::new(4, 64, 8), Direction::East))
             );
             assert_eq!(moved(game, 4, 8), Some(stone));
-            assert_ne!(game.world.block(3, 64, 8), dirt);
+            assert_ne!(game.lv.world.block(3, 64, 8), dirt);
             // Stone written above the move stays.
             torch.write.store(3, Ordering::Relaxed);
             extend(game, 11, &[], false);
-            assert_eq!(game.world.block(3, 65, 11), stone);
+            assert_eq!(game.lv.world.block(3, 65, 11), stone);
             assert_eq!(torch.heard.lock().unwrap().len(), 4);
             // A move piston_pre cancels, and a client's replay, are not heard.
             torch.write.store(0, Ordering::Relaxed);
             cancel.store(true, Ordering::Relaxed);
             extend(game, 14, &[], false);
-            assert_eq!(game.world.block(3, 64, 14), torch_state);
+            assert_eq!(game.lv.world.block(3, 64, 14), torch_state);
             cancel.store(false, Ordering::Relaxed);
             extend(game, 14, &[], true);
             assert!(is_moving(game, 3, 14));

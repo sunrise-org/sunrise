@@ -1064,39 +1064,42 @@ pub(crate) mod tests {
                 )
             };
             game.server.world_root = root.to_path_buf();
-            game.server.save.0 = Arc::new(open());
+            game.server.lv.save.0 = Arc::new(open());
             // Crash shutdown only saves an adopted world whose storage is owned.
             game.server.session_lock.0 = Some(SessionLock::acquire(root).unwrap());
             game.server.world_adopted = true;
             game.native_level_opened(Dim::Overworld);
             game.native_lifecycle_world_ready();
 
-            if !game.world.chunks.contains_key(&(0, 0)) {
-                game.world
+            if !game.lv.world.chunks.contains_key(&(0, 0)) {
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             }
             let (victim, attacker) = hurt_pig(game);
             send_to_the_nether(game, attacker);
             let bystander = summon_mob(game, "minecraft:pig", "{NoAI:1b,UUID:[I;21,22,23,24]}");
-            let victim_uuid = Tag::IntArray(game.persist.uuid_of(victim).unwrap().to_vec());
-            let bystander_uuid = Tag::IntArray(game.persist.uuid_of(bystander).unwrap().to_vec());
+            let victim_uuid = Tag::IntArray(game.lv.persist.uuid_of(victim).unwrap().to_vec());
+            let bystander_uuid =
+                Tag::IntArray(game.lv.persist.uuid_of(bystander).unwrap().to_vec());
             let slot = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == victim)
                 .unwrap();
             let ticks_since_hurt = 17;
-            assert!(game.entities.mobs[slot].ai.last_hurt_by_ref.is_none());
-            game.entities.mobs.update(slot, |m| {
+            assert!(game.lv.entities.mobs[slot].ai.last_hurt_by_ref.is_none());
+            game.lv.entities.mobs.update(slot, |m| {
                 m.age = (m.ai.last_hurt_by_time + ticks_since_hurt) as u32;
             });
             // The victim joined first, but re-enters the bystander's section last.
-            let at = game.entities.mobs[slot].core.position;
+            let at = game.lv.entities.mobs[slot].core.position;
             let outside = sunrise_core::geometry::Vec3::new(at.x, 50.0, at.z);
             for (from, to) in [(at, outside), (outside, at)] {
-                game.entities.mobs.update(slot, |m| m.core.position = to);
+                game.lv.entities.mobs.update(slot, |m| m.core.position = to);
                 game.entity_section_step(victim, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             }
             let living = game
@@ -1113,8 +1116,8 @@ pub(crate) mod tests {
                 .registry
                 .default_state("crash_checkpoint:counter")
                 .unwrap();
-            game.world.set(1, 64, 1, block).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(1, 64, 1, block).unwrap();
+            game.lv.world.block_entities.insert(
                 (1, 64, 1),
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(
                     "crash_checkpoint:counter".into(),

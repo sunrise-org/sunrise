@@ -52,7 +52,7 @@ impl crate::game::ServerGame<'_> {
         };
         if mod_api::__private::listened(mod_api::HookId::SleepStatusAnnounce) {
             let mut canceled = false;
-            let dimension = self.common.dim.id();
+            let dimension = self.common.lv.dim.id();
             self.native_sleep_status_announce(
                 dimension,
                 sleeping,
@@ -98,7 +98,7 @@ impl crate::game::ServerGame<'_> {
             .rules
             .int_at(sunrise_game_data::gamerules::vanilla::PLAYERS_SLEEPING_PERCENTAGE);
         let mut canceled = false;
-        let dimension = self.common.dim.id();
+        let dimension = self.common.lv.dim.id();
         self.native_sleep_skip_night(dimension, percentage, sleeping, active, &mut canceled);
         // The listener's writes (`PlayerRef::set_sleep_timer`, a teleport) can leave too
         // few sleepers; the night is then not skipped, as the counts it answered are gone.
@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
             (identity, g.bed, g.dead || g.health <= 0.0, g.uuid)
         });
         if let Some(head) = bed {
-            let block = self.common.world.block(head[0], head[1], head[2]);
+            let block = self.common.lv.world.block(head[0], head[1], head[2]);
             let bed_exists = self.common.res.facts().get(block).name.ends_with("_bed");
             let modded = !mod_api::__private::mods().is_empty();
             let name = if modded && !gone {
@@ -238,7 +238,7 @@ impl crate::game::ServerGame<'_> {
             .int_at(sunrise_game_data::gamerules::vanilla::PLAYERS_SLEEPING_PERCENTAGE);
         let mut needed = ((active * i64::from(percentage.max(0)) + 99) / 100).max(1);
         if percentage <= 100 && mod_api::__private::listened(mod_api::HookId::SleepersNeeded) {
-            self.native_sleepers_needed(self.common.dim.id(), percentage, active, &mut needed);
+            self.native_sleepers_needed(self.common.lv.dim.id(), percentage, active, &mut needed);
             needed = needed.max(1);
         }
         needed

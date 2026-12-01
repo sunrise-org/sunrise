@@ -44,20 +44,20 @@ impl crate::game::ServerGame<'_> {
         if self.native_level_world(level).is_none() {
             return Err(Refusal::StaleLevel);
         }
-        if level.dimension() != self.common.dim.key() {
+        if level.dimension() != self.common.lv.dim.key() {
             return Err(Refusal::OtherLevel);
         }
         let [x, y, z] = pos;
-        if !self.common.world.shape.contains_y(y)
+        if !self.common.lv.world.shape.contains_y(y)
             || !(-30_000_000..30_000_000).contains(&x)
             || !(-30_000_000..30_000_000).contains(&z)
         {
             return Err(Refusal::OutOfWorld { pos });
         }
-        if !self.common.world.loaded(x, z) {
+        if !self.common.lv.world.loaded(x, z) {
             return Err(Refusal::NotLoaded { pos });
         }
-        if self.common.world.block(x, y, z) == state {
+        if self.common.lv.world.block(x, y, z) == state {
             return Err(Refusal::Unchanged);
         }
         let flags = placement_flags(update_neighbour_shapes);
@@ -108,7 +108,7 @@ impl crate::game::ServerGame<'_> {
             let writes = game.placement_footprint();
             let (at, placed) = writes[0];
             let [dx, dy, dz] = block_face_direction(face).opposite().normal();
-            let against = game.common.world.block(x + dx, y + dy, z + dz);
+            let against = game.common.lv.world.block(x + dx, y + dy, z + dz);
             if game.placement_canceled(
                 Some(player.entity()),
                 at,
@@ -121,18 +121,19 @@ impl crate::game::ServerGame<'_> {
             if !game.level_handle_current(level) {
                 return Err(Refusal::StaleLevel);
             }
-            if level.dimension() != game.common.dim.key() {
+            if level.dimension() != game.common.lv.dim.key() {
                 return Err(Refusal::OtherLevel);
             }
             game.validate_placement_player(player)?;
             if writes.into_iter().any(|(at, state)| {
-                !game.common.world.is_loaded_at(at.x, at.y, at.z)
+                !game.common.lv.world.is_loaded_at(at.x, at.y, at.z)
                     || game
                         .common
+                        .lv
                         .world
                         .carrier_fences
                         .locks_cell(&[at.x, at.y, at.z])
-                    || game.common.world.block(at.x, at.y, at.z) != state
+                    || game.common.lv.world.block(at.x, at.y, at.z) != state
             }) {
                 return Err(Refusal::PlacementChanged);
             }
@@ -146,7 +147,7 @@ impl crate::game::ServerGame<'_> {
                 body.is_none_or(|p| p.health.health() <= 0.0),
                 self.acting_in_level_in_place(),
             ),
-            PlayerRead::Guest(guest) => (guest.dead, guest.dimension == self.common.dim.id()),
+            PlayerRead::Guest(guest) => (guest.dead, guest.dimension == self.common.lv.dim.id()),
         };
         if dead {
             Err(Refusal::Dead)
@@ -180,7 +181,7 @@ impl crate::game::ServerGame<'_> {
         use sunrise_world::level::ticks::PlacementOperation;
         let [x, y, z] = pos;
         let (operations, random) = self.capture_placed_by(BlockPos::new(x, y, z), state);
-        if <(u64, Option<f64>)>::from(&random) != (&*self.common.world.random).into() {
+        if <(u64, Option<f64>)>::from(&random) != (&*self.common.lv.world.random).into() {
             self.journal_set_level_random(random);
         }
         for operation in operations {
@@ -214,7 +215,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<bool, LevelWriteError> {
         let flags = placement_flags(update_neighbour_shapes);
         if !self.native_level_write_position(level, pos)?
-            || self.common.world.block(pos[0], pos[1], pos[2]) == state
+            || self.common.lv.world.block(pos[0], pos[1], pos[2]) == state
             || !self.placement_allowed(pos, state, Some(flags))?
         {
             return Ok(false);
@@ -236,7 +237,7 @@ impl crate::game::ServerGame<'_> {
         if !self.native_level_write_position(level, pos)? {
             return Ok(false);
         }
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if !self.placement_allowed(pos, state, None)? {
             return Ok(false);
         }
@@ -250,14 +251,15 @@ impl crate::game::ServerGame<'_> {
         state: BlockStateId,
         write_flags: Option<BlockUpdateFlags>,
     ) -> Result<bool, LevelWriteError> {
-        if self.common.world.carrier_fences.has_locked_cells() {
+        if self.common.lv.world.carrier_fences.has_locked_cells() {
             let at = BlockPos::new(pos[0], pos[1], pos[2]);
-            if self.common.world.carrier_fences.locks_cell(&pos)
+            if self.common.lv.world.carrier_fences.locks_cell(&pos)
                 || self
                     .preview_set_placed_by(at, state, write_flags.map(|flags| flags.bits()))
                     .keys()
                     .any(|p| {
                         self.common
+                            .lv
                             .world
                             .carrier_fences
                             .locks_cell(&[p.x, p.y, p.z])
@@ -282,13 +284,13 @@ impl crate::game::ServerGame<'_> {
         stack: Option<&ItemStack>,
     ) {
         let [x, y, z] = pos;
-        let placed = self.common.world.block(x, y, z);
+        let placed = self.common.lv.world.block(x, y, z);
         let behaviours = self.common.res.behaviours();
         if behaviours.block(placed) != behaviours.block(expected) {
             return;
         }
         if self.captures_placement() {
-            if let Some(level) = self.level(self.dim.id()) {
+            if let Some(level) = self.level(self.lv.dim.id()) {
                 let _ = self.stage_placement_callback(level, pos, placed, stack);
             }
             return;
@@ -310,13 +312,13 @@ impl crate::game::ServerGame<'_> {
     ) -> sunrise_game_data::Result<()> {
         let [x, y, z] = pos;
         let key = (x, y, z);
-        let placed = self.common.world.block(x, y, z);
+        let placed = self.common.lv.world.block(x, y, z);
         if self.common.res.behaviours().data(placed).is(Class::Jukebox) {
             if let Some(stack) = stack {
                 self.jukebox_placed(pos, stack);
             }
         } else {
-            match self.common.world.block_entities.get(&key) {
+            match self.common.lv.world.block_entities.get(&key) {
                 Some(BlockEntity::CommandBlock(_)) => self.command_block_placed(key, stack),
                 // StructureBlock.createdBy accepts any living placer; this route's placers are players.
                 Some(BlockEntity::StructureBlock(_)) if placer.is_some() => {
@@ -337,7 +339,7 @@ impl crate::game::ServerGame<'_> {
         self.check_wither_spawn(pos)?;
         if self.common.is_logical_server()
             && block_listens(HookId::SetPlacedBy, placed)
-            && let Some(level) = self.level(self.common.dim.id())
+            && let Some(level) = self.level(self.common.lv.dim.id())
         {
             self.native_set_placed_by(level, pos, placed, placer.map(PlayerRef::entity), stack);
         }

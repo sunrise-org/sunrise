@@ -242,7 +242,7 @@ impl crate::game::ClientGame<'_> {
         now: std::time::Instant,
     ) -> bool {
         let block = position.floor().as_ivec3().to_array();
-        if !self.common.world.shape.contains_y(block[1]) {
+        if !self.common.lv.world.shape.contains_y(block[1]) {
             return true;
         }
         self.client.renderer.0.as_ref().is_none_or(|renderer| {
@@ -318,14 +318,14 @@ impl crate::game::ClientGame<'_> {
         let at = camera.to_array().map(sunrise_core::mth::floor);
         self.client.occlusion.0.section_camera = Some((
             at[0] >> 4,
-            (at[1] >> 4) - (self.common.world.bottom_y() >> 4),
+            (at[1] >> 4) - (self.common.lv.world.bottom_y() >> 4),
             at[2] >> 4,
         ));
         let camera_facts = self
             .common
             .res
             .facts()
-            .get(self.common.world.block(at[0], at[1], at[2]));
+            .get(self.common.lv.world.block(at[0], at[1], at[2]));
         if opaque(camera_facts) {
             self.client.occlusion.0.sync_culler = None;
             self.client.occlusion.0.async_culler = None;
@@ -352,7 +352,7 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             if let Some(culler) = &mut self.client.occlusion.0.async_culler {
-                culler.begin_frame(camera, &self.common.world);
+                culler.begin_frame(camera, &self.common.lv.world);
             }
         } else {
             self.client.occlusion.0.async_culler = None;
@@ -366,7 +366,7 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game::client_side) fn finish_async_occlusion_culling(&mut self) {
         if let Some(culler) = &mut self.client.occlusion.0.async_culler {
-            culler.finish_frame(&self.common.world, self.common.res.facts());
+            culler.finish_frame(&self.common.lv.world, self.common.res.facts());
         }
     }
 }

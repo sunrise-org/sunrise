@@ -69,7 +69,7 @@ impl SideOps for crate::game::server_side::ServerState {
         None
     }
     fn side_native_level_key(game: &Self::Game<'_>) -> DimensionKey {
-        game.dim.key()
+        game.lv.dim.key()
     }
     fn side_client_tracked_player_fire_immunity(
         game: &Self::Game<'_>,

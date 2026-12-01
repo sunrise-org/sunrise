@@ -20,9 +20,9 @@ impl ClientGame<'_> {
         let Some((_, geyser)) = self.common.potent_sulfur_state(pos) else {
             return;
         };
-        let time = self.common.world.game_time;
+        let time = self.common.lv.world.game_time;
         // PotentSulfurBlockEntity.setLevel.
-        let eruption_tick = match self.common.world.block_entities.get_mut(&pos) {
+        let eruption_tick = match self.common.lv.world.block_entities.get_mut(&pos) {
             Some(BlockEntity::PotentSulfur(sulfur)) => {
                 if sulfur.eruption_tick == -1 {
                     sulfur.eruption_tick = time;
@@ -78,7 +78,7 @@ impl ClientGame<'_> {
         let water_blocks = source[1] - pos.1 - 1;
         let height = {
             let level = ParticleLevel {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 facts: self.common.res.facts(),
                 collision: self.common.collision,
                 player: None,

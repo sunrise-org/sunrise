@@ -38,7 +38,10 @@ fn a_mount_chest_beyond_the_slot_range_ends_the_connection() {
                     spawn_menu_test(game);
                     if let Some(species) = species {
                         let kind = game.res.mob_types().get(species).unwrap().clone();
-                        game.entities.mobs.push(Mob::new(41, kind, Vec3::ZERO, 0.0));
+                        game.lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(41, kind, Vec3::ZERO, 0.0));
                     }
                     game.handle_packet(C::MountScreenOpen(MountScreenOpen {
                         container: 8,
@@ -111,7 +114,8 @@ fn rejected_mounts_preserve_the_previous_client_menu_without_sending_close() {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(41, zombie, Vec3::ZERO, 0.0));
                 let previous = (7, "minecraft:generic_9x3".to_owned());
@@ -194,7 +198,8 @@ fn remote_mount_is_installed_before_screen_init_and_keeps_all_columns() {
                                 species,
                                 columns| {
                         let ty = game.res.mob_types().get(species).unwrap().clone();
-                        game.entities
+                        game.lv
+                            .entities
                             .mobs
                             .push(Mob::new(entity as u32, ty, Vec3::ZERO, 0.0));
                         game.handle_packet(C::MountScreenOpen(MountScreenOpen {

@@ -78,26 +78,26 @@ pub(crate) mod tests {
                 let mut boat = Boat::new(71, "oak".into(), Vec3::new(10.0, 200.0, 20.0), 0.0);
                 boat.status = Status::UnderWater;
                 boat.out_of_control = 60.0;
-                game.entities.boats.push(boat);
+                game.lv.entities.boats.push(boat);
                 let mut rider =
                     sunrise_sim::mobs::Mob::new(72, kind.clone(), Vec3::new(5.0, 190.0, 6.0), 0.0);
                 rider.extra.mount = Some(71);
                 rider.extra.passenger = true;
-                game.persist.off_level.insert(
+                game.lv.persist.off_level.insert(
                     72,
                     sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(rider),
                 );
                 let mut child = sunrise_sim::mobs::Mob::new(73, kind, Vec3::ZERO, 0.0);
                 child.extra.mount = Some(72);
                 child.age = 19;
-                game.entities.mobs.push(child);
+                game.lv.entities.mobs.push(child);
                 if broken {
                     assert!(game.hurt_boat(0, 5.0, true));
-                    assert!(game.entities.boats.is_empty());
+                    assert!(game.lv.entities.boats.is_empty());
                 } else {
                     // The actual ejection entry used by AbstractBoat.tick at 60 submerged ticks.
                     game.eject_boat_riders(0);
-                    assert_eq!(game.entities.boats.len(), 1);
+                    assert_eq!(game.lv.entities.boats.len(), 1);
                 }
                 let rider = game.mob_object(72).unwrap();
                 assert_eq!(rider.extra.mount, None);
@@ -147,10 +147,11 @@ pub(crate) mod cobweb_tests {
             .registry
             .default_state("minecraft:cobweb")
             .unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.world.set(8, 64, 8, web).unwrap();
+        game.lv.world.set(8, 64, 8, web).unwrap();
         let boat = |x: f64| {
             let mut b = Boat::new(1, Arc::from("oak"), Vec3::new(x, 64.0, 8.5), 0.0);
             b.core.velocity = Vec3::new(1.0, 0.0, 0.0);
@@ -214,11 +215,12 @@ pub(crate) mod cobweb_tests {
                 registry.default_state("minecraft:powder_snow").unwrap(),
             )
         };
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.world.set(8, 64, 8, web).unwrap();
-        game.world.set(10, 64, 8, snow).unwrap();
+        game.lv.world.set(8, 64, 8, web).unwrap();
+        game.lv.world.set(10, 64, 8, snow).unwrap();
         let mut boat = Boat::new(1, Arc::from("oak"), Vec3::new(8.5, 64.0, 8.5), 0.0);
         // Far enough in one move to leave the cobweb's cell and reach the snow's.
         boat.core.velocity = Vec3::new(2.0, 0.0, 0.0);

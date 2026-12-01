@@ -18,15 +18,16 @@ pub(crate) mod pumpkin_equippable_use_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.build_registries();
             game.set_allow_commands(true);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-            assert!(game.world.loaded(8, 8));
+            assert!(game.lv.world.loaded(8, 8));
             game.lan_host(
                 sunrise_gameplay::game::lan::LanSettings {
                     port: 0,
@@ -78,7 +79,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
             guest.selected = 0;
             guest.permission = 2;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let eq = "minecraft:equippable={slot:\"head\"}";
             let marker = "minecraft:custom_data={h207:207}";
             let helmet = "minecraft:diamond_helmet[minecraft:custom_data={old:1}]";
@@ -131,7 +132,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
                 if g.inventory != expected_inventory || g.armor != expected_armor {
                     failures.push((label, g.inventory.clone(), g.armor.clone()));
                 }
-                assert_eq!(g.world.game_time, clock);
+                assert_eq!(g.lv.world.game_time, clock);
             }).unwrap();
         }
             assert!(
@@ -158,13 +159,14 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
         game.set_allow_commands(true);
         game.level.health = 20.0;
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(14.5, 200.0, 14.5)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
         assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
         assert!(game.run_command("setblock 12 200 12 lodestone"));
-        assert!(game.world.loaded(12, 12));
+        assert!(game.lv.world.loaded(12, 12));
         let mut ids = Vec::new();
         for (n, dim, tracked, target) in [
             (1, "minecraft:overworld", true, true),
@@ -176,10 +178,11 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
             let x = f64::from(n * 2) + 0.5;
             assert!(game.run_command(&format!("summon armor_stand {x} 200.0 4.5 {{UUID:[I;42321,0,0,{n}],Health:20f,NoGravity:1b}}")));
             let id = game
+                .lv
                 .entities
                 .armor_stands
                 .iter()
-                .find(|a| game.persist.uuid_of(a.core.id) == Some([42321, 0, 0, n]))
+                .find(|a| game.lv.persist.uuid_of(a.core.id) == Some([42321, 0, 0, n]))
                 .unwrap()
                 .core
                 .id;
@@ -195,6 +198,7 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
                 assert!(game.run_command(&format!("item replace entity {who} weapon.{hand} with compass[minecraft:lodestone_tracker={{{tracker}}},minecraft:custom_data={{marker:{n}}}] 1")));
             }
             let a = game
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -218,7 +222,7 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
                     target
                 );
             }
-            assert!(game.persist.raw.remove(&id).is_some());
+            assert!(game.lv.persist.raw.remove(&id).is_some());
             ids.push((id, n, target));
         }
         for hand in ["mainhand", "offhand"] {
@@ -226,10 +230,10 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
         }
         assert!(game.run_command("setblock 12 200 12 air"));
         assert_eq!(
-            &*game.res.facts().get(game.world.block(12, 200, 12)).name,
+            &*game.res.facts().get(game.lv.world.block(12, 200, 12)).name,
             "minecraft:air"
         );
-        game.world.game_time += 1;
+        game.lv.world.game_time += 1;
         game.tick_lodestone_compasses();
         for slot in [0, sunrise_gameplay::game::shield::OFFHAND_SLOT] {
             assert!(
@@ -252,6 +256,7 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
         let mut mismatches = Vec::new();
         for (id, n, target) in ids {
             let a = game
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -341,7 +346,8 @@ pub(crate) mod postbaseline_lodestone_controls {
         id: u32,
         slot: usize,
     ) -> &'g ItemStack {
-        game.entities
+        game.lv
+            .entities
             .armor_stands
             .iter()
             .find(|a| a.core.id == id)
@@ -373,7 +379,8 @@ pub(crate) mod postbaseline_lodestone_controls {
         let game = fixture.game_mut();
         game.build_registries();
         game.set_allow_commands(true);
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
@@ -405,20 +412,23 @@ pub(crate) mod postbaseline_lodestone_controls {
             item("minecraft:compass", "tracked:true", 99, 1)
         );
         assert!(game.run_command(&format!("summon armor_stand 8.5 200.0 8.5 {{UUID:[I;42321,0,0,101],Health:20f,NoGravity:1b,equipment:{{{mixed}}}}}")));
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((4, 4), Arc::new(Chunk::empty(4, 4)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(BlockPos::new(64, 0, 64).chunk())
             .unwrap();
         game.load_ticking_neighbourhood(0, 0);
         assert!(game.run_command("fill 64 199 64 79 199 79 stone"));
         assert!(game.run_command(&format!("summon armor_stand 65.5 200.0 65.5 {{UUID:[I;42321,0,0,102],Health:20f,NoGravity:1b,equipment:{{mainhand:{}}}}}",item("minecraft:compass",tracked,100,1))));
         let id = |n| {
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .iter()
-                .find(|a| game.persist.uuid_of(a.core.id) == Some([42321, 0, 0, n]))
+                .find(|a| game.lv.persist.uuid_of(a.core.id) == Some([42321, 0, 0, n]))
                 .unwrap()
                 .core
                 .id
@@ -427,6 +437,7 @@ pub(crate) mod postbaseline_lodestone_controls {
         // Direct class ticks do not refresh the headless fixture's tickets.
         // Use the existing ticket model: only chunk zero is forced to tick.
         game.server
+            .lv
             .chunk_ticking
             .tickets
             .update(Some(sunrise_sim::ticket_levels::Sources {
@@ -435,10 +446,11 @@ pub(crate) mod postbaseline_lodestone_controls {
             }));
         assert!(game.entity_ticking_area()(4, 4));
         assert!(!game.entity_ticking_area()(65, 65));
-        assert!(game.world.loaded(65, 65));
+        assert!(game.lv.world.loaded(65, 65));
         let before: Vec<_> = (0..6)
             .map(|slot| {
-                game.entities
+                game.lv
+                    .entities
                     .armor_stands
                     .iter()
                     .find(|a| a.core.id == mixed)
@@ -456,13 +468,14 @@ pub(crate) mod postbaseline_lodestone_controls {
         for slot in 0..6 {
             assert!(has_target(stack(&*game, all, slot)));
         }
-        let dimension = game.dim;
-        let chunks: std::collections::HashSet<_> = game.world.chunks.keys().copied().collect();
+        let dimension = game.lv.dim;
+        let chunks: std::collections::HashSet<_> = game.lv.world.chunks.keys().copied().collect();
         assert!(game.run_command("setblock 12 200 12 air"));
-        game.world.game_time += 1;
+        game.lv.world.game_time += 1;
         game.tick_armor_stands().unwrap();
         assert!(
             !game
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -472,7 +485,8 @@ pub(crate) mod postbaseline_lodestone_controls {
             "active stand really ticked"
         );
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .iter()
                 .find(|a| a.core.id == inactive)
@@ -495,7 +509,8 @@ pub(crate) mod postbaseline_lodestone_controls {
         }
         let after: Vec<_> = (0..6)
             .map(|slot| {
-                game.entities
+                game.lv
+                    .entities
                     .armor_stands
                     .iter()
                     .find(|a| a.core.id == mixed)
@@ -510,9 +525,10 @@ pub(crate) mod postbaseline_lodestone_controls {
             "actual non-compass/untracked/other-dimension/targetless stacks preserved"
         );
         assert!(has_target(stack(&*game, inactive, 0)));
-        assert_eq!(game.dim, dimension);
+        assert_eq!(game.lv.dim, dimension);
         assert_eq!(
-            game.world
+            game.lv
+                .world
                 .chunks
                 .keys()
                 .copied()

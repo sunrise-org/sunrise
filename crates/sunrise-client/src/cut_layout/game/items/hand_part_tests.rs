@@ -245,7 +245,8 @@ fn remote_mining_component_update_restarts_unless_the_part_refuses() {
                     game.player = Some(player);
                     game.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
                     game.selected = 0;
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     let stone = game
@@ -254,7 +255,7 @@ fn remote_mining_component_update_restarts_unless_the_part_refuses() {
                         .registry
                         .default_state("minecraft:stone")
                         .unwrap();
-                    game.world.set(0, 64, 0, stone).unwrap();
+                    game.lv.world.set(0, 64, 0, stone).unwrap();
                     game.set_test_forced_hit(Some(sunrise_gameplay_common::game::Hit {
                         pos: [0, 64, 0],
                         face: [0, 1, 0],

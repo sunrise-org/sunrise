@@ -206,10 +206,9 @@ impl crate::game::ServerGame<'_> {
                     items: Some(server_world_items!(self)),
                     ..Default::default()
                 };
-                if conditional
-                    .get("requirements")
-                    .is_none_or(|r| table.condition(r, level, &ctx, &mut self.common.world.random))
-                {
+                if conditional.get("requirements").is_none_or(|r| {
+                    table.condition(r, level, &ctx, &mut self.common.lv.world.random)
+                }) {
                     if let Some(bound) = bound {
                         let invocation = EntityEffectUse {
                             stack,
@@ -233,6 +232,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game::server_side) fn spawned_projectile(&self, id: u32) -> Option<&Projectile> {
         self.common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -258,6 +258,7 @@ impl crate::game::ServerGame<'_> {
         }
         let Some(index) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -267,6 +268,7 @@ impl crate::game::ServerGame<'_> {
         };
         let sound = self
             .common
+            .lv
             .entities
             .projectiles
             .update(index, |p| match kind {

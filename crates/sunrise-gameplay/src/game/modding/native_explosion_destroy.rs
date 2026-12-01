@@ -83,18 +83,22 @@ impl ServerGame<'_> {
             // block positions (`ExplosionEvent.Detonate`), and the resulting list is kept in
             // order with multiplicity intact for `interactWithBlocks` and `createFire`.
             self.native_explosion_detonate(
-                self.common.dim.id(),
+                self.common.lv.dim.id(),
                 center,
                 &mut targets,
                 &mut Vec::new(),
             );
         }
         // Unlike the reference's rays, a mod's list never loads terrain.
-        let (min_y, max_y) = (self.common.world.bottom_y(), self.common.world.top_y());
+        let (min_y, max_y) = (
+            self.common.lv.world.bottom_y(),
+            self.common.lv.world.top_y(),
+        );
         targets.retain(|p| {
             (min_y..max_y).contains(&p[1])
                 && self
                     .common
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(p[0] >> 4, p[2] >> 4))

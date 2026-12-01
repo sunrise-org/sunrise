@@ -15,7 +15,7 @@ impl ClientGame<'_> {
                 .options
                 .dedicated
                 .is_none()
-                .then(|| self.common.world.chunks.values().cloned().collect()),
+                .then(|| self.common.lv.world.chunks.values().cloned().collect()),
         }
     }
 

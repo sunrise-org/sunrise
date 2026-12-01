@@ -15,6 +15,7 @@ impl ServerGame<'_> {
         // aboard the ghast forgets its home.
         if let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -23,7 +24,14 @@ impl ServerGame<'_> {
             m.extra.counter = 10;
             m.ai.clear_home();
         }
-        let Some(m) = self.common.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some(m) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        else {
             return;
         };
         let top = crate::game::mounts::on_top(m);
@@ -57,6 +65,7 @@ impl ServerGame<'_> {
         if let Some(id) = self.spawn_mob_raw("minecraft:happy_ghast", at, false)
             && let Some(m) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

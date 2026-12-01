@@ -122,7 +122,7 @@ fn early_server_game_rules_saved_and_creation_values() {
                         game.finish_open_world(prepared).unwrap();
                         game.native_server_starting(dedicated);
                         assert_rules(game);
-                        let level = game.level(game.dim.id()).unwrap();
+                        let level = game.level(game.lv.dim.id()).unwrap();
                         assert_eq!(
                             level.game_rule(game, "keep_inventory"),
                             Ok(Some(mod_api::GameRuleValue::Bool(true)))

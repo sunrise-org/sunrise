@@ -34,11 +34,11 @@ pub(crate) fn run_gateway_counters_match_actual_vanilla_methods() {
     );
     let mut delays = [0; 4];
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.entities.boats.push(boat);
-        game.entities.carts.push(cart);
+        game.lv.entities.boats.push(boat);
+        game.lv.entities.carts.push(cart);
         let mut arrow = arrow;
         arrow.core.id = 3;
-        game.entities.projectiles.push(arrow);
+        game.lv.entities.projectiles.push(arrow);
         delays = [
             game.dimension_changing_delay(1),
             game.dimension_changing_delay(2),
@@ -124,15 +124,16 @@ fn game_gateway_phases() -> [[i32; 2]; 4] {
     .unwrap();
     game.build_registries();
     game.options.dedicated = Some(Vec::new());
-    game.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+    game.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
     for z in -2..=2 {
         for x in -2..=2 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
         }
     }
-    game.dim = sunrise_gameplay_common::game::Dim::End;
+    game.lv.dim = sunrise_gameplay_common::game::Dim::End;
     let mut ids = Vec::new();
     for (index, kind) in ["minecraft:oak_boat", "minecraft:ender_pearl"]
         .into_iter()
@@ -155,13 +156,14 @@ fn game_gateway_phases() -> [[i32; 2]; 4] {
         game.load_listed(kind, Some(uuid), None, tag).unwrap();
         ids.push(game.server.next_entity);
     }
-    assert_eq!(game.entities.boats.len(), 1);
-    assert_eq!(game.entities.projectiles.len(), 1);
+    assert_eq!(game.lv.entities.boats.len(), 1);
+    assert_eq!(game.lv.entities.projectiles.len(), 1);
     assert!(matches!(
-        game.entities.projectiles[0].kind,
+        game.lv.entities.projectiles[0].kind,
         ProjectileKind::EnderPearl
     ));
     game.server
+        .lv
         .chunk_ticking
         .tickets
         .update(Some(sunrise_sim::ticket_levels::Sources {
@@ -190,7 +192,7 @@ fn game_gateway_phases() -> [[i32; 2]; 4] {
         assert_eq!(rows[tick * 2 + 1], [4 - tick as i32, 4 - tick as i32]);
     }
     assert!(game.end.arrivals.is_empty());
-    assert_eq!(game.entities.projectiles.len(), 1);
+    assert_eq!(game.lv.entities.projectiles.len(), 1);
     rows
 }
 

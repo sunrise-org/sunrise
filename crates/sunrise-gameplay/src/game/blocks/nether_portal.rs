@@ -391,34 +391,34 @@ pub(in crate::game::server_side) fn preserve_arrival_cooldown(tag: &mut Tag) {
 impl crate::game::ServerGame<'_> {
     /// The world border's extent.
     pub(in crate::game::server_side) fn border_bounds(&self) -> BorderBounds {
-        self.border_bounds_of(self.common.dim)
+        self.border_bounds_of(self.common.lv.dim)
     }
     /// The extent of `dim`'s own border (`ServerLevel.getWorldBorder`), the level in place or a
     /// parked one.
     pub(in crate::game::server_side) fn border_bounds_of(&self, dim: Dim) -> BorderBounds {
-        let border = if dim == self.common.dim {
-            &self.common.border
+        let border = if dim == self.common.lv.dim {
+            &self.common.lv.border
         } else {
             self.server
                 .levels
                 .0
                 .parked_border(dim)
-                .unwrap_or(&self.common.border)
+                .unwrap_or(&self.common.lv.border)
         };
         PortalSide::bounds_of(border)
     }
     /// The level in place as a side of the portal search.
     pub(in crate::game::server_side) fn in_place_side(&self) -> PortalSide<'_> {
         PortalSide {
-            dim: self.common.dim,
-            world: &self.common.world,
-            border: &self.common.border,
+            dim: self.common.lv.dim,
+            world: &self.common.lv.world,
+            border: &self.common.lv.border,
         }
     }
     /// The loaded level of `dim` as a side of the portal search: the level in place or a
     /// parked one, None for a level that is not open. Reads no saved data.
     pub fn portal_side(&self, dim: Dim) -> Option<PortalSide<'_>> {
-        if dim == self.common.dim {
+        if dim == self.common.lv.dim {
             return Some(self.in_place_side());
         }
         Some(PortalSide {
@@ -535,7 +535,7 @@ impl crate::game::ServerGame<'_> {
         height: f32,
         reset_forward: bool,
     ) -> Plan {
-        if !self.is_end_portal(self.common.world.block(entry.x, entry.y, entry.z)) {
+        if !self.is_end_portal(self.common.lv.world.block(entry.x, entry.y, entry.z)) {
             return self.portal_plan(entry, at, width, height, reset_forward);
         }
         let spawn = self.common.level.world_spawn.unwrap_or_else(|| {
@@ -544,7 +544,7 @@ impl crate::game::ServerGame<'_> {
             })
         });
         Plan::end_portal(
-            self.common.dim,
+            self.common.lv.dim,
             self.world_spawn_level(),
             BlockPos::new(spawn[0], spawn[1], spawn[2]),
             width,
@@ -614,7 +614,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         plan: &Plan,
     ) -> Option<(BlockPos, FoundRectangle)> {
-        self.find_portal_in(&self.in_place_side(), Some(&self.server.save.0), plan)
+        self.find_portal_in(&self.in_place_side(), Some(&self.server.lv.save.0), plan)
     }
     /// [`Self::find_exit_portal`] in `side`'s level, reading the chunks that are not
     /// loaded from `save` when it is given.
@@ -660,7 +660,7 @@ impl crate::game::ServerGame<'_> {
         if let Some((found, rectangle)) = self.find_exit_portal(plan) {
             // NetherPortalBlock.getExitPortal: the ticket goes on the chunk
             // of the portal found.
-            if let Some(level) = LevelId::loaded(self, self.common.dim) {
+            if let Some(level) = LevelId::loaded(self, self.common.lv.dim) {
                 self.place_portal_ticket(level, (found.x >> 4, found.z >> 4));
             }
             return Some(rectangle);
@@ -670,7 +670,7 @@ impl crate::game::ServerGame<'_> {
             // A portal built for the entity: the ticket goes on the chunk it
             // arrives in (`TeleportTransition.PLACE_PORTAL_TICKET`).
             let (at, _) = self.arrival(plan, exit);
-            if let Some(level) = LevelId::loaded(self, self.common.dim) {
+            if let Some(level) = LevelId::loaded(self, self.common.lv.dim) {
                 self.place_portal_ticket(level, Self::chunk_of(at));
             }
         }
@@ -757,7 +757,7 @@ impl crate::game::ServerGame<'_> {
         let to_nether = plan.dim == Dim::Nether;
         let portals = self.portal_blocks(
             &self.in_place_side(),
-            Some(&self.server.save.0),
+            Some(&self.server.lv.save.0),
             plan.approximate,
             PortalSide::search_radius(to_nether),
         );
@@ -853,6 +853,7 @@ impl crate::game::ServerGame<'_> {
         // there must neither decrement its cooldown nor travel before its blast.
         let removed_before_portal: std::collections::HashSet<u32> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -892,22 +893,42 @@ impl crate::game::ServerGame<'_> {
                     .get(&id)
                     .map_or(0, |s| s.cooldown);
                 self.server.portals.carried_cooldown.insert(id, cooldown);
-                if let Some(c) = self.common.entities.carts.iter().find(|c| c.core.id == id) {
+                if let Some(c) = self
+                    .common
+                    .lv
+                    .entities
+                    .carts
+                    .iter()
+                    .find(|c| c.core.id == id)
+                {
                     self.server
                         .portals
                         .carried_motion
                         .insert(id, c.core.velocity);
                     self.server.portals.carried_at.insert(id, c.core.position);
-                } else if let Some(b) = self.common.entities.boats.iter().find(|b| b.core.id == id)
+                } else if let Some(b) = self
+                    .common
+                    .lv
+                    .entities
+                    .boats
+                    .iter()
+                    .find(|b| b.core.id == id)
                 {
                     self.server.portals.carried_at.insert(id, b.core.position);
-                } else if let Some(m) = self.common.entities.mobs.iter().find(|m| m.core.id == id) {
+                } else if let Some(m) = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                {
                     self.server.portals.carried_at.insert(id, m.core.position);
                 }
                 self.server
                     .portals
                     .carrying
-                    .push((self.common.dim, id, entry));
+                    .push((self.common.lv.dim, id, entry));
             } else {
                 self.send_through_portal(id, entry);
             }
@@ -978,8 +999,20 @@ impl crate::game::ServerGame<'_> {
     /// entity takes its first passenger's delay when that is a server player
     /// (`Player.getDimensionChangingDelay`), else 300.
     pub fn dimension_changing_delay(&self, id: u32) -> i32 {
-        if self.common.entities.boats.iter().any(|b| b.core.id == id)
-            || self.common.entities.carts.iter().any(|c| c.core.id == id)
+        if self
+            .common
+            .lv
+            .entities
+            .boats
+            .iter()
+            .any(|b| b.core.id == id)
+            || self
+                .common
+                .lv
+                .entities
+                .carts
+                .iter()
+                .any(|c| c.core.id == id)
             || self.server.lan_acting_entity == Some(id)
             || self
                 .server
@@ -991,17 +1024,25 @@ impl crate::game::ServerGame<'_> {
             VEHICLE_DELAY
         } else if self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
             .any(|p| p.core.id == id)
             || self
                 .common
+                .lv
                 .entities
                 .tridents
                 .iter()
                 .any(|t| t.core.id == id)
-            || self.common.entities.rockets.iter().any(|r| r.core.id == id)
+            || self
+                .common
+                .lv
+                .entities
+                .rockets
+                .iter()
+                .any(|r| r.core.id == id)
         {
             PROJECTILE_DELAY
         } else if self
@@ -1063,7 +1104,9 @@ impl crate::game::ServerGame<'_> {
         }
         let facts = self.common.res.facts();
         let mut y = pos[1];
-        while &*facts.get(self.common.world.block(pos[0], y, pos[2])).name
+        while &*facts
+            .get(self.common.lv.world.block(pos[0], y, pos[2]))
+            .name
             == "minecraft:nether_portal"
         {
             y -= 1;
@@ -1101,6 +1144,7 @@ impl crate::game::ServerGame<'_> {
         id != 0
             && !self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -1142,10 +1186,24 @@ impl crate::game::ServerGame<'_> {
                 .copied()
                 .unwrap_or(own)
         };
-        if let Some(m) = self.common.entities.mobs.iter().find(|m| m.core.id == id) {
+        if let Some(m) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        {
             return Some(self.entity_plan(entry, at(m.core.position), m.width(), m.height(), true));
         }
-        if let Some(b) = self.common.entities.boats.iter().find(|b| b.core.id == id) {
+        if let Some(b) = self
+            .common
+            .lv
+            .entities
+            .boats
+            .iter()
+            .find(|b| b.core.id == id)
+        {
             let (width, height) = (
                 sunrise_gameplay_common::game::boats_common::WIDTH as f32,
                 sunrise_gameplay_common::game::boats_common::HEIGHT as f32,
@@ -1154,6 +1212,7 @@ impl crate::game::ServerGame<'_> {
         }
         let c = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -1195,11 +1254,11 @@ impl crate::game::ServerGame<'_> {
         };
         // A trident or rocket in flight gets its id here, before the walk.
         if only.is_none() {
-            for index in 0..self.common.entities.tridents.len() {
-                let t = &self.common.entities.tridents[index];
+            for index in 0..self.common.lv.entities.tridents.len() {
+                let t = &self.common.lv.entities.tridents[index];
                 if !t.in_ground || t.previous != t.core.position {
                     super::entity_residency::assign_resident_core_id!(
-                        self.common.entities.tridents,
+                        self.common.lv.entities.tridents,
                         index,
                         t,
                         &mut self.server.next_entity,
@@ -1207,11 +1266,11 @@ impl crate::game::ServerGame<'_> {
                     );
                 }
             }
-            for index in 0..self.common.entities.rockets.len() {
-                let r = &self.common.entities.rockets[index];
+            for index in 0..self.common.lv.entities.rockets.len() {
+                let r = &self.common.lv.entities.rockets[index];
                 if r.attached_to.is_none() && !r.attached {
                     super::entity_residency::assign_resident_core_id!(
-                        self.common.entities.rockets,
+                        self.common.lv.entities.rockets,
                         index,
                         r,
                         &mut self.server.next_entity,
@@ -1307,7 +1366,7 @@ impl crate::game::ServerGame<'_> {
             bounds,
             1_000_000,
             |p, _| {
-                let state = self.common.world.block(p.x, p.y, p.z);
+                let state = self.common.lv.world.block(p.x, p.y, p.z);
                 if self.common.res.behaviours().portal_axis(state).is_some()
                     || (self.is_end_portal(state) && touches_end_portal(from, to, width, height, p))
                 {
@@ -1334,12 +1393,12 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let (min, max) = (BlockPos::containing(min), BlockPos::containing(max));
-        let top = self.common.world.layout().sections() as i32 - 1;
+        let top = self.common.lv.world.layout().sections() as i32 - 1;
         let (x0, x1) = (min.x >> 4, max.x >> 4);
         let (z0, z1) = (min.z >> 4, max.z >> 4);
         let (y0, y1) = (
-            ((min.y - self.common.world.bottom_y()) >> 4).clamp(0, top),
-            ((max.y - self.common.world.bottom_y()) >> 4).clamp(0, top),
+            ((min.y - self.common.lv.world.bottom_y()) >> 4).clamp(0, top),
+            ((max.y - self.common.lv.world.bottom_y()) >> 4).clamp(0, top),
         );
         let count = (i64::from(x1) - i64::from(x0) + 1)
             * (i64::from(y1) - i64::from(y0) + 1)
@@ -1348,7 +1407,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let y_mask = SectionMask::below(y1 as usize + 1).from(y0 as usize);
-        let chunks = &self.common.world.chunks;
+        let chunks = &self.common.lv.world.chunks;
         (x0..=x1).any(|cx| {
             (z0..=z1).any(|cz| {
                 chunks.get(&(cx, cz)).is_some_and(|chunk| {
@@ -1364,7 +1423,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         sections: &mut sunrise_sim::portal_sections::PortalSections,
     ) -> bool {
-        self.common.world.chunks.iter().any(|(&key, chunk)| {
+        self.common.lv.world.chunks.iter().any(|(&key, chunk)| {
             !sections
                 .get(key, chunk, |v| self.is_portal_state(v))
                 .is_empty()
@@ -1398,6 +1457,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(Vec3, f32, f32)> {
         if let Some(e) = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -1405,11 +1465,19 @@ impl crate::game::ServerGame<'_> {
         {
             return Some((e.core.position, 0.25, 0.25));
         }
-        if let Some(t) = self.common.entities.tnts.iter().find(|t| t.core.id == id) {
+        if let Some(t) = self
+            .common
+            .lv
+            .entities
+            .tnts
+            .iter()
+            .find(|t| t.core.id == id)
+        {
             return Some((t.core.position, 0.98, 0.98));
         }
         if let Some(t) = self
             .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -1419,6 +1487,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(r) = self
             .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -1426,7 +1495,14 @@ impl crate::game::ServerGame<'_> {
         {
             return Some((r.core.position, 0.25, 0.25));
         }
-        if let Some(o) = self.common.entities.orbs.iter().find(|o| o.core.id == id) {
+        if let Some(o) = self
+            .common
+            .lv
+            .entities
+            .orbs
+            .iter()
+            .find(|o| o.core.id == id)
+        {
             return Some((o.core.position, 0.5, 0.5));
         }
         let entity = self.entity(id)?;
@@ -1452,6 +1528,7 @@ impl crate::game::ServerGame<'_> {
         }
         let p = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -1509,6 +1586,7 @@ impl crate::game::ServerGame<'_> {
                 let kind: Option<String> = match target {
                     Target::Stand(_) => self
                         .common
+                        .lv
                         .entities
                         .armor_stands
                         .iter()
@@ -1516,6 +1594,7 @@ impl crate::game::ServerGame<'_> {
                         .then(|| "minecraft:armor_stand".to_owned()),
                     Target::Frame(_) => self
                         .common
+                        .lv
                         .entities
                         .item_frames
                         .iter()
@@ -1523,6 +1602,7 @@ impl crate::game::ServerGame<'_> {
                         .map(|e| e.kind().to_owned()),
                     Target::Painting(_) => self
                         .common
+                        .lv
                         .entities
                         .paintings
                         .iter()
@@ -1530,6 +1610,7 @@ impl crate::game::ServerGame<'_> {
                         .then(|| "minecraft:painting".to_owned()),
                     Target::Falling(_) => self
                         .common
+                        .lv
                         .entities
                         .falling
                         .iter()
@@ -1537,6 +1618,7 @@ impl crate::game::ServerGame<'_> {
                         .then(|| "minecraft:falling_block".to_owned()),
                     Target::Cushion(_) => self
                         .common
+                        .lv
                         .entities
                         .cushions
                         .iter()
@@ -1544,6 +1626,7 @@ impl crate::game::ServerGame<'_> {
                         .then(|| "minecraft:cushion".to_owned()),
                     Target::Other(_) => self
                         .server
+                        .lv
                         .others
                         .0
                         .iter()
@@ -1551,6 +1634,7 @@ impl crate::game::ServerGame<'_> {
                         .map(|e| e.kind.clone()),
                     Target::Fangs(_) => self
                         .common
+                        .lv
                         .entities
                         .fangs
                         .list
@@ -1559,6 +1643,7 @@ impl crate::game::ServerGame<'_> {
                         .then(|| "minecraft:evoker_fangs".to_owned()),
                     Target::Crystal(_) => self
                         .common
+                        .lv
                         .entities
                         .crystals
                         .iter()
@@ -1566,6 +1651,7 @@ impl crate::game::ServerGame<'_> {
                         .then(|| "minecraft:end_crystal".to_owned()),
                     Target::Dragon(_) => self
                         .common
+                        .lv
                         .entities
                         .dragon
                         .as_ref()
@@ -1573,6 +1659,7 @@ impl crate::game::ServerGame<'_> {
                         .map(|_| "minecraft:ender_dragon".to_owned()),
                     Target::Spawner(_) => self
                         .common
+                        .lv
                         .entities
                         .ominous_spawners
                         .iter()
@@ -1580,6 +1667,7 @@ impl crate::game::ServerGame<'_> {
                         .then(|| "minecraft:ominous_item_spawner".to_owned()),
                     Target::Cloud(_) => self
                         .common
+                        .lv
                         .entities
                         .breath_clouds
                         .iter()
@@ -1587,6 +1675,7 @@ impl crate::game::ServerGame<'_> {
                         .then(|| "minecraft:area_effect_cloud".to_owned()),
                     Target::Bolt(_) => self
                         .common
+                        .lv
                         .entities
                         .bolts
                         .iter()
@@ -1596,7 +1685,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 if let Some(kind) = kind {
                     crate::game::state_transcript::record_departure(
-                        self.common.dim,
+                        self.common.lv.dim,
                         id,
                         kind,
                         Some("changed_dimension"),
@@ -1607,20 +1696,26 @@ impl crate::game::ServerGame<'_> {
             match target {
                 Target::Stand(_) => self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .retain(|e| e.core.id != id),
-                Target::Frame(_) => self.common.entities.item_frames.retain(|e| e.id != id),
-                Target::Painting(_) => self.common.entities.paintings.retain(|e| e.id != id),
-                Target::Falling(_) => self.common.entities.falling.retain(|e| e.core.id != id),
-                Target::Cushion(_) => self.common.entities.cushions.retain(|e| e.id != id),
-                Target::Other(_) => self.server.others.0.retain(|e| e.id != id),
-                Target::Fangs(_) => self.common.entities.fangs.list.retain(|e| e.id != id),
-                Target::Crystal(_) => self.common.entities.crystals.retain(|e| e.id != id),
+                Target::Frame(_) => self.common.lv.entities.item_frames.retain(|e| e.id != id),
+                Target::Painting(_) => self.common.lv.entities.paintings.retain(|e| e.id != id),
+                Target::Falling(_) => self.common.lv.entities.falling.retain(|e| e.core.id != id),
+                Target::Cushion(_) => self.common.lv.entities.cushions.retain(|e| e.id != id),
+                Target::Other(_) => self.server.lv.others.0.retain(|e| e.id != id),
+                Target::Fangs(_) => self.common.lv.entities.fangs.list.retain(|e| e.id != id),
+                Target::Crystal(_) => self.common.lv.entities.crystals.retain(|e| e.id != id),
                 Target::Dragon(_) => self.discard_resident_dragon(),
-                Target::Spawner(_) => self.common.entities.ominous_spawners.retain(|e| e.id != id),
-                Target::Cloud(_) => self.common.entities.breath_clouds.retain(|e| e.id != id),
-                Target::Bolt(_) => self.common.entities.bolts.retain(|e| e.id != id),
+                Target::Spawner(_) => self
+                    .common
+                    .lv
+                    .entities
+                    .ominous_spawners
+                    .retain(|e| e.id != id),
+                Target::Cloud(_) => self.common.lv.entities.breath_clouds.retain(|e| e.id != id),
+                Target::Bolt(_) => self.common.lv.entities.bolts.retain(|e| e.id != id),
                 _ => unreachable!("lone traveller kind selected above"),
             }
             self.forget_entity(id);
@@ -1637,6 +1732,7 @@ impl crate::game::ServerGame<'_> {
         let (mut tag, list, i) =
             if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -1644,7 +1740,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let uuid = self.uuid_for(id);
                 let tag = sunrise_sim::entity_nbt::item_entity_to_nbt(
-                    &self.common.entities.dropped[i],
+                    &self.common.lv.entities.dropped[i],
                     uuid,
                     self.common.persist_raw(id),
                     self.items(),
@@ -1652,6 +1748,7 @@ impl crate::game::ServerGame<'_> {
                 (tag, List::Item, i)
             } else if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .tnts
                 .iter()
@@ -1660,13 +1757,14 @@ impl crate::game::ServerGame<'_> {
                 (self.tnt_nbt(i), List::Tnt, i)
             } else if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .tridents
                 .iter()
                 .position(|t| t.core.id == id)
             {
                 let uuid = self.uuid_for(id);
-                let tag = self.common.entities.tridents[i].to_nbt(
+                let tag = self.common.lv.entities.tridents[i].to_nbt(
                     uuid,
                     self.common.pack.assets.registry,
                     self.common.persist_raw(id),
@@ -1675,13 +1773,14 @@ impl crate::game::ServerGame<'_> {
                 (tag, List::Trident, i)
             } else if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .rockets
                 .iter()
                 .position(|r| r.core.id == id)
             {
                 let uuid = self.uuid_for(id);
-                let tag = self.common.entities.rockets[i].to_nbt(
+                let tag = self.common.lv.entities.rockets[i].to_nbt(
                     uuid,
                     self.common.level.player_uuid,
                     self.common.persist_raw(id),
@@ -1690,21 +1789,23 @@ impl crate::game::ServerGame<'_> {
                 (tag, List::Rocket, i)
             } else if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .orbs
                 .iter()
                 .position(|o| o.core.id == id)
             {
                 let uuid = self.uuid_for(id);
-                let tag = sunrise_sim::entity_nbt::orb_to_nbt(&self.common.entities.orbs[i], uuid);
+                let tag =
+                    sunrise_sim::entity_nbt::orb_to_nbt(&self.common.lv.entities.orbs[i], uuid);
                 (tag, List::Orb, i)
             } else {
                 let i =
-                    self.common.entities.projectiles.iter().position(|p| {
+                    self.common.lv.entities.projectiles.iter().position(|p| {
                         p.core.id == id && (is_arrow(p) || is_portal_projectile(p))
                     })?;
                 let uuid = self.uuid_for(id);
-                let p = &self.common.entities.projectiles[i];
+                let p = &self.common.lv.entities.projectiles[i];
                 let in_block = p
                     .arrow
                     .as_ref()
@@ -1756,9 +1857,9 @@ impl crate::game::ServerGame<'_> {
                 self.detach_entity(id);
             }
             List::Tnt => {
-                self.common.entities.tnts.remove(i);
+                self.common.lv.entities.tnts.remove(i);
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     id,
                     "minecraft:tnt",
                     Some("changed_dimension")
@@ -1766,9 +1867,9 @@ impl crate::game::ServerGame<'_> {
                 self.forget_entity(id);
             }
             List::Trident => {
-                self.common.entities.tridents.remove(i);
+                self.common.lv.entities.tridents.remove(i);
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     id,
                     "minecraft:trident",
                     Some("changed_dimension")
@@ -1776,9 +1877,9 @@ impl crate::game::ServerGame<'_> {
                 self.forget_entity(id);
             }
             List::Rocket => {
-                self.common.entities.rockets.remove(i);
+                self.common.lv.entities.rockets.remove(i);
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     id,
                     "minecraft:firework_rocket",
                     Some("changed_dimension")
@@ -1786,9 +1887,9 @@ impl crate::game::ServerGame<'_> {
                 self.forget_entity(id);
             }
             List::Orb => {
-                self.common.entities.orbs.remove(i);
+                self.common.lv.entities.orbs.remove(i);
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     id,
                     "minecraft:experience_orb",
                     Some("changed_dimension")
@@ -1797,10 +1898,10 @@ impl crate::game::ServerGame<'_> {
             }
             List::Projectile => {
                 #[cfg(feature = "state-digest")]
-                let kind = self.common.entities.projectiles[i].entity_type();
-                self.common.entities.projectiles.remove(i);
+                let kind = self.common.lv.entities.projectiles[i].entity_type();
+                self.common.lv.entities.projectiles.remove(i);
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     id,
                     kind,
                     Some("changed_dimension")
@@ -1819,6 +1920,7 @@ impl crate::game::ServerGame<'_> {
         if let Some((at, width, height)) = self.lone_traveller_box(id) {
             let living = self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -1827,7 +1929,7 @@ impl crate::game::ServerGame<'_> {
             if !self.may_travel_through(id, &plan) {
                 return;
             }
-            let tnt_used_portal = self.common.entities.tnts.iter().any(|t| t.core.id == id);
+            let tnt_used_portal = self.common.lv.entities.tnts.iter().any(|t| t.core.id == id);
             let Some((tag, state)) = self.take_lone_traveller(id) else {
                 return;
             };
@@ -1840,12 +1942,13 @@ impl crate::game::ServerGame<'_> {
             self.server.portals.dirty = true;
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id)
         {
-            let m = &self.common.entities.mobs[i];
+            let m = &self.common.lv.entities.mobs[i];
             let plan = self.entity_plan(entry, m.core.position, m.width(), m.height(), true);
             if !self.may_travel_through(id, &plan) {
                 return;
@@ -1870,12 +1973,13 @@ impl crate::game::ServerGame<'_> {
             self.server.portals.dirty = true;
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == id)
         {
-            let b = &self.common.entities.boats[i];
+            let b = &self.common.lv.entities.boats[i];
             let (width, height) = (
                 sunrise_gameplay_common::game::boats_common::WIDTH as f32,
                 sunrise_gameplay_common::game::boats_common::HEIGHT as f32,
@@ -1901,12 +2005,13 @@ impl crate::game::ServerGame<'_> {
             self.server.portals.dirty = true;
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id)
         {
-            let c = &self.common.entities.carts[i];
+            let c = &self.common.lv.entities.carts[i];
             let (width, height) = (
                 super::minecarts::WIDTH as f32,
                 super::minecarts::HEIGHT as f32,
@@ -1945,7 +2050,7 @@ impl crate::game::ServerGame<'_> {
             {
                 c.insert("PortalCooldown".into(), Tag::Int(cooldown));
             }
-            self.native_entity_portal(self.common.dim.id(), id, [entry.x, entry.y, entry.z]);
+            self.native_entity_portal(self.common.lv.dim.id(), id, [entry.x, entry.y, entry.z]);
         }
     }
 
@@ -1980,10 +2085,10 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let waiting = std::mem::take(&mut self.common.world.loaded_entities);
+        let waiting = std::mem::take(&mut self.common.lv.world.loaded_entities);
         sunrise_level::spans::time("resolve_arrivals", || self.resolve_arrivals());
         sunrise_level::spans::time("spawn_arrivals", || self.spawn_loaded_entities());
-        self.common.world.loaded_entities.extend(waiting);
+        self.common.lv.world.loaded_entities.extend(waiting);
     }
     /// Entities waiting for the loaded dimension whose exit area is loaded:
     /// their exit portal (found or built) or End destination, position,
@@ -1996,9 +2101,9 @@ impl crate::game::ServerGame<'_> {
         while i < self.server.portals.arrivals.len() {
             let plan = self.server.portals.arrivals[i].plan;
             let (cx, cz) = (plan.approximate.x >> 4, plan.approximate.z >> 4);
-            let ready = plan.dim == self.common.dim
+            let ready = plan.dim == self.common.lv.dim
                 && (-1..=1)
-                    .all(|dz| (-1..=1).all(|dx| self.server.streaming.is_lit(cx + dx, cz + dz)));
+                    .all(|dz| (-1..=1).all(|dx| self.server.lv.streaming.is_lit(cx + dx, cz + dz)));
             if !ready {
                 i += 1;
                 continue;
@@ -2017,7 +2122,7 @@ impl crate::game::ServerGame<'_> {
                 // Relative.DELTA: the motion is kept.
                 let at = self.end_portal_exit(&plan);
                 // EndPortalBlock.getPortalDestination: PLACE_PORTAL_TICKET.
-                if let Some(level) = LevelId::loaded(self, self.common.dim) {
+                if let Some(level) = LevelId::loaded(self, self.common.lv.dim) {
                     self.place_portal_ticket(level, Self::chunk_of(at));
                 }
                 let turn = end_portal_rotation(
@@ -2042,7 +2147,7 @@ impl crate::game::ServerGame<'_> {
                 let key = Self::chunk_of(at);
                 if self.restore_vehicle_tree_state(tag, state).is_some() {
                     self.native_joins_flush(false, 0);
-                    self.native_entities_load(self.common.dim.id(), [key.0, key.1], 1);
+                    self.native_entities_load(self.common.lv.dim.id(), [key.0, key.1], 1);
                 }
                 continue;
             }
@@ -2059,23 +2164,24 @@ impl crate::game::ServerGame<'_> {
             let key = ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4);
             if let Some(TransferredArrivalState::Entity(state)) = transferred {
                 self.spawn_teleported_entity(key, tag, Some(state));
-                self.native_entities_load(self.common.dim.id(), [key.0, key.1], 1);
+                self.native_entities_load(self.common.lv.dim.id(), [key.0, key.1], 1);
                 continue;
             }
             if immediate {
                 self.spawn_teleported_entity(key, tag, None);
-                self.native_entities_load(self.common.dim.id(), [key.0, key.1], 1);
+                self.native_entities_load(self.common.lv.dim.id(), [key.0, key.1], 1);
                 continue;
             }
             match self
                 .common
+                .lv
                 .world
                 .loaded_entities
                 .iter_mut()
                 .find(|(k, _)| *k == key)
             {
                 Some((_, tags)) => tags.push(tag),
-                None => self.common.world.loaded_entities.push((key, vec![tag])),
+                None => self.common.lv.world.loaded_entities.push((key, vec![tag])),
             }
         }
     }
@@ -2119,8 +2225,8 @@ impl crate::game::ServerGame<'_> {
                 .borrow_mut()
                 .server_admitted_identity(id, |at| self.locate_resident_owner(at))
                 .map(|(at, _, _)| at);
-            if let Some(i) = location.and_then(|at| self.common.entities.tnts.locate(at.join)) {
-                self.common.entities.tnts[i].used_portal = true;
+            if let Some(i) = location.and_then(|at| self.common.lv.entities.tnts.locate(at.join)) {
+                self.common.lv.entities.tnts[i].used_portal = true;
             }
         } else {
             self.with_lifted_dropped(|game, items| {
@@ -2133,6 +2239,7 @@ impl crate::game::ServerGame<'_> {
                             arrival = Some(i);
                         }
                         game.common
+                            .lv
                             .persist
                             .removals
                             .contains(&super::commands::Target::Item(item.core.id))
@@ -2156,6 +2263,7 @@ impl crate::game::ServerGame<'_> {
                     !removed.next().unwrap()
                         || game
                             .common
+                            .lv
                             .persist
                             .removals
                             .contains(&super::commands::Target::Item(item.core.id))
@@ -2671,7 +2779,7 @@ impl crate::game::ServerGame<'_> {
             self.common
                 .res
                 .facts()
-                .get(self.common.world.block(p[0], p[1], p[2]))
+                .get(self.common.lv.world.block(p[0], p[1], p[2]))
                 .name
                 .clone()
         };
@@ -2741,7 +2849,7 @@ impl crate::game::ServerGame<'_> {
     /// BaseFireBlock.onPlace: lighting fire inside a frame creates a portal,
     /// only in the Overworld and the Nether (`inPortalDimension`).
     pub(in crate::game::server_side) fn try_light_portal(&mut self, at: [i32; 3]) -> Result<bool> {
-        if !matches!(self.dim, Dim::Overworld | Dim::Nether) {
+        if !matches!(self.lv.dim, Dim::Overworld | Dim::Nether) {
             return Ok(false);
         }
         for x_axis in [true, false] {

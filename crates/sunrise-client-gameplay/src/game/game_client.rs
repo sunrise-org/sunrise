@@ -79,7 +79,7 @@ impl crate::game::ClientGame<'_> {
             return Some(tag);
         }
         let key = (pos[0], pos[1], pos[2]);
-        let entity = self.common.world.block_entities.get(&key)?;
+        let entity = self.common.lv.world.block_entities.get(&key)?;
         let block = self.common.data_block_name(pos);
         Some(self.client_encode_live_block_entity(key, entity, &block))
     }
@@ -184,7 +184,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// Reject obsolete mesh entries even if an old asynchronous upload arrives after a move.
     pub(in crate::game) fn live_block_entity_render(&self, pos: [i32; 3], state: u32) -> bool {
-        self.common.world.block(pos[0], pos[1], pos[2]).0 == state
+        self.common.lv.world.block(pos[0], pos[1], pos[2]).0 == state
             && self.client_res().block_entity_render().renders(state)
     }
     /// Route a winit key event and its text independently (`KeyboardHandler.charTyped`).
@@ -257,7 +257,7 @@ impl crate::game::ClientGame<'_> {
             forward: falling_forward,
         } = *setup;
         let tables = &self.client.client_pack.context.mesh.tables;
-        for f in &self.common.entities.falling[run] {
+        for f in &self.common.lv.entities.falling[run] {
             if self.hides_as_camera(f.core.id) {
                 continue;
             }
@@ -295,7 +295,7 @@ impl crate::game::ClientGame<'_> {
             );
             if !sunrise_gameplay_common::game::falling_block_visible(
                 f.state,
-                self.common.world.block(x, y, z),
+                self.common.lv.world.block(x, y, z),
             ) {
                 continue;
             }
@@ -321,7 +321,7 @@ impl crate::game::ClientGame<'_> {
                     camera,
                 )
             });
-            let light = self.common.world.light(x, y + 1, z);
+            let light = self.common.lv.world.light(x, y + 1, z);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let start = out.len();
             self.mark_motion(
@@ -382,7 +382,7 @@ impl crate::game::ClientGame<'_> {
         self.mark_motion(out.len(), 0);
         // Particles (ParticleEngine.extract): camera-facing quads.
         self.mark_stage(out.len(), "PARTICLES");
-        let world = &self.common.world;
+        let world = &self.common.lv.world;
         let particle_mode = self.client.settings.sunrise.particle_culling;
         let mut providers = providers;
         if particle_mode == sunrise_client::graphics::ParticleCullingMode::Off {
@@ -648,7 +648,7 @@ impl crate::game::ClientGame<'_> {
         laps.lap("eg_prep");
         let item_now = std::time::Instant::now();
         let item_range_sq = self.dropped_item_range_sq();
-        for item in &self.common.entities.dropped {
+        for item in &self.common.lv.entities.dropped {
             if self.hides_as_camera(item.core.id) {
                 continue;
             }
@@ -677,7 +677,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         laps.lap("eg_fire_items");
-        for stand in &self.common.entities.armor_stands {
+        for stand in &self.common.lv.entities.armor_stands {
             if self.hides_as_camera(stand.core.id) {
                 continue;
             }
@@ -696,7 +696,7 @@ impl crate::game::ClientGame<'_> {
                     camera,
                     fire_yaw,
                     &self.client.gui.atlas.sprites,
-                    self.common.world.light(
+                    self.common.lv.world.light(
                         at.x.floor() as i32,
                         at.y.floor() as i32,
                         at.z.floor() as i32,
@@ -739,6 +739,7 @@ impl crate::game::ClientGame<'_> {
                     // A dragon summoned outside the End draws at its join slot too.
                     if let Some(dragon) = self
                         .common
+                        .lv
                         .entities
                         .dragon
                         .as_ref()
@@ -749,7 +750,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 F::Crystal => {
                     if let Some(frame) = &crystal_frame {
-                        for crystal in &self.common.entities.crystals[range] {
+                        for crystal in &self.common.lv.entities.crystals[range] {
                             self.end_crystal_geometry(crystal, frame, camera, &mut out);
                         }
                     }
@@ -761,7 +762,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 F::Orb => {
                     self.mark_entity(out.len(), "minecraft:experience_orb");
-                    let live = self.common.entities.orbs[range]
+                    let live = self.common.lv.entities.orbs[range]
                         .iter()
                         .filter(|o| !self.hides_as_camera(o.core.id))
                         .map(|o| {
@@ -826,7 +827,7 @@ impl crate::game::ClientGame<'_> {
         self.mark_motion(out.len(), 0);
         laps.lap("eg_other_creatures");
         // These billboards stay in their later pass, outside the ordered body runs.
-        for m in &self.common.entities.mobs {
+        for m in &self.common.lv.entities.mobs {
             if self.hides_as_camera(m.core.id) {
                 continue;
             }
@@ -847,7 +848,7 @@ impl crate::game::ClientGame<'_> {
                     camera,
                     fire_yaw,
                     &self.client.gui.atlas.sprites,
-                    self.common.world.light(
+                    self.common.lv.world.light(
                         at.x.floor() as i32,
                         at.y.floor() as i32,
                         at.z.floor() as i32,
@@ -879,7 +880,7 @@ impl crate::game::ClientGame<'_> {
                     camera,
                     fire_yaw,
                     &self.client.gui.atlas.sprites,
-                    self.common.world.light(
+                    self.common.lv.world.light(
                         feet.x.floor() as i32,
                         feet.y.floor() as i32,
                         feet.z.floor() as i32,
@@ -934,6 +935,7 @@ impl crate::game::ClientGame<'_> {
             let mut casters: Vec<(glam::DVec3, glam::DVec3, f32, f32)> =
                 sunrise_client::shadows::mob_casters(
                     self.common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -946,6 +948,7 @@ impl crate::game::ClientGame<'_> {
             let item = sunrise_client::shadows::shadow_params("minecraft:item");
             casters.extend(
                 self.common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -958,6 +961,7 @@ impl crate::game::ClientGame<'_> {
             let orb = sunrise_client::shadows::shadow_params("minecraft:experience_orb");
             casters.extend(
                 self.common
+                    .lv
                     .entities
                     .orbs
                     .iter()
@@ -999,7 +1003,7 @@ impl crate::game::ClientGame<'_> {
                     continue;
                 }
                 sunrise_client::shadows::shadow_from(
-                    &self.common.world,
+                    &self.common.lv.world,
                     self.common.res.facts(),
                     &|state| {
                         self.common
@@ -1175,7 +1179,7 @@ impl crate::game::ClientGame<'_> {
                 // per state so unrendered mod block entities do no visibility or geometry work.
                 let mod_cracks = if !self.has_mod_block_entity_renderers() {
                     Vec::new()
-                } else if !self.common.world.block_entities.has_mods() {
+                } else if !self.common.lv.world.block_entities.has_mods() {
                     // Nothing of a mod's to draw, but the geometry kept from earlier frames still
                     // ages out.
                     self.mod_block_entity_geometry(
@@ -1220,7 +1224,7 @@ impl crate::game::ClientGame<'_> {
                 self.mark_stage(out.len(), "DESTROY");
                 out.extend(mod_cracks);
                 for &(pos, stage) in &cracks {
-                    let state = self.common.world.block(pos[0], pos[1], pos[2]);
+                    let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
                     self.client_res()
                         .block_entity_render()
                         .render_breaking(scene, pos, state.0, stage, &mut out);
@@ -1256,7 +1260,7 @@ impl crate::game::ClientGame<'_> {
             let o = (glam::DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]))
                 - camera)
                 .as_vec3();
-            let state = self.common.world.block(pos[0], pos[1], pos[2]);
+            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             if self.common.res.facts().get(state).render_shape
                 == sunrise_items::blocks::RenderShape::Model
                 && let Ok(models) = self
@@ -1351,7 +1355,7 @@ impl crate::game::ClientGame<'_> {
         self.client.kept_block_entities.get_mut().clear();
         self.client.mod_view_distances.take();
         self.client.streaming.paused = true;
-        self.common.world =
+        self.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0);
         self.common.player = None;
         // The last world's camera goes with it: frames without a level extract none.
@@ -1365,7 +1369,7 @@ impl crate::game::ClientGame<'_> {
         self.set_screen(Screen::Playing);
         self.client.pending_uploads.0.clear();
         if let Some(r) = self.client.renderer.0.as_mut() {
-            r.clear_sections(self.common.world.layout());
+            r.clear_sections(self.common.lv.world.layout());
         }
         // Clear sync data (registries, dialog tags) so dialogs don't leak
         // between worlds.
@@ -2238,14 +2242,14 @@ impl crate::game::ClientGame<'_> {
                             if startup::filling() {
                                 let mut fill: Vec<(&'static str, usize)> =
                                     self.client.streaming.stages().to_vec();
-                                fill.push(("resident", self.common.world.chunks.len()));
+                                fill.push(("resident", self.common.lv.world.chunks.len()));
                                 fill.push(("uploads", self.client.pending_uploads.0.len()));
                                 fill.push(("backlog", self.remote_backlog()));
                                 startup::counters("world.fill", &fill);
                             }
                             if startup::on() {
                                 startup::view_filled(
-                                    self.common.world.chunks.len(),
+                                    self.common.lv.world.chunks.len(),
                                     self.client.streaming.pending()
                                         + self.client.pending_uploads.0.len()
                                         + self.remote_backlog(),
@@ -2311,7 +2315,7 @@ impl crate::game::ClientGame<'_> {
         self.client.subtitles.deferred.set(false);
         let mut batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
         // GlobalSettingsUniform's GameTime, for a resource pack's text shader.
-        batch.game_time = ((self.common.world.game_time.rem_euclid(24000)) as f32
+        batch.game_time = ((self.common.lv.world.game_time.rem_euclid(24000)) as f32
             + self.common.clock.fraction() as f32)
             / 24000.0;
         let (w, h) = (batch.width, batch.height);
@@ -2939,7 +2943,7 @@ impl crate::game::ClientGame<'_> {
             !self.is_logical_server(),
             "lever_puff called on Server role"
         );
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let Some(registry_state) = self.common.pack.assets.registry.state(state) else {
             return;
         };
@@ -3251,7 +3255,7 @@ impl crate::game::ClientGame<'_> {
         false
     }
     pub fn client_process_level_events(&mut self) -> Result<()> {
-        let events = std::mem::take(&mut self.common.level_events);
+        let events = std::mem::take(&mut self.common.lv.level_events);
         for event in events {
             match event {
                 LevelEvent::LevelEvent {
@@ -3620,7 +3624,7 @@ impl crate::game::ClientGame<'_> {
                     self.client_push_entities_up(
                         pos,
                         state,
-                        self.common.world.block(pos.x, pos.y, pos.z),
+                        self.common.lv.world.block(pos.x, pos.y, pos.z),
                     );
                 }
                 // Client piston replay emits notification-only GameEvents (block_destroy).
@@ -3662,7 +3666,7 @@ impl crate::game::ClientGame<'_> {
         let at = [pos.x, pos.y, pos.z];
         let shape = |state| {
             let mut scene = SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             };
@@ -3693,7 +3697,7 @@ impl crate::game::ClientGame<'_> {
                 p.position.y += lift_dy(body);
             }
         }
-        for m in &mut self.common.entities.mobs {
+        for m in &mut self.common.lv.entities.mobs {
             if !m.removed {
                 let body = m.bounds();
                 if body.intersects(bounds) {
@@ -3701,41 +3705,45 @@ impl crate::game::ClientGame<'_> {
                 }
             }
         }
-        for i in 0..self.common.entities.dropped.len() {
-            let body = self.common.entities.dropped[i].bounds();
+        for i in 0..self.common.lv.entities.dropped.len() {
+            let body = self.common.lv.entities.dropped[i].bounds();
             if body.intersects(bounds) {
                 let dy = lift_dy(body);
                 self.common
+                    .lv
                     .entities
                     .dropped
                     .update(i, |item| item.core.position.y += dy);
             }
         }
-        for i in 0..self.common.entities.boats.len() {
-            let body = self.common.entities.boats[i].bounds();
+        for i in 0..self.common.lv.entities.boats.len() {
+            let body = self.common.lv.entities.boats[i].bounds();
             if body.intersects(bounds) {
                 let dy = lift_dy(body);
                 self.common
+                    .lv
                     .entities
                     .boats
                     .update(i, |boat| boat.core.position.y += dy);
             }
         }
-        for i in 0..self.common.entities.carts.len() {
-            let body = self.common.entities.carts[i].bounds();
+        for i in 0..self.common.lv.entities.carts.len() {
+            let body = self.common.lv.entities.carts[i].bounds();
             if body.intersects(bounds) {
                 let dy = lift_dy(body);
                 self.common
+                    .lv
                     .entities
                     .carts
                     .update(i, |cart| cart.core.position.y += dy);
             }
         }
-        for i in 0..self.common.entities.armor_stands.len() {
-            let body = self.common.entities.armor_stands[i].bounds();
+        for i in 0..self.common.lv.entities.armor_stands.len() {
+            let body = self.common.lv.entities.armor_stands[i].bounds();
             if body.intersects(bounds) {
                 let dy = lift_dy(body);
                 self.common
+                    .lv
                     .entities
                     .armor_stands
                     .update(i, |stand| stand.core.position.y += dy);
@@ -3784,8 +3792,8 @@ impl crate::game::ClientGame<'_> {
     ) {
         let pitch = match id {
             1009 => {
-                2.6 + (self.common.world.random.next_float()
-                    - self.common.world.random.next_float())
+                2.6 + (self.common.lv.world.random.next_float()
+                    - self.common.lv.world.random.next_float())
                     * 0.8
             }
             // LevelEventHandler draws these from the client
@@ -3799,13 +3807,16 @@ impl crate::game::ClientGame<'_> {
                 // level's random, not the server's.
                 self.client.particles.0.level_random().next_float() * 0.1 + 0.9
             }
-            1029 | 1030 | 1042 | 1043 | 1044 => self.common.world.random.next_float() * 0.1 + 0.9,
+            1029 | 1030 | 1042 | 1043 | 1044 => {
+                self.common.lv.world.random.next_float() * 0.1 + 0.9
+            }
             1026 | 1027 => {
                 let r = self.client.particles.0.level_random();
                 (r.next_float() - r.next_float()) * 0.2 + 1.0
             }
             1019 | 1021 => {
-                (self.common.world.random.next_float() - self.common.world.random.next_float())
+                (self.common.lv.world.random.next_float()
+                    - self.common.lv.world.random.next_float())
                     * 0.2
                     + 1.0
             }
@@ -4182,7 +4193,7 @@ impl crate::game::ClientGame<'_> {
         });
         let (camera, underwater, view_yaw, view_pitch, view_roll) = match view {
             Some((c, yaw, pitch, roll)) => {
-                let s = self.common.world.block(
+                let s = self.common.lv.world.block(
                     c.x.floor() as i32,
                     c.y.floor() as i32,
                     c.z.floor() as i32,
@@ -4228,7 +4239,7 @@ impl crate::game::ClientGame<'_> {
                     .common
                     .res
                     .facts()
-                    .get(self.common.world.block(block[0], block[1], block[2]))
+                    .get(self.common.lv.world.block(block[0], block[1], block[2]))
                     .solid_render);
         // The bounded section graph runs on its worker while the frame is prepared, even when
         // smart culling is off (`SectionOcclusionGraph.runUpdates`).
@@ -4237,7 +4248,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.title.0.is_none()
             && let Some(renderer) = self.client.renderer.0.as_mut()
         {
-            renderer.sync_loaded_columns(&self.common.world.chunks);
+            renderer.sync_loaded_columns(&self.common.lv.world.chunks);
             sunrise_level::spans::time("occlusion", || {
                 renderer.start_occlusion(camera, effective_detail_distance, cave_culling)
             });
@@ -4245,6 +4256,7 @@ impl crate::game::ClientGame<'_> {
         pr.lap("pr_occlusion");
         let biome = self
             .common
+            .lv
             .world
             .chunks
             .get(&(block[0] >> 4, block[2] >> 4))
@@ -4262,7 +4274,7 @@ impl crate::game::ClientGame<'_> {
         // where no chunk is loaded, as ClientLevel.getUncachedNoiseBiome).
         let biomes = world_biomes!(self);
         let weights = {
-            let chunks = &self.common.world.chunks;
+            let chunks = &self.common.lv.world.chunks;
             let plains = biomes.id("minecraft:plains");
             sunrise_level::biome::gaussian_weights(camera.to_array(), |qx, qy, qz| {
                 chunks
@@ -4305,7 +4317,7 @@ impl crate::game::ClientGame<'_> {
             || self.client.client_pack.polytone_post.is_some()
             || pack_expressions
         {
-            let light = self.common.world.light(block[0], block[1], block[2]);
+            let light = self.common.lv.world.light(block[0], block[1], block[2]);
             let info = biomes.get(biome);
             // Every field named, so a new one has to be written here too.
             let sunrise_level::environment::Frame {
@@ -4328,11 +4340,14 @@ impl crate::game::ClientGame<'_> {
                 downfall,
             } = &mut frame;
             dimension.clear();
-            dimension.push_str(self.common.dim.id());
+            dimension.push_str(self.common.lv.dim.id());
             biome_name.clone_from(&info.name);
             (*temperature, *downfall) = (info.temperature, info.downfall);
             (*frame_rain, *frame_thunder) = (rain, thunder);
-            (*game_time, *day_time) = (self.common.world.game_time, self.common.world.day_time);
+            (*game_time, *day_time) = (
+                self.common.lv.world.game_time,
+                self.common.lv.world.day_time,
+            );
             *render_distance = effective_render_distance;
             *sky_type = match self.dimension_type().skybox {
                 sunrise_world::dimension_type::Skybox::Overworld => 1,
@@ -4371,7 +4386,7 @@ impl crate::game::ClientGame<'_> {
         };
         let mut sky = environment.sample_with_clock(
             &sunrise_level::environment::Sample {
-                day_time: self.common.world.day_time,
+                day_time: self.common.lv.world.day_time,
                 rain,
                 thunder,
                 blend: Some(&blend),
@@ -4438,13 +4453,13 @@ impl crate::game::ClientGame<'_> {
         let outline: Vec<_> = self
             .block_outline_hit()
             .filter(|h| {
-                let state = self.common.world.block(h.pos[0], h.pos[1], h.pos[2]);
+                let state = self.common.lv.world.block(h.pos[0], h.pos[1], h.pos[2]);
                 let mut canceled = false;
                 self.native_block_highlight(h.pos, state, alpha as f32, &mut canceled);
                 !canceled
             })
             .map(|h| {
-                let state = self.common.world.block(h.pos[0], h.pos[1], h.pos[2]);
+                let state = self.common.lv.world.block(h.pos[0], h.pos[1], h.pos[2]);
                 outline_after_terrain = self
                     .client
                     .client_pack
@@ -4535,7 +4550,7 @@ impl crate::game::ClientGame<'_> {
             let mut dimension =
                 previous_camera.map_or_else(String::new, |snapshot| snapshot.dimension);
             dimension.clear();
-            dimension.push_str(self.common.dim.id());
+            dimension.push_str(self.common.lv.dim.id());
             let partial = camera_alpha as f32;
             mod_api::Camera {
                 position: camera.to_array(),
@@ -4580,7 +4595,7 @@ impl crate::game::ClientGame<'_> {
         self.resolve_inline_profiles(&hud.inline_profiles);
         pr.lap("pr_hud");
         // The packs' Polytone post chains, after vanilla's (#11486).
-        let game_ticks = self.common.world.game_time as f64 + alpha;
+        let game_ticks = self.common.lv.world.game_time as f64 + alpha;
         let delta_ticks = (game_ticks - self.client.polytone_post_ticks).clamp(0.0, 20.0) as f32;
         self.client.polytone_post_ticks = game_ticks;
         self.evaluate_pack_expressions(polytone_frame);
@@ -4604,7 +4619,7 @@ impl crate::game::ClientGame<'_> {
         // renderer keeps the bytes in each reading core pipeline's blocks, which write them to
         // the GPU when that pipeline uploads its blocks for its draw; a post pass writes them
         // when it draws.
-        let (sun_angle, day_time) = (sky.sun_angle, self.common.world.day_time);
+        let (sun_angle, day_time) = (sky.sun_angle, self.common.lv.world.day_time);
         let player = (self.common.player.as_ref()).map_or(camera.to_array(), |p| {
             [p.position.x, p.position.y, p.position.z]
         });
@@ -4819,7 +4834,7 @@ impl crate::game::ClientGame<'_> {
         );
         world_geometry.set_model_cut(entities.len() as u32);
         world_geometry.set_time(
-            ((self.common.world.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
+            ((self.common.lv.world.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
         );
         if let Some((skin, slim)) = vanilla_skin
             && let Some(avatar) = self.client.player_model.as_mut()
@@ -4853,7 +4868,7 @@ impl crate::game::ClientGame<'_> {
         let frame = Frame {
             weather: &weather,
             weather_time: sunrise_client::weather::Time::new(
-                self.common.world.game_time,
+                self.common.lv.world.game_time,
                 alpha as f32,
             ),
             nether_lighting: self.nether_lighting(),
@@ -4871,8 +4886,8 @@ impl crate::game::ClientGame<'_> {
             spin,
             sky,
             shadow_scene_revision: (
-                self.common.world.revision,
-                self.common.world.chunks.membership_revision(),
+                self.common.lv.world.revision,
+                self.common.lv.world.chunks.membership_revision(),
             ),
             shadow_cache: self.client.settings.sunrise.shadow_cache,
             distance,
@@ -4898,7 +4913,7 @@ impl crate::game::ClientGame<'_> {
                 .get("environment/end_sky")
                 .map(|r| [r.u0, r.v0, r.u1, r.v1]),
             boss_world_fog,
-            environment_fog: (self.common.dim == Dim::Nether)
+            environment_fog: (self.common.lv.dim == Dim::Nether)
                 .then_some((sky.fog_start, sky.fog_end)),
             cave_culling,
             water_fog,
@@ -4919,7 +4934,7 @@ impl crate::game::ClientGame<'_> {
                     texture: &self.client.client_pack.clouds,
                     uv,
                     camera,
-                    time: self.common.world.game_time,
+                    time: self.common.lv.world.game_time,
                     partial_tick: alpha,
                     range: self.client.settings.cloud_range,
                     fast: fast_clouds,
@@ -4965,8 +4980,8 @@ impl crate::game::ClientGame<'_> {
             screen: &screen,
             pack: pack_inputs,
             border,
-            game_time: self.common.world.game_time as f32,
-            shader_game_time: ((self.common.world.game_time % 24000) as f32 + alpha as f32)
+            game_time: self.common.lv.world.game_time as f32,
+            shader_game_time: ((self.common.lv.world.game_time % 24000) as f32 + alpha as f32)
                 / 24000.0,
             crumbling_sprite: frame_geometry::crumbling_sprite(
                 &self.client.gui.atlas.sprites,
@@ -5007,7 +5022,7 @@ impl crate::game::ClientGame<'_> {
                         (camera.y.floor() - camera.y) as f32,
                         (camera.z.floor() - camera.z) as f32,
                     ],
-                    game_time: ((self.common.world.game_time % 24000) as f32 + alpha as f32)
+                    game_time: ((self.common.lv.world.game_time % 24000) as f32 + alpha as f32)
                         / 24000.0,
                     ..Default::default()
                 },
@@ -5669,16 +5684,16 @@ impl crate::game::ClientGame<'_> {
             anim: &anim,
             texts: None,
             partial,
-            game_time: self.common.world.game_time,
-            max_y: self.common.world.shape.max_y() - 1,
-            world: &self.common.world,
+            game_time: self.common.lv.world.game_time,
+            max_y: self.common.lv.world.shape.max_y() - 1,
+            world: &self.common.lv.world,
             sprites: &self.client.gui.atlas.sprites,
             emissive: &self.client.gui.atlas.emissive,
             translucent_sprites: &self.client.gui.atlas.translucent,
             atlas_revision: self.client.gui.atlas.revision,
             nether: self.nether_lighting(),
             lid: &lid,
-            sign: &|p| match self.common.world.block_entities.get(&(p[0], p[1], p[2])) {
+            sign: &|p| match self.common.lv.world.block_entities.get(&(p[0], p[1], p[2])) {
                 Some(BlockEntity::Sign(sign)) => Some(sign),
                 _ => None,
             },

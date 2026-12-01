@@ -53,10 +53,11 @@ pub(crate) fn game<'a>(
 
 /// Gives the current level the empty chunk at `x, z`, as an opened world has it.
 pub(crate) fn load_chunk(game: &mut sunrise_gameplay::game::ServerGame<'_>, x: i32, z: i32) {
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((x, z), Arc::new(Chunk::empty(x, z)));
-    let _ = game.block_ticks.add_empty_chunk(ChunkPos::new(x, z));
+    let _ = game.lv.block_ticks.add_empty_chunk(ChunkPos::new(x, z));
 }
 
 /// Opens `dim`'s level through the same adapter the clone uses, gives it the
@@ -67,10 +68,10 @@ pub(crate) fn load_chunk_in(
     back: Dim,
 ) {
     game.enter_command_level(dim);
-    assert_eq!(game.dim, dim, "the level is in place");
+    assert_eq!(game.lv.dim, dim, "the level is in place");
     load_chunk(game, 0, 0);
     game.enter_command_level(back);
-    assert_eq!(game.dim, back, "back in the first level");
+    assert_eq!(game.lv.dim, back, "back in the first level");
 }
 
 #[allow(unused_imports)]
@@ -124,7 +125,7 @@ fn a_clone_whose_destination_leaves_the_world_counts_only_the_writes_that_landed
 fn a_clone_into_the_nether_counts_by_the_nether_build_height() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    let here = game.dim;
+    let here = game.lv.dim;
     load_chunk(&mut game, 0, 0);
     load_chunk_in(&mut game, Dim::Nether, here);
     assert!(game.run_command("scoreboard objectives add h236 dummy"));
@@ -138,7 +139,7 @@ fn a_clone_into_the_nether_counts_by_the_nether_build_height() {
         (true, Some("Successfully cloned 1 block(s)".to_owned()), 1),
         "the nether's highest block is y=255"
     );
-    assert_eq!(game.dim, here, "the command's level is back");
+    assert_eq!(game.lv.dim, here, "the command's level is back");
     assert!(
         run(
             &mut game,
@@ -160,7 +161,7 @@ fn a_clone_into_the_nether_counts_by_the_nether_build_height() {
         ),
         "the nether's build height ends at y=255"
     );
-    assert_eq!(game.dim, here, "the command's level is back");
+    assert_eq!(game.lv.dim, here, "the command's level is back");
 }
 
 /// The corners' columns are loaded, a column a box spans is not: vanilla

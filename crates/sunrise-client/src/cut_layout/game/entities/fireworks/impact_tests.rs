@@ -14,7 +14,7 @@ pub(crate) fn launch(game: &mut sunrise_gameplay::game::ServerGame<'_>, lifetime
     r.left_owner = true;
     r.lifetime = lifetime;
     std::sync::Arc::make_mut(&mut r.explosions).push(FireworkExplosion::default());
-    game.entities.rockets.push(r);
+    game.lv.entities.rockets.push(r);
 }
 
 #[test]
@@ -25,7 +25,8 @@ fn rocket_hits_report_geometry_and_cancellation_skips_the_explosion() {
             with_probe(action, true, |game, observed| {
                 if entity {
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .push(Mob::new(72, kind, Vec3::new(3.0, 64.0, 0.5), 0.0));
                 } else {
@@ -35,7 +36,7 @@ fn rocket_hits_report_geometry_and_cancellation_skips_the_explosion() {
                         .registry
                         .default_state("minecraft:stone")
                         .unwrap();
-                    game.world.set(2, 64, 0, stone).unwrap();
+                    game.lv.world.set(2, 64, 0, stone).unwrap();
                 }
                 launch(game, 100);
                 game.tick_rockets();
@@ -57,16 +58,16 @@ fn rocket_hits_report_geometry_and_cancellation_skips_the_explosion() {
                     point(hit.at, [2.0, 64.5, 0.5]);
                 }
                 if matches!(action, Action::Cancel) {
-                    assert_eq!(game.entities.rockets.len(), 1);
+                    assert_eq!(game.lv.entities.rockets.len(), 1);
                     assert!(game.entity(71).is_some());
-                    assert_eq!(game.entities.rockets[0].life, 1);
+                    assert_eq!(game.lv.entities.rockets[0].life, 1);
                     if entity {
-                        assert_eq!(game.entities.mobs[0].health, 10.0);
+                        assert_eq!(game.lv.entities.mobs[0].health, 10.0);
                     }
                 } else {
-                    assert!(game.entities.rockets.is_empty());
+                    assert!(game.lv.entities.rockets.is_empty());
                     if entity {
-                        assert!(game.entities.mobs[0].health < 10.0);
+                        assert!(game.lv.entities.mobs[0].health < 10.0);
                     }
                 }
             });
@@ -91,7 +92,8 @@ fn rockets_skip_misses_deflections_and_a_closed_gate_but_keep_lifetime_expiry() 
                     .get("minecraft:breeze")
                     .unwrap()
                     .clone();
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(72, kind, Vec3::new(3.0, 64.0, 0.5), 0.0));
             } else if case >= 2 {
@@ -101,24 +103,24 @@ fn rockets_skip_misses_deflections_and_a_closed_gate_but_keep_lifetime_expiry() 
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(2, 64, 0, stone).unwrap();
+                game.lv.world.set(2, 64, 0, stone).unwrap();
             }
             launch(game, if case >= 3 { 0 } else { 100 });
             if case == 4 {
                 // A plain rocket still reports its block hit, but does not
                 // explode on that hit even when it is allowed.
-                game.entities.rockets[0].explosions = Default::default();
-                game.entities.rockets[0].lifetime = 100;
+                game.lv.entities.rockets[0].explosions = Default::default();
+                game.lv.entities.rockets[0].lifetime = 100;
             }
             game.tick_rockets();
             assert_eq!(observed.hits.lock().unwrap().len(), usize::from(case >= 3));
             match case {
                 1 => {
-                    assert_eq!(game.entities.rockets.len(), 1);
-                    assert_eq!(game.entities.rockets[0].core.velocity.x, -2.0);
+                    assert_eq!(game.lv.entities.rockets.len(), 1);
+                    assert_eq!(game.lv.entities.rockets[0].core.velocity.x, -2.0);
                 }
-                2 | 3 => assert!(game.entities.rockets.is_empty()),
-                _ => assert_eq!(game.entities.rockets.len(), 1),
+                2 | 3 => assert!(game.lv.entities.rockets.is_empty()),
+                _ => assert_eq!(game.lv.entities.rockets.len(), 1),
             }
         });
     }
@@ -174,10 +176,12 @@ fn rocket_impact_rechecks_subscriptions_per_impact_moment() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             game.build_registries();
@@ -191,7 +195,7 @@ fn rocket_impact_rechecks_subscriptions_per_impact_moment() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(2, 64, 0, stone).unwrap();
+            game.lv.world.set(2, 64, 0, stone).unwrap();
             for id in [71u32, 72] {
                 let mut r = Rocket::remote(id, Vec3::new(0.5, 64.5, 0.5), Vec3::new(4.0, 0.0, 0.0));
                 r.angled = true;
@@ -199,12 +203,12 @@ fn rocket_impact_rechecks_subscriptions_per_impact_moment() {
                 r.left_owner = true;
                 r.lifetime = 100;
                 std::sync::Arc::make_mut(&mut r.explosions).push(FireworkExplosion::default());
-                game.entities.rockets.push(r);
+                game.lv.entities.rockets.push(r);
             }
             ROCKET_IMPACT_PREPARES.with(|count| count.set(0));
             game.tick_rockets();
             prepares = ROCKET_IMPACT_PREPARES.with(std::cell::Cell::get);
-            assert!(game.entities.rockets.is_empty());
+            assert!(game.lv.entities.rockets.is_empty());
         });
     });
     assert_eq!(*seen.lock().unwrap(), [71]);
@@ -227,9 +231,10 @@ fn a_crowd_of_rockets_ticks_in_place_keeping_order_and_identity() {
             r.angled = true;
             r.left_owner = true;
             r.lifetime = 100;
-            game.entities.rockets.push(r);
+            game.lv.entities.rockets.push(r);
         }
         let joins: Vec<_> = game
+            .lv
             .entities
             .rockets
             .iter()
@@ -239,23 +244,25 @@ fn a_crowd_of_rockets_ticks_in_place_keeping_order_and_identity() {
             game.tick_rockets();
             // Continuing flights keep every resident's identity and order.
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .rockets
                     .iter()
                     .map(|r| (r.core.id, r.core.join))
                     .collect::<Vec<_>>(),
                 joins
             );
-            assert!(game.entities.rockets.iter().all(|r| r.life == tick));
+            assert!(game.lv.entities.rockets.iter().all(|r| r.life == tick));
             assert_eq!(game.resident_entities.table.get_mut().end_tick(), Ok(()));
         }
         // Expired rockets permanently leave the list, the others stay put.
-        game.entities.rockets[2].lifetime = 0;
+        game.lv.entities.rockets[2].lifetime = 0;
         game.tick_rockets();
-        assert_eq!(game.entities.rockets.len(), 5);
-        assert!(game.entities.rockets.iter().all(|r| r.core.id != 102));
+        assert_eq!(game.lv.entities.rockets.len(), 5);
+        assert!(game.lv.entities.rockets.iter().all(|r| r.core.id != 102));
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .rockets
                 .iter()
                 .map(|r| r.core.id)
@@ -270,11 +277,11 @@ fn a_crowd_of_rockets_ticks_in_place_keeping_order_and_identity() {
 fn rocket_section_listener_reads_the_advanced_position() {
     with_probe(Action::ReadSectionPosition, false, |game, observed| {
         launch(game, 100);
-        game.entities.rockets[0].core.position = Vec3::new(0.5, 79.5, 0.5);
-        game.entities.rockets[0].core.velocity = Vec3::new(0.0, 1.0, 0.0);
+        game.lv.entities.rockets[0].core.position = Vec3::new(0.5, 79.5, 0.5);
+        game.lv.entities.rockets[0].core.velocity = Vec3::new(0.0, 1.0, 0.0);
         game.tick_rockets();
 
-        let pos = game.entities.rockets[0].core.position;
+        let pos = game.lv.entities.rockets[0].core.position;
         assert!(pos.y >= 80.0);
         assert_eq!(
             *observed.section_positions.lock().unwrap(),

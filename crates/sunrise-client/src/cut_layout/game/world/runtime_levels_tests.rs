@@ -385,12 +385,13 @@ fn a_runtime_checkerboard_resolves_tags_before_admission_and_uses_their_biomes()
         game.enter_level(Dim::extra("checker:level").unwrap())
             .unwrap();
         for (cx, name) in [(0, "minecraft:forest"), (1, "minecraft:flower_forest")] {
-            assert!(
-                game.server
-                    .streaming
-                    .set_forced_loaded(&mut game.common.world, cx, 0, true)
-            );
-            let chunk = &game.world.chunks[&(cx, 0)];
+            assert!(game.server.lv.streaming.set_forced_loaded(
+                &mut game.common.lv.world,
+                cx,
+                0,
+                true
+            ));
+            let chunk = &game.lv.world.chunks[&(cx, 0)];
             assert_eq!(
                 sunrise_gameplay_common::world_biomes!(game.common).name(chunk.biome(0, 0, 0)),
                 name
@@ -625,21 +626,22 @@ fn place_block(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: &str, bloc
     let state = game.pack.assets.registry.default_state(block).unwrap();
     let dim = Dim::extra(id).unwrap();
     game.enter_level(dim).unwrap();
-    game.server.streaming.forced.insert((0, 0));
+    game.server.lv.streaming.forced.insert((0, 0));
     for _ in 0..2000 {
         game.side_update_world();
-        if game.world.chunks.contains_key(&(0, 0)) {
+        if game.lv.world.chunks.contains_key(&(0, 0)) {
             break;
         }
         game.server
+            .lv
             .streaming
             .wait(std::time::Duration::from_millis(5));
     }
     assert!(
-        game.world.chunks.contains_key(&(0, 0)),
+        game.lv.world.chunks.contains_key(&(0, 0)),
         "the chunk generated"
     );
-    game.world.set(1, -50, 1, state).unwrap();
+    game.lv.world.set(1, -50, 1, state).unwrap();
     game.enter_level(Dim::Overworld).unwrap();
 }
 
@@ -650,18 +652,22 @@ fn block_at(
 ) -> sunrise_world::registry::BlockStateId {
     let dim = Dim::extra(id).unwrap();
     game.enter_level(dim).unwrap();
-    game.server.streaming.forced.insert((0, 0));
+    game.server.lv.streaming.forced.insert((0, 0));
     for _ in 0..2000 {
         game.side_update_world();
-        if game.world.chunks.contains_key(&(0, 0)) {
+        if game.lv.world.chunks.contains_key(&(0, 0)) {
             break;
         }
         game.server
+            .lv
             .streaming
             .wait(std::time::Duration::from_millis(5));
     }
-    assert!(game.world.chunks.contains_key(&(0, 0)), "the chunk loaded");
-    let block = game.world.block(1, -50, 1);
+    assert!(
+        game.lv.world.chunks.contains_key(&(0, 0)),
+        "the chunk loaded"
+    );
+    let block = game.lv.world.block(1, -50, 1);
     game.enter_level(Dim::Overworld).unwrap();
     block
 }
@@ -760,31 +766,32 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
         let handle = seen.answers.lock().unwrap()[0].unwrap();
         let dim = Dim::extra("idle:a").unwrap();
         game.enter_level(dim).unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let registry = game.pack.assets.registry;
         let stone = registry.default_state("minecraft:stone").unwrap();
-        game.world.set(1, 64, 1, stone).unwrap();
+        game.lv.world.set(1, 64, 1, stone).unwrap();
         game.summon_with_nbt("minecraft:pig", [2.0, 64.0, 2.0], "{}")
             .unwrap()
             .unwrap();
-        let save = game.server.save.0.clone();
+        let save = game.server.lv.save.0.clone();
         // Encoding is refused before the batch can enter the writer.
-        game.server.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
+        game.server.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
             game.server.world_root.join("no-item-catalog"),
-            game.world.shape,
+            game.lv.world.shape,
             None,
         ));
         game.enter_level(Dim::Overworld).unwrap();
         let error = game.evict_idle_level_chunks(dim).unwrap_err();
         assert!(error.to_string().contains("without a loaded item catalog"));
-        assert_eq!(game.dim, Dim::Overworld);
+        assert_eq!(game.lv.dim, Dim::Overworld);
         game.enter_level(dim).unwrap();
-        assert_eq!(game.world.block(1, 64, 1), stone);
-        assert!(game.world.modified.contains(&(0, 0)));
-        assert_eq!(game.entities.mobs.len(), 1);
-        game.server.save.0 = save.clone();
+        assert_eq!(game.lv.world.block(1, 64, 1), stone);
+        assert!(game.lv.world.modified.contains(&(0, 0)));
+        assert_eq!(game.lv.entities.mobs.len(), 1);
+        game.server.lv.save.0 = save.clone();
         game.enter_level(Dim::Overworld).unwrap();
 
         // After a successful submission, only the chunks and entities leave.
@@ -803,7 +810,7 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
             stone
         );
         assert_eq!(save.load_entities(0, 0).unwrap().len(), 1);
-        assert!(game.server.levels.0.parked[&dim].world.chunks.is_empty());
+        assert!(game.server.levels.0.parked[&dim].lv.world.chunks.is_empty());
         assert!(seen.unloads.lock().unwrap().is_empty());
         assert!(game.runtime_level_is_open("idle:a"));
         assert!(game.level_handle_current(handle));
@@ -828,23 +835,29 @@ fn an_idle_close_with_outstanding_light_saves_the_column_unlit() {
         place_block(game, "lit:a", "minecraft:stone");
         let dim = Dim::extra("lit:a").unwrap();
         game.enter_level(dim).unwrap();
-        Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
-        game.world.dirty_light.insert((0, 0));
-        game.world.modified.insert((0, 0));
+        Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
+        game.lv.world.dirty_light.insert((0, 0));
+        game.lv.world.modified.insert((0, 0));
         game.enter_level(Dim::Overworld).unwrap();
         game.close_parked_level(dim).unwrap();
         game.enter_level(dim).unwrap();
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         for _ in 0..2000 {
             game.server_update_world();
-            if game.world.chunks.contains_key(&(0, 0)) {
+            if game.lv.world.chunks.contains_key(&(0, 0)) {
                 break;
             }
             game.server
+                .lv
                 .streaming
                 .wait(std::time::Duration::from_millis(5));
         }
-        let reopened = game.world.chunks.get(&(0, 0)).expect("the chunk reopened");
+        let reopened = game
+            .lv
+            .world
+            .chunks
+            .get(&(0, 0))
+            .expect("the chunk reopened");
         assert!(!reopened.lit, "the saved column was marked lit");
         game.enter_level(Dim::Overworld).unwrap();
     });
@@ -908,7 +921,8 @@ fn an_idle_level_aborts_an_abandoned_chunk_unload_transaction_before_it_closes()
                     let dim = Dim::extra(ID).unwrap();
                     let custom = game.level(ID).unwrap();
                     let home = game.level("minecraft:overworld").unwrap();
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                     assert_eq!(home.set_connection_group(game, POS, Some(10)), Ok(true));
@@ -951,9 +965,9 @@ fn a_ticket_a_chunk_unload_listener_adds_keeps_an_idle_custom_level_open() {
     with_opener("rescue", "rescue:a", flat(), |game, seen| {
         game.native_level_opened(Dim::Overworld);
         game.enter_level(Dim::Nether).unwrap();
-        game.common.world.chunks.insert(
+        game.common.lv.world.chunks.insert(
             (0, 0),
-            Arc::new(Chunk::with_layout(0, 0, game.common.world.layout())),
+            Arc::new(Chunk::with_layout(0, 0, game.common.lv.world.layout())),
         );
         let nether = ChunkRef::new(game.level("minecraft:the_nether").unwrap(), [0, 0]);
         game.enter_level(Dim::Overworld).unwrap();
@@ -964,10 +978,10 @@ fn a_ticket_a_chunk_unload_listener_adds_keeps_an_idle_custom_level_open() {
         game.enter_level(dim).unwrap();
         // Record a forced ticket without unrelated generation. The distant column would
         // leave if a stale eviction plan swept the reactivated level anyway.
-        game.server.streaming.paused = true;
-        game.common.world.chunks.insert(
+        game.server.lv.streaming.paused = true;
+        game.common.lv.world.chunks.insert(
             (16, 0),
-            Arc::new(Chunk::with_layout(16, 0, game.common.world.layout())),
+            Arc::new(Chunk::with_layout(16, 0, game.common.lv.world.layout())),
         );
         let level = game.level("rescue:a").unwrap();
         let forced = ChunkRef::new(level, [0, 0]);
@@ -1092,9 +1106,9 @@ fn a_live_loading_ticket_keeps_an_idle_custom_level_open_until_it_expires() {
         assert_eq!(level.load_chunk(host, [5, 5]), Ok(()));
 
         game.enter_level(dim).unwrap();
-        game.common.world.chunks.insert(
+        game.common.lv.world.chunks.insert(
             (16, 0),
-            Arc::new(Chunk::with_layout(16, 0, game.common.world.layout())),
+            Arc::new(Chunk::with_layout(16, 0, game.common.lv.world.layout())),
         );
         game.enter_level(Dim::Overworld).unwrap();
         let distant = ChunkRef::new(level, [16, 0]);
@@ -1127,14 +1141,14 @@ fn a_failed_unload_leaves_the_level_open_for_a_retry() {
         let dim = Dim::extra("stuck:a").unwrap();
         // A broken carrier transfer refuses every save of the level (`admit_level_save`).
         game.enter_level(dim).unwrap();
-        game.world.carrier_fences.mark_broken();
+        game.lv.world.carrier_fences.mark_broken();
         assert_eq!(unload_as(game, "stuck", "stuck:a"), Ok(()));
         game.apply_runtime_levels();
         assert!(game.runtime_level_is_open("stuck:a"));
         assert!(Dim::extra("stuck:a").is_some());
-        assert_eq!(game.dim, dim);
+        assert_eq!(game.lv.dim, dim);
         // The save can be written again: the same unload, asked again, goes through.
-        game.world.carrier_fences = Default::default();
+        game.lv.world.carrier_fences = Default::default();
         assert_eq!(unload_as(game, "stuck", "stuck:a"), Ok(()));
         game.apply_runtime_levels();
         assert!(!game.runtime_level_is_open("stuck:a"));
@@ -1201,21 +1215,22 @@ fn a_reopened_level_comes_back_from_its_folder_with_its_block() {
         game.apply_runtime_levels();
         let dim = Dim::extra("keep:a").unwrap();
         game.enter_level(dim).unwrap();
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         for _ in 0..2000 {
             game.side_update_world();
-            if game.world.chunks.contains_key(&(0, 0)) {
+            if game.lv.world.chunks.contains_key(&(0, 0)) {
                 break;
             }
             game.server
+                .lv
                 .streaming
                 .wait(std::time::Duration::from_millis(5));
         }
         assert!(
-            game.world.chunks.contains_key(&(0, 0)),
+            game.lv.world.chunks.contains_key(&(0, 0)),
             "the chunk generated"
         );
-        game.world.set(1, -50, 1, stone).unwrap();
+        game.lv.world.set(1, -50, 1, stone).unwrap();
         game.enter_level(Dim::Overworld).unwrap();
         unload_as(game, "keep", "keep:a").unwrap();
         game.apply_runtime_levels();
@@ -1229,17 +1244,18 @@ fn a_reopened_level_comes_back_from_its_folder_with_its_block() {
         game.apply_runtime_levels();
         let dim = Dim::extra("keep:a").unwrap();
         game.enter_level(dim).unwrap();
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         for _ in 0..2000 {
             game.side_update_world();
-            if game.world.chunks.contains_key(&(0, 0)) {
+            if game.lv.world.chunks.contains_key(&(0, 0)) {
                 break;
             }
             game.server
+                .lv
                 .streaming
                 .wait(std::time::Duration::from_millis(5));
         }
-        assert_eq!(game.world.block(1, -50, 1), stone);
+        assert_eq!(game.lv.world.block(1, -50, 1), stone);
         game.enter_level(Dim::Overworld).unwrap();
         unload_as(game, "keep", "keep:a").unwrap();
         game.apply_runtime_levels();

@@ -178,8 +178,9 @@ fn collect_projectile_uuids(
     game: &sunrise_gameplay::game::ServerGame<'_>,
 ) -> HashMap<String, (usize, u32)> {
     let mut by_uuid = HashMap::new();
-    for (idx, p) in game.entities.projectiles.iter().enumerate() {
+    for (idx, p) in game.lv.entities.projectiles.iter().enumerate() {
         let ints = game
+            .lv
             .persist
             .uuid_of(p.core.id)
             .unwrap_or_else(|| panic!("projectile {} missing persisted UUID", p.core.id));
@@ -273,13 +274,13 @@ pub(crate) fn run_a_moved_thrown_item_projectile_saves_its_loaded_item() {
         }
         assert!(confirmed_moved > 0, "at least one projectile must move");
 
-        let chunk = game.world.chunks.remove(&key).unwrap();
+        let chunk = game.lv.world.chunks.remove(&key).unwrap();
         let (records, _) = game.unloading_entity_snapshots(&keys);
-        game.server.save.0.save_entities_later(records).unwrap();
+        game.server.lv.save.0.save_entities_later(records).unwrap();
         game.remove_unloading_entities(&keys);
-        game.server.save.0.flush().unwrap();
+        game.server.lv.save.0.flush().unwrap();
         assert!(
-            game.entities.projectiles.is_empty(),
+            game.lv.entities.projectiles.is_empty(),
             "chunk unload failed to remove resident projectiles"
         );
         for case in &cases {
@@ -292,14 +293,14 @@ pub(crate) fn run_a_moved_thrown_item_projectile_saves_its_loaded_item() {
         }
 
         // Reload the chunk from disk and compare the full typed Item by UUID.
-        let records = game.server.save.0.load_entities(key.0, key.1).unwrap();
+        let records = game.server.lv.save.0.load_entities(key.0, key.1).unwrap();
         assert_eq!(
             records.len(),
             cases.len(),
             "saved chunk has missing, duplicate, or extra entity records"
         );
-        game.world.chunks.insert(key, chunk);
-        game.world.queue_entity_nbt(key, records);
+        game.lv.world.chunks.insert(key, chunk);
+        game.lv.world.queue_entity_nbt(key, records);
         game.spawn_loaded_entities();
 
         let reloaded_by_uuid = collect_projectile_uuids(game);

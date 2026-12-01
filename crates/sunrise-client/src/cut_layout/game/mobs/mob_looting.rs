@@ -57,13 +57,14 @@ mod tests {
                 ];
                 for (id, name, y) in mobs {
                     let kind = game.res.mob_types().get(name).unwrap().clone();
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .push(Mob::new(id, kind, Vec3::new(0.5, y, 0.5), 0.0));
                 }
                 let worn =
                     |game: &sunrise_gameplay::game::ServerGame<'_>, index: usize, slot: Slot| {
-                        finalize::item(&game.entities.mobs[index], slot.index())
+                        finalize::item(&game.lv.entities.mobs[index], slot.index())
                             .map(|item| item.to_string())
                     };
                 let helmet = ItemStack::new("minecraft:iron_helmet", 1);
@@ -143,12 +144,17 @@ mod tests {
                 .clone();
             for id in 1..=4 {
                 let at = Vec3::new(0.5 + f64::from(id) * 4.0, 64.0, 0.5);
-                game.entities.mobs.push(Mob::new(id, kind.clone(), at, 0.0));
+                game.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(id, kind.clone(), at, 0.0));
             }
             let worn = |game: &sunrise_gameplay::game::ServerGame<'_>, index: usize| {
                 [Slot::MainHand, Slot::Head, Slot::Feet]
                     .into_iter()
-                    .find(|slot| finalize::item(&game.entities.mobs[index], slot.index()).is_some())
+                    .find(|slot| {
+                        finalize::item(&game.lv.entities.mobs[index], slot.index()).is_some()
+                    })
             };
             assert_eq!(game.equip_item_if_possible(0, &helmet(None)), Some(1));
             assert_eq!(worn(game, 0), Some(Slot::MainHand));

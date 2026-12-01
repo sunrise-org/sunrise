@@ -61,37 +61,44 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                game.entities
+                game.lv.entities.mobs.push(Mob::new(
+                    91,
+                    kind.clone(),
+                    Vec3::new(3.5, 70.0, 5.5),
+                    0.0,
+                ));
+                game.lv
+                    .entities
                     .mobs
-                    .push(Mob::new(91, kind.clone(), Vec3::new(3.5, 70.0, 5.5), 0.0));
-                game.entities.mobs.push(Mob::new(92, kind, Vec3::ZERO, 0.0));
-                game.persist
+                    .push(Mob::new(92, kind, Vec3::ZERO, 0.0));
+                game.lv
+                    .persist
                     .uuids
                     .insert(91, [0x0123_4567, 0x89ab_cdefu32 as i32, 0x1020_3040, -1]);
                 let home = game.level("minecraft:overworld").unwrap();
 
-                let uuids_before = game.persist.uuids.clone();
+                let uuids_before = game.lv.persist.uuids.clone();
                 game.native_level_tick_pre(home);
-                assert_eq!(*game.persist.uuids, uuids_before);
+                assert_eq!(*game.lv.persist.uuids, uuids_before);
 
                 game.enter_level(Dim::Nether).unwrap();
                 let nether = game.level("minecraft:the_nether").unwrap();
-                let uuids_before = game.persist.uuids.clone();
+                let uuids_before = game.lv.persist.uuids.clone();
                 game.native_level_tick_pre(nether);
-                assert_eq!(game.dim, Dim::Nether);
-                assert_eq!(*game.persist.uuids, uuids_before);
+                assert_eq!(game.lv.dim, Dim::Nether);
+                assert_eq!(*game.lv.persist.uuids, uuids_before);
 
                 game.enter_level(Dim::Overworld).unwrap();
                 use sunrise_sim::join_seq::Joined;
-                let join = game.entities.mobs[0].join_seq();
-                let taken = game.entities.mobs.extract(join).unwrap();
+                let join = game.lv.entities.mobs[0].join_seq();
+                let taken = game.lv.entities.mobs.extract(join).unwrap();
                 game.native_level_tick_pre(home);
-                game.entities.mobs.put_back(0, taken);
+                game.lv.entities.mobs.put_back(0, taken);
                 game.native_level_tick_pre(home);
-                game.entities.mobs.retain(|mob| mob.core.id != 91);
-                let uuids_before = game.persist.uuids.clone();
+                game.lv.entities.mobs.retain(|mob| mob.core.id != 91);
+                let uuids_before = game.lv.persist.uuids.clone();
                 game.native_level_tick_pre(home);
-                assert_eq!(*game.persist.uuids, uuids_before);
+                assert_eq!(*game.lv.persist.uuids, uuids_before);
 
                 assert_eq!(
                     *heard.lock().unwrap(),
@@ -162,9 +169,9 @@ mod tests {
                 // Login alone is no tick, and neither is a level with no tick.
                 assert!(heard.lock().unwrap().is_empty());
 
-                let before = game.world.game_time;
+                let before = game.lv.world.game_time;
                 game.tick_remote_level().unwrap();
-                let after = game.world.game_time;
+                let after = game.lv.world.game_time;
                 assert_eq!(after, before + 1, "the tick advanced the world's time");
                 assert_eq!(
                     *heard.lock().unwrap(),

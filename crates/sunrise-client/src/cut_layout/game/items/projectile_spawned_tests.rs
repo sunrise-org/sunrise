@@ -120,7 +120,7 @@ fn owner_launch_applies_the_supplied_stacks_effects() {
     ];
     with_enchantments(&defs, |game| {
         sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
-            &mut game.world,
+            &mut game.lv.world,
             (0, 0),
         );
         let kind = game
@@ -129,7 +129,8 @@ fn owner_launch_applies_the_supplied_stacks_effects() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(21, kind, Vec3::new(0.0, 64.0, 0.0), 0.0));
         let source = game.entity(21).unwrap();
@@ -140,6 +141,7 @@ fn owner_launch_applies_the_supplied_stacks_effects() {
             .spawn_projectile_from_rotation(owner, &snowball, &stack, 0.0, 1.5, 1.0)
             .unwrap();
         let p = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -150,23 +152,23 @@ fn owner_launch_applies_the_supplied_stacks_effects() {
         assert_eq!(p.item.as_ref().unwrap().count, 1);
         assert_eq!(stack.count, 16);
         let boom = enchanted("minecraft:snowball", 1, &[("spawn_test:boom", 1)]);
-        let count = game.entities.projectiles.len();
-        let mut before = game.world.random.clone();
+        let count = game.lv.entities.projectiles.len();
+        let mut before = game.lv.world.random.clone();
         assert!(
             game.spawn_projectile_from_rotation(owner, &snowball, &boom, 0.0, 1.5, 1.0)
                 .is_none()
         );
-        assert_eq!(game.entities.projectiles.len(), count);
-        assert_eq!(game.world.random.next_long(), before.next_long());
+        assert_eq!(game.lv.entities.projectiles.len(), count);
+        assert_eq!(game.lv.world.random.next_long(), before.next_long());
         for enchantment in ["spawn_test:flags", "spawn_test:bad_clamp"] {
             let invalid = enchanted("minecraft:snowball", 1, &[(enchantment, 1)]);
-            let mut before = game.world.random.clone();
+            let mut before = game.lv.world.random.clone();
             assert!(
                 game.spawn_projectile_from_rotation(owner, &snowball, &invalid, 0.0, 1.5, 1.0)
                     .is_none()
             );
-            assert_eq!(game.entities.projectiles.len(), count);
-            assert_eq!(game.world.random.next_long(), before.next_long());
+            assert_eq!(game.lv.entities.projectiles.len(), count);
+            assert_eq!(game.lv.world.random.next_long(), before.next_long());
         }
     });
 }

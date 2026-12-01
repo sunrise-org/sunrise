@@ -69,7 +69,7 @@ impl crate::game::ServerGame<'_> {
                 && let Some(host) = self.server.lan.as_mut()
             {
                 host.hub
-                    .viewed_broadcast_incremental(&mut self.common.world);
+                    .viewed_broadcast_incremental(&mut self.common.lv.world);
             }
             // Like LevelChunk.registerAllBlockEntitiesAfterLevelLoad, attaching a loaded
             // entity publishes it even when this level has no entity ticks.
@@ -96,7 +96,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut ctx = TickCtx {
             sea_level,
-            world: &mut self.common.world,
+            world: &mut self.common.lv.world,
             entities: states.as_slice(),
             next_entity: &mut self.server.next_entity,
             spawn,
@@ -110,9 +110,9 @@ impl crate::game::ServerGame<'_> {
             tick_frozen: self.common.clock.frozen(),
             tick_steps: self.common.clock.step_state(),
             collision: Some(self.common.collision),
-            border: &self.common.border,
-            streaming: Some(&self.server.streaming),
-            ticking: Some(self.server.chunk_ticking.tickets.levels()),
+            border: &self.common.lv.border,
+            streaming: Some(&self.server.lv.streaming),
+            ticking: Some(self.server.lv.chunk_ticking.tickets.levels()),
         };
         host.hub.viewed_pass(&mut ctx);
     }
@@ -235,6 +235,7 @@ pub mod tests {
         game.set_allow_commands(true);
         assert!(game.run_command(&format!("summon {entity} 648.5 130 648.5")));
         let summoned = game
+            .lv
             .entities
             .mobs
             .iter()

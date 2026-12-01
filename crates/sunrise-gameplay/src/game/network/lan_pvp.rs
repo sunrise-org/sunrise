@@ -556,7 +556,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let Some(id) = self
             .guest_combat_record(victim)
-            .and_then(|c| c.kill_credit(self.common.world.game_time))
+            .and_then(|c| c.kill_credit(self.common.lv.world.game_time))
         else {
             return;
         };

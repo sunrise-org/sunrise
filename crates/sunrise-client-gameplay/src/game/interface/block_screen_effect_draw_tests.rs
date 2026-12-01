@@ -120,9 +120,9 @@ impl BlockScreenEffectRenderer for PlannedRenderer {
 
 /// A player on fire in first person, with their eye in block (0, 65, 0).
 pub(in crate::game::client_side) fn burning_player(game: &mut crate::game::ClientGame<'_>) {
-    game.common.world.chunks.insert(
+    game.common.lv.world.chunks.insert(
         (0, 0),
-        Arc::new(Chunk::with_layout(0, 0, game.common.world.layout())),
+        Arc::new(Chunk::with_layout(0, 0, game.common.lv.world.layout())),
     );
     let mut player = PlayerMotion::new(game.common.motion, Vec3::ZERO);
     player.position = Vec3::new(0.5, 64.0, 0.5);
@@ -181,7 +181,7 @@ fn a_mod_draws_prepends_replaces_and_cancels_overlays() {
             state("minecraft:water"),
             state("minecraft:fire"),
         );
-        game.world.set(0, 65, 0, stone).unwrap();
+        game.lv.world.set(0, 65, 0, stone).unwrap();
         // No listener: vanilla's overlays, at vanilla's place. `submitBlockSprite`'s (-1, -1) at
         // depth 0.5 under 70 degrees at 2:1 is -1 / (0.5 * tan 35 * 2) and -1 / (0.5 * tan 35).
         let vanilla = quads(game);
@@ -316,7 +316,7 @@ fn a_mod_draws_prepends_replaces_and_cancels_overlays() {
             assert_eq!(draws, []);
 
             // Under water: every overlay claimed, in vanilla's order.
-            game.world.set(0, 65, 0, water).unwrap();
+            game.lv.world.set(0, 65, 0, water).unwrap();
             assert!(sample_eye_in_water(game));
             let (under, draws) = frame(
                 game,
@@ -381,7 +381,7 @@ fn a_panicking_extractor_preserves_the_previous_selection_and_other_listeners() 
             .registry
             .default_state("minecraft:water")
             .unwrap();
-        game.world.set(0, 65, 0, water).unwrap();
+        game.lv.world.set(0, 65, 0, water).unwrap();
         assert!(sample_eye_in_water(game));
         let attempts = Arc::new(AtomicUsize::new(0));
         let later_calls = Arc::new(AtomicUsize::new(0));
@@ -456,7 +456,7 @@ fn a_panicking_renderer_discards_its_quads_and_is_skipped_on_later_frames() {
             .registry
             .default_state("minecraft:water")
             .unwrap();
-        game.world.set(0, 65, 0, water).unwrap();
+        game.lv.world.set(0, 65, 0, water).unwrap();
         assert!(sample_eye_in_water(game));
         let extractions = Arc::new(AtomicUsize::new(0));
         let mods = vec![ModEntry::new(
@@ -553,7 +553,7 @@ fn underwater_third_person_neither_extracts_nor_draws_the_overlay() {
             .registry
             .default_state("minecraft:water")
             .unwrap();
-        game.world.set(0, 65, 0, water).unwrap();
+        game.lv.world.set(0, 65, 0, water).unwrap();
         assert!(sample_eye_in_water(game));
         let seen = observe_overlay(Water, || {
             let overlays = names(&quads(game));
@@ -571,7 +571,7 @@ fn waterlogged_eye_reports_default_water_at_the_eye_block() {
         let slab = game
             .block_state_id("minecraft:oak_slab[type=bottom,waterlogged=true]")
             .unwrap();
-        game.world.set(0, 65, 0, slab).unwrap();
+        game.lv.world.set(0, 65, 0, slab).unwrap();
         assert!(sample_eye_in_water(game));
         let seen = observe_overlay(Water, || {
             assert!(
@@ -606,7 +606,7 @@ fn water_extraction_follows_the_tick_sample_at_the_surface() {
             .registry
             .default_state("minecraft:water")
             .unwrap();
-        game.world.set(0, 65, 0, water).unwrap();
+        game.lv.world.set(0, 65, 0, water).unwrap();
         // A source with no water or solid ceiling above it is 8/9 of a block high.
         // EntityFluidInteraction includes the equality case; Camera.getFluidInCamera does not.
         let surface = 65.0 + f64::from(8.0_f32 / 9.0);
@@ -642,18 +642,18 @@ fn a_dead_players_water_overlay_uses_the_last_sample_after_removal() {
         game.client.screen = Screen::Playing;
         game.client.camera_type = CameraType::FirstPerson;
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
-        let chunk = Chunk::with_layout(0, 0, game.world.layout());
+        let chunk = Chunk::with_layout(0, 0, game.lv.world.layout());
         game.client
             .streaming
-            .insert_remote(&mut game.common.world, chunk);
+            .insert_remote(&mut game.common.lv.world, chunk);
         let water = game
             .pack
             .assets
             .registry
             .default_state("minecraft:water")
             .unwrap();
-        let air = game.world.block(8, 65, 8);
-        game.world.set(8, 65, 8, water).unwrap();
+        let air = game.lv.world.block(8, 65, 8);
+        game.lv.world.set(8, 65, 8, water).unwrap();
         game.tick_remote().unwrap();
 
         game.client.screen = Screen::Dead;
@@ -673,7 +673,7 @@ fn a_dead_players_water_overlay_uses_the_last_sample_after_removal() {
         });
         assert_eq!(wet.unwrap().pos, BlockPos::new(8, 65, 8));
 
-        game.world.set(8, 65, 8, air).unwrap();
+        game.lv.world.set(8, 65, 8, air).unwrap();
         // Rendering still reads the old sample until the player ticks.
         assert!(names(&quads(game)).contains(&"water"));
         game.tick_remote().unwrap();
@@ -689,13 +689,13 @@ fn a_dead_players_water_overlay_uses_the_last_sample_after_removal() {
             game.tick_remote().unwrap();
         }
         assert_eq!(game.client.chat_ui.death_time, 19);
-        game.world.set(8, 65, 8, water).unwrap();
+        game.lv.world.set(8, 65, 8, water).unwrap();
         game.tick_remote().unwrap();
         assert_eq!(game.client.chat_ui.death_time, 20);
         assert!(names(&quads(game)).contains(&"water"));
 
         // Extraction still reads that last sample after removal, even as the world ticks.
-        game.world.set(8, 65, 8, air).unwrap();
+        game.lv.world.set(8, 65, 8, air).unwrap();
         game.tick_remote().unwrap();
         let still_wet = observe_overlay(Water, || {
             assert!(
@@ -733,15 +733,15 @@ fn camera_submersion_can_force_or_clear_the_first_person_water_overlay() {
             .registry
             .default_state("minecraft:water")
             .unwrap();
-        let dry = game.world.block(0, 65, 0);
+        let dry = game.lv.world.block(0, 65, 0);
         let mods: Mods = vec![ModEntry::new("invert-water", Box::new(InvertWater))].into();
         for wet in [false, true] {
             if wet {
-                game.world.set(0, 65, 0, water).unwrap();
+                game.lv.world.set(0, 65, 0, water).unwrap();
             }
             assert_eq!(sample_eye_in_water(game), wet);
             // The world can change after the sample. The override still sees the tick's answer.
-            game.world.set(0, 65, 0, dry).unwrap();
+            game.lv.world.set(0, 65, 0, dry).unwrap();
             mod_platform::testing::with_mods(mods.clone(), || {
                 assert_eq!(names(&quads(game)).contains(&"water"), !wet);
             });
@@ -890,7 +890,7 @@ fn only_the_last_eligible_renderer_submits() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(0, 65, 0, stone).unwrap();
+        game.lv.world.set(0, 65, 0, stone).unwrap();
         let frame = |cancel| {
             // Supply entries out of listener-priority order.
             let mods: Mods = vec![

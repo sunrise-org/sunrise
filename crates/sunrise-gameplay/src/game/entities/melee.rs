@@ -78,6 +78,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(hit) = self.server_crosshair_entity_hit() {
             if self
                 .common
+                .lv
                 .entities
                 .falling
                 .iter()
@@ -87,6 +88,7 @@ impl crate::game::ServerGame<'_> {
             }
             if let Some(tnt_id) = self
                 .common
+                .lv
                 .entities
                 .tnts
                 .iter()
@@ -104,7 +106,7 @@ impl crate::game::ServerGame<'_> {
         {
             // `BlockAttachedEntity.hurtServer` refuses first through `isInvulnerableToBase`.
             if self.native_player_hit_invulnerable(
-                self.common.entities.paintings[i].id,
+                self.common.lv.entities.paintings[i].id,
                 "minecraft:painting",
             ) {
                 self.server.attack_ticks = 0;
@@ -149,6 +151,7 @@ impl crate::game::ServerGame<'_> {
         let catalog = sunrise_gameplay_common::game::general::general_type_catalog();
         let Some((id, kind, distance)) = self
             .common
+            .lv
             .entities
             .general
             .rows
@@ -212,12 +215,12 @@ impl crate::game::ServerGame<'_> {
     /// sounds.
     pub fn attack_mob(&mut self, index: usize) {
         let attack = self.attack_of(self.common.player.as_ref().map_or(0, |p| p.entity_id));
-        let target_kind = self.common.entities.mobs[index].kind.id.clone();
+        let target_kind = self.common.lv.entities.mobs[index].kind.id.clone();
         let target_kind = format!("minecraft:{}", target_kind.trim_start_matches("minecraft:"));
         let ((amount, scale, crit, magic), admitted) = self.melee_damage_with_admission(
             &target_kind,
             true,
-            Some(self.common.entities.mobs[index].core.id),
+            Some(self.common.lv.entities.mobs[index].core.id),
         );
         // Player.onAttack: the hit starts the attack strength again, hurt or not.
         self.server.attack_ticks = 0;
@@ -235,23 +238,23 @@ impl crate::game::ServerGame<'_> {
         if knockback_attack && let Some(at) = from {
             self.server_play_sound("minecraft:entity.player.attack.knockback", at, 1.0, 1.0);
         }
-        let old_health = self.common.entities.mobs[index].health;
+        let old_health = self.common.lv.entities.mobs[index].health;
         let source = match from {
             Some(f) => self.attack_source(f),
             None => sunrise_sim::mobs::Damage::of(sunrise_sim::mobs::DamageKind::Generic),
         };
         let (id, join) = (
-            self.common.entities.mobs[index].core.id,
-            self.common.entities.mobs[index].core.join,
+            self.common.lv.entities.mobs[index].core.id,
+            self.common.lv.entities.mobs[index].core.join,
         );
         let (landed, _) = self.hurt_by_player(index, amount, source);
         let Some(index) = self
             .common
             .mob_index
-            .find(&self.common.entities.mobs, id)
+            .find(&self.common.lv.entities.mobs, id)
             .filter(|&i| {
-                self.common.entities.mobs[i].core.join == join
-                    && !self.common.entities.mobs[i].removed
+                self.common.lv.entities.mobs[i].core.join == join
+                    && !self.common.lv.entities.mobs[i].removed
             })
         else {
             if landed {
@@ -260,7 +263,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if landed {
-            let victim = self.mob_entity(&self.common.entities.mobs[index]);
+            let victim = self.mob_entity(&self.common.lv.entities.mobs[index]);
             self.player_hit(
                 &victim,
                 sunrise_gameplay_common::game::creatures::damage_type(source.kind, true),
@@ -275,13 +278,13 @@ impl crate::game::ServerGame<'_> {
             p.attack_log.push(sunrise_sim::health::AttackRecord {
                 game_time: p.health.game_time(),
                 target: target_kind.clone(),
-                id: self.common.entities.mobs[index].core.id,
-                killed: landed && !self.common.entities.mobs[index].alive(),
+                id: self.common.lv.entities.mobs[index].core.id,
+                killed: landed && !self.common.lv.entities.mobs[index].alive(),
                 amount,
                 scale,
                 crit,
                 landed,
-                dealt: old_health - self.common.entities.mobs[index].health,
+                dealt: old_health - self.common.lv.entities.mobs[index].health,
             });
         }
         if landed {
@@ -290,19 +293,19 @@ impl crate::game::ServerGame<'_> {
                 let (xd, zd) = self.extra_knockback_direction();
                 let aim = self.attacker_aim(source.attacker);
                 let plan = self.prepare_knockback_credit(
-                    self.common.entities.mobs[index].core.id as i32,
+                    self.common.lv.entities.mobs[index].core.id as i32,
                     None,
                     &attack,
                 );
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                self.common.entities.mobs[index].attacker_aim = aim;
+                self.common.lv.entities.mobs[index].attacker_aim = aim;
                 let level = crate::game::server_side::entity_server::damage_level_of!(
                     self,
                     &attack,
                     &mut credit,
                     None
                 );
-                self.common.entities.mobs[index].knockback_full(
+                self.common.lv.entities.mobs[index].knockback_full(
                     level,
                     f64::from(knockback),
                     xd,
@@ -311,10 +314,10 @@ impl crate::game::ServerGame<'_> {
                     amount,
                     true,
                 );
-                self.common.entities.mobs[index].attacker_aim = None;
+                self.common.lv.entities.mobs[index].attacker_aim = None;
                 self.common.stop_sprint_after_extra_knockback();
             }
-            let mob = &self.common.entities.mobs[index];
+            let mob = &self.common.lv.entities.mobs[index];
             let actual = old_health - mob.health; // Player.damageStatsAndHearts
             // Player.attack: crit emitter and damage indicator hearts.
             let (feet, width, height) = (
@@ -330,7 +333,7 @@ impl crate::game::ServerGame<'_> {
             if crit {
                 self.critical_hit(
                     self.server.lan_acting,
-                    self.common.entities.mobs[index].core.id as i32,
+                    self.common.lv.entities.mobs[index].core.id as i32,
                     feet,
                     width,
                     height,
@@ -341,7 +344,7 @@ impl crate::game::ServerGame<'_> {
             if magic {
                 self.critical_hit(
                     self.server.lan_acting,
-                    self.common.entities.mobs[index].core.id as i32,
+                    self.common.lv.entities.mobs[index].core.id as i32,
                     feet,
                     width,
                     height,
@@ -352,7 +355,7 @@ impl crate::game::ServerGame<'_> {
                 // The players a server serves are sent them too.
                 self.server_send_particles(
                     sunrise_sim::lan::server_effects::ServerQueuedParticle {
-                        dimension: self.common.dim.id(),
+                        dimension: self.common.lv.dim.id(),
                         particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                             sunrise_level::particle_options::ParticleType::DamageIndicator,
                         ),
@@ -376,8 +379,8 @@ impl crate::game::ServerGame<'_> {
             // let sweep has both sounds (attackVisualEffects).
             if let Some(at) = sweep {
                 let target = (
-                    self.common.entities.mobs[index].bounds(),
-                    mace::Spared::Mob(self.common.entities.mobs[index].core.id),
+                    self.common.lv.entities.mobs[index].bounds(),
+                    mace::Spared::Mob(self.common.lv.entities.mobs[index].core.id),
                 );
                 self.sweep_attack(at, from, Some(target), scale);
             }
@@ -393,15 +396,15 @@ impl crate::game::ServerGame<'_> {
             let Some(index) = self
                 .common
                 .mob_index
-                .find(&self.common.entities.mobs, id)
+                .find(&self.common.lv.entities.mobs, id)
                 .filter(|&i| {
-                    self.common.entities.mobs[i].core.join == join
-                        && !self.common.entities.mobs[i].removed
+                    self.common.lv.entities.mobs[i].core.join == join
+                        && !self.common.lv.entities.mobs[i].removed
                 })
             else {
                 return;
             };
-            let queued = std::mem::take(&mut self.common.entities.mobs[index].outbox);
+            let queued = std::mem::take(&mut self.common.lv.entities.mobs[index].outbox);
             let mut infested = Vec::new();
             for event in queued {
                 match event {
@@ -413,16 +416,19 @@ impl crate::game::ServerGame<'_> {
                     }
                     other => {
                         // Left for the end of the tick.
-                        self.common.entities.mobs[index].outbox.push(other);
+                        self.common.lv.entities.mobs[index].outbox.push(other);
                     }
                 }
             }
             for (at, velocities) in infested {
                 self.spawn_infested(at, velocities);
             }
-            if let Some(i) = self.common.mob_index.find(&self.common.entities.mobs, id)
-                && self.common.entities.mobs[i].core.join == join
-                && !self.common.entities.mobs[i].removed
+            if let Some(i) = self
+                .common
+                .mob_index
+                .find(&self.common.lv.entities.mobs, id)
+                && self.common.lv.entities.mobs[i].core.join == join
+                && !self.common.lv.entities.mobs[i].removed
             {
                 self.weapon_hit(i, source);
             }
@@ -571,7 +577,7 @@ impl crate::game::ServerGame<'_> {
         let origin = from.unwrap_or(at);
         let spread = [at[0] - origin[0], 0.0, at[2] - origin[2]];
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             particle: sunrise_sim::lan::server_effects::ServerParticle::simple(
                 sunrise_level::particle_options::ParticleType::SweepAttack,
             ),

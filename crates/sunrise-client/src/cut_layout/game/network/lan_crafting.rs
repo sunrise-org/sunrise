@@ -22,15 +22,16 @@ mod machine_recipe_placement_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.build_registries();
             game.set_allow_commands(true);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-            assert!(game.world.loaded(8, 8));
+            assert!(game.lv.world.loaded(8, 8));
             game.lan_host(
                 sunrise_gameplay::game::lan::LanSettings {
                     port: 0,
@@ -82,7 +83,7 @@ mod machine_recipe_placement_tests {
             guest.selected = 1;
             guest.permission = 2;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let planks = game
                 .stations()
                 .recipe_index
@@ -270,14 +271,14 @@ mod machine_recipe_placement_tests {
                     .inventory
                     .clone();
                 let pos = (10, 200, 8);
-                let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get(&pos) else {
+                let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get(&pos) else {
                     panic!("actual furnace missing")
                 };
                 assert!(f.items[0].is_none() && f.items[2].is_none());
                 let fuel = f.items[1].clone();
                 assert_eq!(fuel.as_ref().unwrap().count, 2);
                 place(game, window, charcoal);
-                let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get(&pos) else {
+                let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get(&pos) else {
                     panic!("furnace removed")
                 };
                 assert_eq!(f.items[1], fuel);
@@ -341,7 +342,7 @@ mod machine_recipe_placement_tests {
                         .position,
                     [8.5, 200.0, 8.5]
                 );
-                assert_eq!(game.world.game_time, clock);
+                assert_eq!(game.lv.world.game_time, clock);
                 game.guest_close_all(2);
             }
             assert!(
@@ -371,6 +372,7 @@ mod recipe_check_tests {
     /// unmarked as changed (`container_changed` marks it; this takes the mark).
     fn state(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> String {
         let changed = game
+            .lv
             .world
             .modified
             .remove(&(STATION.0 >> 4, STATION.2 >> 4));
@@ -378,7 +380,7 @@ mod recipe_check_tests {
         let g = &host.hub.guests[0];
         format!(
             "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
-            game.world.block_entities.get(&STATION),
+            game.lv.world.block_entities.get(&STATION),
             g.inventory,
             g.craft_grid,
             g.carried,
@@ -490,7 +492,7 @@ mod recipe_check_tests {
             }));
             let mut items = vec![None; 10];
             items[5] = Some(ItemStack::new("minecraft:cobblestone", 1));
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 STATION,
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(
                     "test:station".into(),
@@ -542,14 +544,14 @@ mod recipe_check_tests {
                 asks_still_valid: false,
                 opening_item: None,
                 block_openers: sunrise_sim::lan::menu::Slots::Block(STATION)
-                    .block_openers(&game.world, Some(STATION)),
+                    .block_openers(&game.lv.world, Some(STATION)),
                 opener_block: None,
                 removed: false,
                 slot_changed_seen: None,
             });
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
             sent(&rx);
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
             let before = state(game);
             let check = |game: &mut sunrise_gameplay::game::ServerGame<'_>, window, tag, id| {
                 game.guest_recipe_check(2, &request(window, tag, id));

@@ -32,8 +32,9 @@ impl FinalizeGame<'_, '_> {
         // `LevelReader.getBiome`: the noise cell the biome zoom picks, perhaps in a neighbouring chunk.
         let game: &crate::game::ServerGame<'_> = &*self.game;
         let biome =
-            game.world
-                .biome_at(game.server.streaming.biome_zoom, pos[0], pos[1], pos[2])?;
+            game.lv
+                .world
+                .biome_at(game.server.lv.streaming.biome_zoom, pos[0], pos[1], pos[2])?;
         Some(world_biomes!(game).get(biome).name.clone())
     }
 }
@@ -95,6 +96,7 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
     fn ride_chicken(&mut self, chicken: u32, rider: u32) {
         if let Some(c) = self
             .game
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -117,7 +119,7 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
     }
     fn create(&mut self, kind: &str, _: Reason) -> Option<Mob> {
         let t = self.game.res.mob_types().get(kind)?;
-        if self.game.world.health_rules.difficulty == Difficulty::Peaceful
+        if self.game.lv.world.health_rules.difficulty == Difficulty::Peaceful
             && !t.allowed_in_peaceful()
         {
             return None;
@@ -134,16 +136,23 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
 impl ServerGame<'_> {
     /// `DimensionType.moonPhase` at the level's day time.
     pub(in crate::game::server_side) fn finalize_moon_phase(&self) -> usize {
-        (self.common.world.day_time.div_euclid(24000).rem_euclid(8)) as usize
+        (self
+            .common
+            .lv
+            .world
+            .day_time
+            .div_euclid(24000)
+            .rem_euclid(8)) as usize
     }
     /// The level's game time (`Level.getDayTime`).
     pub(in crate::game::server_side) fn finalize_game_time(&self) -> i64 {
-        self.common.world.day_time
+        self.common.lv.world.day_time
     }
     /// The first free chicken a jockey can take: alive, unhindered, inside
     /// the bounds.
     pub(in crate::game::server_side) fn finalize_free_chicken(&self, bounds: Aabb) -> Option<u32> {
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -218,7 +227,7 @@ impl ServerGame<'_> {
         reason: Reason,
         group: Option<finalize::Group>,
     ) {
-        let mut random = self.common.world.random.clone();
+        let mut random = self.common.lv.world.random.clone();
         let mut level = FinalizeGame { game: self };
         let mut cx = finalize::Ctx {
             level: &mut level,
@@ -231,10 +240,10 @@ impl ServerGame<'_> {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         let created = std::mem::take(&mut cx.created);
         let game = level.game;
-        game.world.random = random;
+        game.lv.world.random = random;
         for m in created {
-            game.entities.mobs.push(m);
-            game.admit_new_mobs(game.entities.mobs.len() - 1);
+            game.lv.entities.mobs.push(m);
+            game.admit_new_mobs(game.lv.entities.mobs.len() - 1);
         }
     }
 }

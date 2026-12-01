@@ -49,6 +49,7 @@ impl crate::game::ServerGame<'_> {
         let at = if let Some(rider) = rider {
             if let Some(boat) = self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -173,7 +174,13 @@ impl crate::game::ServerGame<'_> {
         match vehicle {
             Target::Boat(_) if is_player => Some(LivingRef::new(first)),
             Target::Mob(id) => {
-                let mob = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let mob = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?;
                 if is_player {
                     return self
                         .native_player_controls(mob, rider)
@@ -181,6 +188,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let rider = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -276,7 +284,13 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn entity_leash_holder(&self, entity: EntityRef) -> Option<LeashHolder> {
         match self.native_entity_target(entity)? {
             Target::Mob(id) => {
-                let mob = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let mob = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?;
                 if mob.extra.leash_pending.is_some() {
                     return None;
                 }
@@ -285,6 +299,7 @@ impl crate::game::ServerGame<'_> {
             Target::Boat(id) => {
                 let boat = self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -342,7 +357,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(pos[0], pos[1], pos[2]));
+            .get(self.common.lv.world.block(pos[0], pos[1], pos[2]));
         if !self.named_block_in_tag("minecraft:fences", &block.name) {
             return false;
         }
@@ -402,7 +417,7 @@ impl crate::game::ServerGame<'_> {
         if let Target::Guest(conn) = rider {
             if self
                 .command_guest(conn)
-                .is_none_or(|guest| guest.dimension != self.common.dim.id())
+                .is_none_or(|guest| guest.dimension != self.common.lv.dim.id())
             {
                 return Err(StartRidingRefusal::NoEntity);
             }
@@ -427,8 +442,8 @@ impl crate::game::ServerGame<'_> {
             match rider {
                 Target::Player => self.stop_riding(),
                 Target::Mob(id) => {
-                    if self.common.persist.mount_notifications.contains(&(id, previous, false))
-                        && self.common.persist.removals.iter().any(|target| {
+                    if self.common.lv.persist.mount_notifications.contains(&(id, previous, false))
+                        && self.common.lv.persist.removals.iter().any(|target| {
                             matches!(*target, Target::Boat(n) | Target::Cart(n) if n == previous)
                         })
                     {
@@ -457,6 +472,7 @@ impl crate::game::ServerGame<'_> {
                     Target::Mob(id) => {
                         if let Some(mob) = self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -483,7 +499,7 @@ impl crate::game::ServerGame<'_> {
                 self.mounted_player(vehicle_id);
             }
             Target::Mob(id) => {
-                sunrise_sim::mobs::riders::link(&mut self.common.entities.mobs, id, vehicle_id);
+                sunrise_sim::mobs::riders::link(&mut self.common.lv.entities.mobs, id, vehicle_id);
                 self.seat_mob(id);
                 self.break_leash(id, true, false);
             }
@@ -540,7 +556,7 @@ impl crate::game::ServerGame<'_> {
             _ => return Err(R::UnsupportedVehicle),
         };
         if self.entity(vehicle_id).is_none()
-            || matches!(rider, Target::Mob(id) if self.entities.mobs.iter().all(|m| m.core.id != id || m.removed))
+            || matches!(rider, Target::Mob(id) if self.lv.entities.mobs.iter().all(|m| m.core.id != id || m.removed))
             || matches!(rider, Target::General(id) if self.general_row(id).is_none())
         {
             return Err(R::NoEntity);
@@ -585,6 +601,7 @@ impl crate::game::ServerGame<'_> {
                 Target::Mob(id)
                     if self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -615,6 +632,7 @@ impl crate::game::ServerGame<'_> {
             Target::Boat(id) => {
                 let index = self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -622,7 +640,7 @@ impl crate::game::ServerGame<'_> {
                     .ok_or(R::NoEntity)?;
                 let full = if force {
                     self.seated_passenger_count(id)
-                        >= self.common.entities.boats[index].max_passengers()
+                        >= self.common.lv.entities.boats[index].max_passengers()
                 } else {
                     !self.boat_has_room(index)
                 };
@@ -633,6 +651,7 @@ impl crate::game::ServerGame<'_> {
             Target::Cart(id) => {
                 if !self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -647,6 +666,7 @@ impl crate::game::ServerGame<'_> {
             Target::Mob(id) => {
                 let mob = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -901,9 +921,9 @@ impl crate::game::ServerGame<'_> {
     /// The number of objects that could themselves have a mount, bounding a
     /// walk of valid links. Only mobs, general rows and players can be riders.
     pub(in crate::game) fn riding_link_limit(&self) -> usize {
-        self.common.entities.mobs.len()
-            + self.common.persist.off_level.len()
-            + self.common.entities.general.rows.len()
+        self.common.lv.entities.mobs.len()
+            + self.common.lv.persist.off_level.len()
+            + self.common.lv.entities.general.rows.len()
             + self
                 .server
                 .lan
@@ -1024,7 +1044,7 @@ pub mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_game(|game| {
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 game.options.dedicated = Some(Vec::new());
                 for (index, vehicle_kind) in [
                     "minecraft:armor_stand",
@@ -1039,11 +1059,13 @@ pub mod tests {
                 {
                     let id = 200 + index as u32 * 3;
                     if vehicle_kind == "minecraft:armor_stand" {
-                        game.entities
+                        game.lv
+                            .entities
                             .armor_stands
                             .push(ArmorStand::new(id, Vec3::ZERO, 0.0));
                     } else {
                         game.server
+                            .lv
                             .others
                             .0
                             .push(super::super::commands::OtherEntity {
@@ -1172,11 +1194,14 @@ pub mod tests {
                 game.options.dedicated = Some(Vec::new());
                 for id in [40, 41, 42] {
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    game.entities.mobs.push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                    game.lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
                 }
                 assert!(game.start_riding_target(Target::Mob(40), Target::Mob(41), true));
                 assert!(!game.start_riding_target(Target::Mob(40), Target::Mob(42), true));
-                assert_eq!(game.entities.mobs[0].extra.mount, Some(41));
+                assert_eq!(game.lv.entities.mobs[0].extra.mount, Some(41));
                 assert_eq!(*events.lock().unwrap(), [true, true, false]);
             });
         });
@@ -1203,22 +1228,26 @@ pub mod tests {
                     (43, "minecraft:cow"),
                 ] {
                     let kind = game.res.mob_types().get(name).unwrap().clone();
-                    game.entities.mobs.push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                    game.lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
                 }
-                game.entities
+                game.lv
+                    .entities
                     .boats
                     .push(Boat::new(44, "oak".into(), Vec3::ZERO, 0.0));
                 let pig =
                     "ride @e[type=minecraft:zombie,limit=1] mount @e[type=minecraft:pig,limit=1]";
                 let boat = "ride @e[type=minecraft:zombie,limit=1] mount @e[type=minecraft:oak_boat,limit=1]";
                 assert!(game.run_command(pig));
-                game.entities.mobs[0].extra.mount = None;
-                game.entities.mobs[1].extra.rider = None;
+                game.lv.entities.mobs[0].extra.mount = None;
+                game.lv.entities.mobs[1].extra.rider = None;
                 assert!(game.run_command(boat));
-                game.entities.mobs[0].extra.mount = None;
-                game.entities.mobs[2].extra.mount = Some(41);
-                game.entities.mobs[1].extra.rider = Some(42);
-                game.entities.mobs[3].extra.mount = Some(44);
+                game.lv.entities.mobs[0].extra.mount = None;
+                game.lv.entities.mobs[2].extra.mount = Some(41);
+                game.lv.entities.mobs[1].extra.rider = Some(42);
+                game.lv.entities.mobs[3].extra.mount = Some(44);
                 add_riding_guest(game);
                 game.server
                     .lan
@@ -1248,8 +1277,8 @@ pub mod tests {
                 // /ride forces mob boarding: capacity alone must not suppress its hook.
                 assert!(game.run_command(pig));
                 assert_eq!(*events.lock().unwrap(), [true]);
-                assert_eq!(game.entities.mobs[0].extra.mount, Some(41));
-                assert_eq!(game.entities.mobs[2].extra.mount, Some(41));
+                assert_eq!(game.lv.entities.mobs[0].extra.mount, Some(41));
+                assert_eq!(game.lv.entities.mobs[2].extra.mount, Some(41));
             });
         });
     }
@@ -1264,11 +1293,17 @@ pub mod tests {
                 (72, "minecraft:happy_ghast"),
             ] {
                 let kind = game.res.mob_types().get(name).unwrap().clone();
-                game.entities.mobs.push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                game.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
             }
             for id in 73..=76 {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                game.entities.mobs.push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                game.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
             }
             // Capacity counts real player bodies, not an unbound `riding` pointer.
             let player = add_riding_guest(game);
@@ -1307,7 +1342,10 @@ pub mod tests {
                 let first = 100 + vehicle * 10;
                 for id in first..=first + capacity {
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    game.entities.mobs.push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                    game.lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
                 }
                 for rider in first..first + capacity {
                     assert!(
@@ -1342,7 +1380,8 @@ pub mod tests {
         super::super::native_entity_refs::tests::with_resident_game(|game| {
             game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             game.yaw = 10.0;
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .push(Boat::new(60, "oak".into(), Vec3::ZERO, 45.0));
             assert!(game.interact_boat(Some(InteractTarget {
@@ -1352,7 +1391,8 @@ pub mod tests {
             assert_eq!(game.riding, Some(60));
             assert_eq!(game.yaw, 10.0, "mounting keeps the rider's view");
             game.riding = None;
-            game.entities
+            game.lv
+                .entities
                 .carts
                 .push(Minecart::new(61, CartKind::Rideable, Vec3::ZERO));
             assert!(game.interact_cart(Some(InteractTarget {
@@ -1371,8 +1411,12 @@ pub mod tests {
         use super::super::boats_common::Boat;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
             let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-            game.entities.mobs.push(Mob::new(70, kind, Vec3::ZERO, 0.0));
-            game.entities
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(70, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
                 .boats
                 .push(Boat::new(71, "oak".into(), Vec3::ZERO, 0.0));
             let host = &*game as &dyn ServerHost;
@@ -1388,7 +1432,10 @@ pub mod tests {
         super::super::native_entity_refs::tests::with_resident_game(|game| {
             for id in [50, 51] {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                game.entities.mobs.push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                game.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
             }
             let rider = game.entity(50).unwrap();
             let vehicle = game.entity(51).unwrap();
@@ -1401,7 +1448,7 @@ pub mod tests {
             assert!(game.entity_start_riding(rider, vehicle, true).is_err());
             game.server.held_out.pop();
             assert!(game.entity_start_riding(rider, vehicle, true).is_ok());
-            assert_eq!(game.entities.mobs[0].extra.mount, Some(51));
+            assert_eq!(game.lv.entities.mobs[0].extra.mount, Some(51));
         });
     }
 
@@ -1473,7 +1520,7 @@ pub mod tests {
 
     fn add_mob(game: &mut ServerGame<'_>, id: u32, name: &str, at: Vec3) -> EntityRef {
         let kind = game.res.mob_types().get(name).unwrap().clone();
-        game.entities.mobs.push(Mob::new(id, kind, at, 0.0));
+        game.lv.entities.mobs.push(Mob::new(id, kind, at, 0.0));
         game.entity(id).unwrap()
     }
     pub(in crate::game::server_side) fn stale(entity: EntityRef) -> EntityRef {
@@ -1485,7 +1532,8 @@ pub mod tests {
     /// A floor of stone at y 63 around the origin, with air above it.
     pub(in crate::game::server_side) fn lay_floor(game: &mut crate::game::ServerGame<'_>) {
         for (x, z) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
         }
@@ -1497,7 +1545,7 @@ pub mod tests {
             .unwrap();
         for x in -4..=4 {
             for z in -4..=4 {
-                game.world.set(x, 63, z, stone).unwrap();
+                game.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
     }
@@ -1506,7 +1554,7 @@ pub mod tests {
     #[ignore = "daily"]
     fn a_nested_tree_lists_passengers_depth_first_and_shares_its_root() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let camel = add_mob(game, 80, "minecraft:camel", Vec3::ZERO);
             let first = add_mob(game, 81, "minecraft:pig", Vec3::ZERO);
             let second = add_mob(game, 82, "minecraft:pig", Vec3::ZERO);
@@ -1554,13 +1602,14 @@ pub mod tests {
             );
             game.mob_object_mut(81).unwrap().health = 1.0;
             let index = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == 81)
                 .unwrap();
-            let ghost = game.entities.mobs.remove(index);
-            game.persist.off_level.insert(
+            let ghost = game.lv.entities.mobs.remove(index);
+            game.lv.persist.off_level.insert(
                 81,
                 sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(ghost),
             );
@@ -1600,13 +1649,14 @@ pub mod tests {
                 "retained objects cannot revive stale handles"
             );
             let index = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == 82)
                 .unwrap();
-            let ghost = game.entities.mobs.remove(index);
-            game.persist.off_level.insert(
+            let ghost = game.lv.entities.mobs.remove(index);
+            game.lv.persist.off_level.insert(
                 82,
                 sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(ghost),
             );
@@ -1624,13 +1674,14 @@ pub mod tests {
                 Ok(vec![top])
             );
             let index = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == 80)
                 .unwrap();
-            let ghost = game.entities.mobs.remove(index);
-            game.persist.off_level.insert(
+            let ghost = game.lv.entities.mobs.remove(index);
+            game.lv.persist.off_level.insert(
                 80,
                 sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(ghost),
             );
@@ -1648,18 +1699,19 @@ pub mod tests {
             assert_eq!(stale(top).is_vehicle(game), None);
             let other_root = add_mob(game, 85, "minecraft:cow", Vec3::ZERO);
             let index = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == other_root.id())
                 .unwrap();
-            let ghost = game.entities.mobs.remove(index);
-            game.persist.off_level.insert(
+            let ghost = game.lv.entities.mobs.remove(index);
+            game.lv.persist.off_level.insert(
                 85,
                 sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(ghost),
             );
-            game.persist.uuids.insert(80, [1, 2, 3, 4]);
-            game.persist.uuids.insert(85, [1, 2, 3, 4]);
+            game.lv.persist.uuids.insert(80, [1, 2, 3, 4]);
+            game.lv.persist.uuids.insert(85, [1, 2, 3, 4]);
             game.mob_object_mut(84).unwrap().extra.mount = Some(85);
             assert_eq!(
                 top.is_passenger_of_same_vehicle(game, apart),
@@ -1693,7 +1745,7 @@ pub mod tests {
     fn passengers_keep_the_order_they_boarded_in_not_the_mob_list() {
         use sunrise_core::nbt::Tag;
         super::super::native_entity_refs::tests::with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let camel = add_mob(game, 80, "minecraft:camel", Vec3::ZERO);
             let first = add_mob(game, 81, "minecraft:pig", Vec3::ZERO);
             let second = add_mob(game, 82, "minecraft:pig", Vec3::ZERO);
@@ -1724,6 +1776,7 @@ pub mod tests {
             );
             // `Entity.saveWithoutId` writes `getPassengers`, so a reload keeps the order.
             let index = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -1748,7 +1801,7 @@ pub mod tests {
                 Some(LivingRef::new(last))
             );
             assert!(game.entity_stop_riding(last));
-            assert_eq!(game.entities.mobs[index].extra.rider, Some(87));
+            assert_eq!(game.lv.entities.mobs[index].extra.rider, Some(87));
             assert_eq!(
                 vehicle.controlling_passenger(game),
                 Some(LivingRef::new(next))
@@ -1825,7 +1878,7 @@ pub mod tests {
         use super::super::boats_common::Boat;
         use sunrise_items::items::ItemStack;
         super::super::native_entity_refs::tests::with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let ravager = add_mob(game, 90, "minecraft:ravager", Vec3::ZERO);
             let zombie = add_mob(game, 91, "minecraft:zombie", Vec3::ZERO);
             assert_eq!(ravager.controlling_passenger(game), None);
@@ -1834,9 +1887,9 @@ pub mod tests {
                 ravager.controlling_passenger(game),
                 Some(LivingRef::new(zombie))
             );
-            game.entities.mobs[0].no_ai = true;
+            game.lv.entities.mobs[0].no_ai = true;
             assert_eq!(ravager.controlling_passenger(game), None);
-            game.entities.mobs[0].no_ai = false;
+            game.lv.entities.mobs[0].no_ai = false;
 
             // `#non_controlling_rider` keeps a mob from steering.
             let cow = add_mob(game, 92, "minecraft:cow", Vec3::ZERO);
@@ -1851,7 +1904,8 @@ pub mod tests {
             // A player steers a boat at once, a pig only saddled and with the stick in hand.
             let player = add_riding_guest(game).entity();
             let conn = 1;
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .push(Boat::new(95, "oak".into(), Vec3::ZERO, 0.0));
             let boat = game.entity(95).unwrap();
@@ -1885,12 +1939,13 @@ pub mod tests {
             );
             assert_eq!(pig.controlling_passenger(game), None);
             let index = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == 96)
                 .unwrap();
-            game.entities.mobs[index].extra.set_saddled(true);
+            game.lv.entities.mobs[index].extra.set_saddled(true);
             assert_eq!(pig.controlling_passenger(game), None);
             game.server
                 .lan
@@ -1912,7 +1967,8 @@ pub mod tests {
                 assert_eq!(entity.controlling_passenger(game), None, "{name}");
                 (
                     entity,
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .iter()
                         .position(|m| m.core.id == id)
@@ -1921,11 +1977,11 @@ pub mod tests {
             };
             for (id, name) in [(97, "minecraft:horse"), (98, "minecraft:nautilus")] {
                 let (entity, index) = mount(game, id, name);
-                game.entities.mobs[index].extra.set_saddled(true);
+                game.lv.entities.mobs[index].extra.set_saddled(true);
                 assert_eq!(entity.controlling_passenger(game), steered, "{name}");
             }
             let (strider, index) = mount(game, 99, "minecraft:strider");
-            game.entities.mobs[index].extra.set_saddled(true);
+            game.lv.entities.mobs[index].extra.set_saddled(true);
             assert_eq!(strider.controlling_passenger(game), None);
             game.server
                 .lan
@@ -1938,15 +1994,15 @@ pub mod tests {
                 .unwrap();
             assert_eq!(strider.controlling_passenger(game), steered);
             let (ghast, index) = mount(game, 89, "minecraft:happy_ghast");
-            game.entities.mobs[index]
+            game.lv.entities.mobs[index]
                 .extra
                 .set_body(Some("minecraft:white_harness".into()));
             assert_eq!(ghast.controlling_passenger(game), steered);
-            game.entities.mobs[index].extra.counter = 10;
+            game.lv.entities.mobs[index].extra.counter = 10;
             assert_eq!(ghast.controlling_passenger(game), None);
             // Both endpoints can be non-Mobs: even with no Mob objects, the
             // root walk must visit the player's boat before its terminal step.
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             ride(game, 95);
             assert_eq!(player.root_vehicle(game), Some(boat));
         });
@@ -1964,9 +2020,9 @@ pub mod tests {
             let at = Vec3::new(0.5, 64.0, 0.5);
             let cow = add_mob(game, 160, "minecraft:cow", at);
             let holder = add_mob(game, 161, "minecraft:sheep", at);
-            game.entities.mobs[0].health = 0.0;
+            game.lv.entities.mobs[0].health = 0.0;
             let tick_cleanup = |game: &mut crate::game::ServerGame<'_>| {
-                game.entities.mobs[0].extra.leash = Some(Holder::Mob(161));
+                game.lv.entities.mobs[0].extra.leash = Some(Holder::Mob(161));
                 // What `leash::tick` sends for a mob that is not alive.
                 let event = MobEvent::LeashBreak {
                     mob: 160,
@@ -1975,13 +2031,13 @@ pub mod tests {
                 };
                 let mut events = vec![event];
                 game.server_handle_mob_events_reusable(&mut events).unwrap();
-                assert_eq!(game.entities.mobs[0].extra.leash, None);
+                assert_eq!(game.lv.entities.mobs[0].extra.leash, None);
             };
 
             // `tickLeash`: `removeLeash` with the rule off, `dropLeash` with it on.
             game.ui.rules.set("entity_drops", Value::Bool(false));
             tick_cleanup(game);
-            assert!(game.entities.dropped.is_empty());
+            assert!(game.lv.entities.dropped.is_empty());
             game.ui.rules.set("entity_drops", Value::Bool(true));
             tick_cleanup(game);
             take_one_lead(game, at);
@@ -2004,7 +2060,7 @@ pub mod tests {
             assert!(cow.leash_to(game, player));
             let dropped = game.as_guest(1, |game| game.drop_all_leash_connections());
             assert_eq!(dropped, Some(true));
-            assert_eq!(game.entities.mobs[0].extra.leash, None);
+            assert_eq!(game.lv.entities.mobs[0].extra.leash, None);
             take_one_lead(game, at);
         });
     }
@@ -2026,12 +2082,12 @@ pub mod tests {
     }
     /// The level holds exactly one dropped item, a single lead at `at`; takes it away.
     fn take_one_lead(game: &mut ServerGame<'_>, at: Vec3) {
-        assert_eq!(game.entities.dropped.len(), 1);
-        let item = game.entities.dropped.iter().next().unwrap();
+        assert_eq!(game.lv.entities.dropped.len(), 1);
+        let item = game.lv.entities.dropped.iter().next().unwrap();
         assert_eq!(&*item.stack.item, "minecraft:lead");
         assert_eq!(item.stack.count, 1);
         assert_eq!(item.core.position, at);
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
     }
     pub(in crate::game::server_side) fn assert_near(at: [f64; 3], expected: [f64; 3]) {
         let near = at.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-4);
@@ -2062,22 +2118,25 @@ pub mod tests {
             }
             // At a right-handed rider's right, `(1.3964844 + 0.6 + 1e-5) / 2` from a horse's centre.
             let index = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == 100)
                 .unwrap();
-            game.entities.mobs[index].extra.left_handed = false;
+            game.lv.entities.mobs[index].extra.left_handed = false;
             let horse = add_mob(game, 105, "minecraft:horse", at);
             assert_near(get_off(game, rider, horse), [-0.49825, 64.0, 0.5]);
             // Ahead of it past a boat's side, `(1.375 * sqrt 2 + 0.6 + 1e-5) / 2` from its centre.
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .push(Boat::new(106, "oak".into(), at, 0.0));
             let boat = game.entity(106).unwrap();
             assert_near(get_off(game, rider, boat), [0.5, 64.0, 1.77229]);
             // A cart facing south lets it off to the north.
-            game.entities
+            game.lv
+                .entities
                 .carts
                 .push(Minecart::new(107, CartKind::Rideable, at));
             let cart = game.entity(107).unwrap();
@@ -2109,11 +2168,11 @@ pub mod tests {
             let stone = registry.default_state("minecraft:stone").unwrap();
             let air = registry.default_state("minecraft:air").unwrap();
             for y in [64, 65] {
-                game.world.set(-1, y, 0, stone).unwrap();
+                game.lv.world.set(-1, y, 0, stone).unwrap();
             }
             assert_near(get_off(game, player, cow), [1.5, 64.0, 0.5]);
             for y in [64, 65] {
-                game.world.set(-1, y, 0, air).unwrap();
+                game.lv.world.set(-1, y, 0, air).unwrap();
             }
 
             // A strider's search starts along the player's facing, a block's centre on the floor.
@@ -2121,13 +2180,15 @@ pub mod tests {
             assert_near(get_off(game, player, strider), [0.5, 64.0, 1.5]);
             let ghast = add_mob(game, 122, "minecraft:happy_ghast", at);
             assert_near(get_off(game, player, ghast), [0.5, 68.0, 0.5]);
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .push(Boat::new(123, "oak".into(), at, 0.0));
             let boat = game.entity(123).unwrap();
             assert_near(get_off(game, player, boat), [0.5, 64.0, 1.77229]);
             // As for a mob, a cart facing south lets it off to the north.
-            game.entities
+            game.lv
+                .entities
                 .carts
                 .push(Minecart::new(124, CartKind::Rideable, at));
             let cart = game.entity(124).unwrap();
@@ -2154,10 +2215,10 @@ pub mod tests {
             // Boarding turns the player to the vehicle, so it faces the same way.
             let mut boat = Boat::new(150, "oak".into(), at, 45.0);
             boat.previous_yaw = 45.0;
-            game.entities.boats.push(boat);
+            game.lv.entities.boats.push(boat);
             let boat = game.entity(150).unwrap();
             let strider = add_mob(game, 151, "minecraft:strider", at);
-            game.entities.mobs[0].yaw = 45.0;
+            game.lv.entities.mobs[0].yaw = 45.0;
 
             // `getCollisionHorizontalEscapeVector` at 45 degrees: the longer axis reaches the
             // distance, so both do, `(1.375 * sqrt 2 + 0.6 + 1e-5) / 2` out from a boat's centre.
@@ -2179,7 +2240,7 @@ pub mod tests {
     #[ignore = "daily"]
     fn dismount_location_answers_without_a_ride_or_a_live_handle() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let at = Vec3::new(0.5, 64.0, 0.5);
             let cow = add_mob(game, 130, "minecraft:cow", at);
             let rider = add_mob(game, 131, "minecraft:zombie", at);
@@ -2200,6 +2261,7 @@ pub mod tests {
             // A marker has a zero-sized box. Entity's default dismount answer is
             // still its position with the box's top as Y, even without a current ride.
             game.server
+                .lv
                 .others
                 .0
                 .push(super::super::commands::OtherEntity {
@@ -2242,12 +2304,13 @@ pub mod tests {
                 lay_floor(game);
                 let registry = game.pack.assets.registry;
                 let fence = registry.default_state("minecraft:oak_fence").unwrap();
-                game.world.set(2, 64, 2, fence).unwrap();
+                game.lv.world.set(2, 64, 2, fence).unwrap();
                 let at = Vec3::new(0.5, 64.0, 0.5);
                 let cow = add_mob(game, 110, "minecraft:cow", at);
                 let holder = add_mob(game, 111, "minecraft:sheep", at);
                 let vehicle = add_mob(game, 112, "minecraft:pig", at);
-                game.entities
+                game.lv
+                    .entities
                     .boats
                     .push(Boat::new(113, "oak".into(), at, 0.0));
                 let boat = game.entity(113).unwrap();
@@ -2277,7 +2340,7 @@ pub mod tests {
 
                 // `removeLeash` leaves no item, `dropLeash` drops one; both tell `entity_unleash`.
                 assert!(cow.detach_leash(game, false));
-                assert!(game.entities.dropped.is_empty());
+                assert!(game.lv.entities.dropped.is_empty());
                 assert_eq!(cow.leash_holder(game), Some(LeashHolder::Unleashed));
                 assert_eq!(*unleashed.lock().unwrap(), 1);
                 assert!(!cow.detach_leash(game, false));
@@ -2293,7 +2356,7 @@ pub mod tests {
                 assert_eq!(boat.leash_holder(game), Some(LeashHolder::Entity(holder)));
                 assert!(boat.detach_leash(game, false));
                 assert_eq!(boat.leash_holder(game), Some(LeashHolder::Unleashed));
-                assert!(game.entities.dropped.is_empty());
+                assert!(game.lv.entities.dropped.is_empty());
                 assert!(boat.leash_to(game, holder));
                 assert!(boat.detach_leash(game, true));
                 assert_eq!(boat.leash_holder(game), Some(LeashHolder::Unleashed));
@@ -2321,29 +2384,32 @@ pub mod tests {
                 // A holder unresolved from a save reads as unknown, and `dropLeash` leaves it;
                 // `setLeashedTo` replaces it.
                 let index = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|m| m.core.id == 110)
                     .unwrap();
-                game.entities.mobs[index].extra.leash_pending = Some(Pending::Uuid([0, 0, 0, 99]));
+                game.lv.entities.mobs[index].extra.leash_pending =
+                    Some(Pending::Uuid([0, 0, 0, 99]));
                 assert_eq!(cow.leash_holder(game), None);
                 assert!(!cow.detach_leash(game, true));
-                assert!(game.entities.mobs[index].extra.leash_pending.is_some());
+                assert!(game.lv.entities.mobs[index].extra.leash_pending.is_some());
                 assert!(cow.leash_to(game, holder));
                 assert_eq!(cow.leash_holder(game), Some(LeashHolder::Entity(holder)));
                 let index = game
+                    .lv
                     .entities
                     .boats
                     .iter()
                     .position(|b| b.core.id == 113)
                     .unwrap();
-                game.entities.boats.update(index, |boat| {
+                game.lv.entities.boats.update(index, |boat| {
                     boat.leash_pending = Some(Pending::Uuid([0, 0, 0, 99]));
                 });
                 assert_eq!(boat.leash_holder(game), None);
                 assert!(!boat.detach_leash(game, true));
-                assert!(game.entities.boats[index].leash_pending.is_some());
+                assert!(game.lv.entities.boats[index].leash_pending.is_some());
                 assert!(boat.leash_to(game, holder));
                 assert_eq!(boat.leash_holder(game), Some(LeashHolder::Entity(holder)));
             });
@@ -2356,24 +2422,27 @@ pub mod tests {
         super::super::native_entity_refs::tests::with_resident_game(|game| {
             for id in [30, 31, 32] {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                game.entities.mobs.push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                game.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
             }
-            game.entities.mobs[0].extra.boarding_cooldown = 10;
+            game.lv.entities.mobs[0].extra.boarding_cooldown = 10;
             assert!(!game.start_riding_target(Target::Mob(30), Target::Mob(31), false));
             assert!(game.start_riding_target(Target::Mob(30), Target::Mob(31), true));
             assert!(!game.start_riding_target(Target::Mob(30), Target::Mob(31), true));
             assert!(!game.start_riding_target(Target::Mob(31), Target::Mob(30), true));
             assert!(!game.start_riding_target(Target::Mob(32), Target::Mob(31), false));
             assert!(game.start_riding_target(Target::Mob(32), Target::Mob(31), true));
-            assert_eq!(game.entities.mobs[0].extra.mount, Some(31));
-            assert_eq!(game.entities.mobs[1].extra.rider, Some(30));
-            assert_eq!(game.entities.mobs[2].extra.mount, Some(31));
+            assert_eq!(game.lv.entities.mobs[0].extra.mount, Some(31));
+            assert_eq!(game.lv.entities.mobs[1].extra.rider, Some(30));
+            assert_eq!(game.lv.entities.mobs[2].extra.mount, Some(31));
             game.dismount_mob(30);
-            assert_eq!(game.entities.mobs[0].extra.mount, None);
-            assert_eq!(game.entities.mobs[0].extra.boarding_cooldown, 60);
+            assert_eq!(game.lv.entities.mobs[0].extra.mount, None);
+            assert_eq!(game.lv.entities.mobs[0].extra.boarding_cooldown, 60);
             assert!(!game.start_riding_target(Target::Mob(30), Target::Mob(32), false));
             assert!(game.start_riding_target(Target::Mob(30), Target::Mob(32), true));
-            assert_eq!(game.entities.mobs[0].extra.mount, Some(32));
+            assert_eq!(game.lv.entities.mobs[0].extra.mount, Some(32));
         });
     }
 }

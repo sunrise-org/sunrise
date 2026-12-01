@@ -37,7 +37,7 @@ impl ServerGame<'_> {
         if !target.is_living() {
             return Err(DeathLootError::NotLiving);
         }
-        if self.target_level(target) != self.dim {
+        if self.target_level(target) != self.lv.dim {
             return Err(DeathLootError::StaleEntity);
         }
         let origin = self
@@ -49,7 +49,8 @@ impl ServerGame<'_> {
         }
         let mob = match target {
             Target::Mob(id) => Some(
-                self.entities
+                self.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id)
@@ -135,7 +136,7 @@ impl ServerGame<'_> {
             } else {
                 let mut rolls = PlainRolls {
                     sequences: &mut self.server.rand_sequences,
-                    level_random: &mut self.common.world.random,
+                    level_random: &mut self.common.lv.world.random,
                 };
                 drops::roll_death_table(&loot, &table, &params, &mut rolls, seed, world_seed)
             }

@@ -42,10 +42,12 @@ fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("forceload add 0 0"));
@@ -58,10 +60,11 @@ fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
 /// (`invulnerableTime`, `lastHurt`).
 fn pig(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> (f32, i32, f32) {
     let m = game
+        .lv
         .entities
         .mobs
         .iter()
-        .find(|m| game.persist.uuid_of(m.core.id) == Some([0, 248, 0, n]))
+        .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([0, 248, 0, n]))
         .unwrap();
     (m.health, m.invulnerable, m.last_hurt)
 }

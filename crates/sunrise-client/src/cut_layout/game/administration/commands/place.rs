@@ -60,10 +60,12 @@ pub(crate) mod live_dungeon_spawner_tests {
 
         for cx in -1..=1 {
             for cz in -1..=1 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(ChunkPos::new(cx, cz))
                     .unwrap();
             }
@@ -80,7 +82,7 @@ pub(crate) mod live_dungeon_spawner_tests {
     #[ignore = "daily"]
     fn a_registered_live_dungeon_keeps_its_real_selected_spawner() {
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             assert!(
                 game.res
                     .behaviours()
@@ -99,8 +101,9 @@ pub(crate) mod live_dungeon_spawner_tests {
                 assert!(game.run_command(cmd), "{cmd}");
             }
             assert!(game.run_command("execute if block 8 200 8 air"));
-            assert!(game.world.block_entities.get(&(8, 200, 8)).is_none());
-            let Some(BlockEntity::Spawner(direct)) = game.world.block_entities.get(&(24, 200, 24))
+            assert!(game.lv.world.block_entities.get(&(8, 200, 8)).is_none());
+            let Some(BlockEntity::Spawner(direct)) =
+                game.lv.world.block_entities.get(&(24, 200, 24))
             else {
                 panic!("direct spawner positive")
             };
@@ -108,21 +111,22 @@ pub(crate) mod live_dungeon_spawner_tests {
                 direct.next_data().and_then(|d| d.id()).as_deref(),
                 Some("minecraft:zombie")
             );
-            assert!(game.world.chunks.contains_key(&(-1, -1)));
-            assert!(game.world.chunks.contains_key(&(1, 1)));
-            game.world.random.set_seed(173);
+            assert!(game.lv.world.chunks.contains_key(&(-1, -1)));
+            assert!(game.lv.world.chunks.contains_key(&(1, 1)));
+            game.lv.world.random.set_seed(173);
             assert!(
                 game.run_command("place feature minecraft:monster_room 8 200 8"),
                 "actual live feature admission"
             );
             assert!(game.run_command("execute if block 8 200 8 spawner"));
-            let mut after = game.world.random.clone();
+            let mut after = game.lv.world.random.clone();
             let continuation: Vec<i64> = (0..4).map(|_| after.next_long()).collect();
             println!(
                 "h173-continuation {}",
                 serde_json::to_string(&continuation).unwrap()
             );
-            let Some(BlockEntity::Spawner(spawner)) = game.world.block_entities.get(&(8, 200, 8))
+            let Some(BlockEntity::Spawner(spawner)) =
+                game.lv.world.block_entities.get(&(8, 200, 8))
             else {
                 panic!("actual generated spawner is missing from live collection")
             };
@@ -152,7 +156,7 @@ pub(crate) mod live_dungeon_spawner_tests {
             );
             assert!(game.run_command("execute if data block 8 200 8 SpawnData.entity.id"));
             assert!(game.run_command("execute if data block 24 200 24 {Delay:20s,SpawnData:{entity:{id:\"minecraft:zombie\"}}}"));
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
     #[test]
@@ -162,7 +166,8 @@ pub(crate) mod live_dungeon_spawner_tests {
             use sunrise_world::level::LevelAccess;
             let request=match sunrise_core::nbt::parse_snbt(r#"{id:"minecraft:mob_spawner",SpawnData:{entity:{id:"minecraft:skeleton"}},SpawnPotentials:[]}"#).unwrap().0 {Tag::Compound(c)=>c,_=>unreachable!()};
             assert!(game.run_command(r#"setblock 24 200 24 spawner{Delay:77s,MaxNearbyEntities:9s,SpawnData:{entity:{id:"minecraft:zombie",UUID:[I;173,4,5,6],Health:7f}},SpawnPotentials:[]} strict"#));
-            if let Some(BlockEntity::Spawner(s)) = game.world.block_entities.get_mut(&(24, 200, 24))
+            if let Some(BlockEntity::Spawner(s)) =
+                game.lv.world.block_entities.get_mut(&(24, 200, 24))
             {
                 s.spin = 12.5;
                 s.o_spin = 6.25;
@@ -176,39 +181,39 @@ pub(crate) mod live_dungeon_spawner_tests {
                     .and_then(|v| v.get("UUID")),
                 Some(&Tag::IntArray(vec![173, 4, 5, 6]))
             );
-            let model = format!("{:?}", game.world.block_entities.get(&(24, 200, 24)));
-            let random = game.world.random.clone().next_long();
+            let model = format!("{:?}", game.lv.world.block_entities.get(&(24, 200, 24)));
+            let random = game.lv.world.random.clone().next_long();
             game.with_level(|_, level, _| {
                 level.create_feature_spawner(BlockPos::new(24, 200, 24), request.clone())
             });
             assert_eq!(game.block_entity_nbt([24, 200, 24]).unwrap(), before);
             assert_eq!(
-                format!("{:?}", game.world.block_entities.get(&(24, 200, 24))),
+                format!("{:?}", game.lv.world.block_entities.get(&(24, 200, 24))),
                 model
             );
-            assert_eq!(game.world.random.clone().next_long(), random);
+            assert_eq!(game.lv.world.random.clone().next_long(), random);
             assert!(game.run_command("setblock 26 200 24 spawner strict"));
             let mut wrong = BlockEntity::for_block("minecraft:chest").unwrap();
             wrong.slots_mut()[0] =
                 Some(sunrise_items::items::ItemStack::new("minecraft:diamond", 3));
-            game.world.block_entities.insert((26, 200, 24), wrong);
-            let before = format!("{:?}", game.world.block_entities.get(&(26, 200, 24)));
+            game.lv.world.block_entities.insert((26, 200, 24), wrong);
+            let before = format!("{:?}", game.lv.world.block_entities.get(&(26, 200, 24)));
             game.with_level(|_, level, _| {
                 level.create_feature_spawner(BlockPos::new(26, 200, 24), request.clone())
             });
             assert_eq!(
-                format!("{:?}", game.world.block_entities.get(&(26, 200, 24))),
+                format!("{:?}", game.lv.world.block_entities.get(&(26, 200, 24))),
                 before
             );
             assert!(game.run_command("setblock 28 200 24 stone strict"));
-            let revision = game.world.revision;
-            let count = game.world.block_entities.len();
+            let revision = game.lv.world.revision;
+            let count = game.lv.world.block_entities.len();
             game.with_level(|_, level, _| {
                 level.create_feature_spawner(BlockPos::new(28, 200, 24), request.clone())
             });
-            assert!(game.world.block_entities.get(&(28, 200, 24)).is_none());
-            assert_eq!(game.world.revision, revision);
-            assert_eq!(game.world.block_entities.len(), count);
+            assert!(game.lv.world.block_entities.get(&(28, 200, 24)).is_none());
+            assert_eq!(game.lv.world.revision, revision);
+            assert_eq!(game.lv.world.block_entities.len(), count);
         });
     }
 }

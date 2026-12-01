@@ -250,13 +250,13 @@ fn replica_nbt_matches_synced_fields_and_keeps_client_defaults() {
                 _ => vec![],
             });
             client.handle_packet(metadata(id, values)).unwrap();
-            let before = client.common.persist.uuids.len();
+            let before = client.common.lv.persist.uuids.len();
             let tag = Tag::Compound(
                 entity
                     .client_nbt(client)
                     .unwrap_or_else(|| panic!("read {kind}")),
             );
-            assert_eq!(client.common.persist.uuids.len(), before);
+            assert_eq!(client.common.lv.persist.uuids.len(), before);
             for key in [
                 "UUID",
                 "Air",

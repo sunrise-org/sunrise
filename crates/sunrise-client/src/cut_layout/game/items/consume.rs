@@ -265,7 +265,8 @@ pub(crate) mod fox_consumption_hook_tests {
         .into();
         mod_api::testing::engine_platform::with_mods(mods, || {
             with_game(|game| {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let stone = game
@@ -276,7 +277,7 @@ pub(crate) mod fox_consumption_hook_tests {
                     .unwrap();
                 for x in 0..16 {
                     for z in 0..16 {
-                        game.world.set(x, 63, z, stone).unwrap();
+                        game.lv.world.set(x, 63, z, stone).unwrap();
                     }
                 }
                 let ty = game.res.mob_types().get("minecraft:fox").unwrap().clone();
@@ -316,7 +317,7 @@ pub(crate) mod fox_consumption_hook_tests {
                     for _ in 0..3 {
                         expected_random.next_double();
                     }
-                    game.entities.mobs.push(actor);
+                    game.lv.entities.mobs.push(actor);
                     let applied = game.apply_fox_consumption(&decision);
                     assert_eq!(applied, action <= 1);
                     assert_eq!(
@@ -324,6 +325,7 @@ pub(crate) mod fox_consumption_hook_tests {
                         Some(&(id, test_snapshot(&stack)))
                     );
                     let actor = game
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -395,7 +397,8 @@ pub(crate) mod fox_consumption_hook_tests {
                 // Legacy summon checks the actual server owner as well as
                 // the opened native lifecycle, like the production server does.
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let stone = game
@@ -406,7 +409,7 @@ pub(crate) mod fox_consumption_hook_tests {
                     .unwrap();
                 for x in 0..16 {
                     for z in 0..16 {
-                        game.world.set(x, 63, z, stone).unwrap();
+                        game.lv.world.set(x, 63, z, stone).unwrap();
                     }
                 }
                 game.server.next_entity = 300;
@@ -422,7 +425,7 @@ pub(crate) mod fox_consumption_hook_tests {
                     if id == 200 {
                         actor.core.velocity = Vec3::new(0.2, 0.0, 0.0);
                     }
-                    game.entities.mobs.push(actor);
+                    game.lv.entities.mobs.push(actor);
                 }
                 game.tick_creature_entities().unwrap();
                 let heard = heard.lock().unwrap();
@@ -432,6 +435,7 @@ pub(crate) mod fox_consumption_hook_tests {
                 );
                 assert!(heard.iter().all(|(_, stack)| stack.count() == 7));
                 let first = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -449,6 +453,7 @@ pub(crate) mod fox_consumption_hook_tests {
                     "movement resumes at the redirected landing"
                 );
                 let next = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -460,8 +465,9 @@ pub(crate) mod fox_consumption_hook_tests {
                     "minecraft:stone"
                 );
                 assert_eq!(next.previous, Vec3::new(12.5, 64.0, 8.5));
-                assert!(!game.entities.mobs.iter().any(|m| m.core.id == 202));
+                assert!(!game.lv.entities.mobs.iter().any(|m| m.core.id == 202));
                 let last = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -472,6 +478,7 @@ pub(crate) mod fox_consumption_hook_tests {
                 let spawned = spawned.lock().unwrap();
                 assert_eq!(spawned.len(), 1);
                 let cow = game
+                    .lv
                     .entities
                     .mobs
                     .iter()

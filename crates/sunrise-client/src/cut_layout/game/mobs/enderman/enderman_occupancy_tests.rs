@@ -40,7 +40,8 @@ fn a_carried_block_is_not_placed_into_an_entity() {
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
@@ -68,24 +69,24 @@ fn a_carried_block_is_not_placed_into_an_entity() {
         ("the player", None),
     ];
     for (what, summon) in summons {
-        game.entities.dropped.clear();
-        game.entities.armor_stands.clear();
+        game.lv.entities.dropped.clear();
+        game.lv.entities.armor_stands.clear();
         game.player = (what == "the player")
             .then(|| PlayerMotion::new(game.motion, Vec3::new(5.5, 100.0, 5.5)));
         if let Some(command) = summon {
             assert!(game.run_command(command), "{what}");
         }
-        game.world.set(5, 100, 5, air).unwrap();
+        game.lv.world.set(5, 100, 5, air).unwrap();
         let mut mob = Mob::new(900, kind.clone(), Vec3::new(9.5, 100.0, 9.5), 0.0);
         mob.extra.carried = Some(stone);
-        game.entities.mobs.clear();
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.clear();
+        game.lv.entities.mobs.push(mob);
         game.enderman_place_block(900, [5, 100, 5], stone, &[])
             .unwrap();
-        let placed = game.world.block(5, 100, 5) == stone;
+        let placed = game.lv.world.block(5, 100, 5) == stone;
         assert_eq!(placed, what == "nothing", "{what}");
         assert_eq!(
-            game.entities.mobs[0].extra.carried.is_none(),
+            game.lv.entities.mobs[0].extra.carried.is_none(),
             placed,
             "{what}"
         );

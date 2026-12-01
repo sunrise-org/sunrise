@@ -34,7 +34,7 @@ fn signal_fire(game: &sunrise_gameplay::game::ServerGame<'_>) -> bool {
         .pack
         .assets
         .registry
-        .state(game.world.block(0, 65, 0))
+        .state(game.lv.world.block(0, 65, 0))
         .unwrap();
     assert_eq!(&*state.name, "minecraft:campfire");
     state.properties.get("signal_fire").map(String::as_str) == Some("true")
@@ -51,11 +51,12 @@ fn a_block_part_decides_whether_the_campfire_above_is_a_signal_fire() {
             game.options.dedicated = Some(Vec::new());
             game.build_registries();
             game.set_allow_commands(true);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("setblock 0 64 0 dirt"));

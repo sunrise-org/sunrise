@@ -29,11 +29,12 @@ fn issue_6828_menus_follow_the_live_block_range() {
     let mut fixture = crate::game::game_tests::tests::server_game(&mut resources);
     let game = fixture.game_mut();
     let _rx = crate::game::lan::world_spawn_sync_tests::host_for(game);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let chest = (8, 64, 0);
-    game.world.block_entities.insert(
+    game.lv.world.block_entities.insert(
         chest,
         sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
     );
@@ -44,7 +45,8 @@ fn issue_6828_menus_follow_the_live_block_range() {
         .registry
         .default_state("minecraft:crafting_table")
         .unwrap();
-    game.world
+    game.lv
+        .world
         .set(table.0, table.1, table.2, table_state)
         .unwrap();
     let motion = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
@@ -71,7 +73,7 @@ fn issue_6828_menus_follow_the_live_block_range() {
     let open_chest = |game: &mut crate::game::ServerGame<'_>| {
         let host = game.server.lan.as_mut().unwrap();
         host.hub.open_container(
-            &game.common.world,
+            &game.common.lv.world,
             1,
             "minecraft:generic_9x3",
             sunrise_core::nbt::Tag::String("test".into()),
@@ -159,7 +161,7 @@ fn issue_6828_host_menus_close_on_live_range_decrease() {
         (table, "minecraft:crafting_table"),
     ] {
         let state = game.pack.assets.registry.default_state(block).unwrap();
-        game.world.set(x, y, z, state).unwrap();
+        game.lv.world.set(x, y, z, state).unwrap();
     }
     let extend_range = |game: &mut crate::game::ServerGame<'_>, present| {
         game.common
@@ -217,7 +219,8 @@ fn issue_6828_pick_accepts_the_strict_boundary() {
     let game = fixture.game_mut();
     let _rx = crate::game::lan::world_spawn_sync_tests::host_for(game);
     for chunk in [(-1, 0), (0, 0)] {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert(chunk, Arc::new(Chunk::empty(chunk.0, chunk.1)));
     }
@@ -228,9 +231,9 @@ fn issue_6828_pick_accepts_the_strict_boundary() {
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     assert_eq!(
-        game.world.block(pos[0], pos[1], pos[2]),
+        game.lv.world.block(pos[0], pos[1], pos[2]),
         stone,
         "the pick block is placed"
     );

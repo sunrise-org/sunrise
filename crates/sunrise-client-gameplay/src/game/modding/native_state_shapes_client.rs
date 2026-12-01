@@ -16,7 +16,7 @@ impl ClientGame<'_> {
     ) -> Option<ControlFlow<()>> {
         (self.native_client_level() == Some(level)).then(|| {
             self.visit_state_shape(
-                &self.common.world,
+                &self.common.lv.world,
                 &self.client.be_anims.shulkers,
                 state,
                 pos,
@@ -32,7 +32,7 @@ impl ClientGame<'_> {
         pos: [i32; 3],
     ) -> impl Iterator<Item = [f64; 6]> + '_ {
         let (outline, offset) = self.selected_outline(
-            &self.common.world,
+            &self.common.lv.world,
             state,
             &self.client.be_anims.shulkers,
             pos,

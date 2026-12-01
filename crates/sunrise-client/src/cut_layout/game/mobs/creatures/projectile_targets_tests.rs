@@ -166,14 +166,14 @@ pub(crate) fn summon_projectile(
 ) -> (TrackedProj, Option<u32>) {
     if proj == "arrow_skeleton" {
         assert!(game.run_command("summon minecraft:skeleton 0.5 64.0 2.5 {NoAI:1b,Silent:1b}"));
-        let skel_id = game.entities.mobs.last().unwrap().core.id;
+        let skel_id = game.lv.entities.mobs.last().unwrap().core.id;
         let skel_uuid = Some(game.mob_uuid(skel_id));
         let cmd =
             format!("summon minecraft:arrow 1.5 {y0} 4.5 {{pickup:1b,Motion:[1.0d,0.0d,0.0d]}}");
         assert!(game.run_command(&cmd), "{cmd}");
-        let idx = game.entities.projectiles.len() - 1;
-        let id = game.entities.projectiles[idx].core.id;
-        game.entities.projectiles.update(idx, |p| {
+        let idx = game.lv.entities.projectiles.len() - 1;
+        let id = game.lv.entities.projectiles[idx].core.id;
+        game.lv.entities.projectiles.update(idx, |p| {
             p.entity_random().set_seed(proj_seed);
             p.owner = Some(Who::Mob(skel_id));
             p.owner_uuid = skel_uuid;
@@ -218,10 +218,10 @@ pub(crate) fn summon_projectile(
     };
     assert!(game.run_command(&cmd), "{cmd}");
     if base == "trident" {
-        let idx = game.entities.tridents.len() - 1;
-        let id = game.entities.tridents[idx].core.id;
+        let idx = game.lv.entities.tridents.len() - 1;
+        let id = game.lv.entities.tridents[idx].core.id;
         let owner_uuid = game.level.player_uuid;
-        game.entities.tridents.update(idx, |t| {
+        game.lv.entities.tridents.update(idx, |t| {
             t.random = LegacyRandom::new(proj_seed);
             if owned {
                 t.owner_uuid = owner_uuid;
@@ -229,10 +229,10 @@ pub(crate) fn summon_projectile(
         });
         (TrackedProj::Trident(id), None)
     } else {
-        let idx = game.entities.projectiles.len() - 1;
-        let id = game.entities.projectiles[idx].core.id;
+        let idx = game.lv.entities.projectiles.len() - 1;
+        let id = game.lv.entities.projectiles[idx].core.id;
         let owner_uuid = game.level.player_uuid;
-        game.entities.projectiles.update(idx, |p| {
+        game.lv.entities.projectiles.update(idx, |p| {
             p.entity_random().set_seed(proj_seed);
             if owned {
                 p.owner = Some(Who::Player);
@@ -255,7 +255,7 @@ pub(crate) fn check_case(
     let label = format!("{} x {}", case.target, case.projectile);
     let mut errors = Vec::new();
     reset_arena(game, &case.target);
-    game.world.random.set_seed(level_seed);
+    game.lv.world.random.set_seed(level_seed);
 
     let tracked_target = summon_target(game, &case.target);
     let box_now = target_bounds(game, tracked_target);
@@ -281,9 +281,9 @@ pub(crate) fn check_case(
 
     let (tracked_proj, skel_id) =
         summon_projectile(game, &case.projectile, case.spawn_y, proj_seed);
-    game.world.random.set_seed(level_seed);
+    game.lv.world.random.set_seed(level_seed);
     let mut seen_drops: std::collections::HashSet<u32> =
-        game.entities.dropped.iter().map(|d| d.core.id).collect();
+        game.lv.entities.dropped.iter().map(|d| d.core.id).collect();
     let mut expected_drops: BTreeMap<String, u32> = BTreeMap::new();
     let mut actual_drops: BTreeMap<String, u32> = BTreeMap::new();
 
@@ -295,7 +295,7 @@ pub(crate) fn check_case(
             .with(|e| e.borrow_mut().take().unwrap_or_default());
 
         // Record new non-terrain item drops surviving the tick.
-        for d in &game.entities.dropped {
+        for d in &game.lv.entities.dropped {
             if seen_drops.insert(d.core.id) {
                 let item = d.stack.item.to_string();
                 if item != "minecraft:oak_fence" && item != "minecraft:cobblestone" {
@@ -312,7 +312,12 @@ pub(crate) fn check_case(
         // Check projectile alive and bit-exact kinematics while alive.
         match tracked_proj {
             TrackedProj::Projectile(id) => {
-                let live = game.entities.projectiles.iter().find(|p| p.core.id == id);
+                let live = game
+                    .lv
+                    .entities
+                    .projectiles
+                    .iter()
+                    .find(|p| p.core.id == id);
                 let alive = live.is_some();
                 if alive != expected.projectile.alive {
                     errors.push(format!(
@@ -347,7 +352,7 @@ pub(crate) fn check_case(
                 }
             }
             TrackedProj::Trident(id) => {
-                let live = game.entities.tridents.iter().find(|t| t.core.id == id);
+                let live = game.lv.entities.tridents.iter().find(|t| t.core.id == id);
                 let alive = live.is_some();
                 if alive != expected.projectile.alive {
                     errors.push(format!(
@@ -400,7 +405,12 @@ pub(crate) fn check_case(
         }
         match tracked_target {
             TrackedTarget::Stand(id) => {
-                if let Some(a) = game.entities.armor_stands.iter().find(|a| a.core.id == id)
+                if let Some(a) = game
+                    .lv
+                    .entities
+                    .armor_stands
+                    .iter()
+                    .find(|a| a.core.id == id)
                     && a.fire_ticks != expected.target.fire_ticks
                 {
                     errors.push(format!(
@@ -410,7 +420,7 @@ pub(crate) fn check_case(
                 }
             }
             TrackedTarget::Frame(id) => {
-                if let Some(f) = game.entities.item_frames.iter().find(|f| f.id == id) {
+                if let Some(f) = game.lv.entities.item_frames.iter().find(|f| f.id == id) {
                     let item = f.item.as_ref().map(|s| s.item.to_string());
                     if item != expected.target.item {
                         errors.push(format!(
@@ -422,7 +432,7 @@ pub(crate) fn check_case(
             }
             TrackedTarget::Falling(_) => {
                 if expected.target.block_at_floor.as_deref() == Some("minecraft:sand") {
-                    let block = &*game.res.facts().get(game.world.block(3, 64, 4)).name;
+                    let block = &*game.res.facts().get(game.lv.world.block(3, 64, 4)).name;
                     if block != "minecraft:sand" {
                         errors.push(format!(
                             "{label} t={}: floor block expected minecraft:sand got {block}",
@@ -436,6 +446,7 @@ pub(crate) fn check_case(
                     && let Some(exp_leashed) = expected.target.pig_leashed
                 {
                     let leashed = game
+                        .lv
                         .entities
                         .mobs
                         .iter()

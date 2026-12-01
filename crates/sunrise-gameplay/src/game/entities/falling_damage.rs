@@ -38,6 +38,7 @@ impl crate::game::ServerGame<'_> {
                 let bounds = block.bounds();
                 let victims: Vec<_> = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -49,20 +50,20 @@ impl crate::game::ServerGame<'_> {
                     ..sunrise_sim::mobs::Damage::of(mob_kind)
                 };
                 for join in victims {
-                    let Some(index) = self.common.entities.mobs.locate(join) else {
+                    let Some(index) = self.common.lv.entities.mobs.locate(join) else {
                         continue;
                     };
-                    if self.common.entities.mobs[index].removed {
+                    if self.common.lv.entities.mobs[index].removed {
                         continue;
                     }
-                    let mob_id = self.common.entities.mobs[index].core.id;
+                    let mob_id = self.common.lv.entities.mobs[index].core.id;
                     let plan = self.prepare_knockback_credit(
                         mob_id as i32,
                         None,
                         self.server.combat.0.attack(),
                     );
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                    self.common.entities.mobs[index].damage(
+                    self.common.lv.entities.mobs[index].damage(
                         crate::game::server_side::entity_server::damage_level_of!(
                             self,
                             &attack,
@@ -123,7 +124,7 @@ impl crate::game::ServerGame<'_> {
             }
             if anvil
                 && impact.wear_chance > 0.0
-                && self.common.world.random.next_float() < impact.wear_chance
+                && self.common.lv.world.random.next_float() < impact.wear_chance
                 && let Some(mut state) =
                     self.common.pack.assets.registry.state(block.state).cloned()
             {
@@ -151,7 +152,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<FallingBlock> {
         // A moving piston's cell skips the place, drop and discard branch
         // before cancelDrop is even read: the block stays and is pushed on.
-        let at = self.common.world.block(pos[0], pos[1], pos[2]);
+        let at = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if &*self.common.res.facts().get(at).name == "minecraft:moving_piston" {
             return Some(block);
         }
@@ -167,7 +168,7 @@ impl crate::game::ServerGame<'_> {
         };
         if block.damage.cancel_drop {
             if let Some(id) = sound_event {
-                self.common.level_events.push(LevelEvent::LevelEvent {
+                self.common.lv.level_events.push(LevelEvent::LevelEvent {
                     id,
                     pos: BlockPos::new(pos[0], pos[1], pos[2]),
                     data: 0,
@@ -183,13 +184,13 @@ impl crate::game::ServerGame<'_> {
             {
                 // BrushableBlock.onBrokenAfterFall.
                 let at = BlockPos::new(pos[0], pos[1], pos[2]);
-                self.common.level_events.push(LevelEvent::LevelEvent {
+                self.common.lv.level_events.push(LevelEvent::LevelEvent {
                     id: 2001,
                     pos: at,
                     data: block.state.0 as i32,
                     source: None,
                 });
-                self.common.level_events.push(LevelEvent::GameEvent {
+                self.common.lv.level_events.push(LevelEvent::GameEvent {
                     pos: at,
                     event: "minecraft:block_destroy",
                     state: None,
@@ -214,16 +215,16 @@ impl crate::game::ServerGame<'_> {
             // LevelChunk.setBlockState creates the new block entity even when
             // the falling entity has no supplied data.
             let key = (pos[0], pos[1], pos[2]);
-            if !self.common.world.block_entities.stateful_entity(state.0)
+            if !self.common.lv.world.block_entities.stateful_entity(state.0)
                 && let Some(entity) = self.new_block_entity_for_state(state)
             {
-                self.common.world.block_entities.insert(key, entity);
+                self.common.lv.world.block_entities.insert(key, entity);
             }
             if let Some(sunrise_core::nbt::Tag::Compound(carried)) = block
                 .saved
                 .as_ref()
                 .and_then(|saved| saved.1.get("TileEntityData"))
-                && let Some(entity) = self.common.world.block_entities.get(&key)
+                && let Some(entity) = self.common.lv.world.block_entities.get(&key)
             {
                 let mut tag =
                     self.encode_live_block_entity(key, entity, &name, self.common.res.items());
@@ -260,7 +261,7 @@ impl crate::game::ServerGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
         {
             if let Some(id) = sound_event {
-                self.common.level_events.push(LevelEvent::LevelEvent {
+                self.common.lv.level_events.push(LevelEvent::LevelEvent {
                     id,
                     pos: BlockPos::new(pos[0], pos[1], pos[2]),
                     data: 0,

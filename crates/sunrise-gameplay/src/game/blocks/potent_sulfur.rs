@@ -50,7 +50,7 @@ impl ServerGame<'_> {
     /// the living entities near the source block that its gas reaches (at
     /// their eyes) get nausea for 4 seconds.
     pub fn server_nausea_effect_ticker(&mut self, pos: Pos) {
-        if self.common.world.game_time % EFFECT_APPLICATION_FREQUENCY_TICKS != 0 {
+        if self.common.lv.world.game_time % EFFECT_APPLICATION_FREQUENCY_TICKS != 0 {
             return;
         }
         let Some(source) = self.common.potent_sulfur_source(pos) else {
@@ -66,17 +66,17 @@ impl ServerGame<'_> {
         }
         let mut near = Vec::new();
         if !self.mobs_in_pass(area, &mut near) {
-            near.extend(0..self.common.entities.mobs.len() as u32);
+            near.extend(0..self.common.lv.entities.mobs.len() as u32);
         }
         let level = SulfurLevel::new(
-            &self.common.world,
+            &self.common.lv.world,
             self.common.res.facts(),
             self.common.collision,
         );
         // The gas reads blocks only, so the mobs it reaches can be found
         // before any gets its effect.
         near.retain(|&j| {
-            let mob = &self.common.entities.mobs[j as usize];
+            let mob = &self.common.lv.entities.mobs[j as usize];
             mob.alive()
                 && mob.bounds().intersects(area)
                 && can_be_reached_by_noxious_gas(
@@ -90,7 +90,7 @@ impl ServerGame<'_> {
         }
         let reached: Vec<_> = near
             .into_iter()
-            .map(|j| self.common.entities.mobs[j as usize].core.id)
+            .map(|j| self.common.lv.entities.mobs[j as usize].core.id)
             .collect();
         for id in reached {
             let mut nausea = EffectInstance::new("nausea", EFFECT_DURATION_IN_TICKS, 0);
@@ -110,7 +110,7 @@ impl ServerGame<'_> {
         let Some(pass) = self.server.pass_mobs.as_mut() else {
             return false;
         };
-        pass.grid_for(&self.common.entities.mobs)
+        pass.grid_for(&self.common.lv.entities.mobs)
             .candidates(area, out)
     }
 
@@ -131,7 +131,7 @@ impl ServerGame<'_> {
         ];
         let reached = {
             let level = SulfurLevel::new(
-                &self.common.world,
+                &self.common.lv.world,
                 self.common.res.facts(),
                 self.common.collision,
             );
@@ -156,14 +156,14 @@ impl ServerGame<'_> {
         state: BlockStateId,
         geyser: Geyser,
     ) -> Result<()> {
-        if self.common.world.game_time % 20 != 0 {
+        if self.common.lv.world.game_time % 20 != 0 {
             return Ok(());
         }
         let Some(source) = self.common.potent_sulfur_source(pos) else {
             return Ok(());
         };
         let Some(BlockEntity::PotentSulfur(sulfur)) =
-            self.common.world.block_entities.get_mut(&pos)
+            self.common.lv.world.block_entities.get_mut(&pos)
         else {
             return Ok(());
         };
@@ -200,7 +200,11 @@ impl ServerGame<'_> {
         };
         let at = BlockPos::new(pos.0, pos.1, pos.2);
         self.with_level(|b, level, ticks| b.set_block(level, ticks, at, next, flags::UPDATE_ALL));
-        self.common.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
+        self.common
+            .lv
+            .world
+            .modified
+            .insert((pos.0 >> 4, pos.2 >> 4));
         if to_set == "dormant" {
             self.post_block_game_event(
                 "minecraft:block_deactivate",
@@ -223,7 +227,7 @@ impl ServerGame<'_> {
         };
         let water_blocks = source[1] - pos.1 - 1;
         let level = SulfurLevel::new(
-            &self.common.world,
+            &self.common.lv.world,
             self.common.res.facts(),
             self.common.collision,
         );
@@ -233,15 +237,15 @@ impl ServerGame<'_> {
         let push = f64::from(0.2f32);
         let mut near = Vec::new();
         if !self.mobs_in_pass(area, &mut near) {
-            near.extend(0..self.common.entities.mobs.len() as u32);
+            near.extend(0..self.common.lv.entities.mobs.len() as u32);
         }
         near.retain(|&j| {
-            let m = &self.common.entities.mobs[j as usize];
+            let m = &self.common.lv.entities.mobs[j as usize];
             m.alive() && m.bounds().intersects(area)
         });
         let tags = self.items().entity_type_tags.clone();
         for &j in &near {
-            let mob = &mut self.common.entities.mobs[j as usize];
+            let mob = &mut self.common.lv.entities.mobs[j as usize];
             // Entity.checkFallDistanceAccumulation.
             if mob.core.velocity.y > -0.5 && mob.fall_distance > 1.0 {
                 mob.fall_distance = 1.0;
@@ -260,10 +264,11 @@ impl ServerGame<'_> {
         if !near.is_empty()
             && let Some(pass) = self.server.pass_mobs.as_mut()
         {
-            pass.wrote(&self.common.entities.mobs);
+            pass.wrote(&self.common.lv.entities.mobs);
         }
         for item in self
             .common
+            .lv
             .entities
             .dropped
             .iter_mut()
@@ -275,6 +280,7 @@ impl ServerGame<'_> {
         }
         for tnt in self
             .common
+            .lv
             .entities
             .tnts
             .iter_mut()
@@ -286,18 +292,18 @@ impl ServerGame<'_> {
         }
         // Every entity in the column is launched (`getEntitiesOfClass(Entity.class)`):
         // a projectile in flight or at rest, a boat and a minecart too.
-        self.common.entities.projectiles.for_each_mut(|p| {
+        self.common.lv.entities.projectiles.for_each_mut(|p| {
             if p.bounds().intersects(area) && p.core.velocity.y < limit {
                 p.core.velocity.y += push;
                 p.needs_sync = true;
             }
         });
-        self.common.entities.boats.for_each_mut(|boat| {
+        self.common.lv.entities.boats.for_each_mut(|boat| {
             if boat.bounds().intersects(area) && boat.core.velocity.y < limit {
                 boat.core.velocity.y += push;
             }
         });
-        self.common.entities.carts.for_each_mut(|cart| {
+        self.common.lv.entities.carts.for_each_mut(|cart| {
             if cart.bounds().intersects(area) && cart.core.velocity.y < limit {
                 cart.core.velocity.y += push;
             }

@@ -27,7 +27,7 @@ mod tests {
     fn dragon_in(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (EntityRef, DragonRef) {
         let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
         dragon.id = 15;
-        game.entities.dragon.replace(dragon);
+        game.lv.entities.dragon.replace(dragon);
         let entity = game.entity(15).unwrap();
         (entity, game.dragon(entity).unwrap())
     }
@@ -52,7 +52,7 @@ mod tests {
             with_resident_game(|game| {
                 let (_, dragon) = dragon_in(game);
                 assert!(!dragon.mob().set_target(game, None));
-                assert_eq!(game.entities.dragon.as_ref().unwrap().target, None);
+                assert_eq!(game.lv.entities.dragon.as_ref().unwrap().target, None);
             })
         });
     }
@@ -67,13 +67,15 @@ mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(12, kind.clone(), Vec3::ZERO, 0.0));
             let mut shielded = Mob::new(13, kind, Vec3::ZERO, 0.0);
             shielded.invulnerable_flag = true;
-            game.entities.mobs.push(shielded);
-            game.entities
+            game.lv.entities.mobs.push(shielded);
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(14, Vec3::ZERO, 0.0));
             let (entity, dragon) = dragon_in(game);
@@ -95,7 +97,8 @@ mod tests {
             assert!(mob.set_persistence_required(game));
             assert_eq!(mob.persistence_required(game), Some(true));
             let saved =
-                game.entities
+                game.lv
+                    .entities
                     .dragon
                     .as_ref()
                     .unwrap()
@@ -126,9 +129,9 @@ mod tests {
             assert!(!mob.set_target(game, Some(stand)));
             assert!(!mob.set_target(game, Some(dragon.mob().living())));
             assert_eq!(mob.target(game), Some(zombie));
-            game.entities.mobs[0].invulnerable_flag = true;
+            game.lv.entities.mobs[0].invulnerable_flag = true;
             assert_eq!(mob.target(game), None);
-            game.entities.mobs[0].invulnerable_flag = false;
+            game.lv.entities.mobs[0].invulnerable_flag = false;
             assert_eq!(mob.target(game), Some(zombie));
             assert!(mob.set_target(game, None));
             assert_eq!(mob.target(game), None);
@@ -183,7 +186,7 @@ mod tests {
                 } else {
                     assert_eq!(synced, Some(&(16, serializer::INT, Value::Int(i as i32))));
                 }
-                let saved = game.entities.dragon.as_ref().unwrap().to_nbt(
+                let saved = game.lv.entities.dragon.as_ref().unwrap().to_nbt(
                     [0; 4],
                     None,
                     &Default::default(),
@@ -207,7 +210,7 @@ mod tests {
             game.server.fight.previously_killed = true;
             assert_eq!(dragon.alive_crystals(game), None, "not in the End");
             assert_eq!(dragon.previously_killed(game), None);
-            game.dim = Dim::End;
+            game.lv.dim = Dim::End;
             // This fixture relocates the level in place rather than loading
             // another one. Rebind its owners to the new dimension as well.
             game.reset_entity_residency();
@@ -221,7 +224,7 @@ mod tests {
             assert!(!stale.set_phase(game, DragonPhase::Landing));
             assert_eq!(stale.phase(game), None);
             assert_eq!(stale.alive_crystals(game), None);
-            game.entities.dragon.discard();
+            game.lv.entities.dragon.discard();
             assert_eq!(dragon.phase(game), None);
             assert!(!dragon.set_phase(game, DragonPhase::Landing));
         });
@@ -250,35 +253,43 @@ mod tests {
                 potion: None,
             };
             assert!(dragon.set_phase(game, DragonPhase::SittingFlaming));
-            game.entities.breath_clouds.push(cloud(true));
-            game.entities.breath_clouds.push(cloud(false));
+            game.lv.entities.breath_clouds.push(cloud(true));
+            game.lv.entities.breath_clouds.push(cloud(false));
             assert!(dragon.set_phase(game, DragonPhase::Hover));
             assert_eq!(
-                game.entities.breath_clouds.len(),
+                game.lv.entities.breath_clouds.len(),
                 1,
                 "the flame cloud is gone"
             );
-            assert!(!game.entities.breath_clouds[0].from_dragon);
+            assert!(!game.lv.entities.breath_clouds[0].from_dragon);
             // Back in and out within one hook leaves nothing of the old cloud.
             assert!(dragon.set_phase(game, DragonPhase::SittingFlaming));
-            game.entities.breath_clouds.push(cloud(true));
+            game.lv.entities.breath_clouds.push(cloud(true));
             assert!(dragon.set_phase(game, DragonPhase::Hover));
             assert!(dragon.set_phase(game, DragonPhase::SittingFlaming));
-            assert_eq!(game.entities.breath_clouds.len(), 1);
+            assert_eq!(game.lv.entities.breath_clouds.len(), 1);
             // The gameplay path leaves the flag for the tick.
-            game.entities.breath_clouds.push(cloud(true));
-            game.entities
+            game.lv.entities.breath_clouds.push(cloud(true));
+            game.lv
+                .entities
                 .dragon
                 .as_mut()
                 .unwrap()
                 .set_native_phase(DragonPhase::Hover);
-            game.entities
+            game.lv
+                .entities
                 .dragon
                 .as_mut()
                 .unwrap()
                 .set_native_phase(DragonPhase::SittingFlaming);
             game.tick_breath();
-            assert!(game.entities.breath_clouds.iter().all(|c| !c.from_dragon));
+            assert!(
+                game.lv
+                    .entities
+                    .breath_clouds
+                    .iter()
+                    .all(|c| !c.from_dragon)
+            );
         });
     }
 
@@ -325,7 +336,7 @@ mod tests {
     fn place_parts(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
         for i in 0..8 {
             let [x, y, z] = part_fixture(i).0;
-            game.entities.dragon.as_mut().unwrap().parts[i].0 = Vec3::new(x, y, z);
+            game.lv.entities.dragon.as_mut().unwrap().parts[i].0 = Vec3::new(x, y, z);
         }
     }
 
@@ -380,7 +391,7 @@ mod tests {
     #[ignore = "daily"]
     fn the_dragons_parts_resolve_as_entities_of_their_own() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let (entity, _) = dragon_in(game);
             place_parts(game);
             assert_parts_are_the_dragons_own(game, entity);
@@ -426,7 +437,7 @@ mod tests {
             assert!(!game.entity_teleport_to(parts[2], [10.0, 80.0, 10.0], None));
             assert_eq!(game.entity_position(parts[2]), before);
             // A dragon that is dying still has its parts.
-            game.entities.dragon.as_mut().unwrap().health = 0.0;
+            game.lv.entities.dragon.as_mut().unwrap().health = 0.0;
             assert_eq!(game.entity_position(parts[2]), Some(part_fixture(2).0));
             // A dragon a mod removed takes its parts with it, before the sweep.
             assert!(game.entity_discard(entity));
@@ -439,7 +450,7 @@ mod tests {
                 Err(EntityReadError::Stale)
             );
             game.native_removals_flush();
-            assert!(game.entities.dragon.is_none());
+            assert!(game.lv.entities.dragon.is_none());
             for part in &parts {
                 assert_eq!(game.entity_bounding_box(*part), None);
             }
@@ -450,7 +461,8 @@ mod tests {
     #[ignore = "daily"]
     fn a_dragon_that_has_no_id_yet_has_no_parts() {
         with_game(|game| {
-            game.entities
+            game.lv
+                .entities
                 .dragon
                 .replace(Dragon::new(Vec3::ZERO, 0.0, 0));
             // The ids after 0 are the player's and its neighbours', not parts.

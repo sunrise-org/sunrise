@@ -59,7 +59,7 @@ fn a_level_sound_leaves_out_the_player_asked() {
     with_guests(|game| {
         game.options.dedicated = Some(Vec::new());
         let player = game.player(13).unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let at = [0.0, 64.0, 0.0];
         let sound = "minecraft:block.bell.use";
         let play = |game: &mut crate::game::ServerGame<'_>, except| {
@@ -110,7 +110,7 @@ fn a_level_sound_inside_a_transaction_waits_for_commit_and_discards_on_rollback(
                     g.sender = PlayerSender::new(tx13, Arc::default());
                 });
                 let player13 = game.player(13).unwrap();
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let at = [3.0, 64.0, 5.0];
                 let bell = "minecraft:block.bell.use";
                 let anvil = "minecraft:block.anvil.use";
@@ -310,7 +310,7 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.sender = PlayerSender::new(tx12, Arc::default());
                     });
-                    let level = game.level(game.dim.id()).unwrap();
+                    let level = game.level(game.lv.dim.id()).unwrap();
                     let player13 = game.player(13).unwrap();
                     let entity13 = player13.entity();
                     let entity13_id = i32::try_from(entity13.id()).unwrap();
@@ -354,9 +354,12 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                     assert!(game.entity_broadcast_event(entity13, 2));
                     assert_eq!(game.server.pending_native_sounds.len(), 1);
                     assert_eq!(game.server.pending_particles.len(), 1);
-                    assert_eq!(game.server.lan_events.len(), 1);
+                    assert_eq!(game.server.lv.lan_events.len(), 1);
                     assert_eq!(game.server.lan_global_events.len(), 1);
-                    assert_eq!(game.server.lan_queues.entity_events, vec![(entity13_id, 2)]);
+                    assert_eq!(
+                        game.server.lv.lan_queues.entity_events,
+                        vec![(entity13_id, 2)]
+                    );
                     decode_packets(&rx12);
 
                     // Part B: Inside a transaction, `play_level_sound_at_position` runs synchronously at
@@ -397,11 +400,14 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                     assert_eq!(game.server.pending_native_sounds[0].sound, burp);
                     assert_eq!(game.server.pending_particles.len(), 1);
                     assert_eq!(game.server.pending_particles[0].count, 4);
-                    assert_eq!(game.server.lan_events.len(), 1);
-                    assert_eq!(game.server.lan_events[0].kind, 1000);
+                    assert_eq!(game.server.lv.lan_events.len(), 1);
+                    assert_eq!(game.server.lv.lan_events[0].kind, 1000);
                     assert_eq!(game.server.lan_global_events.len(), 1);
                     assert_eq!(game.server.lan_global_events[0].1, 1028);
-                    assert_eq!(game.server.lan_queues.entity_events, vec![(entity13_id, 2)]);
+                    assert_eq!(
+                        game.server.lv.lan_queues.entity_events,
+                        vec![(entity13_id, 2)]
+                    );
 
                     // Commit replay ran zero mod callbacks and delivered both sounds in journal order.
                     assert!(triggered.load(Ordering::SeqCst));
@@ -419,10 +425,11 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                     // Part C: Non-player `living_hurt_and_break` inside an aborted transaction mutates the
                     // mob's equipment immediately (unjournaled), so its break event (49 for Head) must
                     // also emit immediately rather than being discarded on rollback.
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    game.server.lan_queues.entity_events.clear();
+                    game.server.lv.lan_queues.entity_events.clear();
                     let zombie_id = game
                         .spawn_mob(
                             "minecraft:zombie",
@@ -435,7 +442,8 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                     let max_damage = game.items().stack_max_damage(&helmet);
                     assert!(max_damage > 0, "iron helmet has durability");
                     helmet.damage = max_damage - 1;
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .iter_mut()
                         .find(|m| m.core.id == zombie_id)
@@ -456,7 +464,7 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                         "non-player equipment write stays broken after abort"
                     );
                     assert_eq!(
-                        game.server.lan_queues.entity_events,
+                        game.server.lv.lan_queues.entity_events,
                         vec![(zombie_id as i32, 49)],
                         "coupled non-player break event stays on the immediate side of the rollback boundary"
                     );
@@ -589,7 +597,7 @@ fn sound_listener_transaction_preserves_mixed_play_and_stop_packet_order() {
                     });
                     let player12 = game.player(12).unwrap();
                     *target.lock().unwrap() = Some(player12);
-                    let level = game.level(game.dim.id()).unwrap();
+                    let level = game.level(game.lv.dim.id()).unwrap();
                     let at = [3.0, 64.0, 5.0];
                     let bell = "minecraft:block.bell.use";
                     let anvil = "minecraft:block.anvil.use";
@@ -760,7 +768,8 @@ fn sound_listener_transaction_preserves_mixed_play_and_stop_packet_order() {
                     // 4. Non-transactional tick flush (`lan_sounds`): listener's committed transaction
                     // delivers `[sound_anvil, stop_anvil]` before the outer bell sound, but the
                     // raw hit sound appended by the callback belongs to the next flush.
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     let victim = game
@@ -943,7 +952,7 @@ fn always_producing_sound_listener_stops_at_one_nested_sound_in_and_out_of_trans
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.sender = PlayerSender::new(tx12, Arc::default());
                     });
-                    let level = game.level(game.dim.id()).unwrap();
+                    let level = game.level(game.lv.dim.id()).unwrap();
                     let entity13 = game.player(13).unwrap().entity();
                     let at = [3.0, 64.0, 5.0];
                     let bell = "minecraft:block.bell.use";
@@ -1219,27 +1228,32 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                 let emerald_api = emerald.try_into_api().unwrap();
 
                 // Populate chunk (0, 0) in both dimensions with distinct blocks at the exact same coords.
-                if !game.world.chunks.contains_key(&(0, 0)) {
-                    game.world
+                if !game.lv.world.chunks.contains_key(&(0, 0)) {
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 }
-                game.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
+                game.lv.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
 
                 game.enter_level(super::Dim::Nether).unwrap();
-                if !game.world.chunks.contains_key(&(0, 0)) {
-                    game.world
+                if !game.lv.world.chunks.contains_key(&(0, 0)) {
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 }
-                game.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
+                game.lv
+                    .world
+                    .set(pos[0], pos[1], pos[2], netherrack)
+                    .unwrap();
                 game.enter_level(super::Dim::Overworld).unwrap();
 
                 let overworld = game.level("minecraft:overworld").unwrap();
                 let nether = game.level("minecraft:the_nether").unwrap();
 
                 let block_in = |game: &mut crate::game::ServerGame<'_>, dim: super::Dim| {
-                    game.with_effect_level(dim, |g| g.world.block(pos[0], pos[1], pos[2]))
+                    game.with_effect_level(dim, |g| g.lv.world.block(pos[0], pos[1], pos[2]))
                         .unwrap()
                 };
                 assert_eq!(block_in(game, super::Dim::Overworld), diamond);
@@ -1273,14 +1287,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             1.0,
                             None,
                         ));
-                        assert_eq!(game.dim, super::Dim::Overworld);
+                        assert_eq!(game.lv.dim, super::Dim::Overworld);
                         assert_eq!(block_in(game, super::Dim::Overworld), diamond);
                         assert_eq!(block_in(game, super::Dim::Nether), emerald);
                         Err::<(), ()>(())
                     });
                     assert!(aborted.is_err());
                     assert_eq!(calls.load(Ordering::SeqCst), 1);
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert_eq!(block_in(game, super::Dim::Overworld), diamond);
                     assert_eq!(block_in(game, super::Dim::Nether), emerald);
 
@@ -1288,7 +1302,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // same coordinates, then ABORTS: Overworld restores diamond_block cleanly while
                     // Nether keeps its unjournaled emerald_block write.
                     game.with_effect_level(super::Dim::Nether, |g| {
-                        g.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
+                        g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
                     let aborted_both = game.storage_transaction(|game, _| {
@@ -1317,7 +1331,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // 3. Nested Nether transaction that ABORTS during an Overworld transaction:
                     // rolls back Nether without disturbing Overworld's tentative write.
                     game.with_effect_level(super::Dim::Nether, |g| {
-                        g.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
+                        g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
                     tx_mode.store(2, Ordering::SeqCst);
@@ -1341,12 +1355,12 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     });
                     assert!(nether_abort_overworld_commit.is_ok());
                     assert_eq!(calls.load(Ordering::SeqCst), 3);
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert_eq!(block_in(game, super::Dim::Overworld), gold);
                     assert_eq!(block_in(game, super::Dim::Nether), netherrack);
 
                     // Reset Overworld back to diamond_block for the independent Nether commit cases.
-                    game.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
+                    game.lv.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
 
                     // 4. Nested transaction in Nether COMMITS its own dimension's root independently;
                     // when the outer Overworld transaction later ABORTS (even while Overworld also
@@ -1378,7 +1392,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // 5. Nested Nether commit + same-coordinate Overworld write both commit without
                     // deduplicating or clobbering each other across dimensions.
                     game.with_effect_level(super::Dim::Nether, |g| {
-                        g.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
+                        g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
                     let both_commit = game.storage_transaction(|game, _| {
@@ -1405,7 +1419,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     let defers_retirement_in =
                         |game: &mut crate::game::ServerGame<'_>, dim: super::Dim| {
                             game.with_effect_level(dim, |g| {
-                                g.world.block_entities.defers_retirement()
+                                g.lv.world.block_entities.defers_retirement()
                             })
                             .unwrap()
                         };
@@ -1415,15 +1429,15 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // netherrack and publishing Nether retirement) before Overworld restores
                     // diamond_block and the Overworld item's fields, never restoring Nether's
                     // snapshot into Overworld.
-                    game.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
+                    game.lv.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
                     game.with_effect_level(super::Dim::Nether, |g| {
-                        g.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
+                        g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
                     let stack = sunrise_items::items::ItemStack::new("minecraft:stone", 1);
                     game.spawn_item(stack, at, [0.0; 3], 10);
                     let entity = game
-                        .entity(game.entities.dropped.last().unwrap().core.id)
+                        .entity(game.lv.entities.dropped.last().unwrap().core.id)
                         .unwrap();
                     let item = game.item_entity(entity).unwrap();
                     let abandoned_abort = game.storage_transaction(|game, _| {
@@ -1444,7 +1458,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             );
                         })
                         .unwrap();
-                        assert_eq!(game.dim, super::Dim::Overworld);
+                        assert_eq!(game.lv.dim, super::Dim::Overworld);
                         assert_eq!(game.transactions.len(), 2);
                         assert_eq!(block_in(game, super::Dim::Overworld), gold);
                         assert_eq!(block_in(game, super::Dim::Nether), emerald);
@@ -1463,7 +1477,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     assert!(abandoned_abort.is_err());
                     assert_eq!(item.pickup_delay(game), Some(10));
                     assert_eq!(item.with_stack(game, |stack| stack.count()), Some(1));
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert!(game.transactions.is_empty());
                     assert!(!defers_retirement_in(game, super::Dim::Overworld));
                     assert!(!defers_retirement_in(game, super::Dim::Nether));
@@ -1491,14 +1505,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             );
                         })
                         .unwrap();
-                        assert_eq!(game.dim, super::Dim::Overworld);
+                        assert_eq!(game.lv.dim, super::Dim::Overworld);
                         assert_eq!(game.transactions.len(), 2);
                         assert_eq!(block_in(game, super::Dim::Overworld), gold);
                         assert_eq!(block_in(game, super::Dim::Nether), emerald);
                         Ok::<(), ()>(())
                     });
                     assert!(abandoned_commit.is_ok());
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert!(game.transactions.is_empty());
                     assert!(!defers_retirement_in(game, super::Dim::Overworld));
                     assert!(!defers_retirement_in(game, super::Dim::Nether));
@@ -1508,7 +1522,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // 8. Two-deep abandoned raw Nether children during an Overworld transaction
                     // that ABORTS: both Nether frames unwind in the Nether back to netherrack and
                     // Overworld restores diamond_block.
-                    game.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
+                    game.lv.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
                     let two_deep_abort = game.storage_transaction(|game, _| {
                         assert_eq!(
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
@@ -1532,14 +1546,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             );
                         })
                         .unwrap();
-                        assert_eq!(game.dim, super::Dim::Overworld);
+                        assert_eq!(game.lv.dim, super::Dim::Overworld);
                         assert_eq!(game.transactions.len(), 3);
                         assert_eq!(block_in(game, super::Dim::Overworld), gold);
                         assert_eq!(block_in(game, super::Dim::Nether), iron);
                         Err::<(), ()>(())
                     });
                     assert!(two_deep_abort.is_err());
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert!(game.transactions.is_empty());
                     assert!(!defers_retirement_in(game, super::Dim::Overworld));
                     assert!(!defers_retirement_in(game, super::Dim::Nether));
@@ -1572,14 +1586,14 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             );
                         })
                         .unwrap();
-                        assert_eq!(game.dim, super::Dim::Overworld);
+                        assert_eq!(game.lv.dim, super::Dim::Overworld);
                         assert_eq!(game.transactions.len(), 3);
                         assert_eq!(block_in(game, super::Dim::Overworld), gold);
                         assert_eq!(block_in(game, super::Dim::Nether), iron);
                         Ok::<(), ()>(())
                     });
                     assert!(two_deep_commit.is_ok());
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert!(game.transactions.is_empty());
                     assert!(!defers_retirement_in(game, super::Dim::Overworld));
                     assert!(!defers_retirement_in(game, super::Dim::Nether));
@@ -1589,7 +1603,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // 10. Abandoned raw Nether root outside any Overworld transaction:
                     // `abort_open_transactions` from Overworld must close the Nether frame in the
                     // Nether and keep Overworld untouched.
-                    game.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
+                    game.lv.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
                     game.with_effect_level(super::Dim::Nether, |g| {
                         let _ = g.open_storage_transaction();
                         assert_eq!(
@@ -1598,12 +1612,12 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                         );
                     })
                     .unwrap();
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert_eq!(game.transactions.len(), 1);
                     assert_eq!(block_in(game, super::Dim::Overworld), diamond);
                     assert_eq!(block_in(game, super::Dim::Nether), emerald);
                     game.abort_open_transactions();
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert!(game.transactions.is_empty());
                     assert!(!defers_retirement_in(game, super::Dim::Overworld));
                     assert!(!defers_retirement_in(game, super::Dim::Nether));
@@ -1627,10 +1641,10 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             frame
                         })
                         .unwrap();
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert_eq!(game.transactions.len(), 1);
                     game.close_storage_frame(nether_frame, true);
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert!(game.transactions.is_empty());
                     assert!(!defers_retirement_in(game, super::Dim::Overworld));
                     assert!(!defers_retirement_in(game, super::Dim::Nether));
@@ -1794,7 +1808,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                                     1.0,
                                     None,
                                 ));
-                                assert_eq!(game.dim, super::Dim::Overworld);
+                                assert_eq!(game.lv.dim, super::Dim::Overworld);
                                 {
                                     let host: &mut dyn ServerHost = game;
                                     assert_eq!(
@@ -2331,7 +2345,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                     });
                     assert!(cross_direct.is_err());
                     assert_eq!(calls.load(Ordering::SeqCst), 1);
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert_fake_state(
                         game,
                         ow_conn,
@@ -2395,7 +2409,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                     });
                     assert!(cross_nested.is_err());
                     assert_eq!(calls.load(Ordering::SeqCst), 3);
-                    assert_eq!(game.dim, super::Dim::Overworld);
+                    assert_eq!(game.lv.dim, super::Dim::Overworld);
                     assert_fake_state(
                         game,
                         ow_conn,

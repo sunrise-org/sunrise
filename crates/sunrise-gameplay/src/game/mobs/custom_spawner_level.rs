@@ -9,13 +9,13 @@ use sunrise_sim::mobs::{Species, raider, spawn_rules};
 impl CustomSpawnerLevel for ServerGame<'_> {
     fn parts(&mut self) -> SpawnerParts<'_> {
         SpawnerParts {
-            world: &mut self.common.world,
-            mobs: &mut self.common.entities.mobs,
+            world: &mut self.common.lv.world,
+            mobs: &mut self.common.lv.entities.mobs,
             facts: self.common.res.facts(),
         }
     }
     fn overworld(&self) -> bool {
-        self.common.dim == super::Dim::Overworld
+        self.common.lv.dim == super::Dim::Overworld
     }
     fn rule(&self, rule: RuleIndex) -> bool {
         self.common.ui.rules.bool_at(rule)

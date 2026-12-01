@@ -73,6 +73,7 @@ impl ClientGame<'_> {
                 });
             let mobs = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -97,6 +98,7 @@ impl ClientGame<'_> {
                 });
             let dropped = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()

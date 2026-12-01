@@ -333,24 +333,27 @@ fn assert_engineer_acquisition(game: &mut sunrise_gameplay::game::ServerGame<'_>
     assert_eq!(table.trade_key("test:engineer", 1), Some("test:engineer"));
     assert_eq!(table.trade_key("test:engineer", 2), None);
     let registry = game.pack.assets.registry;
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     for x in 0..4 {
         for z in 0..4 {
             game.common
+                .lv
                 .world
                 .set(x, 63, z, registry.default_state("minecraft:stone").unwrap())
                 .unwrap();
         }
     }
     game.common
+        .lv
         .world
         .set(1, 64, 0, registry.default_state("test:assembler").unwrap())
         .unwrap();
     let save_tables = sunrise_sim::save::SaveTables::new(&game.pack.assets);
     let poi =
-        sunrise_sim::save::encode_poi(&game.world.chunks[&(0, 0)], &save_tables, Some(&table))
+        sunrise_sim::save::encode_poi(&game.lv.world.chunks[&(0, 0)], &save_tables, Some(&table))
             .unwrap();
     let records = poi
         .tag
@@ -406,15 +409,16 @@ fn assert_engineer_acquisition(game: &mut sunrise_gameplay::game::ServerGame<'_>
     assert_eq!(mob.extra.profession.id(), "test:engineer");
     assert_eq!(mob.extra.home, Some([1, 64, 0]));
     assert_eq!(mob.extra.profession.index(), None);
-    game.entities.mobs.push(mob);
+    game.lv.entities.mobs.push(mob);
     let index = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|mob| mob.core.id == 901)
         .unwrap();
     game.ensure_offers(index);
-    let offers = &game.entities.mobs[index]
+    let offers = &game.lv.entities.mobs[index]
         .extra
         .trade
         .as_ref()
@@ -481,12 +485,13 @@ fn villager_game_load_resolves_saved_names_for_both_species_without_reroll() {
             for kind in ["minecraft:villager", "minecraft:zombie_villager"] {
                 let id = game.load_mob(saved_engineer(kind), None).unwrap();
                 let index = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|mob| mob.core.id == id)
                     .unwrap();
-                let mob = &game.entities.mobs[index];
+                let mob = &game.lv.entities.mobs[index];
                 assert!(matches!(
                     mob.extra.profession,
                     sunrise_sim::mobs::villager::ProfessionState::Registered { .. }
@@ -503,11 +508,11 @@ fn villager_game_load_resolves_saved_names_for_both_species_without_reroll() {
                     game.ensure_offers(index);
                 }
                 assert_eq!(
-                    game.entities.mobs[index].extra.trade.as_deref(),
+                    game.lv.entities.mobs[index].extra.trade.as_deref(),
                     Some(original.as_ref())
                 );
                 let saved = sunrise_sim::entity_nbt::mob_to_nbt(
-                    &game.entities.mobs[index],
+                    &game.lv.entities.mobs[index],
                     [11, 12, 13, 14],
                     None,
                     Some(game.pack.assets.registry),
@@ -534,17 +539,18 @@ fn villager_game_missing_mod_keeps_both_species_unresolved_and_offers_untouched(
         for kind in ["minecraft:villager", "minecraft:zombie_villager"] {
             let id = game.load_mob(saved_engineer(kind), None).unwrap();
             let index = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|mob| mob.core.id == id)
                 .unwrap();
             assert!(matches!(
-                game.entities.mobs[index].extra.profession,
+                game.lv.entities.mobs[index].extra.profession,
                 sunrise_sim::mobs::villager::ProfessionState::Unresolved(_)
             ));
-            assert_eq!(game.entities.mobs[index].extra.profession.index(), None);
-            let original = game.entities.mobs[index]
+            assert_eq!(game.lv.entities.mobs[index].extra.profession.index(), None);
+            let original = game.lv.entities.mobs[index]
                 .extra
                 .trade
                 .as_ref()
@@ -572,11 +578,11 @@ fn villager_game_missing_mod_keeps_both_species_unresolved_and_offers_untouched(
                 assert_eq!(mob.extra.trade.as_deref(), Some(original.as_ref()));
             }
             assert_eq!(
-                game.entities.mobs[index].extra.profession.id(),
+                game.lv.entities.mobs[index].extra.profession.id(),
                 "test:engineer"
             );
             assert_eq!(
-                game.entities.mobs[index].extra.trade.as_deref(),
+                game.lv.entities.mobs[index].extra.trade.as_deref(),
                 Some(original.as_ref())
             );
         }
@@ -596,10 +602,12 @@ fn villager_load_world_save_dir_preserves_custom_workstation() {
         )]
         .into(),
         |game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             game.common
+                .lv
                 .world
                 .set(
                     1,
@@ -614,18 +622,20 @@ fn villager_load_world_save_dir_preserves_custom_workstation() {
                 )
                 .unwrap();
             game.server
+                .lv
                 .save
                 .0
                 .tables
                 .get_or_init(|| Arc::new(sunrise_sim::save::SaveTables::new(&game.pack.assets)));
-            let chunks = vec![game.world.chunks[&(0, 0)].clone()];
+            let chunks = vec![game.lv.world.chunks[&(0, 0)].clone()];
             game.server
+                .lv
                 .save
                 .0
                 .save(&chunks, game.pack.assets.registry, world_biomes!(game))
                 .unwrap();
             let mut region = sunrise_world::region::RegionFile::open(
-                game.server.save.0.root.join("poi/r.0.0.mca"),
+                game.server.lv.save.0.root.join("poi/r.0.0.mca"),
             )
             .unwrap();
             let record = region

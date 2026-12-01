@@ -187,7 +187,7 @@ fn part_amount_boundaries_and_threshold_crossing() {
 #[ignore = "daily"]
 fn a_part_is_asked_after_unbreaking() {
     with_wear_part("minecraft:iron_pickaxe", Rule::Times(1), |game, wear| {
-        game.world.random = sunrise_core::random::LevelRandom::for_level(
+        game.lv.world.random = sunrise_core::random::LevelRandom::for_level(
             sunrise_core::random::LegacyRandom::new(12345),
         );
         game.creative = false;
@@ -260,6 +260,7 @@ fn a_mob_armour_wear_names_the_mob() {
             .unwrap();
         let helmet = Some(ItemStack::new("minecraft:iron_helmet", 1));
         let mob = game
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -287,6 +288,7 @@ fn a_part_breaks_a_mobs_glider_now() {
             .unwrap();
         let elytra = Some(ItemStack::new("minecraft:elytra", 1));
         let mob = game
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -297,6 +299,7 @@ fn a_part_breaks_a_mobs_glider_now() {
         assert_eq!(wear.take_asked(), [1]);
         assert_eq!(wear.take_worn_by(), [Some(zombie)]);
         let mob = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -322,10 +325,10 @@ fn a_mod_wears_a_stack_nobody_holds_as_vanilla_does() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.options.dedicated = Some(Vec::new());
         game.creative = false;
-        game.world.random = sunrise_core::random::LevelRandom::for_level(
+        game.lv.world.random = sunrise_core::random::LevelRandom::for_level(
             sunrise_core::random::LegacyRandom::new(12345),
         );
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let api = |stack: &ItemStack| -> mod_api::ItemStack { stack.try_into_api().unwrap() };
         let pickaxe = api(&ItemStack::new("minecraft:iron_pickaxe", 1));
         let worn = pickaxe
@@ -364,7 +367,7 @@ fn a_mod_wears_a_stack_nobody_holds_as_vanilla_does() {
         );
         game.creative = false;
         // Refusals: a stale level, a player handle whose uuid is not the player's, a client.
-        let stale = mod_api::LevelRef::new(mod_api::WorldEpoch::new(u64::MAX), game.dim.key());
+        let stale = mod_api::LevelRef::new(mod_api::WorldEpoch::new(u64::MAX), game.lv.dim.key());
         assert_eq!(
             pickaxe.hurt_and_break(game, stale, 1, None),
             Err(mod_api::StackWriteError::Unavailable)

@@ -36,15 +36,15 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         i: usize,
     ) -> Option<(Vec3, f32, f32)> {
-        let id = self.common.entities.mobs[i].core.id as i32;
+        let id = self.common.lv.entities.mobs[i].core.id as i32;
         let handler = self
             .client
             .remote
             .as_mut()
             .and_then(|r| r.stepped.get_mut(&id))?;
-        let m = &mut self.common.entities.mobs[i];
+        let m = &mut self.common.lv.entities.mobs[i];
         let mut scene = sunrise_level::collisions::SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -70,7 +70,7 @@ impl crate::game::ClientGame<'_> {
         i: usize,
         at: PosRot,
     ) {
-        let m = &mut self.common.entities.mobs[i];
+        let m = &mut self.common.lv.entities.mobs[i];
         let Some(r) = self.client.remote.as_mut() else {
             return;
         };
@@ -112,12 +112,13 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, id as u32)
         {
             // Squid.aiStep derives its body pitch and roll from network motion.
             m.core.velocity = v;
         } else if let Some(d) = self
             .common
+            .lv
             .entities
             .dropped
             .iter_mut()
@@ -126,17 +127,20 @@ impl crate::game::ClientGame<'_> {
             d.core.velocity = v;
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .falling
             .iter()
             .rposition(|f| f.core.id == id as u32)
         {
             self.common
+                .lv
                 .entities
                 .falling
                 .update(i, |f| f.core.velocity = v);
         } else if let Some(t) = self
             .common
+            .lv
             .entities
             .tnts
             .iter_mut()
@@ -146,6 +150,7 @@ impl crate::game::ClientGame<'_> {
             t.core.velocity = v;
         } else if let Some(o) = self
             .common
+            .lv
             .entities
             .orbs
             .iter_mut()
@@ -154,17 +159,20 @@ impl crate::game::ClientGame<'_> {
             o.core.velocity = v;
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id as u32)
         {
             self.common
+                .lv
                 .entities
                 .carts
                 .update(i, |c| c.core.velocity = v);
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -173,17 +181,19 @@ impl crate::game::ClientGame<'_> {
             // Entity.lerpMotion: the boat the player drives floats on from the server's motion
             // (`tick_remote_boat_bubbles` drops it again on a boat nobody here drives).
             self.common
+                .lv
                 .entities
                 .boats
                 .update(i, |b| b.core.velocity = v);
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
             .position(|p| p.core.id == id as u32)
         {
-            self.common.entities.projectiles.update(i, |p| {
+            self.common.lv.entities.projectiles.update(i, |p| {
                 p.core.velocity = v;
                 // AbstractArrow.lerpMotion: the stuck timer restarts, and an
                 // arrow the server set moving leaves the block it was stuck in.
@@ -197,6 +207,7 @@ impl crate::game::ClientGame<'_> {
             });
         } else if let Some(t) = self
             .common
+            .lv
             .entities
             .tridents
             .iter_mut()
@@ -211,6 +222,7 @@ impl crate::game::ClientGame<'_> {
             }
         } else if let Some(r) = self
             .common
+            .lv
             .entities
             .rockets
             .iter_mut()
@@ -250,6 +262,7 @@ impl crate::game::ClientGame<'_> {
         // dragon where it spawned (#2083).
         let dragon = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -259,7 +272,7 @@ impl crate::game::ClientGame<'_> {
         let mob = self
             .common
             .mob_index
-            .get_mut(&mut self.common.entities.mobs, id as u32)
+            .get_mut(&mut self.common.lv.entities.mobs, id as u32)
             .filter(|_| !dragon);
         let tracked = self
             .client
@@ -337,7 +350,7 @@ impl crate::game::ClientGame<'_> {
                             m.head_pitch = (pitch % 360.0).clamp(-90.0, 90.0);
                         }
                         let _ = m.update_retained_ground(
-                            &self.common.world,
+                            &self.common.lv.world,
                             self.common.collision,
                             entity_type_tags,
                             on_ground,
@@ -372,7 +385,7 @@ impl crate::game::ClientGame<'_> {
                     }
                     // ClientPacketListener sets onGround after moving or queuing interpolation.
                     let _ = m.update_retained_ground(
-                        &self.common.world,
+                        &self.common.lv.world,
                         self.common.collision,
                         entity_type_tags,
                         on_ground,
@@ -383,6 +396,7 @@ impl crate::game::ClientGame<'_> {
                 // Armor stands use the same stepped handler in `tick_remote_entities`.
                 if let Some(a) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -414,7 +428,7 @@ impl crate::game::ClientGame<'_> {
                         }
                     }
                     let _ = a.update_retained_ground(
-                        &self.common.world,
+                        &self.common.lv.world,
                         self.common.collision,
                         entity_type_tags,
                         on_ground,
@@ -441,12 +455,13 @@ impl crate::game::ClientGame<'_> {
             // ticks.
             if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
                 .position(|p| p.core.id == id as u32)
             {
-                self.common.entities.projectiles.update(i, |p| {
+                self.common.lv.entities.projectiles.update(i, |p| {
                     if path.is_some() {
                         p.core.position = Vec3::new(position[0], position[1], position[2]);
                     }
@@ -480,6 +495,7 @@ impl crate::game::ClientGame<'_> {
             // A thrown trident is an arrow: placed at once, flown on by its tick.
             if let Some(t) = self
                 .common
+                .lv
                 .entities
                 .tridents
                 .iter_mut()
@@ -498,6 +514,7 @@ impl crate::game::ClientGame<'_> {
             if path.is_some()
                 && let Some(f) = self
                     .common
+                    .lv
                     .entities
                     .rockets
                     .iter_mut()
@@ -521,6 +538,7 @@ impl crate::game::ClientGame<'_> {
             let at = Vec3::new(position[0], position[1], position[2]);
             if let Some(d) = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -532,12 +550,14 @@ impl crate::game::ClientGame<'_> {
             }
             if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .falling
                 .iter()
                 .rposition(|f| f.core.id == id as u32)
             {
                 self.common
+                    .lv
                     .entities
                     .falling
                     .update(i, |f| f.core.position = at);
@@ -545,6 +565,7 @@ impl crate::game::ClientGame<'_> {
             }
             if let Some(t) = self
                 .common
+                .lv
                 .entities
                 .tnts
                 .iter_mut()
@@ -561,6 +582,7 @@ impl crate::game::ClientGame<'_> {
             // moving it.
             if let Some(o) = self
                 .common
+                .lv
                 .entities
                 .orbs
                 .iter_mut()
@@ -589,12 +611,13 @@ impl crate::game::ClientGame<'_> {
                 // InterpolationHandler: a teleport puts it there at once.
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
                     .position(|c| c.core.id == id as u32)
                 {
-                    self.common.entities.carts.update(i, |c| {
+                    self.common.lv.entities.carts.update(i, |c| {
                         if path.is_some() {
                             c.core.position = at;
                         }
@@ -647,6 +670,7 @@ impl crate::game::ClientGame<'_> {
             || self.controls_boat(entity_id)
             || self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -654,36 +678,42 @@ impl crate::game::ClientGame<'_> {
             || remote.pending_items.contains_key(&id)
             || self
                 .common
+                .lv
                 .entities
                 .tnts
                 .iter()
                 .any(|t| t.core.id == entity_id)
             || self
                 .common
+                .lv
                 .entities
                 .falling
                 .iter()
                 .any(|f| f.core.id == entity_id)
             || self
                 .common
+                .lv
                 .entities
                 .orbs
                 .iter()
                 .any(|o| o.core.id == entity_id)
             || self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
                 .any(|p| p.core.id == entity_id)
             || self
                 .common
+                .lv
                 .entities
                 .tridents
                 .iter()
                 .any(|t| t.core.id == entity_id)
             || self
                 .common
+                .lv
                 .entities
                 .rockets
                 .iter()
@@ -697,6 +727,7 @@ impl crate::game::ClientGame<'_> {
             || self.common.potions.has_thrown(entity_id)
             || self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()

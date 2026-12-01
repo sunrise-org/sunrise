@@ -3,32 +3,36 @@ use super::Dim;
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn tick_level_weather(&mut self, dim: Dim) {
         let _rng = crate::rng_count::guard_consumer(crate::rng_count::Consumer::WeatherCycle);
-        let parameters = self.common.world.weather;
+        let parameters = self.common.lv.world.weather;
         let advance = self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_WEATHER);
-        let world = if dim == self.common.dim {
-            &mut self.common.world
+        let world = if dim == self.common.lv.dim {
+            &mut self.common.lv.world
         } else if let Some(parked) = self.server.levels.0.parked_mut(dim) {
-            &mut parked.world
+            &mut parked.lv.world
         } else {
             return;
         };
         if !world.shape.can_have_weather(dim == Dim::End) {
             return;
         }
-        if dim != self.common.dim {
+        if dim != self.common.lv.dim {
             world.weather.copy_parameters_from(parameters);
         }
         if advance {
             world.weather.tick_timers(&mut world.random);
         }
         world.weather.tick_levels();
-        if dim != self.common.dim {
+        if dim != self.common.lv.dim {
             let parameters = world.weather;
-            self.common.world.weather.copy_parameters_from(parameters);
+            self.common
+                .lv
+                .world
+                .weather
+                .copy_parameters_from(parameters);
         }
     }
 
@@ -53,7 +57,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
 
-        let weather = &mut self.common.world.weather;
+        let weather = &mut self.common.lv.world.weather;
         weather.clear_time = clear_ticks;
         weather.rain_time = weather_ticks;
         weather.thunder_time = weather_ticks;

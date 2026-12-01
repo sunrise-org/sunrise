@@ -91,6 +91,7 @@ impl ServerGame<'_> {
         };
         let Some(amplifier) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -148,6 +149,7 @@ impl ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 let held: Vec<(usize, i32)> = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()

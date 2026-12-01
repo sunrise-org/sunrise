@@ -39,18 +39,19 @@ pub(crate) mod tests {
                             let (common, server) =
                                 sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                             server
+                                .lv
                                 .streaming
-                                .insert_remote(&mut common.world, Chunk::empty(0, 0));
+                                .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
                             let registry = game.pack.assets.registry;
                             let farmland = registry.default_state("minecraft:farmland").unwrap();
                             let [x, y, z] = FIELD;
-                            game.world.set(x, y, z, farmland).unwrap();
+                            game.lv.world.set(x, y, z, farmland).unwrap();
                             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                            let mut lent = LentLevel::take(&mut game.world);
+                            let mut lent = LentLevel::take(&mut game.lv.world);
                             {
                                 let view = game.mob_world_base(&[]);
                                 let mut level = DamageLevel::lent(
-                                    &game.world,
+                                    &game.lv.world,
                                     registry,
                                     &mut lent,
                                     Some(sunrise_gameplay_common::game::tables::GameItems::items(
@@ -95,7 +96,7 @@ pub(crate) mod tests {
                                     assert_eq!(mob.core.position.x > 1.5, walking);
                                 }
                             }
-                            lent.give_back(&mut game.world);
+                            lent.give_back(&mut game.lv.world);
 
                             // The guest motion pass finishes a short fall by itself:
                             // `None` means no continuation and no return to the owning host.
@@ -122,7 +123,7 @@ pub(crate) mod tests {
                                 side: &side,
                                 entities: &[],
                                 player: &mut guest,
-                                scene: &mut game.common.world,
+                                scene: &mut game.common.lv.world,
                                 assets: &game.common.pack.assets,
                                 collision_binding: game.common.collision,
                                 resources: game.common.motion,
@@ -144,7 +145,7 @@ pub(crate) mod tests {
                                     .is_none()
                             );
                             assert_eq!(guest.fall_distance, 0.0);
-                            assert_eq!(game.world.block(x, y, z), farmland);
+                            assert_eq!(game.lv.world.block(x, y, z), farmland);
                             assert!(trace.lock().unwrap().is_empty());
                         });
                     },

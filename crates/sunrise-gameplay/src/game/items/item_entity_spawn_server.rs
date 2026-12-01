@@ -20,12 +20,14 @@ impl ServerGame<'_> {
         advance_entity_id_counter(&mut self.server.next_entity);
         let p = Vec3::new(position[0], position[1], position[2]);
         self.common
+            .lv
             .persist
             .uuids
             .insert(self.server.next_entity, random.uuid);
         let (bob, yaw) = (random.bob, random.yaw);
         let velocity = velocity.unwrap_or(random.velocity);
         self.common
+            .lv
             .entities
             .dropped
             .push(random.state.apply(ItemEntity {

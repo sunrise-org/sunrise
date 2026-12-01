@@ -158,7 +158,13 @@ impl crate::game::ClientGame<'_> {
                 ))
             }
             Who::Mob(id) => {
-                let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let m = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?;
                 Some(glam::DVec3::new(
                     m.previous.x + (m.core.position.x - m.previous.x) * alpha,
                     m.previous.y
@@ -187,7 +193,7 @@ impl crate::game::ClientGame<'_> {
         range: std::ops::Range<usize>,
         out: &mut Vec<Vertex>,
     ) {
-        for mob in &self.common.entities.mobs[range] {
+        for mob in &self.common.lv.entities.mobs[range] {
             self.living_geometry::<PRECHECK>(mob, frame, out);
         }
     }
@@ -204,16 +210,16 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|culler| culler.camera_is_stationary())
             && self.client.settings.sunrise.entity_culling_precheck != 0
-            && self.common.entities.mobs.len()
+            && self.common.lv.entities.mobs.len()
                 >= self.client.settings.sunrise.entity_culling_precheck as usize
             && !self.client.occlusion.0.shadow_casters.0
             && mod_api::__private::mods().is_empty();
         self.client.rendered_mobs.set(0);
         // What custom entity model animations read of the frame.
         sunrise_client::mobs::cem_anim::set_frame(sunrise_client::mobs::cem_anim::Frame {
-            time: self.common.world.game_time as f64 + alpha,
-            day_time: self.common.world.day_time as f64 + alpha,
-            dimension: match self.common.dim {
+            time: self.common.lv.world.game_time as f64 + alpha,
+            day_time: self.common.lv.world.day_time as f64 + alpha,
+            dimension: match self.common.lv.dim {
                 Dim::Overworld | Dim::Extra(_) => 0.0,
                 Dim::Nether => -1.0,
                 Dim::End => 1.0,
@@ -358,7 +364,7 @@ impl crate::game::ClientGame<'_> {
         use sunrise_sim::mobs::guardian;
         let mut swimming = Vec::new();
         let mut beams = Vec::new();
-        for m in &self.common.entities.mobs {
+        for m in &self.common.lv.entities.mobs {
             if !m.alive() || !matches!(m.species(), Species::Guardian | Species::ElderGuardian) {
                 continue;
             }
@@ -467,7 +473,7 @@ impl crate::game::ClientGame<'_> {
                             self.client.particles.0.add(&options, at, [0.0; 3]);
                         }
                         for _ in 0..count {
-                            let r = &mut self.common.world.random;
+                            let r = &mut self.common.lv.world.random;
                             let p = [
                                 at[0] + (f64::from(r.next_float()) - 0.5),
                                 at[1] + (f64::from(r.next_float()) - 0.5) * 0.5,
@@ -572,7 +578,7 @@ impl crate::game::ClientGame<'_> {
             // EntityRenderer.getPackedLightCoords: the block its light probe
             // (the eye) is in, at the position this frame draws rather than
             // this tick's, and not the one under its feet.
-            let light = self.common.world.light(
+            let light = self.common.lv.world.light(
                 at[0].floor() as i32,
                 a.light_probe_y(alpha).floor() as i32,
                 at[2].floor() as i32,
@@ -835,7 +841,7 @@ impl crate::game::ClientGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn mob_geometry(&self, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
         let frame = self.begin_mob_geometry(camera, alpha);
-        self.mob_run_geometry(&frame, 0..self.common.entities.mobs.len(), out);
+        self.mob_run_geometry(&frame, 0..self.common.lv.entities.mobs.len(), out);
         self.mark_motion(out.len(), 0);
         self.other_creature_geometry(camera, alpha, out);
     }
@@ -849,6 +855,7 @@ impl crate::game::ClientGame<'_> {
         self.spawner_geometry(camera, alpha, out);
         let live = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()

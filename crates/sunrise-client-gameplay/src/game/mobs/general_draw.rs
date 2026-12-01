@@ -120,7 +120,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let section_block = position.floor().as_ivec3().to_array();
-        if self.common.world.shape.contains_y(section_block[1])
+        if self.common.lv.world.shape.contains_y(section_block[1])
             && !self.client.renderer.0.as_ref().is_some_and(|renderer| {
                 renderer.entity_section_visible(
                     section_block,
@@ -137,7 +137,7 @@ impl crate::game::ClientGame<'_> {
         let (_, height) = dimensions;
         let entity = render_state(id, row, frame.alpha as f32, at, frame.camera, dimensions);
         let eye = (at.y + height * 0.85).floor() as i32;
-        let light = self.common.world.light(block[0], eye, block[2]);
+        let light = self.common.lv.world.light(block[0], eye, block[2]);
         let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
         let key = catalog.key(row.type_slot);
         let start = out.len();

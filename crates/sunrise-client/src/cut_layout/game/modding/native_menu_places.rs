@@ -810,7 +810,7 @@ mod tests {
 
     fn open_back_and_shift_click(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         let pos = [1, 64, 2];
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -820,7 +820,7 @@ mod tests {
             .registry
             .default_state("satchel:stand")
             .unwrap();
-        game.world.set(pos[0], pos[1], pos[2], stand).unwrap();
+        game.lv.world.set(pos[0], pos[1], pos[2], stand).unwrap();
         open_to_lan(game);
         let mut player = guest(1);
         player.selected = 0;

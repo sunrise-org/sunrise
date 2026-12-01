@@ -165,7 +165,8 @@ fn with_state_mod(
             let state_keys = keys.lock().unwrap().clone().expect("StateMod registered");
             game.options.dedicated = Some(Vec::new());
             game.native_level_opened(Dim::Overworld);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             test(game, &state_keys);
@@ -184,12 +185,13 @@ fn press(
         .registry
         .default_state("part_state:press")
         .unwrap();
-    game.world.set(pos.0, pos.1, pos.2, block).unwrap();
+    game.lv.world.set(pos.0, pos.1, pos.2, block).unwrap();
     let entity = ModBlockEntity::new("part_state:press".into(), Default::default());
-    game.world
+    game.lv
+        .world
         .block_entities
         .insert(pos, BlockEntity::Mod(Box::new(entity)));
-    let level = game.level(game.dim.id()).unwrap();
+    let level = game.level(game.lv.dim.id()).unwrap();
     game.block_entity(level, [pos.0, pos.1, pos.2]).unwrap()
 }
 
@@ -199,7 +201,7 @@ fn press_with_item_slot(
 ) -> BlockEntityRef {
     // The save fixture never runs the block-entity tick that binds these declarations.
     let containers = game.native_containers();
-    game.world.block_entities.set_mod_containers(containers);
+    game.lv.world.block_entities.set_mod_containers(containers);
     press(game, pos)
 }
 
@@ -254,7 +256,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
                 Ok(Some(7))
             );
         });
-        let mut chunk = game.world.chunks.remove(&(0, 0)).unwrap();
+        let mut chunk = game.lv.world.chunks.remove(&(0, 0)).unwrap();
         game.with_level(|_, level, _| {
             assert_eq!(
                 press_part.state_in(level, a, Clone::clone),
@@ -279,9 +281,9 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
                 }
             }
         }
-        game.world.chunks.insert((0, 0), chunk);
-        let level = game.level(game.dim.id()).unwrap();
-        game.world.weather.rain_level = (1.0, 1.0);
+        game.lv.world.chunks.insert((0, 0), chunk);
+        let level = game.level(game.lv.dim.id()).unwrap();
+        game.lv.world.weather.rain_level = (1.0, 1.0);
         let server_rain = game
             .level_is_raining_at(level, rain_pos)
             .expect("server weather read");
@@ -293,7 +295,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
         let client_view = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
             game,
             level,
-            &game.world,
+            &game.lv.world,
         );
         assert_eq!(press_part.state_in(&client_view, a, Clone::clone), Ok(0));
         assert_eq!(
@@ -316,7 +318,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
 
         // An inner edit commits into the outer transaction, which then aborts: the value and
         // the chunk's unsaved mark go back, so a chunk that was clean is clean again.
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
         let aborted: Result<(), mod_api::TransactionError<()>> = (game as &mut dyn ServerHost)
             .transaction(|host, _| {
                 let stack = ItemStack::new("minecraft:stone", 1).try_into_api().unwrap();
@@ -340,12 +342,12 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
             });
         assert_eq!(aborted, Err(mod_api::TransactionError::Aborted(())));
         assert_eq!(stored(press_part, game, a), Some(9));
-        let Some(BlockEntity::Mod(restored)) = game.world.block_entities.get(&(1, 64, 1)) else {
+        let Some(BlockEntity::Mod(restored)) = game.lv.world.block_entities.get(&(1, 64, 1)) else {
             panic!("the holder must survive the abort");
         };
         assert!(restored.items.iter().all(Option::is_none));
         assert!(
-            !game.world.modified.contains(&(0, 0)),
+            !game.lv.world.modified.contains(&(0, 0)),
             "clean after the abort"
         );
 
@@ -404,6 +406,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
         );
         assert_eq!(stored(press_part, game, a), Some(i32::MIN));
         let failed = game
+            .lv
             .world
             .block_entities
             .attachments((1, 64, 1))
@@ -415,6 +418,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
         assert_eq!(failed.error, AttachmentError::Encode);
         let mut reported = Vec::new();
         let skipped = game
+            .lv
             .world
             .block_entities
             .attachments((1, 64, 1))
@@ -458,7 +462,8 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
             unreachable!()
         };
         entry.insert("value".into(), Tag::Compound(bad));
-        game.world
+        game.lv
+            .world
             .block_entities
             .restore_attachments((2, 64, 1), Attachments::from_nbt(raw.clone()));
         let decode = PartStateError::Attachment {
@@ -468,18 +473,19 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
         };
         assert_eq!(press_part.state(game, b, Clone::clone), Err(decode.clone()));
         let mut ran = false;
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
         assert_eq!(
             press_part.edit_state(game, b, |_, _tx, _| ran = true),
             Err(decode)
         );
         assert!(!ran);
         assert!(
-            !game.world.modified.contains(&(0, 0)),
+            !game.lv.world.modified.contains(&(0, 0)),
             "a refused edit marks nothing"
         );
         assert_eq!(
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .attachments((2, 64, 1))
                 .unwrap()
@@ -495,7 +501,8 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
             press_part.state(game, a, Clone::clone),
             Err(PartStateError::OtherLevel)
         );
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let nether = press(game, (1, 64, 1));
@@ -508,7 +515,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
         assert_eq!(stored(press_part, game, a), Some(10));
 
         // A replacement at the same place is a new block entity with no value.
-        game.world.block_entities.remove(&(1, 64, 1));
+        game.lv.world.block_entities.remove(&(1, 64, 1));
         let replacement = press(game, (1, 64, 1));
         assert_ne!(replacement, a);
         assert_eq!(
@@ -533,20 +540,21 @@ fn part_state_saves_with_its_chunk_and_reloads_under_a_fresh_handle() {
         let key = (80, 80);
         let pos = (1283, 100, 1283);
         // The test game starts with streaming paused, which never unloads.
-        game.server.streaming.paused = false;
-        assert!(game.server.streaming.set_forced(key.0, key.1, true));
-        game.world
+        game.server.lv.streaming.paused = false;
+        assert!(game.server.lv.streaming.set_forced(key.0, key.1, true));
+        game.lv
+            .world
             .chunks
             .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
         game.side_update_world();
         let entity = press(game, pos);
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
         assert_eq!(
             press_part.edit_state(game, entity, |_, _tx, n| *n = 7),
             Ok(())
         );
         assert!(
-            game.world.modified.contains(&key),
+            game.lv.world.modified.contains(&key),
             "an edit marks its chunk for the unload's save"
         );
         assert_eq!(
@@ -557,12 +565,12 @@ fn part_state_saves_with_its_chunk_and_reloads_under_a_fresh_handle() {
         // The ticket goes and the residency owner (`update_world`) unloads the column: it
         // saves it, then drops its block entities and their live bindings. Its sweep runs every
         // eighth update.
-        assert!(game.server.streaming.set_forced(key.0, key.1, false));
+        assert!(game.server.lv.streaming.set_forced(key.0, key.1, false));
         for _ in 0..9 {
             game.side_update_world();
         }
-        assert!(!game.world.chunks.contains_key(&key), "unloaded");
-        assert!(game.world.block_entities.attachments(pos).is_none());
+        assert!(!game.lv.world.chunks.contains_key(&key), "unloaded");
+        assert!(game.lv.world.block_entities.attachments(pos).is_none());
         assert_eq!(
             press_part.state(game, entity, Clone::clone),
             Err(PartStateError::Stale)
@@ -572,13 +580,14 @@ fn part_state_saves_with_its_chunk_and_reloads_under_a_fresh_handle() {
         game.save_level(true).unwrap();
         let mut chunk = game
             .server
+            .lv
             .save
             .0
             .load(key.0, key.1, game.pack.assets.registry, world_biomes!(game))
             .unwrap();
-        game.world.install_chunk_block_entities(&mut chunk);
-        game.world.chunks.insert(key, Arc::new(chunk));
-        let level = game.level(game.dim.id()).unwrap();
+        game.lv.world.install_chunk_block_entities(&mut chunk);
+        game.lv.world.chunks.insert(key, Arc::new(chunk));
+        let level = game.level(game.lv.dim.id()).unwrap();
         let reloaded = game.block_entity(level, [pos.0, pos.1, pos.2]).unwrap();
         assert_ne!(reloaded, entity);
         assert_eq!(
@@ -604,17 +613,17 @@ fn item_slot_writes_save_but_menu_data_is_transient() {
 
         let entity = press_with_item_slot(game, (1, 64, 1));
         game.save_level(true).unwrap();
-        assert!(game.world.modified.is_empty());
+        assert!(game.lv.world.modified.is_empty());
 
         assert_eq!(entity.set_data_slots(game, vec![23]), Ok(true));
         assert_eq!(entity.set_data_slot(game, 0, 42), Ok(true));
         assert_eq!(entity.data_slots(game), Some(vec![42]));
         assert!(
-            !game.world.modified.contains(&(0, 0)),
+            !game.lv.world.modified.contains(&(0, 0)),
             "transient menu data edits must not mark the chunk unsaved"
         );
         game.save_level(true).unwrap();
-        assert!(game.world.modified.is_empty());
+        assert!(game.lv.world.modified.is_empty());
 
         // Both growing a lazy slot list and editing an existing slot must save
         // without an explicit notification, a ticker, or another dirty write.
@@ -628,6 +637,7 @@ fn item_slot_writes_save_but_menu_data_is_transient() {
             game.save_level(true).unwrap();
             let chunk = game
                 .server
+                .lv
                 .save
                 .0
                 .load(0, 0, game.pack.assets.registry, world_biomes!(game))
@@ -652,14 +662,15 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
         let chunk = (0, 0);
         let pos = (1, 64, 1);
         game.enter_level(Dim::Nether).unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert(chunk, Arc::new(Chunk::empty(chunk.0, chunk.1)));
         let entity = press_with_item_slot(game, pos);
         game.save_level(true).unwrap();
-        assert!(!game.world.modified.contains(&chunk));
+        assert!(!game.lv.world.modified.contains(&chunk));
         game.enter_level(Dim::Overworld).unwrap();
-        assert!(!game.world.modified.contains(&chunk));
+        assert!(!game.lv.world.modified.contains(&chunk));
 
         game.storage_scope(|game, _| {
             // Like `execute in`: the Nether has no open journal to join.
@@ -679,14 +690,14 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
                 Ok(true)
             );
             assert!(
-                game.world.modified.contains(&chunk),
+                game.lv.world.modified.contains(&chunk),
                 "committed in the Nether"
             );
             game.enter_level(Dim::Overworld).unwrap();
             ((), false)
         });
         assert!(game.transactions.is_empty());
-        assert!(!game.world.modified.contains(&chunk));
+        assert!(!game.lv.world.modified.contains(&chunk));
         assert!(
             game.server
                 .levels
@@ -701,6 +712,7 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
         game.enter_level(Dim::Nether).unwrap();
         let reloaded = game
             .server
+            .lv
             .save
             .0
             .load(
@@ -797,7 +809,7 @@ fn a_removal_retires_its_state_only_at_the_root_commit() {
             Err(PartStateError::Stale)
         );
         assert_eq!(indexed(game, a, progress), None);
-        assert!(game.world.block_entities.attachments(pos).is_none());
+        assert!(game.lv.world.block_entities.attachments(pos).is_none());
     });
 }
 
@@ -808,9 +820,10 @@ fn a_save_or_unload_during_a_transaction_writes_only_committed_state() {
     with_state_mod(NAME, |game, keys| {
         let press_part = &keys.press;
         let (key, pos) = ((80, 80), (1283, 100, 1283));
-        game.server.streaming.paused = false;
-        assert!(game.server.streaming.set_forced(key.0, key.1, true));
-        game.world
+        game.server.lv.streaming.paused = false;
+        assert!(game.server.lv.streaming.set_forced(key.0, key.1, true));
+        game.lv
+            .world
             .chunks
             .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
         game.side_update_world();
@@ -822,6 +835,7 @@ fn a_save_or_unload_during_a_transaction_writes_only_committed_state() {
         let reload = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
             let chunk = game
                 .server
+                .lv
                 .save
                 .0
                 .load(key.0, key.1, game.pack.assets.registry, world_biomes!(game))
@@ -855,16 +869,19 @@ fn a_save_or_unload_during_a_transaction_writes_only_committed_state() {
                 press_part.edit_state(game, entity, |_, _tx, n| *n = 11),
                 Ok(())
             );
-            assert!(game.server.streaming.set_forced(key.0, key.1, false));
+            assert!(game.server.lv.streaming.set_forced(key.0, key.1, false));
             for _ in 0..9 {
                 game.side_update_world();
             }
-            assert!(game.world.chunks.contains_key(&key), "kept while tentative");
+            assert!(
+                game.lv.world.chunks.contains_key(&key),
+                "kept while tentative"
+            );
             assert_eq!(press_part.state(game, entity, Clone::clone), Ok(11));
             ((), false)
         });
         game.side_update_world();
-        assert!(!game.world.chunks.contains_key(&key), "unloaded");
+        assert!(!game.lv.world.chunks.contains_key(&key), "unloaded");
         game.save_level(true).unwrap();
         assert_eq!(reload(game), Ok(Some(7)));
     });
@@ -934,6 +951,7 @@ fn saved_value(
     name: &str,
 ) -> Option<i32> {
     let saved = game
+        .lv
         .world
         .block_entities
         .attachments(pos)?
@@ -957,7 +975,7 @@ fn saved_value(
 /// Ticks the fixture's block entity at `pos` once in `mode`, its only data slot (data slots are
 /// not saved, so a reloaded one has none).
 fn tick_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: (i32, i32, i32), mode: i32) {
-    let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&pos) else {
+    let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&pos) else {
         panic!("no fixture block entity at {pos:?}")
     };
     entity.data = vec![mode];
@@ -995,9 +1013,10 @@ fn part_state_counts_ticks_across_chunk_reload() {
             super::native_entity_refs::tests::with_game_at(root.prepared().to_owned(), |game| {
                 game.options.dedicated = Some(Vec::new());
                 let (key, pos) = ((80, 80), (1283, 100, 1283));
-                game.server.streaming.paused = false;
-                assert!(game.server.streaming.set_forced(key.0, key.1, true));
-                game.world
+                game.server.lv.streaming.paused = false;
+                assert!(game.server.lv.streaming.set_forced(key.0, key.1, true));
+                game.lv
+                    .world
                     .chunks
                     .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
                 game.side_update_world();
@@ -1007,7 +1026,7 @@ fn part_state_counts_ticks_across_chunk_reload() {
                     .registry
                     .default_state("part_state_fixture:part_state")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, block).unwrap();
+                game.lv.world.set(pos.0, pos.1, pos.2, block).unwrap();
                 let entity = ModBlockEntity::new(
                     "part_state_fixture:part_state".into(),
                     sunrise_level::containers::ModBlockEntityFields {
@@ -1015,7 +1034,8 @@ fn part_state_counts_ticks_across_chunk_reload() {
                         ..Default::default()
                     },
                 );
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert(pos, BlockEntity::Mod(Box::new(entity)));
                 for _ in 0..3 {
@@ -1024,21 +1044,22 @@ fn part_state_counts_ticks_across_chunk_reload() {
                 assert_eq!(saved_value(game, pos, "part_state_count"), Some(3));
 
                 // Unloaded by the owner, then loaded back from the region file.
-                assert!(game.server.streaming.set_forced(key.0, key.1, false));
+                assert!(game.server.lv.streaming.set_forced(key.0, key.1, false));
                 for _ in 0..9 {
                     game.side_update_world();
                 }
-                assert!(!game.world.chunks.contains_key(&key), "unloaded");
-                assert!(game.world.block_entities.attachments(pos).is_none());
+                assert!(!game.lv.world.chunks.contains_key(&key), "unloaded");
+                assert!(game.lv.world.block_entities.attachments(pos).is_none());
                 game.save_level(true).unwrap();
                 let mut chunk = game
                     .server
+                    .lv
                     .save
                     .0
                     .load(key.0, key.1, game.pack.assets.registry, world_biomes!(game))
                     .unwrap();
-                game.world.install_chunk_block_entities(&mut chunk);
-                game.world.chunks.insert(key, Arc::new(chunk));
+                game.lv.world.install_chunk_block_entities(&mut chunk);
+                game.lv.world.chunks.insert(key, Arc::new(chunk));
                 tick_in(game, pos, 0);
                 assert_eq!(
                     saved_value(game, pos, "part_state_count"),
@@ -1048,6 +1069,7 @@ fn part_state_counts_ticks_across_chunk_reload() {
 
                 // An undecodable saved count: refused, bytes kept, and the Part continues.
                 let mut raw = game
+                    .lv
                     .world
                     .block_entities
                     .attachments(pos)
@@ -1064,11 +1086,13 @@ fn part_state_counts_ticks_across_chunk_reload() {
                     "value".into(),
                     Tag::Compound([("n".into(), Tag::String("five".into()))].into()),
                 );
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .restore_attachments(pos, Attachments::from_nbt(raw.clone()));
                 tick_in(game, pos, 1);
                 let after = game
+                    .lv
                     .world
                     .block_entities
                     .attachments(pos)

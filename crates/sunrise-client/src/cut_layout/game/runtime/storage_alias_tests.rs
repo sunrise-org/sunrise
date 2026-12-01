@@ -180,7 +180,7 @@ fn the_failure_keeps_the_save_state_and_stores_nothing_new() {
     assert_eq!(game.score.storage.keys(), keys);
     assert_eq!(stored(&game, "h246:same"), snbt("{value:[I;7,7]}"));
     // An entity's data is a copy: its UUID stays.
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
     );

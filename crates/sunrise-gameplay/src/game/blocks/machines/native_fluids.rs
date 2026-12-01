@@ -180,10 +180,10 @@ impl ServerGame<'_> {
             return None;
         }
         let key = (pos[0], pos[1], pos[2]);
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
-        if let Some(tanks) = self.common.world.block_entities.mod_fluids(state.0) {
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        if let Some(tanks) = self.common.lv.world.block_entities.mod_fluids(state.0) {
             return matches!(
-                self.world.block_entities.get(&key),
+                self.lv.world.block_entities.get(&key),
                 Some(sunrise_level::containers::BlockEntity::Mod(_))
             )
             .then(|| FluidAt::Mod(Arc::clone(tanks)));
@@ -227,6 +227,7 @@ impl ServerGame<'_> {
     pub fn tank_state(&self, pos: [i32; 3], n: usize) -> Option<Vec<Tank>> {
         match self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))?
@@ -239,6 +240,7 @@ impl ServerGame<'_> {
     fn tank_entry(&self, pos: [i32; 3], index: usize) -> Option<(Option<&JavaString>, i32)> {
         let BlockEntity::Mod(entity) = self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))?
@@ -277,9 +279,13 @@ impl ServerGame<'_> {
     pub fn set_tank_state(&mut self, pos: [i32; 3], state: &[Tank]) {
         let key = (pos[0], pos[1], pos[2]);
         self.journal_block_entity(key);
-        if let Some(BlockEntity::Mod(m)) = self.common.world.block_entities.get_mut(&key) {
+        if let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get_mut(&key) {
             write_tanks(&mut m.nbt, state);
-            self.common.world.modified.insert((key.0 >> 4, key.2 >> 4));
+            self.common
+                .lv
+                .world
+                .modified
+                .insert((key.0 >> 4, key.2 >> 4));
         }
     }
     /// The tanks the game's own fluid capability reaches at `at`: in the level in place only.
@@ -662,7 +668,8 @@ mod tests {
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -687,8 +694,8 @@ mod tests {
                 move_resources(host, &source, &target, |_| true, 1000, Some(tx))
             });
             assert_eq!(moved, Ok(667));
-            assert_eq!(game.world.block(from[0], from[1], from[2]), one);
-            assert_eq!(game.world.block(to[0], to[1], to[2]), full);
+            assert_eq!(game.lv.world.block(from[0], from[1], from[2]), one);
+            assert_eq!(game.lv.world.block(to[0], to[1], to[2]), full);
 
             // Into empty, one level costs 333 mB, but the full source gives its top
             // level only for 334 mB. A mismatch must restore both cauldrons.
@@ -705,8 +712,8 @@ mod tests {
                 move_resources(host, &source, &target, |_| true, 500, Some(tx))
             });
             assert_eq!(moved, Ok(0));
-            assert_eq!(game.world.block(from[0], from[1], from[2]), full);
-            assert_eq!(game.world.block(to[0], to[1], to[2]), empty);
+            assert_eq!(game.lv.world.block(from[0], from[1], from[2]), full);
+            assert_eq!(game.lv.world.block(to[0], to[1], to[2]), empty);
         });
     }
 

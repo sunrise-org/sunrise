@@ -25,10 +25,12 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
             .unwrap();
             game.server.server_loot.0.set(Some(Arc::new(loot)));
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
@@ -42,11 +44,12 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
             }
             game.creative = false;
             let piglin = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.species() == Species::Piglin);
-            let m = &mut game.entities.mobs[piglin.unwrap()];
+            let m = &mut game.lv.entities.mobs[piglin.unwrap()];
             let id = m.core.id;
             // A golden sword it won't swap for a gold block, three nuggets put away, and a gold
             // block admired in the off hand whose `ADMIRING_ITEM` runs out this tick.
@@ -63,13 +66,14 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
             m.ground.on_ground = true;
             m.core.velocity = Vec3::new(0.3, -0.08, 0.0);
             let before = m.core.position;
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
 
             assert!(game.run_command("tick step 1"));
             game.tick_server(false).unwrap();
 
             assert!(
                 !game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -77,6 +81,7 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
                 "the piglin converted"
             );
             let zombified = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -96,6 +101,7 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
                 Some("minecraft:golden_sword")
             );
             let dropped: Vec<(String, u32)> = game
+                .lv
                 .entities
                 .dropped
                 .iter()

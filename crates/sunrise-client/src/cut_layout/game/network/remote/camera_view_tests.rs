@@ -57,8 +57,8 @@ pub(crate) fn with_spectator(
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         add(game, ZOMBIE, "minecraft:zombie", [10.0, 64.0, 12.0]);
         add(game, BOAT, "minecraft:oak_boat", [-6.5, 64.0, 3.5]);
-        assert_eq!(game.entities.mobs.len(), 1);
-        assert_eq!(game.entities.boats.len(), 1);
+        assert_eq!(game.lv.entities.mobs.len(), 1);
+        assert_eq!(game.lv.entities.boats.len(), 1);
         test(game);
     });
 }
@@ -144,10 +144,11 @@ pub(crate) fn kept(
     id: i32,
 ) -> Option<Vec<(&'static str, i32)>> {
     let id = id as u32;
-    let list = match game.entities.mobs.iter().find(|m| m.core.id == id) {
+    let list = match game.lv.entities.mobs.iter().find(|m| m.core.id == id) {
         Some(m) => &m.extra.client_effects.list,
         None => {
             &game
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -254,12 +255,12 @@ pub(crate) fn set_light(
     light: u8,
 ) {
     let key = (at.x >> 4, at.z >> 4);
-    let layout = game.world.layout();
-    if game.world.chunks.get(&key).is_none() {
+    let layout = game.lv.world.layout();
+    if game.lv.world.chunks.get(&key).is_none() {
         let chunk = Chunk::with_layout(key.0, key.1, layout);
-        game.world.chunks.insert(key, Arc::new(chunk));
+        game.lv.world.chunks.insert(key, Arc::new(chunk));
     }
-    let chunk = Arc::make_mut(game.world.chunks.get_mut(&key).unwrap());
+    let chunk = Arc::make_mut(game.lv.world.chunks.get_mut(&key).unwrap());
     let s = chunk.section_index(at.y).unwrap();
     let section = Arc::make_mut(&mut chunk.sections[s]);
     let mut all = [0u8; 4096];
@@ -470,12 +471,13 @@ fn effects_count_down_on_the_ticks_their_entity_ticks() {
         ride(game, PIG, vec![OTHER]);
         ride(game, OTHER, vec![RIDER]);
         ride(game, STAND, vec![OWN]);
-        (game.client.streaming).insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+        (game.client.streaming).insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
         let water = game.pack.assets.registry.default_state("minecraft:water");
-        game.world.set(3, 64, 3, water.unwrap()).unwrap();
+        game.lv.world.set(3, 64, 3, water.unwrap()).unwrap();
         game.tick_remote_entities(false);
         assert_eq!(left(game), [99, 98, 97, 98, 98]);
         let pig = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -496,6 +498,7 @@ fn a_driven_mounts_effects_count_down_in_its_own_tick() {
     with_spectator(|game| {
         add(game, HORSE, "minecraft:horse", [3.0, 64.0, 3.0]);
         let horse = game
+            .lv
             .entities
             .mobs
             .iter_mut()

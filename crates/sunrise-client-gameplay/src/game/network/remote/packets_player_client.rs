@@ -104,7 +104,7 @@ impl crate::game::ClientGame<'_> {
         match self
             .common
             .container
-            .and_then(|key| self.common.world.block_entities.get_mut(&key))
+            .and_then(|key| self.common.lv.world.block_entities.get_mut(&key))
         {
             Some(BlockEntity::Furnace(f)) => match p.id {
                 0 => f.lit_remaining = v,
@@ -196,7 +196,7 @@ impl crate::game::ClientGame<'_> {
             // A new ClientPacketListener owns a fresh clock manager.
             r.clocks.clear();
             r.clock_game_time = 0;
-            self.common.world.game_time = 0;
+            self.common.lv.world.game_time = 0;
         }
         // handleLogin makes a new MultiPlayerGameMode (carried index 0) and a
         // new LocalPlayer (slot 0, no effects, riding nothing: the server
@@ -559,10 +559,14 @@ impl crate::game::ClientGame<'_> {
                 // `ClientPacketListener.applyPlayerInfoUpdate` publishes its new mode.
                 if mode_change.is_some()
                     && let Some(id) = r.player_entity(e.uuid)
-                    && let Some(index) = self.common.mob_index.find(&self.common.entities.mobs, id)
+                    && let Some(index) = self
+                        .common
+                        .mob_index
+                        .find(&self.common.lv.entities.mobs, id)
                 {
                     let spectator = r.remote_player_info_game_mode(id as i32) == Some(SPECTATOR);
                     self.common
+                        .lv
                         .entities
                         .mobs
                         .update(index, |mob| mob.extra.spectator = spectator);
@@ -654,7 +658,7 @@ impl crate::game::ClientGame<'_> {
         let reason = sunrise_client::level_loading::reason_for_respawn(
             died,
             &p.spawn.dimension,
-            self.common.dim.id(),
+            self.common.lv.dim.id(),
         );
         if dimension_changed {
             sunrise_level::spans::startup::arm("dimension.change");
@@ -682,11 +686,12 @@ impl crate::game::ClientGame<'_> {
         // level holds; a new level holds nothing yet.
         let before: std::collections::HashSet<u32> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
             .map(|m| m.core.id)
-            .chain(self.common.entities.boats.iter().map(|b| b.core.id))
+            .chain(self.common.lv.entities.boats.iter().map(|b| b.core.id))
             .collect();
         if let Some(r) = self.client.remote.as_mut() {
             r.ticked_before_player = before;

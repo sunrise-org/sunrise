@@ -15,17 +15,17 @@ impl ClientGame<'_> {
         let Ok(index) = sunrise_gameplay_common::game::api_values::block_state::current() else {
             for request in requests {
                 self.client.streaming.submit_visibility_answer(
-                    &mut self.common.world,
+                    &mut self.common.lv.world,
                     request,
                     None,
                 );
             }
             return;
         };
-        let Ok(air) = index.to_api(self.common.world.air) else {
+        let Ok(air) = index.to_api(self.common.lv.world.air) else {
             for request in requests {
                 self.client.streaming.submit_visibility_answer(
-                    &mut self.common.world,
+                    &mut self.common.lv.world,
                     request,
                     None,
                 );
@@ -66,11 +66,11 @@ impl ClientGame<'_> {
                 );
                 self.client
                     .streaming
-                    .refresh_section_visibility(&mut self.common.world, true);
+                    .refresh_section_visibility(&mut self.common.lv.world, true);
                 return;
             }
             self.client.streaming.submit_visibility_answer(
-                &mut self.common.world,
+                &mut self.common.lv.world,
                 request,
                 plan.finish(),
             );

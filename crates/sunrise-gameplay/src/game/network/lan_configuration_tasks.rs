@@ -259,10 +259,11 @@ impl crate::game::ServerGame<'_> {
                         position,
                         rotation,
                     };
-                    let back = self.common.dim;
+                    let back = self.common.lv.dim;
                     self.enter_level(Dim::from_id(dimension))
                         .map_err(|e| e.to_string())?;
                     self.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
@@ -288,7 +289,7 @@ impl crate::game::ServerGame<'_> {
         if !self.spawn_level_current(level) {
             return Ok(self.prepare_overworld_spawn(level, rotation));
         }
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         self.enter_level(Dim::from_id(level.id))
             .map_err(|e| e.to_string())?;
         let task = match task {
@@ -305,6 +306,7 @@ impl crate::game::ServerGame<'_> {
                         rotation,
                     };
                     self.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
@@ -312,6 +314,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 Err(chunk) => {
                     self.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(chunk, SpawnTicketKind::Search);
@@ -324,9 +327,10 @@ impl crate::game::ServerGame<'_> {
                 }
             },
             SpawnTask::Load(prepared) => {
-                if spawn_area_full(&self.common.world, prepared.chunk(), PLAYER_SPAWN_RADIUS) {
+                if spawn_area_full(&self.common.lv.world, prepared.chunk(), PLAYER_SPAWN_RADIUS) {
                     // Hand off the pending load range to a fresh Ready ticket.
                     self.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
@@ -337,6 +341,7 @@ impl crate::game::ServerGame<'_> {
             }
             SpawnTask::Ready(prepared) => {
                 self.server
+                    .lv
                     .chunk_ticking
                     .tickets
                     .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
@@ -351,6 +356,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn tick_spawn_tickets(&mut self, running: bool, notify: bool) {
         if self
             .server
+            .lv
             .chunk_ticking
             .tickets
             .spawn_areas()
@@ -360,8 +366,9 @@ impl crate::game::ServerGame<'_> {
             // ServerChunkCache.tick doesn't purge in a frozen level, nor
             // does pause-when-empty tick the cache (it only polls chunk work).
             if running {
-                let streaming = &self.server.streaming;
+                let streaming = &self.server.lv.streaming;
                 self.server
+                    .lv
                     .chunk_ticking
                     .tickets
                     .tick_spawn(|center| streaming.chunk_ready_for_saving(center));

@@ -67,7 +67,8 @@ fn client_placement_predicts_signal_fire_from_a_block_part() {
             |game| {
                 let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(pipe, "SmokePrediction").unwrap();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 game.set_local_mode(sunrise_command::args::GameMode::Survival);
@@ -81,7 +82,7 @@ fn client_placement_predicts_signal_fire_from_a_block_part() {
                 {
                     let x = i as i32 * 2;
                     let below = game.pack.assets.registry.default_state(block).unwrap();
-                    game.world.set(x, 64, 0, below).unwrap();
+                    game.lv.world.set(x, 64, 0, below).unwrap();
                     let hit = sunrise_gameplay_common::game::Hit {
                         pos: [x, 64, 0],
                         face: [0, 1, 0],
@@ -101,7 +102,7 @@ fn client_placement_predicts_signal_fire_from_a_block_part() {
                         "{block}"
                     );
                     assert_eq!(
-                        game.world.block(x, 65, 0),
+                        game.lv.world.block(x, 65, 0),
                         game.res.facts().air,
                         "prediction stays dry"
                     );
@@ -119,12 +120,13 @@ fn client_placement_predicts_signal_fire_from_a_block_part() {
                         .registry
                         .default_state("minecraft:stone")
                         .unwrap();
-                    game.world.set(x, 63, 0, ground).unwrap();
+                    game.lv.world.set(x, 63, 0, ground).unwrap();
                     game.common
+                        .lv
                         .world
                         .set(x, 64, 0, game.common.res.facts().air)
                         .unwrap();
-                    game.world.set(x, 65, 0, campfire).unwrap();
+                    game.lv.world.set(x, 65, 0, campfire).unwrap();
                     let hit = sunrise_gameplay_common::game::Hit {
                         pos: [x, 63, 0],
                         face: [0, 1, 0],
@@ -147,7 +149,7 @@ fn client_placement_predicts_signal_fire_from_a_block_part() {
                         "neighbour shape update over {block}"
                     );
                     assert_eq!(
-                        game.world.block(x, 65, 0),
+                        game.lv.world.block(x, 65, 0),
                         campfire,
                         "neighbour prediction stays dry"
                     );

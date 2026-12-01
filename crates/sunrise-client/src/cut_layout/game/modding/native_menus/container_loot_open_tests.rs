@@ -30,7 +30,8 @@ const LUCKY: &[u8] = br#"{"pools":[{"rolls":1,"bonus_rolls":1,"entries":[{"type"
 fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mpsc::Receiver<Out>)) {
     with_mod_menu_game(|game| {
         let (rx, _) = mod_menu_guest(game);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let stone = game
@@ -39,8 +40,8 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(KEY.0, KEY.1, KEY.2, stone).unwrap();
-        game.world.block_entities.set_mod_containers(
+        game.lv.world.set(KEY.0, KEY.1, KEY.2, stone).unwrap();
+        game.lv.world.block_entities.set_mod_containers(
             [(
                 stone.0,
                 Arc::new(ModContainer {
@@ -52,7 +53,8 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
             .into_iter()
             .collect(),
         );
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(KEY, BlockEntity::Chest(vec![None; 9]));
         let files = [("loot_table/test:lucky".into(), vec![LUCKY.to_vec()])];
@@ -66,7 +68,7 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
         )
         .unwrap();
         game.server.server_loot.0.set(Some(Arc::new(loot)));
-        game.world.with_chunk_extras(KEY, |extras| {
+        game.lv.world.with_chunk_extras(KEY, |extras| {
             extras.pending_loot.insert(
                 KEY,
                 PendingContainerLoot {
@@ -91,7 +93,7 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
 }
 
 fn emeralds(game: &ServerGame<'_>) -> u32 {
-    game.world.block_entities[&KEY]
+    game.lv.world.block_entities[&KEY]
         .slots()
         .iter()
         .flatten()
@@ -122,11 +124,12 @@ fn a_refused_open_leaves_a_mod_containers_table_waiting() {
             "lock",
             Tag::compound([("items", Tag::String("minecraft:diamond".into()))]),
         )]);
-        game.world.set_block_lock(KEY, &lock);
+        game.lv.world.set_block_lock(KEY, &lock);
         assert_eq!(game.open_block_menu(CONN, KEY), MenuOpen::Refused);
         assert!(game.block_loot_pending(KEY), "a locked open rolls nothing");
         assert_eq!(emeralds(game), 0);
-        game.world
+        game.lv
+            .world
             .set_block_lock(KEY, &Tag::Compound(Default::default()));
         sent(rx);
 

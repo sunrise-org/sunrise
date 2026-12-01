@@ -522,17 +522,24 @@ impl EntityMemory {
 impl crate::game::CommonGame<'_> {
     /// The compound an entity was loaded with (and commands have edited).
     pub fn persist_raw(&self, id: u32) -> Option<&Tag> {
-        self.persist.raw.get(&id)
+        self.lv.persist.raw.get(&id)
     }
 }
 impl crate::game::CommonGame<'_> {
     /// Internal object lookup, including a passenger refused level residency.
     /// This is deliberately separate from `level_entity` and native handle queries.
     pub fn mob_object(&self, id: u32) -> Option<&Mob> {
-        self.entities
+        self.lv
+            .entities
             .mobs
             .iter()
             .find(|mob| mob.core.id == id)
-            .or_else(|| self.persist.off_level.get(&id).and_then(OffLevel::as_mob))
+            .or_else(|| {
+                self.lv
+                    .persist
+                    .off_level
+                    .get(&id)
+                    .and_then(OffLevel::as_mob)
+            })
     }
 }

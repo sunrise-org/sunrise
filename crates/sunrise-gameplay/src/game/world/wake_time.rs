@@ -48,14 +48,14 @@ impl crate::game::ServerGame<'_> {
 
     /// The level's clock and wake target after the mod hook, if the move is allowed and representable.
     pub fn sleep_finished_move(&mut self) -> Option<(String, i64)> {
-        let clock = self.common.level_clock_name(self.common.dim);
+        let clock = self.common.level_clock_name(self.common.lv.dim);
         let current = self.common.command_clock_time(&clock);
         let morning = vanilla_morning(current);
         let vanilla =
             ClockAdjustment::Marker(Identifier::parse(WAKE_UP_FROM_SLEEP).expect("a valid id"));
         let mut adjustment = vanilla.clone();
         let mut cancel = false;
-        let dimension = self.common.dim.id();
+        let dimension = self.common.lv.dim.id();
         // `new_time` is the morning, or the time now when no morning fits.
         let shown = morning.unwrap_or(current);
         self.native_sleep_finished_time(dimension, current, shown, &mut adjustment, &mut cancel);

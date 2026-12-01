@@ -65,7 +65,8 @@ pub(crate) mod conduit_target_tests {
         .unwrap();
         game.build_registries();
 
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game
@@ -79,7 +80,8 @@ pub(crate) mod conduit_target_tests {
         let mut game = game_with_client(resources, execution_role::ExecutionRole::Client);
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
         game.connect_local(pipe, "Window").unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let state = game
@@ -88,11 +90,12 @@ pub(crate) mod conduit_target_tests {
             .registry
             .default_state("minecraft:conduit")
             .expect("the conduit's block state");
-        game.world
+        game.lv
+            .world
             .set(CONDUIT[0], CONDUIT[1], CONDUIT[2], state)
             .unwrap();
         // The block entity a chunk's block entities build (`from_name`).
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             (CONDUIT[0], CONDUIT[1], CONDUIT[2]),
             BlockEntity::Conduit(None),
         );
@@ -109,20 +112,20 @@ pub(crate) mod conduit_target_tests {
         let mut server_resources = None;
         let mut server = game(&mut server_resources);
         let drowned = summon(&mut server, "drowned");
-        server.world.block_log = Some(Vec::new());
+        server.lv.world.block_log = Some(Vec::new());
         attack_conduit_for_test(&mut server, CONDUIT, true);
-        let uuid = server.persist.uuids[&drowned];
+        let uuid = server.lv.persist.uuids[&drowned];
         let key = (CONDUIT[0], CONDUIT[1], CONDUIT[2]);
         // What `sendBlockUpdated` puts on the wire.
         let tag = sunrise_sim::lan::chunks::entity_tag(
-            &server.world.block_entities[&key],
+            &server.lv.world.block_entities[&key],
             false,
             &Default::default(),
         )
         .expect("a conduit has an update tag");
         assert_eq!(tag.get("Target"), Some(&Tag::IntArray(uuid.to_vec())));
         assert!(
-            server.world.block_log.as_ref().unwrap().contains(&key),
+            server.lv.world.block_log.as_ref().unwrap().contains(&key),
             "the new target is sent"
         );
         // The window: no `conduit_servers` of its own, the same mob, and the
@@ -136,7 +139,7 @@ pub(crate) mod conduit_target_tests {
             [4.5, 100.0, 8.5],
             [0.0; 3],
         );
-        client.persist.uuids.insert(watched, uuid);
+        client.lv.persist.uuids.insert(watched, uuid);
         let kind = client
             .client
             .remote
@@ -155,6 +158,7 @@ pub(crate) mod conduit_target_tests {
             .expect("the window sees the hunted mob");
         let (position, eye_y) = {
             let m = client
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -170,7 +174,7 @@ pub(crate) mod conduit_target_tests {
             |_| true,
             |_| false,
             Some(target),
-            &mut client.world.random,
+            &mut client.lv.world.random,
         );
         // One particle, at the eye: a frame's own particles need a frame block.
         assert_eq!(particles.len(), 1);

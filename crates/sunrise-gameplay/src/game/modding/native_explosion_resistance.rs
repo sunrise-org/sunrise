@@ -136,11 +136,15 @@ impl crate::game::ServerGame<'_> {
             blast.fire,
             damage_type,
         );
-        let (min_y, max_y) = (self.common.world.bottom_y(), self.common.world.top_y());
+        let (min_y, max_y) = (
+            self.common.lv.world.bottom_y(),
+            self.common.lv.world.top_y(),
+        );
         for pos in positions {
             // Reads never load a column.
             if !self
                 .common
+                .lv
                 .world
                 .chunks
                 .contains_key(&(pos[0] >> 4, pos[2] >> 4))
@@ -153,7 +157,7 @@ impl crate::game::ServerGame<'_> {
                 out.push(ExplosionResistance::NoResistance);
                 continue;
             }
-            let state = self.common.world.block(pos[0], pos[1], pos[2]);
+            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             if self.common.pack.assets.registry.state(state).is_none() {
                 out.push(ExplosionResistance::Unavailable);
                 continue;

@@ -25,7 +25,7 @@ impl ServerGame<'_> {
     /// This direct spawn intentionally does not use the block_drops gamerule.
     pub(in crate::game) fn drop_creative_shulker(&mut self, pos: [i32; 3]) {
         let key = (pos[0], pos[1], pos[2]);
-        let filled = matches!(self.world.block_entities.get(&key), Some(BlockEntity::Chest(items))
+        let filled = matches!(self.lv.world.block_entities.get(&key), Some(BlockEntity::Chest(items))
             if items.iter().flatten().any(|s| s.count > 0));
         if !filled {
             return;
@@ -33,7 +33,7 @@ impl ServerGame<'_> {
         let Some(saved) = self.saved_block_entity(key, false) else {
             return;
         };
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut stack = ItemStack::new(&self.common.res.facts().get(state).item, 1);
         let patch = block_entity_item::collected_components(&saved);
         (stack.damage, stack.extra) = item_data::decode_components(Some(&Tag::Compound(patch)));
@@ -49,12 +49,12 @@ impl ServerGame<'_> {
         game_master: bool,
     ) {
         let key = (pos[0], pos[1], pos[2]);
-        if !self.common.world.block_entities.stateful_entity(state.0)
+        if !self.common.lv.world.block_entities.stateful_entity(state.0)
             && let Some(entity) = self.new_block_entity_for_state(state)
         {
-            self.common.world.block_entities.insert(key, entity);
+            self.common.lv.world.block_entities.insert(key, entity);
         }
-        if self.common.world.block_entities.get(&key).is_some() {
+        if self.common.lv.world.block_entities.get(&key).is_some() {
             self.apply_placed_item(pos, stack, game_master);
         }
     }
@@ -71,10 +71,10 @@ impl ServerGame<'_> {
         let Some(player) = self.native_acting_player() else {
             return stack;
         };
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut replacement = None;
         self.native_clone_item_stack(
-            self.common.dim.level(),
+            self.common.lv.dim.level(),
             sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
             state,
             include_data,
@@ -96,17 +96,17 @@ impl ServerGame<'_> {
     ) -> Option<ItemStack> {
         if !self.common.is_logical_server()
             || self.native_level_read_world(level).is_none()
-            || level.dimension() != self.common.dim.key()
-            || !self.common.world.is_loaded_at(pos[0], pos[1], pos[2])
+            || level.dimension() != self.common.lv.dim.key()
+            || !self.common.lv.world.is_loaded_at(pos[0], pos[1], pos[2])
         {
             return None;
         }
         self.player_handle_turn(player, true)?;
         let stack = self.clone_stack(pos, include_data);
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut replacement = None;
         self.native_clone_item_stack(
-            self.common.dim.level(),
+            self.common.lv.dim.level(),
             sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
             state,
             include_data,
@@ -122,7 +122,7 @@ impl ServerGame<'_> {
     pub fn apply_placed_item(&mut self, pos: [i32; 3], stack: &ItemStack, game_master: bool) {
         let key = (pos[0], pos[1], pos[2]);
         self.common.pending.clear(pos);
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.sculk_place_entity(state);
         let was_auto = self.command_block_auto(key);
         if let Some(custom_data_loaded) = self.apply_placed_item_common(pos, stack, game_master) {

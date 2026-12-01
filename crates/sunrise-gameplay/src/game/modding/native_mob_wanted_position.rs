@@ -20,6 +20,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(mob) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -37,6 +38,7 @@ impl crate::game::ServerGame<'_> {
         };
         Some(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -53,6 +55,7 @@ impl crate::game::ServerGame<'_> {
         };
         Some(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()

@@ -96,7 +96,8 @@ fn a_test_instance_from_an_enabled_world_pack_is_found_and_runs() {
     // `/test run` places and starts it.
     for cx in -1..=2 {
         for cz in -1..=2 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
         }
@@ -259,7 +260,8 @@ fn a_pack_test_instance_runs_and_applies_its_pack_test_environment() {
     assert!(game.test_def("test:smoke").is_some());
     for cx in -1..=2 {
         for cz in -1..=2 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
         }
@@ -268,8 +270,8 @@ fn a_pack_test_instance_runs_and_applies_its_pack_test_environment() {
         game.motion,
         Vec3::new(24.5, 100.0, 8.5),
     ));
-    game.world.weather.raining = false;
-    game.world.weather.thundering = false;
+    game.lv.world.weather.raining = false;
+    game.lv.world.weather.thundering = false;
     game.ui.rules.set(
         "minecraft:advance_time",
         sunrise_game_data::gamerules::Value::Bool(true),
@@ -295,7 +297,7 @@ fn a_pack_test_instance_runs_and_applies_its_pack_test_environment() {
         "{said:?}"
     );
     assert!(
-        game.world.weather.raining && game.world.weather.thundering,
+        game.lv.world.weather.raining && game.lv.world.weather.thundering,
         "pack test environment weather must be applied"
     );
     assert_eq!(

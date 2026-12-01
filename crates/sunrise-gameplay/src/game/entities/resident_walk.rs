@@ -186,13 +186,13 @@ pub fn project_membership_sources<'scratch>(
     scratch.projected.clear();
     scratch.ordered.clear();
     scratch.seen.clear();
-    let sources = if dim == game.common.dim {
+    let sources = if dim == game.common.lv.dim {
         MembershipSources {
-            entities: &game.common.entities,
-            others: &game.server.others.0,
-            persist: &game.common.persist,
-            world: &game.common.world,
-            tickets: &game.server.chunk_ticking.tickets,
+            entities: &game.common.lv.entities,
+            others: &game.server.lv.others.0,
+            persist: &game.common.lv.persist,
+            world: &game.common.lv.world,
+            tickets: &game.server.lv.chunk_ticking.tickets,
             transactions: &game.common.transactions,
             native_lifecycle: &game.common.native_lifecycle,
         }

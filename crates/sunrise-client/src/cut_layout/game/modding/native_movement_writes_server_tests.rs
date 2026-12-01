@@ -69,7 +69,7 @@ fn server_move_by_refuses_self_on_client_driven_boat_and_accepts_piston_and_unri
     with_resident_guests(|game| {
         game.server.next_entity += 1;
         let boat_id = game.server.next_entity;
-        game.entities.boats.push(Boat::new(
+        game.lv.entities.boats.push(Boat::new(
             boat_id,
             "oak".into(),
             Vec3::new(3.0, 64.0, 5.0),
@@ -99,7 +99,7 @@ fn server_move_by_refuses_self_on_client_driven_boat_and_accepts_piston_and_unri
                 guest.vehicle_order = 1;
             })
             .unwrap();
-        let before = game.entities.boats[0].core.position;
+        let before = game.lv.entities.boats[0].core.position;
         assert_eq!(
             boat.move_by(
                 game as &mut dyn ServerHost,
@@ -108,7 +108,7 @@ fn server_move_by_refuses_self_on_client_driven_boat_and_accepts_piston_and_unri
             ),
             Err(MoveWriteError::NotSimulatedHere)
         );
-        assert_eq!(game.entities.boats[0].core.position, before);
+        assert_eq!(game.lv.entities.boats[0].core.position, before);
 
         // Vanilla `Entity.limitPistonMovement`: `Mth.clamp(1.0 + 0.0, -0.51, 0.51) - 0.0 = 0.51`;
         // `move_by` returns `(4.0 + 0.51) - 4.0 = 0.5099999999999998` in IEEE-754 double.
@@ -360,8 +360,9 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
             chunk.set(2, y, z, stone);
         }
     }
-    game.world.chunks.insert((0, 0), Arc::new(chunk));
-    game.block_ticks
+    game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("forceload add 0 0"));
@@ -528,12 +529,12 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
         let pig_id = game.server.next_entity;
         let mut mob = Mob::new(pig_id, kind, Vec3::new(3.0, 64.0, 5.0), 0.0);
         mob.core.velocity = Vec3::new(-0.5, 0.25, 0.5);
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
 
         let a = NativeServerGameExt1::player(game, 12).unwrap().entity();
         let pig = game.entity(pig_id).unwrap();
 
-        let world_next = game.world.random.clone().next_long();
+        let world_next = game.lv.world.random.clone().next_long();
         let player_next = game
             .server
             .lan
@@ -548,7 +549,7 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
             .random
             .clone()
             .next_long();
-        let pig_next = game.entities.mobs[0].random.clone().next_long();
+        let pig_next = game.lv.entities.mobs[0].random.clone().next_long();
 
         let a_pos = a.position(game).unwrap();
         let a_vel = game
@@ -646,7 +647,7 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
         );
         assert_eq!(pig.delta_movement(game), Some([f64::MAX, 0.0, 0.0]));
 
-        assert_eq!(game.world.random.clone().next_long(), world_next);
+        assert_eq!(game.lv.world.random.clone().next_long(), world_next);
         assert_eq!(
             game.server
                 .lan
@@ -663,6 +664,9 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
                 .next_long(),
             player_next
         );
-        assert_eq!(game.entities.mobs[0].random.clone().next_long(), pig_next);
+        assert_eq!(
+            game.lv.entities.mobs[0].random.clone().next_long(),
+            pig_next
+        );
     });
 }

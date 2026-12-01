@@ -205,10 +205,11 @@ pub(in crate::game) mod tests {
                 assert_eq!(keys.shared.get(), keys.own.get());
                 with_game_at(root.unwrap().prepared().to_path_buf(), |game| {
                     game.options.dedicated = Some(Vec::new());
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    let level = game.level(game.dim.id()).unwrap();
+                    let level = game.level(game.lv.dim.id()).unwrap();
                     let stone = game
                         .pack
                         .assets
@@ -235,7 +236,7 @@ pub(in crate::game) mod tests {
                         if block == PLAIN {
                             // No declared type claims it, and no mod adds it to `minecraft:banner`'s
                             // valid blocks, so its template creates no entity (`validateBlockState`).
-                            assert!(game.world.block_entities.get(&pos).is_none());
+                            assert!(game.lv.world.block_entities.get(&pos).is_none());
                             assert!(game.block_entity(level, [x, 64, 0]).is_none());
                             continue;
                         }
@@ -246,7 +247,7 @@ pub(in crate::game) mod tests {
                             assert_eq!((probe.value(), probe.owner()), (26, "be_user".into()));
                             continue;
                         }
-                        let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&pos)
+                        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&pos)
                         else {
                             panic!("declared type did not override its banner template");
                         };
@@ -263,7 +264,7 @@ pub(in crate::game) mod tests {
                         game.tick_mod_block_entity(pos);
                         let saved = save::block_entity_encode::encode(
                             pos,
-                            game.world.block_entities.get(&pos).unwrap(),
+                            game.lv.world.block_entities.get(&pos).unwrap(),
                             block,
                             &Default::default(),
                         );
@@ -273,11 +274,11 @@ pub(in crate::game) mod tests {
                         assert_eq!(saved_pos, pos);
                         assert_eq!(restored.id(), "be_test:shared");
                         assert!(save::decode_block_entity_for_block(&saved, EMPTY).is_none());
-                        game.world.block_entities.insert(pos, restored);
+                        game.lv.world.block_entities.insert(pos, restored);
                         game.tick_mod_block_entity(pos);
                         let saved = save::block_entity_encode::encode(
                             pos,
-                            game.world.block_entities.get(&pos).unwrap(),
+                            game.lv.world.block_entities.get(&pos).unwrap(),
                             block,
                             &Default::default(),
                         );
@@ -298,7 +299,8 @@ pub(in crate::game) mod tests {
                         )
                     });
                     assert!(written);
-                    let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&(5, 64, 0))
+                    let Some(BlockEntity::Mod(entity)) =
+                        game.lv.world.block_entities.get(&(5, 64, 0))
                     else {
                         panic!("a level write did not create the declared block entity");
                     };
@@ -765,13 +767,14 @@ pub(in crate::game) mod tests {
             .to_path_buf();
         with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             // Populate stock tables through the game's real declarations -> table path.
             game.tick_block_entities_with(&mut ()).unwrap();
 
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let vault_pos = [1, 64, 0];
             let tank_pos = [2, 64, 0];
             let battery_pos = [3, 64, 0];
@@ -805,7 +808,7 @@ pub(in crate::game) mod tests {
             let vault_key = (vault_pos[0], vault_pos[1], vault_pos[2]);
             let saved = save::block_entity_encode::encode(
                 vault_key,
-                game.world.block_entities.get(&vault_key).unwrap(),
+                game.lv.world.block_entities.get(&vault_key).unwrap(),
                 VAULT,
                 &Default::default(),
             );
@@ -819,7 +822,7 @@ pub(in crate::game) mod tests {
                 reloaded.items[VAULT_SLOT].as_ref(),
                 Some(&sunrise_items::items::ItemStack::new("minecraft:dirt", 7))
             );
-            game.world.block_entities.insert(vault_key, restored);
+            game.lv.world.block_entities.insert(vault_key, restored);
             assert_eq!(items.amount(game, 0), 7);
             assert_eq!(items.resource(game, 0), Some(dirt));
 
@@ -837,7 +840,8 @@ pub(in crate::game) mod tests {
             assert_eq!(fluids.capacity(game, 0, Some(&water)), 0);
             assert_eq!(fluids.capacity(game, 1, Some(&water)), 1_000_001);
             let tank_key = (tank_pos[0], tank_pos[1], tank_pos[2]);
-            if let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&tank_key) {
+            if let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&tank_key)
+            {
                 let mut list = vec![Tag::Compound(Compound::new()); 17];
                 list[16] = Tag::compound([
                     ("Fluid", Tag::String("minecraft:water".into())),
@@ -864,7 +868,8 @@ pub(in crate::game) mod tests {
             // 3. Zero-capacity energy buffer with saved energy and max_extract > capacity exposes
             // the sided handler and extracts inside the normal transaction.
             let battery_key = (battery_pos[0], battery_pos[1], battery_pos[2]);
-            if let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&battery_key)
+            if let Some(BlockEntity::Mod(entity)) =
+                game.lv.world.block_entities.get_mut(&battery_key)
             {
                 entity.nbt.insert("energy".into(), Tag::Int(800));
             } else {

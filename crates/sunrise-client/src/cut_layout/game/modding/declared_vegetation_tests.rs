@@ -104,10 +104,12 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
             root.prepared().to_path_buf(),
             |game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
                 let registry = game.pack.assets.registry;
@@ -121,8 +123,9 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                         ("minecraft:gold_block", true, false),
                         ("minecraft:grass_block", false, false),
                     ] {
-                        game.world.set(5, 65, 5, air).unwrap();
-                        game.world
+                        game.lv.world.set(5, 65, 5, air).unwrap();
+                        game.lv
+                            .world
                             .set(5, 64, 5, registry.default_state(soil).unwrap())
                             .unwrap();
                         let candidate = registry
@@ -130,7 +133,7 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                             .unwrap()
                             .try_into_api()
                             .unwrap();
-                        let level = game.level(game.dim.id()).unwrap();
+                        let level = game.level(game.lv.dim.id()).unwrap();
                         let before = heard.load(Ordering::Relaxed);
                         assert_eq!(
                             level.can_survive(game, [pos.x, pos.y, pos.z], candidate),
@@ -168,14 +171,14 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                             asks_plant,
                             "soil decides before the plant"
                         );
-                        let placed = game.world.block(pos.x, pos.y, pos.z);
+                        let placed = game.lv.world.block(pos.x, pos.y, pos.z);
                         if allowed {
                             assert_eq!(registry.state(placed).unwrap().name, plant);
                             game.with_level(|b, level, ticks| {
                                 b.set_block(level, ticks, BlockPos::new(5, 64, 5), stone, 3);
                             });
                             assert_eq!(
-                                game.world.block(pos.x, pos.y, pos.z),
+                                game.lv.world.block(pos.x, pos.y, pos.z),
                                 air,
                                 "{plant} pops off after its soil changes"
                             );
@@ -186,7 +189,7 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                 }
                 // A registered Part does not opt this block into vegetation.
                 let ordinary = registry.default_state("garden:ordinary_glass").unwrap();
-                game.world.set(5, 64, 5, stone).unwrap();
+                game.lv.world.set(5, 64, 5, stone).unwrap();
                 assert!(
                     game.with_level(|b, level, ticks| b.can_survive(level, ticks, pos, ordinary))
                 );
@@ -198,11 +201,11 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                         leaf
                     )
                 );
-                game.world.set(5, 65, 5, leaf).unwrap();
+                game.lv.world.set(5, 65, 5, leaf).unwrap();
                 game.with_level(|b, level, ticks| {
                     b.set_block(level, ticks, BlockPos::new(5, 64, 5), air, 3);
                 });
-                assert_ne!(game.world.block(5, 65, 5), air);
+                assert_ne!(game.lv.world.block(5, 65, 5), air);
             },
         );
         crate::game::server_side::native_entity_refs::tests::with_game_role_client(
@@ -212,7 +215,8 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                 use sunrise_items::items::ItemStack;
                 let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(pipe, "VegetationPrediction").unwrap();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 game.set_local_mode(sunrise_command::args::GameMode::Survival);
@@ -234,7 +238,7 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                     .unwrap();
                 for (soil, allowed) in [("minecraft:stone", false), ("minecraft:dirt", true)] {
                     let support = game.pack.assets.registry.default_state(soil).unwrap();
-                    game.world.set(5, 64, 5, support).unwrap();
+                    game.lv.world.set(5, 64, 5, support).unwrap();
                     assert_eq!(
                         level.can_survive(game, [5, 65, 5], plant),
                         Ok(allowed),
@@ -243,7 +247,7 @@ fn declared_vegetation_places_and_breaks_independently_of_its_template() {
                 }
                 for (soil, allowed) in [("minecraft:stone", false), ("minecraft:dirt", true)] {
                     let ground = game.pack.assets.registry.default_state(soil).unwrap();
-                    game.world.set(5, 64, 5, ground).unwrap();
+                    game.lv.world.set(5, 64, 5, ground).unwrap();
                     for id in [
                         "garden:glass",
                         "garden:bare",

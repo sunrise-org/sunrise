@@ -76,7 +76,7 @@ fn with_filter(test: impl FnOnce(&[ModEntry])) {
 fn fixture(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     with_filter(|_| {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 Arc::new({
                     let mut chunk = Chunk::empty(0, 0);
@@ -84,7 +84,8 @@ fn fixture(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
                     chunk
                 }),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let barrel = game
@@ -93,10 +94,11 @@ fn fixture(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
                 .registry
                 .default_state("minecraft:barrel")
                 .unwrap();
-            game.world
+            game.lv
+                .world
                 .set(TARGET.0, TARGET.1, TARGET.2, barrel)
                 .unwrap();
-            game.world.block_entities.set_mod_containers(
+            game.lv.world.block_entities.set_mod_containers(
                 [(
                     barrel.0,
                     Arc::new(ModContainer {
@@ -115,7 +117,8 @@ fn fixture(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
             );
             let mut entity = ModBlockEntity::new("admission:filtered".into(), Default::default());
             entity.items = vec![None; 3];
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(TARGET, BlockEntity::Mod(Box::new(entity)));
             test(game);
@@ -139,17 +142,18 @@ fn source(
                 .collect(),
         })
         .unwrap();
-    game.world.set(ABOVE.0, ABOVE.1, ABOVE.2, state).unwrap();
+    game.lv.world.set(ABOVE.0, ABOVE.1, ABOVE.2, state).unwrap();
     let mut items = vec![None; slots];
     items[0] = Some(ItemStack::new("minecraft:stone", 2));
-    game.world
+    game.lv
+        .world
         .block_entities
         .insert(ABOVE, BlockEntity::Chest(items));
     state
 }
 
 fn target<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>) -> &'a ModBlockEntity {
-    let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&TARGET) else {
+    let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&TARGET) else {
         panic!("expected mod block entity");
     };
     entity
@@ -165,22 +169,24 @@ fn hopper_skips_a_refused_slot_and_preserves_the_stack_if_all_refuse() {
             target(game).items,
             [None, Some(ItemStack::new("minecraft:stone", 1)), None]
         );
-        let BlockEntity::Mod(entity) = game.world.block_entities.get_mut(&TARGET).unwrap() else {
+        let BlockEntity::Mod(entity) = game.lv.world.block_entities.get_mut(&TARGET).unwrap()
+        else {
             unreachable!();
         };
         entity.data = vec![1];
         let before = (entity.items.clone(), entity.revision());
         let source_before = game
+            .lv
             .world
             .block_entities
             .get(&ABOVE)
             .unwrap()
             .slots()
             .to_vec();
-        game.server.hoppers.get_mut(&ABOVE).unwrap().cooldown = 0;
+        game.server.lv.hoppers.get_mut(&ABOVE).unwrap().cooldown = 0;
         game.tick_hopper(ABOVE);
         assert_eq!(
-            game.world.block_entities.get(&ABOVE).unwrap().slots(),
+            game.lv.world.block_entities.get(&ABOVE).unwrap().slots(),
             source_before
         );
         assert_eq!(target(game).items, before.0);
@@ -204,7 +210,7 @@ fn shared_admission_part_distinguishes_blocks_and_current_state() {
             .unwrap();
         let chest = registry.default_state("minecraft:chest").unwrap();
         let other = (TARGET.0 + 1, TARGET.1, TARGET.2);
-        game.world.block_entities.set_mod_containers(
+        game.lv.world.block_entities.set_mod_containers(
             [closed, open, chest]
                 .into_iter()
                 .map(|state| {
@@ -220,7 +226,7 @@ fn shared_admission_part_distinguishes_blocks_and_current_state() {
                 .collect(),
         );
         for (pos, state) in [(TARGET, closed), (other, open)] {
-            game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+            game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
             let entity = ModBlockEntity::new(
                 "admission:filtered".into(),
                 ModBlockEntityFields {
@@ -229,7 +235,8 @@ fn shared_admission_part_distinguishes_blocks_and_current_state() {
                     ..Default::default()
                 },
             );
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(pos, BlockEntity::Mod(Box::new(entity)));
         }
@@ -241,7 +248,7 @@ fn shared_admission_part_distinguishes_blocks_and_current_state() {
             (other, open, false),
             (TARGET, chest, false),
         ] {
-            game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+            game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
             let containers = game.containers();
             let view = containers.view(pos, false).unwrap();
             assert_eq!(
@@ -265,10 +272,10 @@ fn dropper_skips_a_refused_slot() {
             [None, Some(ItemStack::new("minecraft:stone", 1)), None]
         );
         assert_eq!(
-            game.world.block_entities.get(&ABOVE).unwrap().slots()[0],
+            game.lv.world.block_entities.get(&ABOVE).unwrap().slots()[0],
             Some(ItemStack::new("minecraft:stone", 1))
         );
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
     });
 }
 
@@ -339,7 +346,7 @@ fn prepare_counted_admission(
     mode: i32,
     counts: [u32; 3],
 ) -> ItemResource {
-    let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&TARGET) else {
+    let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&TARGET) else {
         unreachable!();
     };
     entity.data = vec![mode];
@@ -438,7 +445,7 @@ fn unrepresentable_hook_inputs_refuse_insertion_instead_of_using_any() {
         let mut attempt = PlacementAttempt::default();
         let unloaded = World::new(BlockStateId(u32::MAX), 0);
         assert_eq!(
-            attempt.ask(&game.world, TARGET, entity, 1, &stone),
+            attempt.ask(&game.lv.world, TARGET, entity, 1, &stone),
             Some(true)
         );
         assert_eq!(
@@ -453,7 +460,7 @@ fn unrepresentable_hook_inputs_refuse_insertion_instead_of_using_any() {
             Some(unknown.clone())
         );
         assert_eq!(target(game).items, [None, None, None]);
-        let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&TARGET) else {
+        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&TARGET) else {
             unreachable!();
         };
         entity.items[2] = Some(unknown.clone());
@@ -510,7 +517,7 @@ fn loot_replace_block_uses_the_container_rule_for_each_slot() {
 #[ignore = "daily"]
 fn no_answer_falls_back_to_the_declared_insert_rule() {
     fixture(|game| {
-        let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&TARGET) else {
+        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&TARGET) else {
             unreachable!();
         };
         entity.data = vec![2];

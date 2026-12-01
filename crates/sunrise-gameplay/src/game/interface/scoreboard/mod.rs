@@ -93,16 +93,19 @@ impl crate::game::ServerGame<'_> {
         if !self.common.score.loaded || !self.common.is_logical_server() {
             return;
         }
-        if self.common.border != sunrise_level::worldborder::WorldBorder::default()
+        if self.common.lv.border != sunrise_level::worldborder::WorldBorder::default()
             && let Err(e) = save::write_dat(
-                &self.border_path(self.common.dim),
+                &self.border_path(self.common.lv.dim),
                 Tag::compound([
-                    ("data", self.common.border.pack()),
+                    ("data", self.common.lv.border.pack()),
                     ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
                 ]),
             )
         {
-            log::warn!("the world border of {} was not written: {e}", self.dim.id());
+            log::warn!(
+                "the world border of {} was not written: {e}",
+                self.lv.dim.id()
+            );
         }
     }
     /// `ScoreboardSaveData` read from `data/minecraft/scoreboard.dat`.
@@ -189,18 +192,19 @@ impl crate::game::ServerGame<'_> {
             // It keeps its UUID with itself.
             Target::Spawner(id) => self
                 .common
+                .lv
                 .entities
                 .ominous_spawners
                 .iter()
                 .find(|s| s.id == id)
                 .map(|s| uuid_text(s.uuid)),
-            Target::Knot(id) => self.common.persist.uuids.get(&id).map(|&u| uuid_text(u)),
+            Target::Knot(id) => self.common.lv.persist.uuids.get(&id).map(|&u| uuid_text(u)),
             // Projectiles have no UUID here.
             Target::Projectile(_) | Target::DragonPart(_) => None,
             other => {
                 let id = gives_uuid(other)?;
-                self.known_resident_entity_uuid_at(self.common.dim.key(), id)
-                    .or_else(|| self.common.persist.uuids.get(&id).copied())
+                self.known_resident_entity_uuid_at(self.common.lv.dim.key(), id)
+                    .or_else(|| self.common.lv.persist.uuids.get(&id).copied())
                     .map(uuid_text)
             }
         }
@@ -252,13 +256,14 @@ impl crate::game::ServerGame<'_> {
             | Target::Fangs(id)
             | Target::Cloud(id)
             | Target::Bolt(id)
-            | Target::Hook(id) => self.common.persist.raw.get(&id),
+            | Target::Hook(id) => self.common.lv.persist.raw.get(&id),
             Target::DragonPart(_) => None,
             Target::Player => self.common.level.player_extra.as_ref(),
             // A server's player: the saved compound the guest's file is written from.
             Target::Guest(conn) => self.command_guest(conn).and_then(|g| g.saved.as_ref()),
             Target::Spawner(id) => self
                 .common
+                .lv
                 .entities
                 .ominous_spawners
                 .iter()
@@ -266,6 +271,7 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|s| s.raw.as_deref()),
             Target::Falling(id) => self
                 .common
+                .lv
                 .entities
                 .falling
                 .iter()
@@ -585,6 +591,7 @@ impl crate::game::ServerGame<'_> {
         // owner's team is the fallback.
         self.team_with_owner(id, || {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -604,7 +611,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.score.board.teams.is_empty() {
             return None;
         }
-        let own_uuid = *self.common.persist.uuids.get(&m.core.id)?;
+        let own_uuid = *self.common.lv.persist.uuids.get(&m.core.id)?;
         let own = self.scoreboard_name(m.core.id, own_uuid);
         if let Some(team) = self.common.score.board.players_team(&own) {
             return Some(team);
@@ -612,6 +619,7 @@ impl crate::game::ServerGame<'_> {
         let owner = tame_owner(m)?;
         let loaned = |uuid: [i32; 4]| {
             self.common
+                .lv
                 .persist
                 .uuids
                 .iter()
@@ -635,6 +643,7 @@ impl crate::game::ServerGame<'_> {
                 return None;
             };
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -667,6 +676,7 @@ impl crate::game::ServerGame<'_> {
         // One pass over the mobs, not one per mob.
         let tame_owners: HashMap<u32, [i32; 4]> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -690,6 +700,7 @@ impl crate::game::ServerGame<'_> {
             players,
             mobs: self
                 .common
+                .lv
                 .persist
                 .uuids
                 .keys()
@@ -731,6 +742,7 @@ impl crate::game::ServerGame<'_> {
             return HashSet::new();
         };
         self.common
+            .lv
             .persist
             .uuids
             .iter()

@@ -22,7 +22,7 @@ impl ClientGame<'_> {
                 glam::DVec3::splat(2.0 * HALF),
                 self.view_scale(),
             );
-        let live = self.common.entities.tridents[run]
+        let live = self.common.lv.entities.tridents[run]
             .iter()
             .filter(|t| {
                 !self.hides_as_camera(t.core.id)
@@ -94,7 +94,7 @@ impl ClientGame<'_> {
             let base = glam::Mat4::from_translation(p.as_vec3())
                 * glam::Mat4::from_rotation_y((t.yaw - 90.0).to_radians())
                 * glam::Mat4::from_rotation_z((t.pitch + 90.0).to_radians());
-            let l = self.common.world.light(
+            let l = self.common.lv.world.light(
                 t.core.position.x.floor() as i32,
                 t.core.position.y.floor() as i32,
                 t.core.position.z.floor() as i32,

@@ -9,7 +9,7 @@ pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         close_server_chunk_state: impl FnOnce(&mut Self),
         clear_composter_randoms: impl FnOnce(&mut Self),
     ) {
-        self.world.water_tickets.clear();
+        self.lv.world.water_tickets.clear();
         self.native_lifecycle.retire();
         self.creatures.custom_spawners.clear();
         self.attachment_indexes.clear();

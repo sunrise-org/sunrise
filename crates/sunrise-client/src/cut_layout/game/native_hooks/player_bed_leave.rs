@@ -32,7 +32,7 @@ pub(crate) mod player_bed_leave_tests {
 
     fn with_guests(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -147,9 +147,9 @@ pub(crate) mod player_bed_leave_tests {
                     .registry
                     .default_state("minecraft:red_bed")
                     .unwrap();
-                game.world.day_time = 13000;
+                game.lv.world.day_time = 13000;
                 assert!(game.bed_can_sleep_now());
-                game.world.set(5, 64, 5, air).unwrap();
+                game.lv.world.set(5, 64, 5, air).unwrap();
                 in_bed(game, 12);
                 game.guest_sleep_tick(game.guest_index(12).unwrap(), true);
                 assert_eq!(
@@ -159,7 +159,7 @@ pub(crate) mod player_bed_leave_tests {
                 assert_eq!(game.command_guest(12).unwrap().sleep_timer, 0);
                 assert!(!game.command_guest(12).unwrap().sleeping);
 
-                game.world.set(5, 64, 5, bed).unwrap();
+                game.lv.world.set(5, 64, 5, bed).unwrap();
                 in_bed(game, 12);
                 game.server
                     .lan
@@ -178,7 +178,7 @@ pub(crate) mod player_bed_leave_tests {
                 );
                 assert_eq!(game.command_guest(12).unwrap().sleep_timer, 0);
 
-                game.world.day_time = 6000;
+                game.lv.world.day_time = 6000;
                 assert!(!game.bed_can_sleep_now());
                 in_bed(game, 12);
                 game.guest_sleep_tick(game.guest_index(12).unwrap(), true);
@@ -189,7 +189,7 @@ pub(crate) mod player_bed_leave_tests {
                 assert_eq!(game.command_guest(12).unwrap().sleep_timer, 100);
                 // A missing bed at daytime is still a generic wake, not a
                 // bed-rule refusal just because sleeping would be disallowed.
-                game.world.set(5, 64, 5, air).unwrap();
+                game.lv.world.set(5, 64, 5, air).unwrap();
                 in_bed(game, 12);
                 game.guest_sleep_tick(game.guest_index(12).unwrap(), true);
                 assert_eq!(
@@ -221,8 +221,8 @@ pub(crate) mod player_bed_leave_tests {
                     .registry
                     .default_state("minecraft:red_bed")
                     .unwrap();
-                game.world.day_time = 13000;
-                game.world.set(5, 64, 5, air).unwrap();
+                game.lv.world.day_time = 13000;
+                game.lv.world.set(5, 64, 5, air).unwrap();
                 in_bed(game, 12);
                 game.as_guest(12, |game| game.tick_sleep());
                 assert_eq!(
@@ -231,7 +231,7 @@ pub(crate) mod player_bed_leave_tests {
                 );
                 assert_eq!(game.command_guest(12).unwrap().sleep_timer, 0);
 
-                game.world.set(5, 64, 5, bed).unwrap();
+                game.lv.world.set(5, 64, 5, bed).unwrap();
                 in_bed(game, 12);
                 game.as_guest(12, |game| {
                     game.player
@@ -285,8 +285,8 @@ pub(crate) mod player_bed_leave_tests {
                     .default_state("minecraft:red_bed")
                     .unwrap();
                 for (state, time, expected) in [(air, 13000, 0), (air, 6000, 0), (bed, 6000, 100)] {
-                    game.world.set(5, 64, 5, state).unwrap();
-                    game.world.day_time = time;
+                    game.lv.world.set(5, 64, 5, state).unwrap();
+                    game.lv.world.day_time = time;
                     in_bed(game, 12);
                     game.guest_sleep_tick(game.guest_index(12).unwrap(), true);
                     let guest = game.command_guest(12).unwrap();

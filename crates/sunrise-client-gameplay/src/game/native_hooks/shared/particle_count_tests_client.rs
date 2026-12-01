@@ -222,6 +222,7 @@ pub fn frame_scene(game: &mut crate::game::ClientGame<'_>) -> winit::event_loop:
     let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
     chunk.lit = true;
     game.common
+        .lv
         .world
         .chunks
         .insert((0, 0), std::sync::Arc::new(chunk));
@@ -232,6 +233,7 @@ pub fn frame_scene(game: &mut crate::game::ClientGame<'_>) -> winit::event_loop:
     game.client.particles.0.camera = [0.5, 65.5, 1.5];
     // Ordinary (non-particle) entity geometry and an unrelated item light.
     game.common
+        .lv
         .entities
         .dropped
         .push(sunrise_sim::entities::ItemEntity::new(

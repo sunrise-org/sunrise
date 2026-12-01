@@ -15,7 +15,8 @@ const AT: [i32; 3] = [2, 65, 2];
 /// A game with one empty chunk, a dirt floor at y 64 and the level's handle.
 fn with_level(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, LevelRef)) {
     with_game(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.native_lifecycle
@@ -23,7 +24,7 @@ fn with_level(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, Lev
         let dirt = state(game, "minecraft:dirt");
         for x in 0..5 {
             for z in 0..5 {
-                game.world.set(x, 64, z, dirt).unwrap();
+                game.lv.world.set(x, 64, z, dirt).unwrap();
             }
         }
         let level = game.level("minecraft:overworld").unwrap();
@@ -40,7 +41,7 @@ fn key(id: &str) -> mod_api::FluidKey {
 }
 
 fn block(game: &sunrise_gameplay::game::ServerGame<'_>) -> BlockStateId {
-    game.world.block(AT[0], AT[1], AT[2])
+    game.lv.world.block(AT[0], AT[1], AT[2])
 }
 
 #[test]
@@ -48,7 +49,7 @@ fn block(game: &sunrise_gameplay::game::ServerGame<'_>) -> BlockStateId {
 fn a_second_pickup_of_one_source_in_a_transaction_gets_nothing() {
     with_level(|game, level| {
         let water = state(game, "minecraft:water");
-        game.world.set(AT[0], AT[1], AT[2], water).unwrap();
+        game.lv.world.set(AT[0], AT[1], AT[2], water).unwrap();
         let host: &mut dyn ServerHost = game;
         let picked: Result<_, TransactionError<()>> = host.transaction(|host, tx| {
             host.transaction(|host, _inner| {
@@ -144,17 +145,18 @@ fn a_tank_only_fluid_with_a_bucket_plays_its_fill_sound_at_the_commit() {
 fn an_aborted_placement_over_a_skull_leaves_it_and_drops_nothing() {
     with_level(|game, level| {
         let skull = state(game, "minecraft:skeleton_skull");
-        game.world.set(AT[0], AT[1], AT[2], skull).unwrap();
+        game.lv.world.set(AT[0], AT[1], AT[2], skull).unwrap();
         let pos = (AT[0], AT[1], AT[2]);
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(pos, BlockEntity::Skull(Default::default()));
-        let kept = format!("{:?}", game.world.block_entities.get(&pos));
+        let kept = format!("{:?}", game.lv.world.block_entities.get(&pos));
         assert!(
-            game.world.block_entities.get(&pos).is_some(),
+            game.lv.world.block_entities.get(&pos).is_some(),
             "the skull has its block entity"
         );
-        let items = game.entities.dropped.len();
+        let items = game.lv.entities.dropped.len();
         dispense_fixture::start_recording();
         let water = key("minecraft:water");
         let _ = game.storage_transaction(|game, tx| {
@@ -164,12 +166,15 @@ fn an_aborted_placement_over_a_skull_leaves_it_and_drops_nothing() {
             );
             // Inside the transaction the skull is gone and the water is there.
             assert_eq!(block(game), state(game, "minecraft:water"));
-            assert!(game.world.block_entities.get(&pos).is_none());
+            assert!(game.lv.world.block_entities.get(&pos).is_none());
             Err::<(), ()>(())
         });
         assert_eq!(block(game), skull);
-        assert_eq!(format!("{:?}", game.world.block_entities.get(&pos)), kept);
-        assert_eq!(game.entities.dropped.len(), items);
+        assert_eq!(
+            format!("{:?}", game.lv.world.block_entities.get(&pos)),
+            kept
+        );
+        assert_eq!(game.lv.entities.dropped.len(), items);
         assert_eq!(dispense_fixture::stop_recording(), Vec::<String>::new());
     });
 }
@@ -180,9 +185,9 @@ fn a_committed_pour_breaks_what_it_replaces_then_sends_its_events_in_order() {
     with_level(|game, level| {
         sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game);
         let poppy = state(game, "minecraft:poppy");
-        game.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
-        let items = game.entities.dropped.len();
-        game.world.block_log = Some(Vec::new());
+        game.lv.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
+        let items = game.lv.entities.dropped.len();
+        game.lv.world.block_log = Some(Vec::new());
         game.server.pending_native_sounds.clear();
         dispense_fixture::start_recording();
         let host: &mut dyn ServerHost = game;
@@ -194,7 +199,7 @@ fn a_committed_pour_breaks_what_it_replaces_then_sends_its_events_in_order() {
         assert_eq!(placed, Ok(true));
         let lines = dispense_fixture::stop_recording();
         // One write tells the clients of the block, once.
-        let told = game.world.block_log.as_ref().unwrap();
+        let told = game.lv.world.block_log.as_ref().unwrap();
         assert_eq!(told.iter().filter(|p| **p == (2, 65, 2)).count(), 1);
         // The bucket's empty sound, queued once at the commit.
         let sounds: Vec<_> = game
@@ -212,8 +217,11 @@ fn a_committed_pour_breaks_what_it_replaces_then_sends_its_events_in_order() {
         );
         assert_eq!(block(game), state(game, "minecraft:lava"));
         // The poppy's drop, made at the call, spawned at the commit.
-        assert_eq!(game.entities.dropped.len(), items + 1);
-        assert_eq!(&*game.entities.dropped[items].stack.item, "minecraft:poppy");
+        assert_eq!(game.lv.entities.dropped.len(), items + 1);
+        assert_eq!(
+            &*game.lv.entities.dropped[items].stack.item,
+            "minecraft:poppy"
+        );
         assert_eq!(
             lines,
             [
@@ -230,9 +238,9 @@ fn a_committed_pour_breaks_what_it_replaces_then_sends_its_events_in_order() {
 fn the_call_time_answer_stands_when_the_block_changes_before_the_commit() {
     with_level(|game, level| {
         let poppy = state(game, "minecraft:poppy");
-        game.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
+        game.lv.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
         let stone = state(game, "minecraft:stone");
-        let items = game.entities.dropped.len();
+        let items = game.lv.entities.dropped.len();
         dispense_fixture::start_recording();
         let water = key("minecraft:water");
         let placed = game
@@ -248,7 +256,7 @@ fn the_call_time_answer_stands_when_the_block_changes_before_the_commit() {
         assert!(placed);
         let lines = dispense_fixture::stop_recording();
         assert_eq!(block(game), stone);
-        assert_eq!(game.entities.dropped.len(), items + 1);
+        assert_eq!(game.lv.entities.dropped.len(), items + 1);
         assert_eq!(
             lines,
             [
@@ -299,16 +307,17 @@ fn a_drop_listener_sees_the_old_block_and_an_abort_undoes_the_loot_it_unpacked()
             // A skull with a container's block entity, its loot not yet rolled: breaking it
             // unpacks the loot into the entity.
             let skull = state(game, "minecraft:skeleton_skull");
-            game.world.set(AT[0], AT[1], AT[2], skull).unwrap();
+            game.lv.world.set(AT[0], AT[1], AT[2], skull).unwrap();
             let pos = (AT[0], AT[1], AT[2]);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(pos, BlockEntity::Chest(vec![None; 27]));
             let loot = PendingContainerLoot {
                 table: Tag::String("minecraft:chests/simple_dungeon".into()),
                 seed: Some(Tag::Long(42)),
             };
-            game.world.set_block_entity_extras(
+            game.lv.world.set_block_entity_extras(
                 pos,
                 sunrise_level::world::BlockEntityExtras {
                     source: None,
@@ -329,14 +338,20 @@ fn a_drop_listener_sees_the_old_block_and_an_abort_undoes_the_loot_it_unpacked()
                 [Some("minecraft:skeleton_skull".to_owned())]
             );
             assert_eq!(block(game), skull);
-            let Some(BlockEntity::Chest(slots)) = game.world.block_entities.get(&pos) else {
+            let Some(BlockEntity::Chest(slots)) = game.lv.world.block_entities.get(&pos) else {
                 panic!("the container's block entity is back");
             };
             assert!(
                 slots.iter().all(Option::is_none),
                 "its loot is unrolled again"
             );
-            assert!(game.world.block_entity_extras(pos).pending_loot.is_some());
+            assert!(
+                game.lv
+                    .world
+                    .block_entity_extras(pos)
+                    .pending_loot
+                    .is_some()
+            );
         });
     });
 }
@@ -354,8 +369,8 @@ fn a_cancelled_drop_keeps_the_replacement() {
         with_level(|game, level| {
             game.options.dedicated = Some(Vec::new());
             let poppy = state(game, "minecraft:poppy");
-            game.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
-            let items = game.entities.dropped.len();
+            game.lv.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
+            let items = game.lv.entities.dropped.len();
             let water = key("minecraft:water");
             game.storage_transaction(|game, tx| {
                 assert_eq!(
@@ -367,7 +382,7 @@ fn a_cancelled_drop_keeps_the_replacement() {
             .unwrap();
             // The listener saw the poppy and cancelled: no drop, but the water is there.
             assert_eq!(*seen.lock().unwrap(), [Some("minecraft:poppy".to_owned())]);
-            assert_eq!(game.entities.dropped.len(), items);
+            assert_eq!(game.lv.entities.dropped.len(), items);
             assert_eq!(block(game), state(game, "minecraft:water"));
         });
     });
@@ -378,9 +393,10 @@ fn a_cancelled_drop_keeps_the_replacement() {
 fn a_later_write_that_puts_the_block_back_keeps_its_block_entity_at_the_commit() {
     with_level(|game, level| {
         let skull = state(game, "minecraft:skeleton_skull");
-        game.world.set(AT[0], AT[1], AT[2], skull).unwrap();
+        game.lv.world.set(AT[0], AT[1], AT[2], skull).unwrap();
         let pos = (AT[0], AT[1], AT[2]);
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(pos, BlockEntity::Skull(Default::default()));
         let water = key("minecraft:water");
@@ -389,14 +405,14 @@ fn a_later_write_that_puts_the_block_back_keeps_its_block_entity_at_the_commit()
                 game.level_place_fluid(level, AT, water, None, false, tx),
                 Ok(true)
             );
-            assert!(game.world.block_entities.get(&pos).is_none());
+            assert!(game.lv.world.block_entities.get(&pos).is_none());
             game.journal_set_block(AT, skull);
             Ok::<_, ()>(())
         })
         .unwrap();
         assert_eq!(block(game), skull);
         assert!(matches!(
-            game.world.block_entities.get(&pos),
+            game.lv.world.block_entities.get(&pos),
             Some(BlockEntity::Skull(_))
         ));
     });
@@ -416,15 +432,17 @@ fn journal_level_host_stages_block_entity_random_and_effect_changes() {
         let key = (AT[0], AT[1], AT[2]);
         let pos = BlockPos::new(AT[0], AT[1], AT[2]);
         let water = TickTypeId(FluidKind::Water.tick_id());
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_chunk(ChunkPos::new(0, 0), Default::default(), Default::default())
             .unwrap();
         for commit in [false, true] {
-            game.world.set(AT[0], AT[1], AT[2], skull).unwrap();
-            game.world
+            game.lv.world.set(AT[0], AT[1], AT[2], skull).unwrap();
+            game.lv
+                .world
                 .block_entities
                 .insert(key, BlockEntity::Skull(Default::default()));
-            let before = <(u64, Option<f64>)>::from(&*game.world.random);
+            let before = <(u64, Option<f64>)>::from(&*game.lv.world.random);
             game.storage_scope(|game, _| {
                 dispense_fixture::start_recording();
                 {
@@ -449,15 +467,15 @@ fn journal_level_host_stages_block_entity_random_and_effect_changes() {
                     assert!(!host.level_event(2001, AT, -1));
                 }
                 assert_eq!(block(game), stone);
-                assert!(!game.block_ticks.fluids.has_scheduled(pos, water));
+                assert!(!game.lv.block_ticks.fluids.has_scheduled(pos, water));
                 assert!(dispense_fixture::stop_recording().is_empty());
                 dispense_fixture::start_recording();
                 ((), commit)
             });
             assert_eq!(block(game), if commit { stone } else { skull });
-            assert_eq!(game.world.block_entities.get(&key).is_none(), commit);
-            assert_ne!(<(u64, Option<f64>)>::from(&*game.world.random), before);
-            assert_eq!(game.block_ticks.fluids.has_scheduled(pos, water), commit);
+            assert_eq!(game.lv.world.block_entities.get(&key).is_none(), commit);
+            assert_ne!(<(u64, Option<f64>)>::from(&*game.lv.world.random), before);
+            assert_eq!(game.lv.block_ticks.fluids.has_scheduled(pos, water), commit);
             let lines = dispense_fixture::stop_recording();
             assert_eq!(lines.iter().any(|line| line == "L 1501 2,65,2 0"), commit);
         }
@@ -488,32 +506,33 @@ fn journalled_removal_keeps_fluid_and_restores_a_block_entity_on_abort() {
         let stack = sunrise_items::items::ItemStack::new("minecraft:diamond", 3);
         let mut slots = vec![None; 27];
         slots[0] = Some(stack.clone());
-        game.world.set(x, y, z, chest).unwrap();
-        game.world
+        game.lv.world.set(x, y, z, chest).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(pos, BlockEntity::Chest(slots));
-        game.world.block_log = Some(Vec::new());
-        let drops = game.entities.dropped.len();
+        game.lv.world.block_log = Some(Vec::new());
+        let drops = game.lv.entities.dropped.len();
 
         for commit in [false, true] {
             game.storage_scope(|game, _| {
                 assert!(level.remove_block(game, AT, false));
                 assert_eq!(block(game), water);
-                assert!(game.world.block_entities.get(&pos).is_none());
-                assert!(game.world.block_log.as_ref().unwrap().is_empty());
-                assert_eq!(game.entities.dropped.len(), drops);
+                assert!(game.lv.world.block_entities.get(&pos).is_none());
+                assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
+                assert_eq!(game.lv.entities.dropped.len(), drops);
                 ((), commit)
             });
 
             assert_eq!(block(game), if commit { water } else { chest });
             assert_eq!(
-                game.world.block_log.as_ref().unwrap().contains(&pos),
+                game.lv.world.block_log.as_ref().unwrap().contains(&pos),
                 commit
             );
             if !commit {
-                let restored = game.world.block_entities.get(&pos).unwrap();
+                let restored = game.lv.world.block_entities.get(&pos).unwrap();
                 assert_eq!(restored.slots()[0].as_ref(), Some(&stack));
-                assert_eq!(game.entities.dropped.len(), drops);
+                assert_eq!(game.lv.entities.dropped.len(), drops);
             }
         }
     });
@@ -540,8 +559,8 @@ fn journal_level_host_retains_neighbour_updates_from_earlier_writes() {
             })
             .unwrap();
         for nested in [false, true] {
-            game.world.set(AT[0], AT[1], AT[2], air).unwrap();
-            game.world.set(x, y, z, lamp).unwrap();
+            game.lv.world.set(AT[0], AT[1], AT[2], air).unwrap();
+            game.lv.world.set(x, y, z, lamp).unwrap();
             game.storage_scope(|game, _| {
                 {
                     let mut host = JournalLevelWrite::new(game, level).unwrap();
@@ -574,10 +593,10 @@ fn journal_level_host_retains_neighbour_updates_from_earlier_writes() {
                 } else {
                     flip(game);
                 }
-                assert_eq!(game.world.block(x, y, z), lamp);
+                assert_eq!(game.lv.world.block(x, y, z), lamp);
                 ((), true)
             });
-            assert_eq!(game.world.block(x, y, z), lit_lamp, "nested: {nested}");
+            assert_eq!(game.lv.world.block(x, y, z), lit_lamp, "nested: {nested}");
         }
     });
 }
@@ -595,8 +614,9 @@ fn staged_copper_chest_weathering_keeps_its_inventory() {
         let content = ItemStack::new("minecraft:diamond", 3);
         let mut slots = vec![None; 27];
         slots[0] = Some(content.clone());
-        game.world.set(pos.0, pos.1, pos.2, copper).unwrap();
-        game.world
+        game.lv.world.set(pos.0, pos.1, pos.2, copper).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(pos, BlockEntity::Chest(slots));
         for commit in [false, true] {
@@ -621,7 +641,7 @@ fn staged_copper_chest_weathering_keeps_its_inventory() {
             });
             assert_eq!(block(game), if commit { exposed } else { copper });
             assert_eq!(
-                game.world.block_entities.get(&pos).unwrap().slots()[0].as_ref(),
+                game.lv.world.block_entities.get(&pos).unwrap().slots()[0].as_ref(),
                 Some(&content)
             );
         }
@@ -702,7 +722,7 @@ fn with_liquid_part(
     mod_platform::testing::with_mods(mods, || {
         with_level(|game, level| {
             let dandelion = state(game, "minecraft:dandelion");
-            game.world.set(AT[0], AT[1], AT[2], dandelion).unwrap();
+            game.lv.world.set(AT[0], AT[1], AT[2], dandelion).unwrap();
             test(game, level, &calls);
         })
     });
@@ -849,7 +869,7 @@ fn a_declining_liquid_parts_writes_stay_for_the_next_part_and_commit() {
     mod_platform::testing::with_mods(mods, || {
         with_level(|game, level| {
             let dandelion = state(game, "minecraft:dandelion");
-            game.world.set(AT[0], AT[1], AT[2], dandelion).unwrap();
+            game.lv.world.set(AT[0], AT[1], AT[2], dandelion).unwrap();
             game.storage_transaction(|game, tx| {
                 assert_eq!(
                     game.level_place_fluid(level, AT, key("minecraft:water"), None, true, tx),
@@ -861,7 +881,7 @@ fn a_declining_liquid_parts_writes_stay_for_the_next_part_and_commit() {
             assert!(declined.load(std::sync::atomic::Ordering::Relaxed));
             assert_eq!(block(game), state(game, "minecraft:emerald_block"));
             assert_eq!(
-                game.world.block(AT[0], AT[1] - 1, AT[2]),
+                game.lv.world.block(AT[0], AT[1] - 1, AT[2]),
                 state(game, "minecraft:emerald_block")
             );
         });
@@ -879,22 +899,23 @@ fn liquid_hosts_read_the_same_comparator_signal_without_unpacking_loot() {
         *calls.signals.lock().unwrap() = Some(Vec::new());
         let chest = state(game, "minecraft:chest");
         let [x, y, z] = SIGNAL_POS;
-        game.world.set(x, y, z, chest).unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.set(x, y, z, chest).unwrap();
+        game.lv.world.block_entities.insert(
             (x, y, z),
             BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:stone", 64)); 27]),
         );
         let [x, y, z] = LOOT_POS;
         let loot_pos = (x, y, z);
-        game.world.set(x, y, z, chest).unwrap();
-        game.world
+        game.lv.world.set(x, y, z, chest).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(loot_pos, BlockEntity::Chest(vec![None; 27]));
         let pending = PendingContainerLoot {
             table: Tag::String("minecraft:chests/simple_dungeon".into()),
             seed: Some(Tag::Long(42)),
         };
-        game.world.set_block_entity_extras(
+        game.lv.world.set_block_entity_extras(
             loot_pos,
             BlockEntityExtras {
                 source: None,
@@ -911,21 +932,23 @@ fn liquid_hosts_read_the_same_comparator_signal_without_unpacking_loot() {
             .unwrap();
         assert_eq!(&*remainder.unwrap().item, "minecraft:bucket");
         assert_eq!(
-            game.world
+            game.lv
+                .world
                 .block_entity_extras(loot_pos)
                 .pending_loot
                 .as_ref(),
             Some(&pending)
         );
         let dandelion = state(game, "minecraft:dandelion");
-        game.world.set(AT[0], AT[1], AT[2], dandelion).unwrap();
+        game.lv.world.set(AT[0], AT[1], AT[2], dandelion).unwrap();
         let _ = game.storage_transaction(|game, tx| {
             assert_eq!(
                 game.level_place_fluid(level, AT, key("minecraft:water"), None, true, tx),
                 Ok(true)
             );
             assert_eq!(
-                game.world
+                game.lv
+                    .world
                     .block_entity_extras(loot_pos)
                     .pending_loot
                     .as_ref(),
@@ -934,11 +957,12 @@ fn liquid_hosts_read_the_same_comparator_signal_without_unpacking_loot() {
             Err::<(), ()>(())
         });
         assert_eq!(
-            game.world.block_entity_extras(loot_pos).pending_loot,
+            game.lv.world.block_entity_extras(loot_pos).pending_loot,
             Some(pending)
         );
         assert!(
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .get(&loot_pos)
                 .unwrap()
@@ -967,8 +991,8 @@ fn live_structure_restores_fluid_directly_and_retries_with_a_neighbour_source() 
         );
         let water = state(game, "minecraft:water");
         let [x, y, z] = AT;
-        game.world.set(x, y, z, water).unwrap();
-        game.world.set(x + 2, y, z - 1, water).unwrap();
+        game.lv.world.set(x, y, z, water).unwrap();
+        game.lv.world.set(x + 2, y, z - 1, water).unwrap();
         let (tag, _) = parse_snbt(r#"{size:[3,1,1],palette:[{Name:"minecraft:dandelion"}],blocks:[{pos:[0,0,0],state:0},{pos:[2,0,0],state:0}]}"#).unwrap();
         let template = StructureTemplate::from_nbt(
             &tag,
@@ -994,7 +1018,7 @@ fn live_structure_restores_fluid_directly_and_retries_with_a_neighbour_source() 
         ));
         let emerald = state(game, "minecraft:emerald_block");
         assert_eq!(block(game), emerald);
-        assert_eq!(game.world.block(x + 2, y, z), emerald);
+        assert_eq!(game.lv.world.block(x + 2, y, z), emerald);
         assert!(calls.queried.lock().unwrap().is_empty());
         let placed = calls.placed.lock().unwrap();
         assert_eq!(
@@ -1015,7 +1039,8 @@ fn direct_spread_skips_container_writes_during_an_open_transaction() {
     with_liquid_part(|game, level, calls| {
         let water = state(game, "minecraft:water");
         let source = [AT[0], AT[1] + 1, AT[2]];
-        game.world
+        game.lv
+            .world
             .set(source[0], source[1], source[2], water)
             .unwrap();
         game.storage_scope(|game, _| {
@@ -1078,10 +1103,11 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
             level.schedule_block_tick(game, AT, ice_key, 1, TickPriority::Normal),
             Ok(false)
         );
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_chunk(ChunkPos::new(0, 0), Default::default(), Default::default())
             .unwrap();
-        let start = game.world.game_time;
+        let start = game.lv.world.game_time;
         let at = |[x, y, z]: [i32; 3]| BlockPos::new(x, y, z);
         let pos = at(AT);
         let ice = state(game, "minecraft:frosted_ice");
@@ -1089,7 +1115,8 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
         let water_tick = TickTypeId(FluidKind::Water.tick_id());
         let water = key("minecraft:water");
         let queued = |game: &Game<'_>, place: [i32; 3]| -> Vec<ScheduledTick> {
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .blocks
                 .all_queued()
                 .filter(|tick| tick.pos == at(place))
@@ -1099,7 +1126,8 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
         // The positions the block ticks due at `time` run at, in run order.
         let run_order = |game: &mut Game<'_>, time: i64| -> Vec<BlockPos> {
             let mut order = Vec::new();
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .blocks
                 .tick(time, 65_536, |_| true, |_, tick| order.push(tick.pos))
                 .unwrap();
@@ -1110,7 +1138,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
             level.schedule_block_tick(game, AT, ice_key, 60, TickPriority::Normal),
             Ok(true)
         );
-        assert!(game.block_ticks.has_block_tick(pos, ice_id));
+        assert!(game.lv.block_ticks.has_block_tick(pos, ice_id));
         // A repeat with another delay and priority counts as scheduled, and the first tick keeps
         // its deadline and priority.
         assert_eq!(
@@ -1125,14 +1153,15 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
             (tick.trigger_tick, tick.priority),
             (start + 60, Engine::Normal)
         );
-        assert_eq!(game.block_ticks.blocks.count(), 1);
+        assert_eq!(game.lv.block_ticks.blocks.count(), 1);
         assert_eq!(
             level.schedule_fluid_tick(game, AT, water, 5, TickPriority::High),
             Ok(true)
         );
-        assert!(game.block_ticks.fluids.has_scheduled(pos, water_tick));
+        assert!(game.lv.block_ticks.fluids.has_scheduled(pos, water_tick));
         assert!(
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .fluids
                 .all_queued()
                 .any(|tick| tick.pos == pos && tick.priority == Engine::High)
@@ -1170,16 +1199,20 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                     level.schedule_block_tick(game, other, ice_key, 20, TickPriority::High),
                     Ok(true)
                 );
-                assert!(!game.block_ticks.has_block_tick(at(other), ice_id));
+                assert!(!game.lv.block_ticks.has_block_tick(at(other), ice_id));
                 ((), commit)
             });
-            assert_eq!(game.block_ticks.has_block_tick(at(other), ice_id), commit);
+            assert_eq!(
+                game.lv.block_ticks.has_block_tick(at(other), ice_id),
+                commit
+            );
         }
         // A fluid tick in a transaction is a journal write: the commit replays it into the fluid
         // queue at its priority, its delay counted from there, and an abort leaves that queue
         // empty at its position.
         let fluid_ticks = |game: &Game<'_>, place: [i32; 3]| -> Vec<(i64, Engine)> {
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .fluids
                 .all_queued()
                 .filter(|tick| tick.pos == at(place) && tick.kind == water_tick)
@@ -1196,7 +1229,7 @@ fn a_mod_schedules_block_and_fluid_ticks_in_the_level_queue() {
                 ((), commit)
             });
             let expected = if commit {
-                vec![(game.world.game_time + 20, Engine::VeryHigh)]
+                vec![(game.lv.world.game_time + 20, Engine::VeryHigh)]
             } else {
                 Vec::new()
             };

@@ -13,7 +13,8 @@ pub(crate) mod tests {
         use mod_api::{BlockEditError, StatePredicate};
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -37,15 +38,15 @@ pub(crate) mod tests {
                     only: Some(65_536),
                 }],
             };
-            game.world.block_log = Some(Vec::new());
-            assert_eq!(game.world.block(0, 64, 0), air);
+            game.lv.world.block_log = Some(Vec::new());
+            assert_eq!(game.lv.world.block(0, 64, 0), air);
             let refused = game.apply_block_edit(&edit);
             assert_eq!(
-                game.world.block(0, 64, 0),
+                game.lv.world.block(0, 64, 0),
                 air,
                 "an out-of-bounds filter index must preserve the world"
             );
-            assert!(game.world.block_log.as_ref().unwrap().is_empty());
+            assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
             assert_eq!(refused, Err(BlockEditError::FilterOutOfRange));
 
             edit.filters.push(air_filter);
@@ -56,21 +57,21 @@ pub(crate) mod tests {
                 ));
             let refused = game.apply_block_edit(&edit);
             assert_eq!(
-                game.world.block(0, 64, 0),
+                game.lv.world.block(0, 64, 0),
                 air,
                 "late palette refusal must preserve the world"
             );
-            assert!(game.world.block_log.as_ref().unwrap().is_empty());
+            assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
             assert!(matches!(refused, Err(BlockEditError::InvalidState(_))));
 
             edit.palette.pop();
             assert_eq!(game.apply_block_edit(&edit), Ok(1));
             assert_eq!(
-                game.world.block(0, 64, 0),
+                game.lv.world.block(0, 64, 0),
                 stone,
                 "the run must match filter 65,536, not filter 0"
             );
-            game.world.block_log = None;
+            game.lv.world.block_log = None;
         });
     }
 }

@@ -678,8 +678,8 @@ mod tests {
                         game.options.dedicated = Some(Vec::new());
                         let dim = if death { Dim::Overworld } else { Dim::End };
                         game.enter_level(dim).unwrap();
-                        game.server.streaming.insert_remote(
-                            &mut game.common.world,
+                        game.server.lv.streaming.insert_remote(
+                            &mut game.common.lv.world,
                             sunrise_level::chunk::Chunk::empty(0, 0),
                         );
                         if !death {
@@ -728,6 +728,7 @@ mod tests {
                         if death {
                             game.guest_respawn(12);
                             let mut drops: Vec<_> = game
+                                .lv
                                 .entities
                                 .dropped
                                 .iter()
@@ -844,9 +845,10 @@ mod tests {
                         if missing {
                             for x in -2..=2 {
                                 for z in -2..=2 {
-                                    game.server
-                                        .streaming
-                                        .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                                    game.server.lv.streaming.insert_remote(
+                                        &mut game.common.lv.world,
+                                        Chunk::empty(x, z),
+                                    );
                                 }
                             }
                         }
@@ -861,7 +863,7 @@ mod tests {
                         game.enter_level(Dim::End).unwrap();
                         let player = game.player(12).unwrap();
                         player.respawn(game).unwrap();
-                        assert_eq!(game.dim, Dim::End, "the caller's tick level is restored");
+                        assert_eq!(game.lv.dim, Dim::End, "the caller's tick level is restored");
                         if missing {
                             assert!(
                                 heard.lock().unwrap().is_empty(),
@@ -870,9 +872,10 @@ mod tests {
                             game.enter_level(Dim::Nether).unwrap();
                             for x in -2..=2 {
                                 for z in -2..=2 {
-                                    game.server
-                                        .streaming
-                                        .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                                    game.server.lv.streaming.insert_remote(
+                                        &mut game.common.lv.world,
+                                        Chunk::empty(x, z),
+                                    );
                                 }
                             }
                             game.tick_server_travel();

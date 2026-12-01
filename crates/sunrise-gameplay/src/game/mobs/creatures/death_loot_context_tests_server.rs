@@ -206,7 +206,8 @@ fn death_loot_nested_death_keeps_outer_context() {
             .clone();
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         assert!(game.run_command("summon pig 5.5 64 8.5 {NoAI:1b,NoGravity:1b}"));
@@ -215,7 +216,7 @@ fn death_loot_nested_death_keeps_outer_context() {
         killer
             .extra
             .set_main_hand_stack(Some(ItemStack::new("minecraft:diamond_sword", 7)));
-        game.entities.mobs.push(killer);
+        game.lv.entities.mobs.push(killer);
         let mut victim = Mob::new(90, ty, Vec3::ZERO, 0.0);
         let mut damage = Damage::of(DamageKind::MobAttack);
         damage.attacker = Some(Who::Mob(41));
@@ -297,7 +298,7 @@ fn death_loot_uses_call_scoped_source_and_hand() {
             killer
                 .extra
                 .set_main_hand_stack(Some(ItemStack::new("minecraft:diamond_sword", 7)));
-            game.entities.mobs.push(killer);
+            game.lv.entities.mobs.push(killer);
             for (id, kind, attacker) in [
                 (70, DamageKind::MobAttack, Some(Who::Mob(41))),
                 (71, DamageKind::Arrow, Some(Who::Mob(41))),
@@ -314,7 +315,7 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                 let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
                 victim.invulnerable_flag = refused;
                 victim.last_damage = Some((Damage::fall(), 0));
-                game.entities.mobs.push(victim);
+                game.lv.entities.mobs.push(victim);
                 let landed = game.mob_hits_mob(
                     id,
                     if refused { 5.0 } else { 0.0 },
@@ -324,6 +325,7 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                     assert!(!landed);
                 }
                 let victim = game
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -339,7 +341,7 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                 );
             }
             // IDs belong to the killing blow, not a lookup of a surviving mob.
-            game.entities.mobs.retain(|m| m.core.id != 41);
+            game.lv.entities.mobs.retain(|m| m.core.id != 41);
             let mut victim = Mob::new(73, ty.clone(), Vec3::ZERO, 0.0);
             let mut damage = Damage::of(DamageKind::Arrow);
             damage.attacker = Some(Who::Mob(41));
@@ -359,12 +361,16 @@ fn death_loot_uses_call_scoped_source_and_hand() {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 let before = seen.lock().unwrap().len();
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(78, ty.clone(), Vec3::ZERO, 0.0));
                 assert!(game.mob_hits_mob(78, 1000.0, Damage::fall()));
                 assert_eq!(seen.lock().unwrap().len(), before);
-                game.entities.mobs.push(Mob::new(79, ty, Vec3::ZERO, 0.0));
+                game.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(79, ty, Vec3::ZERO, 0.0));
                 assert!(game.mob_hits_mob(79, 1000.0, Damage::fall()));
                 assert_eq!(seen.lock().unwrap().len(), before + 1);
             });

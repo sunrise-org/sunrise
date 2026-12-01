@@ -101,7 +101,7 @@ pub trait GameModeCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Supported block/state/NBT portion of `AdventureModePredicate.test`.
     fn adventure_predicate_at(&self, tag: &sunrise_core::nbt::Tag, pos: [i32; 3]) -> bool {
         use sunrise_core::nbt::Tag;
-        let state = self.world.block(pos[0], pos[1], pos[2]);
+        let state = self.lv.world.block(pos[0], pos[1], pos[2]);
         let name = &self.res.facts().get(state).name;
         let properties = self
             .pack

@@ -46,19 +46,23 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
     game.build_registries();
     game.set_allow_commands(true);
 
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("difficulty normal"));
     assert!(game.run_command("forceload add 0 0"));
     for (x, z) in [(0, 1), (1, 0), (1, 1)] {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, z), Arc::new(Chunk::empty(x, z)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(x, z))
             .unwrap();
     }
@@ -66,7 +70,7 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
     game.creative = true;
     assert!(game.run_command("fill 0 199 0 31 199 31 stone"));
     assert!(game.run_command("summon pig 13.5 200 2.5 {UUID:[I;114,0,0,99],NoAI:1b,NoGravity:1b}"));
-    game.world.random.set_seed(114);
+    game.lv.world.random.set_seed(114);
     test(&mut game);
 }
 pub(crate) fn start_events() {
@@ -86,10 +90,11 @@ pub(crate) fn stop_events() {
         .with(|v| *v.borrow_mut() = None);
 }
 pub(crate) fn owner(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter()
-        .find(|m| game.persist.uuid_of(m.core.id) == Some([114, 0, 0, 99]))
+        .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([114, 0, 0, 99]))
         .unwrap()
         .core
         .id
@@ -103,12 +108,12 @@ fn a_landing_orb_posts_hit_ground_after_a_fall() {
     use sunrise_sim::entities::OrbMove;
     with_game(|game| {
         assert!(game.run_command("summon experience_orb 6.5 200 10.5 {Value:1,fall_distance:2d}"));
-        let i = game.entities.orbs.len() - 1;
+        let i = game.lv.entities.orbs.len() - 1;
         let from = Vec3::new(6.5, 200.5, 10.5);
         let down = Vec3::new(0.0, -0.5, 0.0);
         start_events();
         // In the air: the drop adds to the fall.
-        game.entities.orbs[i].ground.on_ground = false;
+        game.lv.entities.orbs[i].ground.on_ground = false;
         game.orb_moved(
             i,
             OrbMove {
@@ -117,9 +122,9 @@ fn a_landing_orb_posts_hit_ground_after_a_fall() {
                 in_water: false,
             },
         );
-        assert_eq!(game.entities.orbs[i].fall_distance, 2.5);
+        assert_eq!(game.lv.entities.orbs[i].fall_distance, 2.5);
         // On the ground: HIT_GROUND, then the fall is gone.
-        game.entities.orbs[i].ground.on_ground = true;
+        game.lv.entities.orbs[i].ground.on_ground = true;
         game.orb_moved(
             i,
             OrbMove {
@@ -128,7 +133,7 @@ fn a_landing_orb_posts_hit_ground_after_a_fall() {
                 in_water: false,
             },
         );
-        assert_eq!(game.entities.orbs[i].fall_distance, 0.0);
+        assert_eq!(game.lv.entities.orbs[i].fall_distance, 0.0);
         // In water with no fall: no drop, so no landing event.
         game.orb_moved(
             i,
@@ -147,7 +152,7 @@ fn a_landing_orb_posts_hit_ground_after_a_fall() {
             });
         stop_events();
         assert_eq!(events.len(), 1);
-        assert_eq!(game.entities.orbs[i].fall_distance, 0.0);
+        assert_eq!(game.lv.entities.orbs[i].fall_distance, 0.0);
     });
 }
 
@@ -163,14 +168,16 @@ fn loaded_arrow_first_tick_dispatches_once_with_its_real_owner() {
                 .unwrap_or_default();
             assert!(game.run_command(&format!("summon arrow 6.5 201.5 10.5 {{UUID:[I;114,0,0,{n}],NoGravity:1b,Motion:[0d,0d,0d],Owner:[I;114,0,0,99]{extra}}}")));
             let id = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
-                .find(|p| game.persist.uuid_of(p.core.id) == Some([114, 0, 0, n]))
+                .find(|p| game.lv.persist.uuid_of(p.core.id) == Some([114, 0, 0, n]))
                 .unwrap()
                 .core
                 .id;
             let p = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -183,6 +190,7 @@ fn loaded_arrow_first_tick_dispatches_once_with_its_real_owner() {
             start_events();
             game.tick_projectiles().unwrap();
             let p = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -226,7 +234,7 @@ pub(crate) fn natural(kind: &str) {
             "crossbow"=>assert!(game.run_command("item replace entity @s weapon.mainhand with crossbow[charged_projectiles=[{id:\"minecraft:arrow\",count:1}]]")),
             _=>{}
         }
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         start_events();
         match kind {
             "bow" => {
@@ -252,8 +260,8 @@ pub(crate) fn natural(kind: &str) {
             }
             _ => unreachable!(),
         }
-        assert_eq!(game.entities.projectiles.len(), 1, "real launch {kind}");
-        let p = &game.entities.projectiles[0];
+        assert_eq!(game.lv.entities.projectiles.len(), 1, "real launch {kind}");
+        let p = &game.lv.entities.projectiles[0];
         let id = p.core.id;
         assert!(id > 0);
         assert!(
@@ -263,6 +271,7 @@ pub(crate) fn natural(kind: &str) {
         let launch = take_shots();
         game.tick_projectiles().unwrap();
         let p = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -275,10 +284,10 @@ pub(crate) fn natural(kind: &str) {
         let second = take_shots();
         stop_events();
         assert_eq!(
-            game.world.game_time, clock,
+            game.lv.world.game_time, clock,
             "fixture directly invokes actual projectile ticks; runtime clocks independently admitted"
         );
-        println!("H114_RNG {kind} {}", game.world.random.next_long());
+        println!("H114_RNG {kind} {}", game.lv.world.random.next_long());
         assert_eq!(
             [launch.len(), first.len(), second.len()],
             [0, 1, 0],
@@ -321,7 +330,7 @@ fn rocket_and_mob_trident_post_only_on_their_first_tick() {
         start_events();
         let bow = game.held().unwrap().clone();
         assert!(game.use_crossbow(&bow));
-        assert_eq!(game.entities.rockets.len(), 1);
+        assert_eq!(game.lv.entities.rockets.len(), 1);
         assert!(take_shots().is_empty(), "no rocket shot before its tick");
         game.tick_rockets();
         assert_eq!(take_shots().len(), 1, "rocket first tick");
@@ -340,13 +349,13 @@ fn rocket_and_mob_trident_post_only_on_their_first_tick() {
             p.core.velocity = Vec3::new(0.0, 0.0, 1.0);
             start_events();
             game.launch_mob_projectile(p);
-            let id = game.entities.projectiles.last().unwrap().core.id;
+            let id = game.lv.entities.projectiles.last().unwrap().core.id;
             assert!(
                 take_shots().is_empty(),
                 "no trident shot before its tick: {route}"
             );
             if route == "finish_hit" {
-                let p = game.entities.projectiles.pop().unwrap();
+                let p = game.lv.entities.projectiles.pop().unwrap();
                 game.finish_arrow_hit(p, sunrise_sim::entities::arrows::EntityHit::Deflected);
             } else {
                 game.tick_projectiles().unwrap();
@@ -354,6 +363,7 @@ fn rocket_and_mob_trident_post_only_on_their_first_tick() {
             assert_eq!(take_shots().len(), 1, "trident first tick: {route}");
             if route == "breeze" {
                 let p = game
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -375,7 +385,7 @@ fn rocket_and_mob_trident_post_only_on_their_first_tick() {
 fn finish_hit_dispatches_once_and_the_next_tick_does_not_repeat_it() {
     with_game(|game| {
         assert!(game.run_command("summon arrow 6.5 201.5 10.5 {UUID:[I;114,0,0,20],NoGravity:1b,Motion:[0d,0d,0d],Owner:[I;114,0,0,99]}"));
-        let mut arrow = game.entities.projectiles.pop().unwrap();
+        let mut arrow = game.lv.entities.projectiles.pop().unwrap();
         let owner = owner(game);
         assert_eq!(arrow.owner_uuid, Some([114, 0, 0, 99]));
         // Resolve through the actual registered owner, as tick_projectiles does.
@@ -387,7 +397,8 @@ fn finish_hit_dispatches_once_and_the_next_tick_does_not_repeat_it() {
         game.finish_arrow_hit(arrow, sunrise_sim::entities::arrows::EntityHit::Deflected);
         let first = take_shots();
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .projectiles
                 .iter()
                 .find(|p| p.core.id == id)

@@ -44,17 +44,19 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     game.build_registries();
     game.set_allow_commands(true);
     game.level.health = 20.0;
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(sunrise_core::position::BlockPos::new(0, 0, 0).chunk())
         .unwrap();
     assert!(game.run_command("forceload add 0 0"));
     assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
     assert!(game.run_command("summon pig 2.5 200.0 2.5 {UUID:[I;0,0,0,99],NoAI:1b}"));
     let actor = game
+        .lv
         .entities
         .mobs
         .iter()
-        .find(|m| game.persist.uuid_of(m.core.id) == Some([0, 0, 0, 99]))
+        .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([0, 0, 0, 99]))
         .unwrap()
         .core
         .id;
@@ -204,7 +206,7 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     assert_eq!(chats(&receivers[0]), [component]);
     assert!(chats(&receivers[1]).is_empty());
     assert!(game.server.chat_capture.as_ref().unwrap().is_empty());
-    assert_eq!(game.dim, Dim::Nether);
+    assert_eq!(game.lv.dim, Dim::Nether);
     assert_eq!(game.server.lan_acting, None);
     assert_eq!(
         game.player.as_ref().unwrap().position,
@@ -238,7 +240,7 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     }
     assert!(chats(&receivers[1]).is_empty());
     assert!(game.server.chat_capture.as_ref().unwrap().is_empty());
-    assert_eq!(game.dim, Dim::Nether);
+    assert_eq!(game.lv.dim, Dim::Nether);
     assert_eq!(game.server.lan_acting, None);
     assert_eq!(
         format!("{:?}", game.server.command_source.as_ref().unwrap()),

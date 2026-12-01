@@ -60,7 +60,8 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         // Eight blocks south of the breeze: inside the 32 blocks the dust needs.
@@ -73,7 +74,7 @@ pub(crate) mod tests {
             [8.5, 66.0, 16.5],
         );
         let kind = game.res.mob_types()["minecraft:breeze"].clone();
-        game.entities.mobs.push(Mob::new(13001, kind, feet, 0.0));
+        game.lv.entities.mobs.push(Mob::new(13001, kind, feet, 0.0));
         game
     }
 }

@@ -16,7 +16,8 @@ pub(crate) mod tests {
             |game, _, probe| {
                 assert!(mod_api::__private::set_mod_enabled("enabled_prefix", false));
                 let dispenser = place_dispenser(game);
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .get_mut(&DISPENSER_SLOT)
                     .unwrap()
@@ -28,7 +29,8 @@ pub(crate) mod tests {
                     assert!(mod_api::__private::set_mod_enabled("inert_test", enabled));
                     game.dispense_from(DISPENSER, dispenser).unwrap();
                     assert_eq!(
-                        game.world
+                        game.lv
+                            .world
                             .block_entities
                             .get(&DISPENSER_SLOT)
                             .unwrap()
@@ -39,7 +41,7 @@ pub(crate) mod tests {
                         probe.dispenser_changes.load(Ordering::Relaxed),
                         notices + writes
                     );
-                    assert!(game.entities.dropped.is_empty());
+                    assert!(game.lv.entities.dropped.is_empty());
                     assert!(game.server.pending_sounds.is_empty());
                     assert_eq!(game.server.pending_particles.len(), particles);
                 }
@@ -60,14 +62,16 @@ pub(crate) mod tests {
                     assert!(mod_api::__private::set_mod_enabled("inert_test", enabled));
                     for (input, remaining, writes) in [(65, 65, 0), (4, 2, 1)] {
                         let notices = probe.dispenser_changes.load(Ordering::Relaxed);
-                        game.world
+                        game.lv
+                            .world
                             .block_entities
                             .get_mut(&DISPENSER_SLOT)
                             .unwrap()
                             .slots_mut()[0] = Some(ItemStack::new("minecraft:stick", input));
                         game.dispense_from(DISPENSER, dispenser).unwrap();
                         assert_eq!(
-                            game.world
+                            game.lv
+                                .world
                                 .block_entities
                                 .get(&DISPENSER_SLOT)
                                 .unwrap()
@@ -79,7 +83,7 @@ pub(crate) mod tests {
                             notices + writes
                         );
                         assert!(
-                            game.entities.dropped.is_empty(),
+                            game.lv.entities.dropped.is_empty(),
                             "vanilla must not run a second behaviour"
                         );
                         assert!(game.server.pending_sounds.is_empty());

@@ -162,7 +162,7 @@ fn expected_cube(
         tnt.previous.z + (tnt.core.position.z - tnt.previous.z) * alpha,
     ) - camera;
     let o = base.as_vec3();
-    let light = game.world.light(
+    let light = game.lv.world.light(
         tnt.core.position.x.floor() as i32,
         (tnt.core.position.y + 0.5).floor() as i32,
         tnt.core.position.z.floor() as i32,
@@ -247,14 +247,14 @@ fn tnt_frame(
     id: u32,
     fuse: i32,
 ) -> Vec<Vertex> {
-    game.entities.tnts.clear();
-    game.entities.tnts.push(primed(id, fuse));
+    game.lv.entities.tnts.clear();
+    game.lv.entities.tnts.push(primed(id, fuse));
     let mut out = Vec::new();
     game.tnt_geometry(
         CAMERA,
         ALPHA,
         &mut out,
-        0..game.entities.tnts.len(),
+        0..game.lv.entities.tnts.len(),
         game.tnt_face_sprites(),
     );
     out
@@ -380,14 +380,14 @@ fn a_registered_tnt_draws_its_renderer_in_place_of_the_cube() {
             tnt.previous = Vec3::new(0.5, 64.0, 0.5);
             tnt.core.position = Vec3::new(1.5, 65.0, 2.5);
             tnt.ticks = 6;
-            game.entities.tnts.clear();
-            game.entities.tnts.push(tnt);
+            game.lv.entities.tnts.clear();
+            game.lv.entities.tnts.push(tnt);
             let mut drawn = Vec::new();
             game.tnt_geometry(
                 CAMERA,
                 ALPHA,
                 &mut drawn,
-                0..game.entities.tnts.len(),
+                0..game.lv.entities.tnts.len(),
                 game.tnt_face_sprites(),
             );
             assert_eq!(drawn.len(), 4, "one quad and no cube: {drawn:?}");

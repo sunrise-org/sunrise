@@ -59,7 +59,7 @@ impl crate::game::ServerGame<'_> {
                         span("mods_joins_flush", || self.native_joins_flush(false, 0));
                     }
                     LegacyStep::FightAndEntityCutoff => {
-                        if self.owns_fight(self.common.dim) && self.fight_ticks() {
+                        if self.owns_fight(self.common.lv.dim) && self.fight_ticks() {
                             span("tick_dragon_fight", || self.tick_fight());
                             span("mods_joins_flush", || self.native_joins_flush(false, 0));
                         }
@@ -203,14 +203,14 @@ impl crate::game::ServerGame<'_> {
                     LegacyStep::PublishLan => {
                         // Hold block changes made after the block broadcast until the next tick (#8430).
                         if let Some(sent_blocks) = sent
-                            && let Some(log) = self.common.world.block_log.as_mut()
+                            && let Some(log) = self.common.lv.world.block_log.as_mut()
                         {
-                            self.common.world.block_log_held =
+                            self.common.lv.world.block_log_held =
                                 log.split_off(sent_blocks.min(log.len()));
                         }
                         sunrise_level::spans::time("tick_lan", || self.tick_lan(false));
-                        let held = std::mem::take(&mut self.common.world.block_log_held);
-                        if let Some(log) = self.common.world.block_log.as_mut() {
+                        let held = std::mem::take(&mut self.common.lv.world.block_log_held);
+                        if let Some(log) = self.common.lv.world.block_log.as_mut() {
                             log.extend(held);
                         }
                     }
@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     LegacyStep::ClearPendingEntities => {
                         // Entity loading follows every block entity ticker, even on a frozen level.
-                        self.common.world.entities_pending.clear();
+                        self.common.lv.world.entities_pending.clear();
                     }
                     LegacyStep::GameTests => {
                         span("tick_game_tests", || self.tick_game_tests());

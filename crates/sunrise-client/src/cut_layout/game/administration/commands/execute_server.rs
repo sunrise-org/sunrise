@@ -20,11 +20,12 @@ pub(crate) mod passenger_relation_tests {
         with_game(|game| {
             game.build_registries();
             game.set_allow_commands(true);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
@@ -32,7 +33,7 @@ pub(crate) mod passenger_relation_tests {
             for objective in ["h150u", "h150ur", "h150us"] {
                 assert!(game.run_command(&format!("scoreboard objectives add {objective} dummy")));
             }
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             // 1->2->3 is a nested mob tree; 4->5 a boat; 6->7,8 two direct children.
             let kinds = [
                 "cow", "pig", "chicken", "oak_boat", "cow", "cow", "pig", "chicken", "pig", "cow",
@@ -50,6 +51,7 @@ pub(crate) mod passenger_relation_tests {
             )));
                 let words = [150, 2, 0, i as i32];
                 let id = *game
+                    .lv
                     .persist
                     .uuids
                     .iter()
@@ -69,10 +71,10 @@ pub(crate) mod passenger_relation_tests {
                     assert_eq!(saved.get("Health"), Some(&Tag::Float(1f32.to_bits())));
                     assert_eq!(saved.get("NoAI"), Some(&Tag::Byte(1)));
                 }
-                assert!(game.world.loaded(8, 8));
+                assert!(game.lv.world.loaded(8, 8));
                 assert!(game.run_command("execute if block 8 199 8 stone"));
                 // Membership must come from runtime links; no retained Passengers body remains.
-                game.persist.raw.remove(&id);
+                game.lv.persist.raw.remove(&id);
                 ids.push(id);
             }
             for (child, parent) in [(2, 1), (3, 2), (5, 4), (7, 6), (8, 6)] {
@@ -90,7 +92,8 @@ pub(crate) mod passenger_relation_tests {
                     actor(parent)
                 )));
                 assert_eq!(
-                    game.entities
+                    game.lv
+                        .entities
                         .mobs
                         .iter()
                         .find(|m| m.core.id == ids[child - 1])
@@ -159,7 +162,8 @@ pub(crate) mod passenger_relation_tests {
             }
             assert!(game.run_command(&format!("ride {} dismount", actor(2))));
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == ids[1])
@@ -206,7 +210,10 @@ pub(crate) mod passenger_relation_tests {
                     }
                 }
             }
-            assert_eq!(game.world.game_time, clock, "zero actual observation ticks");
+            assert_eq!(
+                game.lv.world.game_time, clock,
+                "zero actual observation ticks"
+            );
             assert!(
                 failures.is_empty(),
                 "actual registered direct passenger branch/callback/store failures: {failures:?}"

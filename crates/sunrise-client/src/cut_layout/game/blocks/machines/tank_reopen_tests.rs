@@ -83,13 +83,13 @@ fn fluid(id: &str, amount: u32) -> FluidResource {
 /// unless the world already holds one), waiting for it as `Game::pump_chunks` does, then runs
 /// a server tick: the first one builds the tables of the mods' tanks.
 fn load_tank_chunk(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    if !game.world.chunks.contains_key(&(0, 0)) {
+    if !game.lv.world.chunks.contains_key(&(0, 0)) {
         assert!(game.run_command("forceload add 8 8") || game.run_command("forceload query 8 8"));
     }
     let deadline = Instant::now() + Duration::from_secs(120);
-    while !game.world.chunks.contains_key(&(0, 0)) {
+    while !game.lv.world.chunks.contains_key(&(0, 0)) {
         assert!(Instant::now() < deadline, "chunk (0, 0) did not load");
-        game.server.streaming.wait(Duration::from_millis(5));
+        game.server.lv.streaming.wait(Duration::from_millis(5));
         game.side_update_world();
     }
     game.tick_world(true).unwrap();
@@ -149,7 +149,7 @@ fn a_committed_mod_tank_survives_a_world_save_close_and_reopen() {
         // `/setblock`: the game's own placement, which makes the block entity.
         assert!(game.run_command(&format!("setblock {} {} {} {TANK}", pos[0], pos[1], pos[2])));
         assert!(matches!(
-            game.world.block_entities.get(&(pos[0], pos[1], pos[2])),
+            game.lv.world.block_entities.get(&(pos[0], pos[1], pos[2])),
             Some(BlockEntity::Mod(entity)) if entity.id() == TANK
         ));
         let tanks = level.capability(game, &FLUIDS, pos, None).unwrap();
@@ -191,7 +191,7 @@ fn a_committed_mod_tank_survives_a_world_save_close_and_reopen() {
         game.set_allow_commands(true);
         load_tank_chunk(game);
         assert!(matches!(
-            game.world.block_entities.get(&(pos[0], pos[1], pos[2])),
+            game.lv.world.block_entities.get(&(pos[0], pos[1], pos[2])),
             Some(BlockEntity::Mod(entity)) if entity.id() == TANK
         ));
         let level = game.level("minecraft:overworld").unwrap();

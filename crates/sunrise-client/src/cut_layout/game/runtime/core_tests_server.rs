@@ -14,26 +14,27 @@ fn eager_saves_wait_for_an_open_world_and_for_light() {
     let dir = std::env::temp_dir().join(format!("sunrise-eager-game-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    game.server.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
+    game.server.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
         dir.clone(),
         sunrise_sim::save::LevelShape::OVERWORLD,
         Some(Default::default()),
     ));
-    Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
-    game.world
+    Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
+    game.lv
+        .world
         .chunks
         .insert((1, 0), Arc::new(sunrise_level::chunk::Chunk::empty(1, 0)));
-    game.world.modified.extend([(0, 0), (1, 0)]);
+    game.lv.world.modified.extend([(0, 0), (1, 0)]);
     game.save_chunks_eagerly(); // no world open: nothing to save into
-    assert!(game.world.modified.contains(&(0, 0)));
+    assert!(game.lv.world.modified.contains(&(0, 0)));
     game.server.world_root = dir.clone();
     game.save_chunks_eagerly();
-    assert!(!game.world.modified.contains(&(0, 0)));
-    assert!(game.world.modified.contains(&(1, 0))); // not lit yet
-    Arc::make_mut(game.world.chunks.get_mut(&(1, 0)).unwrap()).lit = true;
+    assert!(!game.lv.world.modified.contains(&(0, 0)));
+    assert!(game.lv.world.modified.contains(&(1, 0))); // not lit yet
+    Arc::make_mut(game.lv.world.chunks.get_mut(&(1, 0)).unwrap()).lit = true;
     game.save_chunks_eagerly(); // still queued: no new dirty transition needed
-    assert!(!game.world.modified.contains(&(1, 0)));
-    game.server.save.0.flush().unwrap();
+    assert!(!game.lv.world.modified.contains(&(1, 0)));
+    game.server.lv.save.0.flush().unwrap();
     assert!(dir.join("region/r.0.0.mca").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -45,7 +46,8 @@ fn fence_ties_without_a_lead_only_on_main_hand() {
     use sunrise_sim::mobs::leash::Holder;
     super::native_entity_refs::tests::with_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let level = game.level("minecraft:overworld").unwrap();
@@ -73,26 +75,26 @@ fn fence_ties_without_a_lead_only_on_main_hand() {
             0.0,
         );
         mob.extra.leash = Some(Holder::Player);
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
         game.server.forced_hit = Some(hit);
         game.server.guest_use = Some(GuestUse::on_block(Hand::Off));
         game.with_hand(Hand::Off, |game| game.use_hand(Some(&hit)))
             .unwrap();
-        assert_eq!(game.entities.mobs[0].extra.leash, Some(Holder::Player));
+        assert_eq!(game.lv.entities.mobs[0].extra.leash, Some(Holder::Player));
         game.offhand = Some(ItemStack::new("minecraft:lead", 1));
         game.with_hand(Hand::Off, |game| game.use_hand(Some(&hit)))
             .unwrap();
         assert_eq!(
-            game.entities.mobs[0].extra.leash,
+            game.lv.entities.mobs[0].extra.leash,
             Some(Holder::Knot(hit.pos))
         );
-        game.entities.mobs[0].extra.leash = Some(Holder::Player);
+        game.lv.entities.mobs[0].extra.leash = Some(Holder::Player);
         game.offhand = None;
         game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
         game.with_hand(Hand::Main, |game| game.use_hand(Some(&hit)))
             .unwrap();
         assert_eq!(
-            game.entities.mobs[0].extra.leash,
+            game.lv.entities.mobs[0].extra.leash,
             Some(Holder::Knot(hit.pos))
         );
     });
@@ -243,7 +245,8 @@ fn right_click_block_controls_cauldron_use() {
     mod_platform::__private::install(mods);
     super::native_entity_refs::tests::with_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let level = game.level("minecraft:overworld").unwrap();
@@ -266,10 +269,10 @@ fn right_click_block_controls_cauldron_use() {
             inside: false,
         };
         game.use_hand(Some(&hit)).unwrap();
-        assert_eq!(game.world.block(0, 64, 0), empty);
+        assert_eq!(game.lv.world.block(0, 64, 0), empty);
         allowed.store(true, Ordering::SeqCst);
         game.use_hand(Some(&hit)).unwrap();
-        assert_ne!(game.world.block(0, 64, 0), empty);
+        assert_ne!(game.lv.world.block(0, 64, 0), empty);
         assert_eq!(
             game.level_set_block(level, hit.pos, empty, BlockUpdateFlags::NEIGHBORS),
             Ok(true)
@@ -278,7 +281,7 @@ fn right_click_block_controls_cauldron_use() {
             Some(ItemStack::new("minecraft:water_bucket", 1));
         game.server_set_acting_sneak(true);
         game.use_hand(Some(&hit)).unwrap();
-        assert_ne!(game.world.block(0, 64, 0), empty);
+        assert_ne!(game.lv.world.block(0, 64, 0), empty);
         game.server_set_acting_sneak(false);
 
         let campfire = game
@@ -293,7 +296,7 @@ fn right_click_block_controls_cauldron_use() {
         );
         use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
         let entity = game.new_block_entity("minecraft:campfire").unwrap();
-        game.world.block_entities.insert((0, 64, 0), entity);
+        game.lv.world.block_entities.insert((0, 64, 0), entity);
         game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:beef", 2));
         allowed.store(false, Ordering::SeqCst);
         game.use_hand(Some(&hit)).unwrap();
@@ -321,7 +324,7 @@ fn right_click_block_controls_cauldron_use() {
             0.0,
         );
         mob.extra.leash = Some(sunrise_sim::mobs::leash::Holder::Player);
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
         game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:lead", 1));
         game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
         game.server.forced_hit = Some(hit);
@@ -330,7 +333,7 @@ fn right_click_block_controls_cauldron_use() {
         game.use_item_as_player().unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), before + 1);
         assert_eq!(
-            game.entities.mobs.last().unwrap().extra.leash,
+            game.lv.entities.mobs.last().unwrap().extra.leash,
             Some(sunrise_sim::mobs::leash::Holder::Player)
         );
 

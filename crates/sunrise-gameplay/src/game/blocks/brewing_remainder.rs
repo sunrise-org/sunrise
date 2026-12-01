@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         pos: (i32, i32, i32),
     ) -> BrewingRemainder {
-        let answer = match self.common.world.block_entities.get(&pos) {
+        let answer = match self.common.lv.world.block_entities.get(&pos) {
             Some(BlockEntity::Brewing(b)) => b.items[4]
                 .as_ref()
                 .filter(|s| {

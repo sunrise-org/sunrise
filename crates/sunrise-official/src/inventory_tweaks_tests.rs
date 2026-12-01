@@ -108,6 +108,7 @@ fn predicted_take_carries_servers_result_and_chest_first_slot_stays_chest_item()
         let mut slots = vec![None; 27];
         slots[0] = Some(cobblestone.clone());
         game.common
+            .lv
             .world
             .block_entities
             .insert((0, 64, 0), BlockEntity::Chest(slots));

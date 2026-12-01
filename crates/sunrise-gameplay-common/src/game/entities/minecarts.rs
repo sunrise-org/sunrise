@@ -482,27 +482,27 @@ impl crate::game::CommonGame<'_> {
     /// `positionRider` for the mobs in minecarts: each sits on the cart's
     /// passenger attachment, less its own vehicle attachment.
     pub fn seat_cart_mobs(&mut self, riding: &crate::game::passengers_common::Riders) {
-        for i in 0..self.entities.carts.len() {
-            let id = self.entities.carts[i].core.id;
+        for i in 0..self.lv.entities.carts.len() {
+            let id = self.lv.entities.carts[i].core.id;
             let Some(js) = riding.get(&id) else {
                 continue;
             };
             let (pos, prev) = (
-                self.entities.carts[i].core.position,
-                self.entities.carts[i].previous,
+                self.lv.entities.carts[i].core.position,
+                self.lv.entities.carts[i].previous,
             );
-            let cart_box = self.entities.carts[i].bounds();
+            let cart_box = self.lv.entities.carts[i].bounds();
             let seats: Vec<(usize, f64, f64)> = js
                 .iter()
                 .map(|&j| {
-                    let m = &self.entities.mobs[j];
+                    let m = &self.lv.entities.mobs[j];
                     // Minecart's box is 0.98 wide.
                     let attachment = riders::vehicle_attachment(m, 0.98);
                     (j, attachment, cart_seat_offset(m.species(), attachment))
                 })
                 .collect();
             for (j, attachment, offset) in seats {
-                let m = &mut self.entities.mobs[j];
+                let m = &mut self.lv.entities.mobs[j];
                 m.seated(id, attachment, cart_box);
                 m.extra.passenger = true;
                 sunrise_sim::mobs::living::teleports::set_pos(m, cart_seat(pos, offset));
@@ -517,10 +517,11 @@ impl crate::game::CommonGame<'_> {
     /// Refuse a removed target before carrying its owning slot into a tick clone.
     pub fn store_cart_back(&mut self, index: usize, cart: Minecart) -> bool {
         !self
+            .lv
             .persist
             .removals
             .contains(&crate::game::commands_common::Target::Cart(cart.core.id))
-            && self.entities.carts.store_back(index, cart)
+            && self.lv.entities.carts.store_back(index, cart)
     }
 
     /// A chest or hopper minecart or a chest boat is about to be removed
@@ -531,7 +532,7 @@ impl crate::game::CommonGame<'_> {
     pub fn release_vehicle_container(&mut self, id: u32) {
         let key = (i32::MAX - 15, CART_KEY_Y, id as i32);
         self.store_cart_items(key);
-        self.world.block_entities.remove(&key);
+        self.lv.world.block_entities.remove(&key);
         if self.container == Some(key) {
             self.container = None;
         }
@@ -543,24 +544,26 @@ impl crate::game::CommonGame<'_> {
         if key.1 != CART_KEY_Y {
             return;
         }
-        let Some(BlockEntity::Chest(items)) = self.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Chest(items)) = self.lv.world.block_entities.get(&key) else {
             return;
         };
         let items = items.clone();
         if let Some(i) = self
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id as i32 == key.2)
         {
-            self.entities.carts.update(i, |c| c.items = items);
+            self.lv.entities.carts.update(i, |c| c.items = items);
         } else if let Some(i) = self
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id as i32 == key.2)
         {
-            self.entities.boats.update(i, |b| {
+            self.lv.entities.boats.update(i, |b| {
                 b.items = items;
             });
         }
@@ -569,13 +572,15 @@ impl crate::game::CommonGame<'_> {
     pub fn open_cart_kind(&self) -> Option<CartKind> {
         let key = self.container.filter(|k| k.1 == CART_KEY_Y)?;
         // A chest boat's chest shows like a chest minecart's.
-        self.entities
+        self.lv
+            .entities
             .carts
             .iter()
             .find(|c| c.core.id as i32 == key.2)
             .map(|c| c.kind)
             .or_else(|| {
-                self.entities
+                self.lv
+                    .entities
                     .boats
                     .iter()
                     .any(|b| b.chest && b.core.id as i32 == key.2)
@@ -901,7 +906,7 @@ pub trait MinecartRailGameExt<'g>: crate::game::SideGame<'g> {
         } else {
             y - 1
         };
-        if self.tagged_rail(self.world.block(x, below, z)) {
+        if self.tagged_rail(self.lv.world.block(x, below, z)) {
             [x, below, z]
         } else {
             [x, y, z]
@@ -951,7 +956,7 @@ impl<'g, G: crate::game::SideGame<'g>> MinecartRailGameExt<'g> for G {}
 pub trait CartDismountGameExt<'g>: crate::game::SideGame<'g> {
     /// Where the cart at `i` lets a player off.
     fn cart_player_dismount_target(&self, i: usize) -> Vec3 {
-        let c = &self.entities.carts[i];
+        let c = &self.lv.entities.carts[i];
         let (bx, by, bz) = (
             c.core.position.x.floor() as i32,
             c.core.position.y.floor() as i32,
@@ -962,9 +967,9 @@ pub trait CartDismountGameExt<'g>: crate::game::SideGame<'g> {
         'search: for dy in [0, 1, -1] {
             for (dx, dz) in dismount_offsets(face) {
                 let (x, y, z) = (bx + dx, by + dy, bz + dz);
-                let below = self.res.facts().get(self.world.block(x, y - 1, z));
-                let here = self.res.facts().get(self.world.block(x, y, z));
-                let head = self.res.facts().get(self.world.block(x, y + 1, z));
+                let below = self.res.facts().get(self.lv.world.block(x, y - 1, z));
+                let here = self.res.facts().get(self.lv.world.block(x, y, z));
+                let head = self.res.facts().get(self.lv.world.block(x, y + 1, z));
                 if (below.full_collision || below.legacy_solid)
                     && !here.full_collision
                     && !head.full_collision

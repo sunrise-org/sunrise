@@ -46,10 +46,12 @@ fn game(
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
         .unwrap();
     game
@@ -71,10 +73,10 @@ fn a_mannequin_saves_its_own_fields_and_no_mob_fields() {
         "summon mannequin 8.5 100 4.5 {UUID:[I;321,0,0,6],NoGravity:1b,NoAI:1b,PersistenceRequired:1b,CanPickUpLoot:1b,LeftHanded:1b}"
     ));
     let id = |g: &sunrise_gameplay::game::ServerGame<'_>, n: i32| {
-        g.entities
+        g.lv.entities
             .mobs
             .iter()
-            .find(|m| g.persist.uuids.get(&m.core.id) == Some(&[321, 0, 0, n]))
+            .find(|m| g.lv.persist.uuids.get(&m.core.id) == Some(&[321, 0, 0, n]))
             .unwrap()
             .core
             .id
@@ -123,10 +125,10 @@ fn a_mannequin_reads_and_saves_from_its_own_state() {
                 "summon {kind} {}.5 100 4.5 {{UUID:[I;321,0,0,{n}],NoGravity:1b,{fields}}}",
                 n * 2
             )));
-            g.entities
+            g.lv.entities
                 .mobs
                 .iter()
-                .position(|m| g.persist.uuids.get(&m.core.id) == Some(&[321, 0, 0, n]))
+                .position(|m| g.lv.persist.uuids.get(&m.core.id) == Some(&[321, 0, 0, n]))
                 .unwrap()
         };
     let flags = "NoAI:1b,PersistenceRequired:1b,CanPickUpLoot:1b,LeftHanded:1b";
@@ -136,7 +138,7 @@ fn a_mannequin_reads_and_saves_from_its_own_state() {
         1,
         &format!("{flags},main_hand:\"right\""),
     );
-    let m = &game.entities.mobs[mannequin];
+    let m = &game.lv.entities.mobs[mannequin];
     assert_eq!(
         (
             m.no_ai,
@@ -157,7 +159,7 @@ fn a_mannequin_reads_and_saves_from_its_own_state() {
         2,
         "LeftHanded:0b,main_hand:\"left\"",
     );
-    assert!(game.entities.mobs[left].extra.main_hand_left);
+    assert!(game.lv.entities.mobs[left].extra.main_hand_left);
     let bogus = summon(
         &mut game,
         "mannequin",
@@ -165,19 +167,19 @@ fn a_mannequin_reads_and_saves_from_its_own_state() {
         "hidden_layers:[\"hat\",\"bogus\"]",
     );
     assert_eq!(
-        game.entities.mobs[bogus].extra.hidden_model_parts, 0,
+        game.lv.entities.mobs[bogus].extra.hidden_model_parts, 0,
         "the whole list fails"
     );
     let pig = summon(&mut game, "pig", 4, flags);
-    let p = &game.entities.mobs[pig];
+    let p = &game.lv.entities.mobs[pig];
     assert_eq!(
         (p.no_ai, p.persistent, p.extra.left_handed),
         (true, true, true)
     );
     // The live state is what it saves: no loaded compound, then a stale one.
-    let id = game.entities.mobs[mannequin].core.id;
+    let id = game.lv.entities.mobs[mannequin].core.id;
     {
-        let m = &mut game.entities.mobs[mannequin];
+        let m = &mut game.lv.entities.mobs[mannequin];
         m.extra.avatar_pose = sunrise_sim::pose::Pose::Crouching;
         m.extra.main_hand_left = true;
         m.extra.hidden_model_parts = 1 | 1 << 6;
@@ -187,8 +189,8 @@ fn a_mannequin_reads_and_saves_from_its_own_state() {
     );
     for raw in [None, Some(stale)] {
         match &raw {
-            Some(raw) => game.persist.raw.insert(id, raw.clone()),
-            None => game.persist.raw.remove(&id),
+            Some(raw) => game.lv.persist.raw.insert(id, raw.clone()),
+            None => game.lv.persist.raw.remove(&id),
         };
         let tag = game
             .command_target_nbt(sunrise_gameplay_common::game::commands_common::Target::Mob(
@@ -206,7 +208,7 @@ fn a_mannequin_reads_and_saves_from_its_own_state() {
         assert!(tag.get("Health").is_some() && tag.get("UUID").is_some());
     }
     // A copy carries the state; a merge reaches it.
-    let copy = game.entities.mobs[mannequin].clone();
+    let copy = game.lv.entities.mobs[mannequin].clone();
     assert_eq!(
         (copy.extra.main_hand_left, copy.extra.hidden_model_parts),
         (true, 1 | 1 << 6)
@@ -214,13 +216,19 @@ fn a_mannequin_reads_and_saves_from_its_own_state() {
     assert!(game.run_command(
         "data merge entity 00000141-0000-0000-0000-000000000001 {hidden_layers:[\"right_sleeve\"],main_hand:\"right\"}"
     ));
-    let m = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+    let m = game
+        .lv
+        .entities
+        .mobs
+        .iter()
+        .find(|m| m.core.id == id)
+        .unwrap();
     assert_eq!(
         (m.extra.hidden_model_parts, m.extra.main_hand_left),
         (1 << 3, false)
     );
     // The pig's save keeps its Mob fields.
-    let pig_id = game.entities.mobs[pig].core.id;
+    let pig_id = game.lv.entities.mobs[pig].core.id;
     let tag = game
         .command_target_nbt(sunrise_gameplay_common::game::commands_common::Target::Mob(
             pig_id,

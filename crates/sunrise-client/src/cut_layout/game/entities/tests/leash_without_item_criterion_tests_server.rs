@@ -35,14 +35,15 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
         .get(ADV)
         .expect("actual built-in advancement loaded");
     assert!(advancement.criteria.iter().any(|c| c.name == CRITERION));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
         .unwrap();
     assert!(game.run_command("forceload add 0 0"));
     assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
-    assert!(game.world.loaded(4, 6));
+    assert!(game.lv.world.loaded(4, 6));
     assert_eq!(
-        &*game.res.facts().get(game.world.block(4, 99, 6)).name,
+        &*game.res.facts().get(game.lv.world.block(4, 99, 6)).name,
         "minecraft:stone"
     );
     assert!(game.run_command("execute if entity @s[type=player,nbt={UUID:[I;413,0,0,1],Health:20f,playerGameType:0,Pos:[4.5d,100d,4.5d]}]"));
@@ -52,6 +53,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     assert!(game.run_command("execute if entity @e[type=frog,nbt={UUID:[I;9,9,9,9],Health:10f,NoAI:1b,variant:\"minecraft:temperate\",Pos:[4.5d,100d,6.5d]}]"));
     let id = game.mob_by_uuid([9, 9, 9, 9]).unwrap();
     let index = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -60,8 +62,8 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     assert!(game.run_command("item replace entity @s hotbar.0 with lead 4"));
     assert!(!game.adv.progress.has(ADV, CRITERION));
     // Actual modeled frog and player are authoritative; no replayed source tag.
-    game.persist.raw.remove(&id);
-    let clock = game.world.game_time;
+    game.lv.persist.raw.remove(&id);
+    let clock = game.lv.world.game_time;
     let target = || {
         Some(InteractTarget {
             id: id as i32,
@@ -70,11 +72,11 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     };
     assert!(game.interact_mob(target()).unwrap());
     assert_eq!(
-        game.entities.mobs[index].extra.leash,
+        game.lv.entities.mobs[index].extra.leash,
         Some(sunrise_sim::mobs::leash::Holder::Player)
     );
     assert_eq!(
-        game.entities.mobs[index].extra.leash_player,
+        game.lv.entities.mobs[index].extra.leash_player,
         Some([413, 0, 0, 1])
     );
     assert_eq!(game.held().unwrap().count, 3);
@@ -85,12 +87,12 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     assert!(game.run_command(&format!("advancement revoke @s only {ADV} {CRITERION}")));
     assert!(!game.adv.progress.has(ADV, CRITERION));
     assert!(game.interact_mob(target()).unwrap());
-    assert!(game.entities.mobs[index].extra.leash.is_none());
+    assert!(game.lv.entities.mobs[index].extra.leash.is_none());
     assert_eq!(game.held().unwrap().item.as_ref(), "minecraft:lead");
     assert_eq!(game.held().unwrap().count, 3);
     assert_eq!(game.level.player_uuid, Some([413, 0, 0, 1]));
-    assert_eq!(game.world.game_time, clock);
-    assert!(!game.persist.raw.contains_key(&id));
+    assert_eq!(game.lv.world.game_time, clock);
+    assert!(!game.lv.persist.raw.contains_key(&id));
     assert!(
         !game.adv.progress.has(ADV, CRITERION),
         "holder detach is a without-item success, not a second held-lead use"

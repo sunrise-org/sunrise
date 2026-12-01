@@ -22,7 +22,7 @@ impl crate::game::ClientGame<'_> {
             false,
         );
         let mut scene = sunrise_level::collisions::SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -141,6 +141,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn place_ghast_under(&mut self, id: u32, spot: Vec3) {
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -265,7 +266,11 @@ impl crate::game::ClientGame<'_> {
             && !entity
             && let Some(hit) = self.pick()
         {
-            let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+            let state = self
+                .common
+                .lv
+                .world
+                .block(hit.pos[0], hit.pos[1], hit.pos[2]);
             let air = self.common.res.facts().is_air(state);
             // InputEvent.InteractionKeyMappingTriggered, before the dig goes on:
             // a cancel digs nothing and swings unless the mod said not to.
@@ -367,6 +372,7 @@ impl crate::game::ClientGame<'_> {
             .and_then(|e| {
                 let m = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -446,22 +452,24 @@ impl crate::game::ClientGame<'_> {
             // A block hit on air falls through to MISS. `instant` below reads the
             // block again after the dig, which may have broken it.
             if mod_api::__private::listened(mod_api::HookId::LeftClickEmpty)
-                && self
-                    .common
-                    .res
-                    .facts()
-                    .is_air(self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                && self.common.res.facts().is_air(
+                    self.common
+                        .lv
+                        .world
+                        .block(hit.pos[0], hit.pos[1], hit.pos[2]),
+                )
             {
                 self.native_left_click_empty();
             }
             if !self.remote_mining(true) {
                 return false;
             }
-            instant = self
-                .common
-                .res
-                .facts()
-                .is_air(self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]));
+            instant = self.common.res.facts().is_air(
+                self.common
+                    .lv
+                    .world
+                    .block(hit.pos[0], hit.pos[1], hit.pos[2]),
+            );
         } else {
             if mod_api::__private::listened(mod_api::HookId::LeftClickEmpty) {
                 self.native_left_click_empty();
@@ -530,7 +538,7 @@ impl crate::game::ClientGame<'_> {
             self.common
                 .res
                 .facts()
-                .get(self.common.world.block(pos[0], pos[1], pos[2]))
+                .get(self.common.lv.world.block(pos[0], pos[1], pos[2]))
         };
         let source = |want: Option<Fluid>| {
             let fluid_hit = self.pick_fluid();

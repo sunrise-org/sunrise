@@ -84,7 +84,7 @@ impl ClientGame<'_> {
             .map(|(k, id)| (*k, *id))
             .collect();
         for (k, id) in sounds {
-            let playing = matches!(self.world.block_entities.get(&k), Some(BlockEntity::Jukebox(j)) if j.playing);
+            let playing = matches!(self.lv.world.block_entities.get(&k), Some(BlockEntity::Jukebox(j)) if j.playing);
             if !keeps_song(
                 self.client.audio.0.engine.is_active(id),
                 self.client.remote.is_some(),

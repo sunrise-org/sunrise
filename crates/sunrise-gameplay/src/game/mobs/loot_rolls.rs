@@ -45,7 +45,7 @@ impl DeathRolls for ListenedRolls<'_, '_, '_> {
         &mut self.game.server.rand_sequences
     }
     fn level_random(&mut self) -> &mut LegacyRandom {
-        &mut self.game.world.random
+        &mut self.game.lv.world.random
     }
     fn asks_enchanted_level(&self) -> bool {
         true
@@ -114,6 +114,7 @@ impl ServerGame<'_> {
         let live_target = match target {
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -157,7 +158,7 @@ impl ServerGame<'_> {
                             held,
                             target,
                             &matcher,
-                            &mut self.common.world.random,
+                            &mut self.common.lv.world.random,
                             keep_empty,
                         )
                     } else {
@@ -165,7 +166,7 @@ impl ServerGame<'_> {
                             kind,
                             by_player,
                             held,
-                            &mut self.common.world.random,
+                            &mut self.common.lv.world.random,
                             keep_empty,
                         )
                     }
@@ -258,6 +259,7 @@ impl ServerGame<'_> {
         let mut entity = match target {
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -328,7 +330,7 @@ impl ServerGame<'_> {
             )
         });
         self.caller_loot(origin, None).with(|| {
-            let mut random = self.common.world.random.clone();
+            let mut random = self.common.lv.world.random.clone();
             let mut sequences = std::mem::take(&mut self.server.rand_sequences);
             let drops = {
                 let level = crate::game::advancements::View(&*self);
@@ -345,7 +347,7 @@ impl ServerGame<'_> {
                     None => items.roll_loot_table(table, held, this, location, &mut random),
                 }
             };
-            self.common.world.random = random;
+            self.common.lv.world.random = random;
             self.server.rand_sequences = sequences;
             drops
         })

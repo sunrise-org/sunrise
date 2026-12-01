@@ -29,7 +29,7 @@ fn initial(game: &ServerGame<'_>, id: u32, breeding: bool) -> PendingMob {
         attachments: Attachments::default(),
         initialized: false,
         origin_reservation: None,
-        dimension: game.dim,
+        dimension: game.lv.dim,
         resources: game.res.clone(),
         attributes: game.motion.attributes().clone(),
     }
@@ -80,10 +80,10 @@ impl sunrise_sim::mobs::goals::Goal for NeverClone {
 #[ignore = "daily"]
 fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
     with_game(|game| {
-        let dim = game.dim.id();
+        let dim = game.lv.dim.id();
         let before = (
-            game.entities.mobs.len(),
-            game.common.persist.uuids.len(),
+            game.lv.entities.mobs.len(),
+            game.common.lv.persist.uuids.len(),
             game.entity_attachments.len(),
         );
         let kept_drops = Arc::new(AtomicUsize::new(0));
@@ -99,7 +99,7 @@ fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
                 children: &mut pending,
                 resources: game.res.clone(),
                 attributes: game.motion.attributes().clone(),
-                dimension: game.dim,
+                dimension: game.lv.dim,
             };
             let mut list = MobSplitChildren::new(&mut list_backing);
             assert_eq!(list.len(), 3);
@@ -139,8 +139,8 @@ fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
                 .unwrap();
             assert_eq!(
                 (
-                    game.entities.mobs.len(),
-                    game.common.persist.uuids.len(),
+                    game.lv.entities.mobs.len(),
+                    game.common.lv.persist.uuids.len(),
                     game.entity_attachments.len()
                 ),
                 before
@@ -174,14 +174,14 @@ fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
 #[ignore = "daily"]
 fn split_child_list_grows_unbounded_past_sixty_four_and_supports_list_ops() {
     with_game(|game| {
-        let dim = game.dim.id();
+        let dim = game.lv.dim.id();
         let mut pending = vec![initial(game, 71, false)];
         let mut list_backing = SplitChildList {
             action: 0,
             children: &mut pending,
             resources: game.res.clone(),
             attributes: game.motion.attributes().clone(),
-            dimension: game.dim,
+            dimension: game.lv.dim,
         };
         let mut list = MobSplitChildren::new(&mut list_backing);
         // Push past the former 64-child cap (Audit [69]): 80 children succeed.
@@ -221,7 +221,7 @@ fn split_child_list_grows_unbounded_past_sixty_four_and_supports_list_ops() {
 #[ignore = "daily"]
 fn invalid_spec_and_edits_refuse_without_mutating_slot_or_list() {
     with_game(|game| {
-        let dim = game.dim.id();
+        let dim = game.lv.dim.id();
         // Breeding slot atomic refusal.
         let mut slot = Some(initial(game, 71, true));
         {
@@ -230,7 +230,7 @@ fn invalid_spec_and_edits_refuse_without_mutating_slot_or_list() {
                 slot: &mut slot,
                 resources: game.res.clone(),
                 attributes: game.motion.attributes().clone(),
-                dimension: game.dim,
+                dimension: game.lv.dim,
                 constraint: ChildConstraint::BreedingAgeable,
             };
             let mut baby = BabyEntitySpawnChild::new(&mut slot_backing);
@@ -290,7 +290,7 @@ fn invalid_spec_and_edits_refuse_without_mutating_slot_or_list() {
                     children: &mut split_tmp,
                     resources: game.res.clone(),
                     attributes: game.motion.attributes().clone(),
-                    dimension: game.dim,
+                    dimension: game.lv.dim,
                 };
                 MobSplitChildren::new(&mut list_backing)
                     .construct(
@@ -333,7 +333,7 @@ fn invalid_spec_and_edits_refuse_without_mutating_slot_or_list() {
                 slot: &mut fox_slot,
                 resources: game.res.clone(),
                 attributes: game.motion.attributes().clone(),
-                dimension: game.dim,
+                dimension: game.lv.dim,
                 constraint: ChildConstraint::BreedingFox,
             };
             let mut fox_baby = BabyEntitySpawnChild::new(&mut slot_backing);
@@ -375,7 +375,7 @@ fn invalid_spec_and_edits_refuse_without_mutating_slot_or_list() {
                 children: &mut pending,
                 resources: game.res.clone(),
                 attributes: game.motion.attributes().clone(),
-                dimension: game.dim,
+                dimension: game.lv.dim,
             };
             let mut list = MobSplitChildren::new(&mut list_backing);
             assert_eq!(
@@ -433,14 +433,14 @@ fn scoped_editors_coexist_with_mutable_server_host() {
                 children: &mut pending,
                 resources: game.res.clone(),
                 attributes: game.motion.attributes().clone(),
-                dimension: game.dim,
+                dimension: game.lv.dim,
             };
             let mut baby_backing = BabyChildSlot {
                 action: 0,
                 slot: &mut slot,
                 resources: game.res.clone(),
                 attributes: game.motion.attributes().clone(),
-                dimension: game.dim,
+                dimension: game.lv.dim,
                 constraint: ChildConstraint::BreedingAgeable,
             };
             callback(
@@ -466,7 +466,7 @@ fn nested_pending_editors_use_independent_stack_frames() {
                 children: &mut outer_children,
                 resources: game.res.clone(),
                 attributes: game.motion.attributes().clone(),
-                dimension: game.dim,
+                dimension: game.lv.dim,
             };
             let mut outer = MobSplitChildren::new(&mut outer_backing);
             outer.get_mut(0).unwrap().set_yaw(30.0).unwrap();
@@ -479,7 +479,7 @@ fn nested_pending_editors_use_independent_stack_frames() {
                     slot: &mut inner_slot,
                     resources: game.res.clone(),
                     attributes: game.motion.attributes().clone(),
-                    dimension: game.dim,
+                    dimension: game.lv.dim,
                     constraint: ChildConstraint::BreedingAgeable,
                 };
                 let mut inner = BabyEntitySpawnChild::new(&mut inner_backing);

@@ -88,6 +88,6 @@ impl crate::game::CommonGame<'_> {
     /// `DecoratedPotBlockEntity.saveAdditional` for commands: a pure view of
     /// the existing saved state. Unlike pot_tag, this never unpacks loot.
     pub fn pot_data(&self, pos: [i32; 3]) -> Option<Tag> {
-        pot_data_in(&self.world, self.res.facts(), pos)
+        pot_data_in(&self.lv.world, self.res.facts(), pos)
     }
 }

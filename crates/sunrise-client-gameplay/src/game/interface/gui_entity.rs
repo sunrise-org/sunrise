@@ -188,6 +188,7 @@ impl ClientGame<'_> {
                 Some(Target::Dragon(id)) => {
                     let dragon = self
                         .common
+                        .lv
                         .entities
                         .dragon
                         .as_ref()
@@ -295,6 +296,7 @@ impl ClientGame<'_> {
         let found = match target {
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -385,7 +387,7 @@ impl ClientGame<'_> {
             &camera,
             None,
             1.0,
-            self.world.game_time,
+            self.lv.world.game_time,
             self.animation_time(),
             false,
             &[],

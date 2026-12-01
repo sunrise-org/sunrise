@@ -146,7 +146,7 @@ impl crate::game::ServerGame<'_> {
         self.claim_owner(&mut new);
         let last_state = in_block.and_then(|t| self.state_from_nbt(&t));
         let read = new.arrow.take()?;
-        self.common.entities.projectiles.update(index, |p| {
+        self.common.lv.entities.projectiles.update(index, |p| {
             p.kind = new.kind;
             p.core.position = new.core.position;
             // Entity.load: setOldPosAndRot.
@@ -209,12 +209,12 @@ impl crate::game::ServerGame<'_> {
             | Target::Other(id)
             | Target::Fangs(id)
             | Target::Cloud(id)
-            | Target::Bolt(id) => Some(self.common.persist.raw.entry(id).or_insert_with(empty)),
+            | Target::Bolt(id) => Some(self.common.lv.persist.raw.entry(id).or_insert_with(empty)),
             // `tags_of` reads these two from the same map and a falling
             // block from its saved compound; without these arms `/tag`
             // wrote nothing and still reported success.
             Target::Rocket(id) | Target::Trident(id) => {
-                Some(self.common.persist.raw.entry(id).or_insert_with(empty))
+                Some(self.common.lv.persist.raw.entry(id).or_insert_with(empty))
             }
             _ => None,
         }
@@ -226,6 +226,7 @@ impl crate::game::ServerGame<'_> {
             let uuid = self.uuid_for(id);
             let Some(i) = self
                 .common
+                .lv
                 .entities
                 .falling
                 .iter()
@@ -233,7 +234,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 return false;
             };
-            self.common.entities.falling.update(i, |f| {
+            self.common.lv.entities.falling.update(i, |f| {
                 let raw = &mut f.saved.get_or_insert_with(|| Box::new((uuid, empty()))).1;
                 set_key(
                     raw,
@@ -250,6 +251,7 @@ impl crate::game::ServerGame<'_> {
         if let Target::Spawner(id) = t {
             let Some(i) = self
                 .common
+                .lv
                 .entities
                 .ominous_spawners
                 .iter()
@@ -257,24 +259,28 @@ impl crate::game::ServerGame<'_> {
             else {
                 return false;
             };
-            self.common.entities.ominous_spawners.update(i, |spawner| {
-                let raw = &mut **spawner.raw.get_or_insert_with(|| Box::new(empty()));
-                if tags.is_empty() {
-                    if let Tag::Compound(map) = raw {
-                        map.remove(&"Tags".into());
+            self.common
+                .lv
+                .entities
+                .ominous_spawners
+                .update(i, |spawner| {
+                    let raw = &mut **spawner.raw.get_or_insert_with(|| Box::new(empty()));
+                    if tags.is_empty() {
+                        if let Tag::Compound(map) = raw {
+                            map.remove(&"Tags".into());
+                        }
+                    } else {
+                        set_key(
+                            raw,
+                            "Tags",
+                            Tag::List(
+                                tags.iter()
+                                    .map(|s| Tag::String(s.as_str().into()))
+                                    .collect(),
+                            ),
+                        );
                     }
-                } else {
-                    set_key(
-                        raw,
-                        "Tags",
-                        Tag::List(
-                            tags.iter()
-                                .map(|s| Tag::String(s.as_str().into()))
-                                .collect(),
-                        ),
-                    );
-                }
-            });
+                });
             return true;
         }
         let Some(raw) = self.raw_mut(t) else {
@@ -319,6 +325,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(Tag::Int(value)) = output {
             let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
             self.common
+                .lv
                 .block_ticks
                 .comparator_outputs
                 .insert(pos, value);
@@ -335,6 +342,7 @@ impl crate::game::ServerGame<'_> {
         let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
         let output = self
             .common
+            .lv
             .block_ticks
             .comparator_outputs
             .get(&pos)
@@ -342,6 +350,7 @@ impl crate::game::ServerGame<'_> {
             .or_else(|| {
                 let saved = self
                     .common
+                    .lv
                     .world
                     .chunks
                     .get(&(p[0] >> 4, p[2] >> 4))?
@@ -386,6 +395,7 @@ impl crate::game::ServerGame<'_> {
         let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
         let (_, piston) = self
             .common
+            .lv
             .block_ticks
             .moving_pistons
             .iter()
@@ -420,6 +430,7 @@ impl crate::game::ServerGame<'_> {
                 let p = self.block_pos_arg(ctx, &format!("{prefix}Pos"))?;
                 if !self
                     .common
+                    .lv
                     .world
                     .block_entities
                     .contains_key(&(p[0], p[1], p[2]))
@@ -472,9 +483,10 @@ impl crate::game::ServerGame<'_> {
         }
         let key = (p[0], p[1], p[2]);
         let name = self.common.data_block_name(p);
-        let e = self.common.world.block_entities.get(&key)?;
+        let e = self.common.lv.world.block_entities.get(&key)?;
         let pending = self
             .common
+            .lv
             .world
             .chunks
             .get(&(key.0 >> 4, key.2 >> 4))
@@ -486,8 +498,8 @@ impl crate::game::ServerGame<'_> {
             e,
             &name,
             save::block_entity_encode::DataFields {
-                lock: self.common.world.block_lock(key),
-                custom_name: self.common.world.block_names.get(&key),
+                lock: self.common.lv.world.block_lock(key),
+                custom_name: self.common.lv.world.block_names.get(&key),
                 pending,
                 hopper_cooldown: (name == "minecraft:hopper").then(|| self.hopper_cooldown(key)),
             },
@@ -497,7 +509,7 @@ impl crate::game::ServerGame<'_> {
         // Over the NBT it was loaded from, as the chunk save and a loot roll read it.
         Some(
             sunrise_gameplay_common::game::spill_common::live_full_metadata(
-                &self.common.world,
+                &self.common.lv.world,
                 key,
                 e,
                 &name,
@@ -513,16 +525,16 @@ impl crate::game::ServerGame<'_> {
         key: (i32, i32, i32),
         tag: &Tag,
     ) -> bool {
-        let state = self.common.world.block(key.0, key.1, key.2);
+        let state = self.common.lv.world.block(key.0, key.1, key.2);
         let name = &self.common.res.facts().get(state).name;
-        let previous = self.common.world.block_entities.get(&key);
+        let previous = self.common.lv.world.block_entities.get(&key);
         let Some((_, mut new)) = save::decode_block_entity_replacing(tag, name, previous) else {
             return false;
         };
         self.take_loot_table(key, tag, &mut new);
         self.common.load_block_name(key, &new, tag);
-        self.common.world.block_entities.insert(key, new);
-        self.common.world.set_block_lock(key, tag);
+        self.common.lv.world.block_entities.insert(key, new);
+        self.common.lv.world.set_block_lock(key, tag);
         true
     }
     /// What `BlockDataAccessor.setData` tells the world after a load: `setChanged` and
@@ -532,9 +544,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.mark_block_entity_updated(key);
-        let state = self.common.world.block(key.0, key.1, key.2);
+        let state = self.common.lv.world.block(key.0, key.1, key.2);
         // Redraw what shows the block entity (signs, banners).
-        let _ = self.common.world.set(key.0, key.1, key.2, state);
+        let _ = self.common.lv.world.set(key.0, key.1, key.2, state);
     }
     pub(in crate::game::server_side) fn data_name(&self, r: &DataRef) -> Text {
         match r {
@@ -1021,12 +1033,12 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(err("commands.summon.failed.uuid", &[]));
         }
-        let from = self.common.entities.mobs.len();
-        let canceled = self.common.persist.joins_canceled;
+        let from = self.common.lv.entities.mobs.len();
+        let canceled = self.common.lv.persist.joins_canceled;
         let target = self.spawn_staged_entity_from_nbt(tree);
         self.admit_new_mobs(from);
         // A mod kept the entity out: tryAddFreshEntityWithPassengers is false.
-        if self.common.persist.joins_canceled != canceled
+        if self.common.lv.persist.joins_canceled != canceled
             && target.is_none_or(|t| self.target_position(t).is_none())
         {
             return Err(err("commands.summon.failed.uuid", &[]));

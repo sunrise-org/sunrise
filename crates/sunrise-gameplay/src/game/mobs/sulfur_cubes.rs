@@ -12,7 +12,7 @@ use sunrise_sim::mobs::{Species, Who, sulfur_cube};
 impl ServerGame<'_> {
     /// Spit the swallowed block out on top (`EntityAttachment.PASSENGER`).
     pub(in crate::game::server_side) fn eject_sulfur_block(&mut self, index: usize) {
-        let m = &mut self.common.entities.mobs[index];
+        let m = &mut self.common.lv.entities.mobs[index];
         let Some(item) = m.take_body_equipment() else {
             return;
         };
@@ -25,7 +25,7 @@ impl ServerGame<'_> {
     }
     /// `SulfurCube.mobInteract`. Returns whether the click was used.
     pub fn interact_sulfur_cube(&mut self, index: usize, item: &str) -> bool {
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         if m.species() != Species::SulfurCube || !m.alive() {
             return false;
         }
@@ -35,7 +35,7 @@ impl ServerGame<'_> {
             if !m.kind.food.iter().any(|f| f == item) || !sunrise_sim::mobs::ai::can_age_up(m) {
                 return false;
             }
-            let m = &mut self.common.entities.mobs[index];
+            let m = &mut self.common.lv.entities.mobs[index];
             let secs = (-m.extra.age / 20) as f32 * 0.1;
             // AgeableMob.ageUp: a grown cube is size 2 (SulfurCube.ageBoundaryReached).
             sunrise_sim::mobs::ai::age_up(m, secs as i32, false);
@@ -58,7 +58,7 @@ impl ServerGame<'_> {
                 self.server_send_overlay_message(message);
                 return false;
             }
-            sulfur_cube::prime(&mut self.common.entities.mobs[index], false);
+            sulfur_cube::prime(&mut self.common.lv.entities.mobs[index], false);
             if item == "minecraft:flint_and_steel" {
                 self.damage_held_tool();
             } else {
@@ -69,21 +69,21 @@ impl ServerGame<'_> {
         }
         if self.held_shears(ability::SHEARS_REMOVE_ARMOR) && sulfur_cube::has_body(m) {
             // shear: out comes the block, and nothing is swallowed for 5 s.
-            let sheared = self.common.entities.mobs[index]
+            let sheared = self.common.lv.entities.mobs[index]
                 .extra
                 .body_stack()
                 .map(|s| s.item.clone());
             self.eject_sulfur_block(index);
-            self.common.entities.mobs[index].extra.ints[3] = sulfur_cube::PICKUP_TIMER;
+            self.common.lv.entities.mobs[index].extra.ints[3] = sulfur_cube::PICKUP_TIMER;
             self.sulfur_sound(index, "entity.sulfur_cube.eject");
             self.damage_held_tool();
             // gameEvent(SHEAR, player).
-            let at = self.common.entities.mobs[index].core.position;
+            let at = self.common.lv.entities.mobs[index].core.position;
             let ctx = self.who_context(Some(Who::Player), None);
             self.post_game_event("minecraft:shear", [at.x, at.y, at.z], ctx);
             // CriteriaTriggers.PLAYER_SHEARED_EQUIPMENT with the body block.
             if let Some(body) = sheared {
-                let target = self.mob_entity(&self.common.entities.mobs[index]);
+                let target = self.mob_entity(&self.common.lv.entities.mobs[index]);
                 self.trigger_item_entity(
                     "minecraft:player_sheared_equipment",
                     &ItemStack::new(&body, 1),
@@ -101,13 +101,15 @@ impl ServerGame<'_> {
             let held = self.common.inventory[self.common.selected]
                 .clone()
                 .map(|s| ItemStack { count: 1, ..s });
-            self.common.entities.mobs[index].extra.set_body_stack(held);
+            self.common.lv.entities.mobs[index]
+                .extra
+                .set_body_stack(held);
             self.consume_held();
             self.sulfur_sound(index, "entity.sulfur_cube.absorb");
             // Entity.gameEvent(ENTITY_INTERACT): the cube is the source.
             let (id, at) = (
-                self.common.entities.mobs[index].core.id,
-                self.common.entities.mobs[index].core.position,
+                self.common.lv.entities.mobs[index].core.id,
+                self.common.lv.entities.mobs[index].core.position,
             );
             let ctx = self.who_context(Some(Who::Mob(id)), None);
             self.post_game_event("minecraft:entity_interact", [at.x, at.y, at.z], ctx);
@@ -125,20 +127,20 @@ impl ServerGame<'_> {
     /// bucket's mobs are picked up in `interact_mob`.
     pub(in crate::game::server_side) fn bucket_sulfur_cube(&mut self, index: usize) {
         let held = self.common.held().cloned();
-        let at = self.common.entities.mobs[index].center();
+        let at = self.common.lv.entities.mobs[index].center();
         self.server_play_sound("minecraft:item.bucket.fill_sulfur_cube", at, 1.0, 1.0);
         // getBucketItemStack, then saveToBucketTag.
         let mut filled = ItemStack::new("minecraft:sulfur_cube_bucket", 1);
         filled.extra = Some(Box::new(sunrise_sim::entity_nbt::bucket_components(
-            &self.common.entities.mobs[index],
+            &self.common.lv.entities.mobs[index],
         )));
         self.trigger_item("minecraft:filled_bucket", &filled);
         // PlayerInteractTrigger: the bucket as it was, and the cube picked up.
         if let Some(stack) = &held {
-            let target = self.mob_entity(&self.common.entities.mobs[index]);
+            let target = self.mob_entity(&self.common.lv.entities.mobs[index]);
             self.trigger_item_entity("minecraft:player_interacted_with_entity", stack, &target);
         }
-        let id = self.common.entities.mobs[index].core.id;
+        let id = self.common.lv.entities.mobs[index].core.id;
         // Leashable.dropLeash, then discard.
         self.break_leash(id, true, false);
         self.remove_mob_now(id, false);
@@ -157,6 +159,7 @@ impl ServerGame<'_> {
     /// use this tick although the body has changed since.
     pub fn sulfur_cubes_adopted_explosive(&self) -> Vec<(u32, i32)> {
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -182,8 +185,8 @@ impl ServerGame<'_> {
         // Vanilla calls primeWhenOnPoweredPosition from SulfurCube.tick,
         // not from a block-change callback. Frozen descendants never poll power.
         let blocked = self.mobs_below_off_level();
-        for i in 0..self.common.entities.mobs.len() {
-            let m = &self.common.entities.mobs[i];
+        for i in 0..self.common.lv.entities.mobs.len() {
+            let m = &self.common.lv.entities.mobs[i];
             if blocked.contains(&m.core.id)
                 || m.species() != Species::SulfurCube
                 || !m.alive()
@@ -202,7 +205,7 @@ impl ServerGame<'_> {
             let signal =
                 self.with_level(|b, level, ticks| b.best_neighbor_signal(level, ticks, at));
             if signal != 0 {
-                sulfur_cube::prime_with_fuse(&mut self.common.entities.mobs[i], false, fuse);
+                sulfur_cube::prime_with_fuse(&mut self.common.lv.entities.mobs[i], false, fuse);
             }
         }
     }
@@ -214,15 +217,15 @@ impl ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
-        for i in 0..self.common.entities.mobs.len() {
-            let m = &self.common.entities.mobs[i];
+        for i in 0..self.common.lv.entities.mobs.len() {
+            let m = &self.common.lv.entities.mobs[i];
             if m.species() != Species::SulfurCube
                 || !self.common.creatures.ticked.contains(&m.core.id)
             {
                 continue;
             }
             if !m.alive() || m.is_baby() || sulfur_cube::has_body(m) || m.extra.ints[3] > 0 {
-                self.common.entities.mobs[i].extra.point = None;
+                self.common.lv.entities.mobs[i].extra.point = None;
                 continue;
             }
             let reach = m
@@ -231,6 +234,7 @@ impl ServerGame<'_> {
             let pos = m.core.position;
             let best = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -243,16 +247,16 @@ impl ServerGame<'_> {
                 .map(|(j, e)| (j, e.core.position.distance_squared(pos)))
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             let Some((j, _)) = best else {
-                self.common.entities.mobs[i].extra.point = None;
+                self.common.lv.entities.mobs[i].extra.point = None;
                 continue;
             };
             // Mob.aiStep: items within the box grown by (1, 0, 1).
             let touch = m
                 .bounds()
                 .inflate(sunrise_core::geometry::Vec3::new(1.0, 0.0, 1.0));
-            let e = &self.common.entities.dropped[j];
+            let e = &self.common.lv.entities.dropped[j];
             let close = touch.contains(e.core.position);
-            self.common.entities.mobs[i].extra.point =
+            self.common.lv.entities.mobs[i].extra.point =
                 Some([e.core.position.x, e.core.position.y, e.core.position.z]);
             if !griefing || !close {
                 continue;
@@ -262,19 +266,19 @@ impl ServerGame<'_> {
                 .is_some_and(|uuid| Some(uuid) == self.common.level.player_uuid);
             let mut swallowed = e.stack.clone();
             swallowed.count = 1;
-            let (taken_item, id) = (e.clone(), self.common.entities.mobs[i].core.id);
+            let (taken_item, id) = (e.clone(), self.common.lv.entities.mobs[i].core.id);
             self.server_mob_take_item(&taken_item, id);
-            let e = &mut self.common.entities.dropped[j];
+            let e = &mut self.common.lv.entities.dropped[j];
             e.stack.count -= 1;
             if e.stack.count == 0 {
                 self.remove_dropped(j);
             }
-            let m = &mut self.common.entities.mobs[i];
+            let m = &mut self.common.lv.entities.mobs[i];
             m.extra.set_body_stack(Some(swallowed.clone()));
             m.extra.point = None;
             self.sulfur_sound(i, "entity.sulfur_cube.absorb");
             if thrown_by_player {
-                let target = self.mob_entity(&self.common.entities.mobs[i]);
+                let target = self.mob_entity(&self.common.lv.entities.mobs[i]);
                 self.trigger_item_entity(
                     "minecraft:thrown_item_picked_up_by_entity",
                     &swallowed,
@@ -287,7 +291,7 @@ impl ServerGame<'_> {
 
 impl ServerGame<'_> {
     pub(in crate::game::server_side) fn sulfur_sound(&mut self, index: usize, sound: &str) {
-        let at = self.common.entities.mobs[index].center();
+        let at = self.common.lv.entities.mobs[index].center();
         self.server_play_sound(&format!("minecraft:{sound}"), at, 1.0, 1.0);
     }
 }

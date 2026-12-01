@@ -52,11 +52,11 @@ fn each_mod_block_entity_of_an_unloading_chunk_is_told_once() {
             "one call for each pot, none for the chest"
         );
         for [x, y, z] in POTS {
-            assert!(game.world.block_entities.get(&(x, y, z)).is_none());
+            assert!(game.lv.world.block_entities.get(&(x, y, z)).is_none());
         }
         // A few more streaming rounds tell nothing again.
         for _ in 0..20 {
-            game.server.streaming.wait(Duration::from_millis(5));
+            game.server.lv.streaming.wait(Duration::from_millis(5));
             game.server_update_world();
         }
         assert!(CALLS.lock().unwrap().is_empty(), "told twice");
@@ -65,7 +65,8 @@ fn each_mod_block_entity_of_an_unloading_chunk_is_told_once() {
         assert!(game.run_command("forceload add 1600 1600"));
         pump_until(game, true);
         for [x, y, z] in POTS {
-            let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&(x, y, z)) else {
+            let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&(x, y, z))
+            else {
                 panic!("pot at {x} {y} {z} was not saved");
             };
             assert_eq!(entity.id(), POT);
@@ -74,9 +75,9 @@ fn each_mod_block_entity_of_an_unloading_chunk_is_told_once() {
 
         // Closing the world, its chunks with it, tells nothing.
         game.finish_server_save(false, false).unwrap();
-        game.world.chunks.clear();
+        game.lv.world.chunks.clear();
         assert!(
-            game.world.chunks.is_empty(),
+            game.lv.world.chunks.is_empty(),
             "the world's chunks went with it"
         );
         assert!(

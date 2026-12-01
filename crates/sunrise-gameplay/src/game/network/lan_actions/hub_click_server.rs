@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
                 click.container_insert_rules().to_vec(),
             );
             let outcome = host.hub.run_click(&mut click, p, &rules);
-            host.hub.write_click(click, &mut game.world);
+            host.hub.write_click(click, &mut game.lv.world);
             outcome
         })
     }
@@ -38,7 +38,9 @@ impl crate::game::ServerGame<'_> {
         p: &play::ContainerClick,
     ) -> Option<Vec<ItemStack>> {
         let host = self.server.lan.as_mut()?;
-        let mut prepared = host.hub.prepare_click(conn, p, &self.common.world, false)?;
+        let mut prepared = host
+            .hub
+            .prepare_click(conn, p, &self.common.lv.world, false)?;
         let frozen = if sunrise_gameplay_common::game::stacked_listened() {
             host.hub
                 .stacked_click(&mut prepared, p)
@@ -73,7 +75,7 @@ impl crate::game::ServerGame<'_> {
                             .lan
                             .as_ref()?
                             .hub
-                            .click_stacks(conn, slot, &game.world)?;
+                            .click_stacks(conn, slot, &game.lv.world)?;
                     (carried == stacks.carried && clicked == stacks.clicked).then(|| stacks.clone())
                 },
                 |game, carried, clicked| {

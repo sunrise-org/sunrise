@@ -1179,8 +1179,8 @@ mod tests {
                                 sunrise_core::geometry::Vec3::new(0.0, 64.0, 4.0),
                                 0.0,
                             );
-                            game.common.entities.armor_stands.clear();
-                            game.common.entities.armor_stands.push(stand);
+                            game.common.lv.entities.armor_stands.clear();
+                            game.common.lv.entities.armor_stands.push(stand);
 
                             let item_frame = sunrise_sim::entities::ItemFrame {
                                 attachment_lifetime: Default::default(),
@@ -1199,8 +1199,8 @@ mod tests {
                                 custom_name: None,
                                 random: sunrise_level::random_source::entity(),
                             };
-                            game.common.entities.item_frames.clear();
-                            game.common.entities.item_frames.push(item_frame);
+                            game.common.lv.entities.item_frames.clear();
+                            game.common.lv.entities.item_frames.push(item_frame);
 
                             let mut out = Vec::new();
                             game.armor_stand_geometry(

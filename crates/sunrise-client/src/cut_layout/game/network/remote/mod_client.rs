@@ -231,7 +231,7 @@ pub(crate) mod tests {
             z: i32,
         ) -> bool {
             let b = game.res.behaviours();
-            b.table.bool(game.world.block(x, y, z), b.props.open)
+            b.table.bool(game.lv.world.block(x, y, z), b.props.open)
         }
         let blocks = mod_api::SoundSource::Blocks.index();
 
@@ -240,11 +240,13 @@ pub(crate) mod tests {
             sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
             |client| {
                 client
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 with_guests_at(root, |game| {
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     game.sync_tick_chunks();
@@ -318,7 +320,7 @@ pub(crate) mod tests {
                     ] {
                         let client_state =
                             client.pack.assets.registry.default_state(block).unwrap();
-                        client.world.set(x, y, z, client_state).unwrap();
+                        client.lv.world.set(x, y, z, client_state).unwrap();
                         client.client.audio.0.capture = Some(Vec::new());
                         let (answer, dry) = client.remote_block_reacts(&hit, None, true);
                         assert!(answer.consumes_action());
@@ -332,8 +334,8 @@ pub(crate) mod tests {
                         let predicted = capture.pop().unwrap();
                         assert_eq!((predicted.event.as_str(), predicted.source), (name, blocks));
 
-                        game.world.set(x, y, z, state).unwrap();
-                        game.world.block_log = Some(Vec::new());
+                        game.lv.world.set(x, y, z, state).unwrap();
+                        game.lv.world.block_log = Some(Vec::new());
                         assert!(
                             game.guest_use_item_on(
                                 12,
@@ -382,9 +384,9 @@ pub(crate) mod tests {
                     let powered = game
                         .with_props(gate, &[("open", "true"), ("powered", "true")])
                         .unwrap();
-                    game.world.set(x, y, z, powered).unwrap();
+                    game.lv.world.set(x, y, z, powered).unwrap();
                     game.explosion_trigger_blocks(&mut [pos]).unwrap();
-                    assert_eq!(game.world.block(x, y, z), powered);
+                    assert_eq!(game.lv.world.block(x, y, z), powered);
                     assert_eq!(game.test_positional_sound_count(blast_sound), Some(&1));
                 });
             },

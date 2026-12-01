@@ -104,7 +104,8 @@ fn with_cache_mod(
             .to_owned();
         sunrise_gameplay::game::native_entity_refs::tests::with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             place_holder(game, "minecraft:stone");
@@ -117,9 +118,10 @@ fn with_cache_mod(
 /// The test mod's block entity at `POS`, on `block`.
 fn place_holder(game: &mut sunrise_gameplay::game::ServerGame<'_>, block: &str) {
     let state = game.pack.assets.registry.default_state(block).unwrap();
-    game.world.set(POS.0, POS.1, POS.2, state).unwrap();
+    game.lv.world.set(POS.0, POS.1, POS.2, state).unwrap();
     let holder = ModBlockEntity::new("cache_bench:holder".into(), Default::default());
-    game.world
+    game.lv
+        .world
         .block_entities
         .insert(POS, BlockEntity::Mod(Box::new(holder)));
 }
@@ -239,9 +241,9 @@ fn a_cache_asks_again_when_the_block_state_changes() {
                 .registry
                 .default_state("minecraft:granite")
                 .unwrap();
-            game.world.set(POS.0, POS.1, POS.2, granite).unwrap();
+            game.lv.world.set(POS.0, POS.1, POS.2, granite).unwrap();
             assert!(
-                game.world.block_entities.get(&POS).is_some(),
+                game.lv.world.block_entities.get(&POS).is_some(),
                 "the block entity stays"
             );
             assert_eq!(ask(game, &mut cache), (true, start + 1));
@@ -258,7 +260,7 @@ fn a_cache_follows_its_block_entity_removed_and_replaced() {
         |game, level| {
             let mut cache = cache(level);
             let start = ask(game, &mut cache).1;
-            game.world.block_entities.remove(&POS);
+            game.lv.world.block_entities.remove(&POS);
             assert_eq!(
                 ask(game, &mut cache),
                 (false, start),
@@ -271,7 +273,7 @@ fn a_cache_follows_its_block_entity_removed_and_replaced() {
                 "a new block entity: asked again"
             );
             // Replaced by another holder of the same type: a new block entity, a new answer.
-            game.world.block_entities.remove(&POS);
+            game.lv.world.block_entities.remove(&POS);
             place_holder(game, "minecraft:stone");
             assert_eq!(ask(game, &mut cache), (true, start + 2));
         },
@@ -286,8 +288,9 @@ fn a_cache_finds_nothing_while_its_chunk_is_unloaded() {
         |game, level| {
             let mut cache = cache(level);
             let start = ask(game, &mut cache).1;
-            game.world.chunks.remove(&(0, 0));
-            game.world
+            game.lv.world.chunks.remove(&(0, 0));
+            game.lv
+                .world
                 .block_entities
                 .unload(|pos| (pos.0 >> 4, pos.2 >> 4) == (0, 0));
             assert_eq!(
@@ -295,7 +298,8 @@ fn a_cache_finds_nothing_while_its_chunk_is_unloaded() {
                 (false, start),
                 "unloaded: nothing there"
             );
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             place_holder(game, "minecraft:stone");
@@ -365,7 +369,7 @@ fn moves_through_kept_handlers_conserve_every_item_when_some_abort() {
                 .default_state("minecraft:chest")
                 .unwrap();
             for (x, full) in [(3, true), (5, false)] {
-                game.world.set(x, 64, 1, chest).unwrap();
+                game.lv.world.set(x, 64, 1, chest).unwrap();
                 let mut entity = BlockEntity::for_block("minecraft:chest").unwrap();
                 if full {
                     for (slot, stack) in entity.slots_mut().iter_mut().enumerate() {
@@ -375,14 +379,22 @@ fn moves_through_kept_handlers_conserve_every_item_when_some_abort() {
                         ));
                     }
                 }
-                game.world.block_entities.insert((x, 64, 1), entity);
+                game.lv.world.block_entities.insert((x, 64, 1), entity);
             }
             let mut from = BlockCapabilityCache::new(&ITEMS, level, [3, 64, 1], None);
             let mut to = BlockCapabilityCache::new(&ITEMS, level, [5, 64, 1], None);
             let count = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 [(3, 64, 1), (5, 64, 1)]
                     .iter()
-                    .flat_map(|pos| game.world.block_entities.get(pos).unwrap().slots().to_vec())
+                    .flat_map(|pos| {
+                        game.lv
+                            .world
+                            .block_entities
+                            .get(pos)
+                            .unwrap()
+                            .slots()
+                            .to_vec()
+                    })
                     .flatten()
                     .map(|stack| u64::from(stack.count))
                     .sum::<u64>()
@@ -506,7 +518,10 @@ fn a_block_invalidated_before_its_chunk_unloads_is_asked_again_after_it_reloads(
                 .registry
                 .default_state("minecraft:lodestone")
                 .unwrap();
-            game.world.set(pos[0], pos[1], pos[2], lodestone).unwrap();
+            game.lv
+                .world
+                .set(pos[0], pos[1], pos[2], lodestone)
+                .unwrap();
             let mut cache = BlockCapabilityCache::new(&COUNTED, level, pos, None);
             let start = ASKED.load(Ordering::Relaxed);
             assert_eq!(
@@ -516,15 +531,19 @@ fn a_block_invalidated_before_its_chunk_unloads_is_asked_again_after_it_reloads(
             );
             assert!(level.invalidate_capabilities(game, pos));
             // The chunk leaves before the cache is asked again, taking the invalidation with it.
-            game.world.unload_chunk((0, 0));
+            game.lv.world.unload_chunk((0, 0));
             assert!(
                 !level.invalidate_capabilities(game, pos),
                 "an unloaded position refuses"
             );
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world.set(pos[0], pos[1], pos[2], lodestone).unwrap();
+            game.lv
+                .world
+                .set(pos[0], pos[1], pos[2], lodestone)
+                .unwrap();
             assert!(
                 game.block_entity(level, pos).is_none(),
                 "nothing but the block to compare"

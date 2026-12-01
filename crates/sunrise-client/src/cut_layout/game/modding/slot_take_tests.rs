@@ -518,7 +518,8 @@ fn with_pot_parts(
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         with_guests(|game| {
             mod_api::__private::resolve_block_entity_types(["take:pot"], |_| Some(())).unwrap();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -527,29 +528,30 @@ fn with_pot_parts(
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(POS.0, POS.1, POS.2, stone).unwrap();
+            game.lv.world.set(POS.0, POS.1, POS.2, stone).unwrap();
             let slots = menu_type.slots;
             let container = Arc::new(ModContainer {
                 slots,
                 inputs: vec![0],
                 ..Default::default()
             });
-            let state = game.world.block(POS.0, POS.1, POS.2).0;
+            let state = game.lv.world.block(POS.0, POS.1, POS.2).0;
             let containers = [(state, container)].into_iter().collect();
-            game.world.block_entities.set_mod_containers(containers);
+            game.lv.world.block_entities.set_mod_containers(containers);
             let fields = ModBlockEntityFields {
                 items: vec![None; slots],
                 ..Default::default()
             };
             let entity = ModBlockEntity::new("take:pot".into(), fields);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(POS, BlockEntity::Mod(Box::new(entity)));
             let host = game.server.lan.as_mut().unwrap();
             let title = sunrise_core::nbt::Tag::String("pot".into());
             let items = vec![None; slots];
             host.hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 12,
                 MENU,
                 title,
@@ -578,7 +580,13 @@ fn set(
     inventory: &[(usize, Option<ItemStack>)],
     carried: Option<ItemStack>,
 ) {
-    let slots = game.world.block_entities.get_mut(&POS).unwrap().slots_mut();
+    let slots = game
+        .lv
+        .world
+        .block_entities
+        .get_mut(&POS)
+        .unwrap()
+        .slots_mut();
     slots.fill(None);
     for (slot, stack) in pot {
         slots[*slot] = stack.clone();
@@ -619,7 +627,7 @@ fn click(game: &mut sunrise_gameplay::game::ServerGame<'_>, slot: i32, button: i
 }
 /// The count in pot slot `slot`.
 fn in_pot(game: &sunrise_gameplay::game::ServerGame<'_>, slot: usize) -> u32 {
-    let slots = game.world.block_entities.get(&POS).unwrap().slots();
+    let slots = game.lv.world.block_entities.get(&POS).unwrap().slots();
     slots[slot].as_ref().map_or(0, |s| s.count)
 }
 /// The count in the guest's inventory slot `slot`, and on their cursor.
@@ -717,7 +725,7 @@ fn closing_on_the_first_part_take_returns_only_its_owed_cursor() {
                 set(game, &[(0, stone(4))], &[], item("minecraft:stick", 1));
                 click(game, 0, 0, sunrise_sim::lan::menu::input::PICKUP);
                 assert_eq!(heard(), [took(0, 1, 3)]);
-                assert!(game.world.block_entities.get(&POS).is_none());
+                assert!(game.lv.world.block_entities.get(&POS).is_none());
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert!(guest.menu.is_none());
                 assert_eq!(guest.carried, None);
@@ -956,10 +964,10 @@ fn linked_sources_are_silent_and_linked_writes_abort_with_the_click() {
         ..pot_type(SLOTS, None).clone()
     }));
     with_pot(menu, |game| {
-        let state = game.world.block(POS.0, POS.1, POS.2);
-        game.world.set(LINK.0, LINK.1, LINK.2, state).unwrap();
+        let state = game.lv.world.block(POS.0, POS.1, POS.2);
+        game.lv.world.set(LINK.0, LINK.1, LINK.2, state).unwrap();
         let put_link = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 LINK,
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(
                     "take:pot".into(),
@@ -979,7 +987,7 @@ fn linked_sources_are_silent_and_linked_writes_abort_with_the_click() {
             .guests
             .update(0, |guest| guest.menu.as_mut().unwrap().links.push(LINK));
         let linked = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.world.block_entities.get(&LINK).unwrap().slots()[0].clone()
+            game.lv.world.block_entities.get(&LINK).unwrap().slots()[0].clone()
         };
         click(game, 0, 0, 0);
         assert!(heard().is_empty());
@@ -1028,14 +1036,14 @@ fn a_throw_repeat_sees_the_previous_notice_and_oversized_swap_delivers_after_it(
             game.server.lan.as_ref().unwrap().hub.guests[0].inventory[8],
             stone(5)
         );
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
 
         set(game, &[(0, stone(2))], &[], None);
         SCRIPT.set(TakeScript::RefillThenPanic);
         click(game, 0, 1, 4);
         assert_eq!(heard(), [took(0, 2, 0), took(0, 2, 0)]);
         assert_eq!(in_pot(game, 0), 2);
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
     });
 }
 
@@ -1059,12 +1067,12 @@ fn an_oversized_swap_delivers_the_displaced_stack_even_when_the_holder_is_remove
                 Some((dirt.into(), 1))
             )]
         );
-        assert!(game.world.block_entities.get(&POS).is_none());
+        assert!(game.lv.world.block_entities.get(&POS).is_none());
         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
         assert!(guest.menu.is_none());
         assert_eq!(guest.inventory[0], item(dirt, 63));
         assert_eq!(guest.inventory[8], stone(64));
-        let spawned = game.entities.dropped.iter().map(|e| &e.stack);
+        let spawned = game.lv.entities.dropped.iter().map(|e| &e.stack);
         let queued = game.server.spill.0.spawns.iter().map(|e| &e.stack);
         assert_eq!(
             spawned
@@ -1086,13 +1094,13 @@ fn replacing_the_detached_holder_spills_only_the_contents_after_the_take() {
         SCRIPT.set(TakeScript::RemoveBacking);
         click(game, 0, 0, 0);
         assert_eq!(heard(), [took(0, 5, 0)]);
-        assert!(game.world.block_entities.get(&POS).is_none());
+        assert!(game.lv.world.block_entities.get(&POS).is_none());
         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
         assert!(guest.menu.is_none());
         // A live close returns the stack just taken from the cursor to the inventory.
         assert_eq!(guest.carried, None);
         assert_eq!(guest.inventory[0], stone(5));
-        let spawned = game.entities.dropped.iter().map(|e| &e.stack);
+        let spawned = game.lv.entities.dropped.iter().map(|e| &e.stack);
         let queued = game.server.spill.0.spawns.iter().map(|e| &e.stack);
         assert_eq!(
             spawned
@@ -1116,7 +1124,7 @@ fn watch_pot(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (i32, i32, mp
         guest.sender = PlayerSender::new(tx, Arc::default())
     });
     let window = host.hub.guests[0].menu.as_ref().unwrap().window;
-    host.hub.resend_menu(12, window, &game.common.world);
+    host.hub.resend_menu(12, window, &game.common.lv.world);
     rx.try_iter().for_each(drop);
     let state = host.hub.guests[0].menu.as_ref().unwrap().state;
     (window, state, rx)
@@ -1251,12 +1259,13 @@ fn a_damage_only_repair_reaches_the_open_menu_and_inventory() {
                     assert!(!old.matches(&stack, &names));
                 };
                 game.common
+                    .lv
                     .world
                     .block_entities
                     .get_mut(&POS)
                     .unwrap()
                     .slots_mut()[RESULT] = Some(repaired.clone());
-                host.hub.sync_containers(&game.common.world);
+                host.hub.sync_containers(&game.common.lv.world);
                 zero(
                     slot_replies(&rx)
                         .find(|set| set.container == window && set.slot == RESULT as i16)
@@ -1396,7 +1405,8 @@ fn a_partial_mod_craft_keeps_crafting_bookkeeping_but_not_item_crafted() {
             assert_eq!(in_pot(game, 0), u32::from(!success));
             assert_eq!(held(game, 0), (if success { 64 } else { 62 }, 0));
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter()
                     .map(|e| e.stack.count)

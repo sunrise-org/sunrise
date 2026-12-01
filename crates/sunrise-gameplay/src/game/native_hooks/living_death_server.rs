@@ -58,6 +58,7 @@ impl crate::game::ServerGame<'_> {
         if cancel
             && let Some(body) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

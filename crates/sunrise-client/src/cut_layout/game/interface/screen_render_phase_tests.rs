@@ -54,7 +54,8 @@ fn chest(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) -> (u32, u32)
     game.container = Some(POS);
     game.craft_size = 2;
     game.level.recipe_book.open = [false; 4];
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let state = game
@@ -63,10 +64,11 @@ fn chest(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) -> (u32, u32)
         .registry
         .default_state("minecraft:chest")
         .unwrap();
-    game.world.set(POS.0, POS.1, POS.2, state).unwrap();
+    game.lv.world.set(POS.0, POS.1, POS.2, state).unwrap();
     let mut items = vec![None; 27];
     items[0] = Some(ItemStack::new("minecraft:stone", 1));
-    game.world
+    game.lv
+        .world
         .block_entities
         .insert(POS, BlockEntity::Chest(items));
     let batch = HudBatch::scratch(SIZE);

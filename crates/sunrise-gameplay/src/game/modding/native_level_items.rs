@@ -34,6 +34,7 @@ impl ServerGame<'_> {
         let id = candidate_entity_id(self.server.next_entity);
         self.add_item_entity(stack, at, motion, pickup_delay);
         self.common
+            .lv
             .entities
             .dropped
             .iter()
@@ -58,7 +59,7 @@ impl ServerGame<'_> {
         if !self.level_in_place(level) || self.entity_ids_exhausted() {
             return None;
         }
-        let at = spill::pop_position(&mut self.common.world.random, pos);
+        let at = spill::pop_position(&mut self.common.lv.world.random, pos);
         // Block.popResource's private overload checks these after the draws.
         if !self.stack_spawns(&stack)
             || !self

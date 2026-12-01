@@ -16,7 +16,7 @@ pub(crate) mod tests {
         use crate::game::server_side::native_entity_refs::tests::with_client_game;
         fn tick_particles(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
             let level = ParticleLevel {
-                world: &game.common.world,
+                world: &game.common.lv.world,
                 facts: game.common.res.facts(),
                 collision: game.common.collision,
                 player: None,

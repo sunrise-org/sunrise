@@ -102,7 +102,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.player.is_none() {
             return false;
         }
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         let consumed = consumed_snapshot(consumed);
         let Ok(result) = teleport.apply(&mut Teleporter(self, consumed.as_ref()), dim);
         result
@@ -115,6 +115,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         if !self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -169,6 +170,7 @@ impl crate::game::ServerGame<'_> {
                     return Ok(false);
                 }
                 if let Some(mob) = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -202,6 +204,7 @@ impl crate::game::ServerGame<'_> {
             }
             let Some(m) = game
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -235,7 +238,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         };
         let id = consumer.entity().id();
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         let consumed = std::cell::OnceCell::new();
         let mut can_finish = true;
         for effect in effects {
@@ -262,6 +265,7 @@ impl crate::game::ServerGame<'_> {
                 | ConsumeEffect::RemoveEffects(_) => {
                     if self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -312,6 +316,7 @@ impl crate::game::ServerGame<'_> {
         let usage = MobConsumption::Drink(stack);
         if !self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -328,6 +333,7 @@ impl crate::game::ServerGame<'_> {
             if stack.potion().unwrap_or(&stack.item) == "minecraft:healing" {
                 if let Some(mob) = game
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -359,6 +365,7 @@ impl crate::game::ServerGame<'_> {
                 return Err(());
             }
             if let Some(mob) = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -374,19 +381,19 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.randomTeleport(x, y, z, true, avoid)`: down to the first
     /// block entities can teleport onto, inside the border, in a loaded chunk.
     pub fn random_teleport(&mut self, target: Vec3, avoid: Option<&str>) -> bool {
-        let [min_x, min_z, max_x, max_z] = self.common.border.bounds();
+        let [min_x, min_z, max_x, max_z] = self.common.lv.border.bounds();
         // WorldBorder.clampVec3ToBound (Mth.clamp, 1.0E-5F inside the far edge).
         let clamp = |v: f64, low: f64, high: f64| if v < low { low } else { v.min(high) };
         let x = clamp(target.x, min_x, max_x - f64::from(1.0e-5_f32));
         let z = clamp(target.z, min_z, max_z - f64::from(1.0e-5_f32));
         let mut y = target.y;
         let mut pos = BlockPos::containing(Vec3::new(x, y, z));
-        if !self.common.world.loaded(pos.x, pos.z) {
+        if !self.common.lv.world.loaded(pos.x, pos.z) {
             return false;
         }
-        while pos.y > self.common.world.shape.min_y {
+        while pos.y > self.common.lv.world.shape.min_y {
             pos.y -= 1;
-            let state = self.common.world.block(pos.x, pos.y, pos.z);
+            let state = self.common.lv.world.block(pos.x, pos.y, pos.z);
             if self.state_in_tag("minecraft:entities_can_teleport_to", state) {
                 return self.check_position_and_teleport(Vec3::new(x, y, z), state, avoid);
             }
@@ -415,7 +422,7 @@ impl crate::game::ServerGame<'_> {
             side: &side,
             entities: &entities,
             player,
-            scene: &mut self.common.world,
+            scene: &mut self.common.lv.world,
             assets: &self.common.pack.assets,
             collision_binding: self.common.collision,
             resources: self.common.motion,
@@ -436,7 +443,7 @@ impl crate::game::ServerGame<'_> {
         let blocks = (lo.x..=hi.x)
             .flat_map(|x| (lo.y..=hi.y).flat_map(move |y| (lo.z..=hi.z).map(move |z| (x, y, z))));
         let states: Vec<_> = blocks
-            .map(|(x, y, z)| self.common.world.block(x, y, z))
+            .map(|(x, y, z)| self.common.lv.world.block(x, y, z))
             .collect();
         let liquid = states
             .iter()
@@ -479,6 +486,7 @@ impl crate::game::ServerGame<'_> {
         };
         let removed_y = self
             .common
+            .lv
             .persist
             .removed_vehicles
             .get(&id)
@@ -487,19 +495,21 @@ impl crate::game::ServerGame<'_> {
                 use super::commands::Target;
                 let boat = Target::Boat(id);
                 let cart = Target::Cart(id);
-                if self.common.persist.removals.contains(&boat)
-                    || self.common.persist.destroying_vehicles.contains(&boat)
+                if self.common.lv.persist.removals.contains(&boat)
+                    || self.common.lv.persist.destroying_vehicles.contains(&boat)
                 {
                     self.common
+                        .lv
                         .entities
                         .boats
                         .iter()
                         .find(|vehicle| vehicle.core.id == id)
                         .map(|vehicle| vehicle.core.position.y)
-                } else if self.common.persist.removals.contains(&cart)
-                    || self.common.persist.destroying_vehicles.contains(&cart)
+                } else if self.common.lv.persist.removals.contains(&cart)
+                    || self.common.lv.persist.destroying_vehicles.contains(&cart)
                 {
                     self.common
+                        .lv
                         .entities
                         .carts
                         .iter()
@@ -515,6 +525,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -523,6 +534,7 @@ impl crate::game::ServerGame<'_> {
             self.dismount(i);
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -531,6 +543,7 @@ impl crate::game::ServerGame<'_> {
             self.dismount_cart(i);
         } else if let Some(c) = self
             .common
+            .lv
             .entities
             .cushions
             .iter()
@@ -721,7 +734,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
             return Ok(true);
         };
         let from = self.at();
-        let dimension = self.0.dim;
+        let dimension = self.0.lv.dim;
         let mut to = [target.x, target.y, target.z];
         let mut cancel = false;
         self.0.native_item_consumption_teleport(
@@ -731,7 +744,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
             &mut to,
             &mut cancel,
         );
-        if self.0.dim != dimension
+        if self.0.lv.dim != dimension
             || self
                 .0
                 .player
@@ -747,7 +760,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         // huge y would walk down a long way); one that is not a number keeps
         // the draw.
         if to.iter().all(|v| v.is_finite()) {
-            let shape = self.0.server.level_shapes.get(self.0.dim.id());
+            let shape = self.0.server.level_shapes.get(self.0.lv.dim.id());
             let high = shape.min_y + shape.logical_height - 1;
             let y = to[1].clamp(f64::from(shape.min_y), f64::from(high));
             *target = Vec3::new(to[0], y, to[2]);
@@ -837,6 +850,7 @@ pub(in crate::game) struct MobTeleporter<'a, 'g> {
 impl MobTeleporter<'_, '_> {
     pub(in crate::game) fn at(&self) -> Result<Vec3, ()> {
         self.game
+            .lv
             .entities
             .mobs
             .iter()
@@ -862,6 +876,7 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
     fn random_source(&mut self, id: u32) -> &mut LegacyRandom {
         &mut self
             .game
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -870,13 +885,14 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
             .random
     }
     fn min_y(&mut self, _: Dim) -> Result<i32, ()> {
-        Ok(self.game.world.shape.min_y)
+        Ok(self.game.lv.world.shape.min_y)
     }
     fn logical_height(&mut self, _: Dim) -> Result<i32, ()> {
-        Ok(self.game.world.shape.logical_height)
+        Ok(self.game.lv.world.shape.logical_height)
     }
     fn is_passenger(&mut self) -> Result<bool, ()> {
         self.game
+            .lv
             .entities
             .mobs
             .iter()
@@ -904,11 +920,12 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
                 &mut cancel,
             );
         }
-        if self.game.dim != self.dim
+        if self.game.lv.dim != self.dim
             || !matches!(self.game.native_living_target(self.consumer),
                 Some(super::commands_common::Target::Mob(id)) if id == self.id)
             || !self
                 .game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -917,7 +934,7 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
             return Err(());
         }
         if to.iter().all(|v| v.is_finite()) {
-            let shape = self.game.world.shape;
+            let shape = self.game.lv.world.shape;
             let high = shape.min_y + shape.logical_height - 1;
             *target = Vec3::new(
                 to[0],
@@ -967,6 +984,7 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
     fn reset_fall_distance(&mut self) -> Result<(), ()> {
         let m = self
             .game
+            .lv
             .entities
             .mobs
             .iter_mut()

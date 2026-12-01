@@ -66,7 +66,7 @@ fn a_block_part_hears_it_burned_and_writes_the_level() {
         game.with_level(|_, level, ticks| {
             level.on_caught_fire(ticks, wool, BlockPos::new(1, 64, 0), face);
         });
-        game.world.block(1, 65, 0)
+        game.lv.world.block(1, 65, 0)
     }
 
     let calls = Arc::new(AtomicUsize::new(0));
@@ -79,16 +79,18 @@ fn a_block_part_hears_it_burned_and_writes_the_level() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
             let wool = registry.default_state("minecraft:white_wool").unwrap();
             let air = registry.default_state("minecraft:air").unwrap();
-            game.world.set(1, 64, 0, wool).unwrap();
+            game.lv.world.set(1, 64, 0, wool).unwrap();
             // The wool is still present when the notice is dispatched.
             assert_eq!(
                 burn(game, wool, Direction::North),
@@ -104,29 +106,31 @@ fn a_block_part_hears_it_burned_and_writes_the_level() {
             calls.store(0, Ordering::SeqCst);
             let fire = registry.default_state("minecraft:fire").unwrap();
             let rack = registry.default_state("minecraft:netherrack").unwrap();
-            game.world.set(0, 63, 0, rack).unwrap();
-            game.world.set(0, 64, 0, fire).unwrap();
-            game.world.set(1, 65, 0, air).unwrap();
+            game.lv.world.set(0, 63, 0, rack).unwrap();
+            game.lv.world.set(0, 64, 0, fire).unwrap();
+            game.lv.world.set(1, 65, 0, air).unwrap();
             game.with_level(|b, level, ticks| {
                 level.rules.fire_spread_radius_around_player = -1;
                 b.scheduled_block_tick(level, ticks, BlockPos::new(0, 64, 0));
             });
-            assert_ne!(game.world.block(1, 64, 0), wool);
-            assert_eq!(game.world.block(1, 65, 0), wool);
+            assert_ne!(game.lv.world.block(1, 64, 0), wool);
+            assert_eq!(game.lv.world.block(1, 65, 0), wool);
             assert_eq!(calls.load(Ordering::SeqCst), 1);
         });
         with_client_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
             let wool = registry.default_state("minecraft:white_wool").unwrap();
             let air = registry.default_state("minecraft:air").unwrap();
-            game.world.set(1, 64, 0, wool).unwrap();
-            game.world.set(1, 65, 0, air).unwrap();
+            game.lv.world.set(1, 64, 0, wool).unwrap();
+            game.lv.world.set(1, 65, 0, air).unwrap();
             assert_eq!(
                 burn(game, wool, Direction::West),
                 air,

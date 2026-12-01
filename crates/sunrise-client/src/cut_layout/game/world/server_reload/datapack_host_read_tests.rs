@@ -87,7 +87,7 @@ fn native_datapack_host_reads_enforce_level_session_and_generation() {
                 game.mods.datapack_registries = Some(std::sync::Arc::new(
                     mod_api::DatapackRegistrySet::from_candidate(candidate(7)),
                 ));
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 assert_spell_ids(game, level, &["addon:ice", "registry_test:fire"]);
                 assert_eq!(
                     level.visit_datapack_entries(game, "registry_test:spell", &mut |id| {

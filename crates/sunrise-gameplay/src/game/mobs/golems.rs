@@ -12,7 +12,7 @@ use sunrise_sim::block_pattern::{
 
 impl ServerGame<'_> {
     pub(in crate::game) fn golem_block(&self, p: [i32; 3]) -> &str {
-        let state = self.common.world.block(p[0], p[1], p[2]);
+        let state = self.common.lv.world.block(p[0], p[1], p[2]);
         &self.common.res.facts().get(state).name
     }
     /// `CarvedPumpkinBlock.PUMPKINS_PREDICATE`: a carved pumpkin or jack o'lantern, or a block of
@@ -45,7 +45,7 @@ impl ServerGame<'_> {
             self.common
                 .res
                 .facts()
-                .is_air(self.common.world.block(p[0], p[1], p[2]))
+                .is_air(self.common.lv.world.block(p[0], p[1], p[2]))
         };
         let snow = |c: char, p: [i32; 3]| match c {
             '^' => self.is_golem_head(p),
@@ -103,6 +103,7 @@ impl ServerGame<'_> {
         if kind == "minecraft:iron_golem"
             && let Some(m) = id.and_then(|id| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -124,8 +125,8 @@ impl ServerGame<'_> {
             return Ok(());
         }
         let below = [head[0], head[1] - 1, head[2]];
-        let copper = self.common.world.block(below[0], below[1], below[2]);
-        let pumpkin = self.common.world.block(head[0], head[1], head[2]);
+        let copper = self.common.lv.world.block(below[0], below[1], below[2]);
+        let pumpkin = self.common.lv.world.block(head[0], head[1], head[2]);
         let registry = self.common.pack.assets.registry;
         let facing = registry
             .state(pumpkin)
@@ -165,6 +166,7 @@ impl ServerGame<'_> {
                 &self.common.res.facts().get(chest).name,
             ) {
                 self.common
+                    .lv
                     .world
                     .block_entities
                     .insert((below[0], below[1], below[2]), entity);
@@ -172,6 +174,7 @@ impl ServerGame<'_> {
         }
         if let Some(m) = id.and_then(|id| {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -189,7 +192,14 @@ impl ServerGame<'_> {
     /// (`WitherSkullBlock.checkSpawn`).
     pub(in crate::game) fn trigger_summoned(&mut self, id: Option<u32>, reach: f64) {
         let Some(built) = id
-            .and_then(|id| self.common.entities.mobs.iter().find(|m| m.core.id == id))
+            .and_then(|id| {
+                self.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+            })
             .cloned()
         else {
             return;
@@ -255,19 +265,19 @@ impl ServerGame<'_> {
         mob.previous_body_yaw = yaw;
         mob.previous_head_yaw = yaw;
         let id = mob.core.id;
-        self.common.entities.mobs.push(mob);
-        self.admit_new_mobs(self.common.entities.mobs.len() - 1);
+        self.common.lv.entities.mobs.push(mob);
+        self.admit_new_mobs(self.common.lv.entities.mobs.len() - 1);
         Some(id)
     }
     /// `CarvedPumpkinBlock.clearPatternBlocks`: every cell of the match
     /// becomes air (flags 2) with its destroy event (2001).
     pub(in crate::game) fn clear_pattern_blocks(&mut self, cells: &[[i32; 3]]) -> Result<()> {
-        let air = self.common.world.air;
+        let air = self.common.lv.world.air;
         let capture = self
             .captures_placement()
-            .then(|| self.level(self.common.dim.id()).unwrap());
+            .then(|| self.level(self.common.lv.dim.id()).unwrap());
         for &p in cells {
-            let state = self.common.world.block(p[0], p[1], p[2]);
+            let state = self.common.lv.world.block(p[0], p[1], p[2]);
             let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
             let event = sunrise_world::level::LevelEvent::LevelEvent {
                 id: 2001,
@@ -287,7 +297,7 @@ impl ServerGame<'_> {
                 )));
             } else {
                 self.with_level(|b, level, ticks| b.set_block(level, ticks, pos, air, 2));
-                self.common.level_events.push(event);
+                self.common.lv.level_events.push(event);
             }
         }
         if capture.is_some() {
@@ -299,7 +309,7 @@ impl ServerGame<'_> {
     /// `CarvedPumpkinBlock.updatePatternBlocks`: neighbours of every cell
     /// hear that air arrived.
     pub(in crate::game) fn update_pattern_blocks(&mut self, cells: &[[i32; 3]]) -> Result<()> {
-        let air = self.common.world.air;
+        let air = self.common.lv.world.air;
         for &p in cells {
             let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
             self.with_level(|b, level, ticks| {
@@ -473,7 +483,8 @@ mod golem_heads_tests {
     /// A game with one empty chunk and `members` as the tag.
     fn with_heads(members: &[&str], test: impl FnOnce(&mut ServerGame<'_>)) {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.server_items = Some(Arc::new(game.items().clone()));
@@ -488,7 +499,8 @@ mod golem_heads_tests {
     }
 
     fn built(game: &ServerGame<'_>, kind: &str) -> bool {
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter()
             .any(|m| m.kind.id == kind && !m.removed)
@@ -547,7 +559,7 @@ mod golem_heads_tests {
             put(game, [2, 65, 2], "minecraft:snow_block");
             put(game, [2, 66, 2], HEAD);
             assert!(built(game, "minecraft:snow_golem"));
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
 
             set_tag(game, &[]);
             put(game, [2, 64, 2], "minecraft:snow_block");

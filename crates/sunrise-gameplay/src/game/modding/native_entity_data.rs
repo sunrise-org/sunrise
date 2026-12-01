@@ -112,6 +112,7 @@ impl crate::game::ServerGame<'_> {
         let saved = name.as_ref().map(|n| json_to_tag(&n.component()));
         if let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -121,6 +122,7 @@ impl crate::game::ServerGame<'_> {
             m.custom_name_text = name;
         } else if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()
@@ -129,17 +131,19 @@ impl crate::game::ServerGame<'_> {
             a.custom_name = name;
         } else if let Some(f) = self
             .common
+            .lv
             .entities
             .item_frames
             .iter_mut()
             .find(|f| f.id == id)
         {
             f.custom_name = saved.clone();
-        } else if let Some(i) = self.entities.bolts.iter().position(|b| b.id == id) {
-            self.entities
+        } else if let Some(i) = self.lv.entities.bolts.iter().position(|b| b.id == id) {
+            self.lv
+                .entities
                 .bolts
                 .update(i, |b| b.custom_name = saved.clone());
-        } else if let Some(row) = self.entities.general.row_mut(id) {
+        } else if let Some(row) = self.lv.entities.general.row_mut(id) {
             // A general row's name is saved from the row, and synced as entry 2.
             row.custom_name = name;
             return true;
@@ -157,18 +161,21 @@ impl crate::game::ServerGame<'_> {
         Some(match t {
             Target::Mob(_) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == id && m.name_visible),
             Target::Stand(_) => self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
                 .any(|a| a.core.id == id && a.name_visible),
             Target::General(_) => self
                 .common
+                .lv
                 .entities
                 .general
                 .row(id)
@@ -192,6 +199,7 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -200,13 +208,14 @@ impl crate::game::ServerGame<'_> {
             m.name_visible = visible;
         } else if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter_mut()
             .find(|a| a.core.id == id)
         {
             a.name_visible = visible;
-        } else if let Some(row) = self.entities.general.row_mut(id) {
+        } else if let Some(row) = self.lv.entities.general.row_mut(id) {
             row.custom_name_visible = visible;
             return true;
         }
@@ -221,6 +230,7 @@ impl crate::game::ServerGame<'_> {
         Some(match self.native_entity_target(entity)? {
             Target::Mob(id) => mob_category(
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -269,6 +279,7 @@ impl crate::game::ServerGame<'_> {
             ) => true,
             Some(_) => self
                 .common
+                .lv
                 .persist
                 .live
                 .binary_search_by_key(&entity.id(), |l| l.0)
@@ -287,7 +298,7 @@ impl crate::game::ServerGame<'_> {
     pub fn put_saved(&mut self, id: u32, key: &str, value: Option<Tag>) {
         match value {
             Some(v) => {
-                let raw = (self.common.persist.raw)
+                let raw = (self.common.lv.persist.raw)
                     .entry(id)
                     .or_insert_with(|| Tag::Compound(Compound::new()));
                 if let Tag::Compound(c) = raw {
@@ -295,7 +306,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             None => {
-                if let Some(Tag::Compound(c)) = self.common.persist.raw.get_mut(&id) {
+                if let Some(Tag::Compound(c)) = self.common.lv.persist.raw.get_mut(&id) {
                     c.remove(&key.into());
                 }
             }

@@ -48,10 +48,12 @@ fn game<'a>(
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     for command in ["forceload add 0 0", "fill 0 63 0 15 63 15 stone"] {
@@ -83,7 +85,7 @@ fn property(
     at: [i32; 3],
     key: &str,
 ) -> Option<String> {
-    let state = game.world.block(at[0], at[1], at[2]);
+    let state = game.lv.world.block(at[0], at[1], at[2]);
     game.pack
         .assets
         .registry

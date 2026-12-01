@@ -82,7 +82,7 @@ impl ClientGame<'_> {
                 })
                 .collect()
         });
-        let dimension = self.common.dim.id();
+        let dimension = self.common.lv.dim.id();
         let map = self
             .common
             .maps

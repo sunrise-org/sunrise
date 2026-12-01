@@ -16,7 +16,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         let orientation = glam::Mat4::from_quat(self.camera_orientation());
         // shouldRender: not while attached to an entity (`isAttachedToEntity`).
-        for r in self.common.entities.rockets[run]
+        for r in self.common.lv.entities.rockets[run]
             .iter()
             .filter(|r| !r.attached && r.attached_to.is_none() && !self.hides_as_camera(r.core.id))
         {
@@ -66,7 +66,7 @@ impl crate::game::ClientGame<'_> {
                     * glam::Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
             }
             // getLightProbePosition: the eye, 0.85 of its 0.25 height.
-            let light = self.common.world.light(
+            let light = self.common.lv.world.light(
                 p.x.floor() as i32,
                 (p.y + 0.2125).floor() as i32,
                 p.z.floor() as i32,
@@ -85,6 +85,7 @@ impl crate::game::ClientGame<'_> {
         let camera = self.common.eye_position();
         if let Some(r) = self
             .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -106,9 +107,9 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn rocket_spark(&mut self, r: &Rocket) {
         let g = |g: &mut sunrise_core::random::LegacyRandom| g.next_gaussian() * 0.05;
         let v = [
-            g(&mut self.common.world.random),
+            g(&mut self.common.lv.world.random),
             -r.core.velocity.y * 0.5,
-            g(&mut self.common.world.random),
+            g(&mut self.common.lv.world.random),
         ];
         let at = [r.core.position.x, r.core.position.y, r.core.position.z];
         self.client

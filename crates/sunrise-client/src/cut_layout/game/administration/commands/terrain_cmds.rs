@@ -57,10 +57,12 @@ pub(crate) mod loot_mine_component_tests {
         .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
@@ -90,7 +92,7 @@ pub(crate) mod loot_mine_component_tests {
                 .pot_decorations
                 .is_some()
         );
-        let start = game.world.game_time;
+        let start = game.lv.world.game_time;
         let right = "minecraft:angler_pottery_sherd";
         let mut failures = Vec::new();
         for (x, nbt, decorated) in [
@@ -105,7 +107,7 @@ pub(crate) mod loot_mine_component_tests {
                 "setblock {x} 200 4 decorated_pot[facing=north,cracked=false,waterlogged=false]{nbt} strict"
             )));
             let pos = [x, 200, 4];
-            let state = game.world.block(x, 200, 4);
+            let state = game.lv.world.block(x, 200, 4);
             let actual = game.pack.assets.registry.state(state).unwrap();
             assert_eq!(&*actual.name, "minecraft:decorated_pot");
             assert_eq!(
@@ -113,7 +115,7 @@ pub(crate) mod loot_mine_component_tests {
                 Some("false")
             );
             assert_eq!(
-                game.world.block(x, 199, 4),
+                game.lv.world.block(x, 199, 4),
                 game.pack
                     .assets
                     .registry
@@ -185,20 +187,20 @@ pub(crate) mod loot_mine_component_tests {
                 Some(before),
                 "mine leaves the actual source unchanged"
             );
-            assert_eq!(game.world.block(x, 200, 4), state);
+            assert_eq!(game.lv.world.block(x, 200, 4), state);
             assert_eq!(
                 (&*slot(&game, 26).item, slot(&game, 26).count),
                 ("minecraft:diamond", 7)
             );
             assert_eq!(decorations(&slot(&game, 2)), Some(empty.clone()));
-            assert_eq!(game.world.game_time, start);
+            assert_eq!(game.lv.world.game_time, start);
         }
         assert!(game.run_command("setblock 10 200 4 dirt strict"));
         assert!(game.run_command("loot replace block 12 200 4 container.0 1 mine 10 200 4"));
         let plain = slot(&game, 0);
         assert_eq!((&*plain.item, plain.count), ("minecraft:dirt", 1));
         assert!(decorations(&plain).is_none());
-        assert_eq!(game.world.game_time, start);
+        assert_eq!(game.lv.world.game_time, start);
         assert!(
             failures.is_empty(),
             "actual loot-mine component-copy failures: {failures:#?}"
@@ -249,11 +251,12 @@ pub(crate) mod loot_position_tests {
         game.build_registries();
 
         game.set_allow_commands(true);
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
@@ -283,7 +286,7 @@ pub(crate) mod loot_position_tests {
         })).collect::<Vec<_>>()})
             .to_string()
         };
-        let time = game.world.game_time;
+        let time = game.lv.world.game_time;
         reset(&mut game);
         assert!(game.run_command(&format!(
             "loot replace block 4 200 4 container.0 loot {}",
@@ -315,7 +318,7 @@ pub(crate) mod loot_position_tests {
         assert!(slot(&mut game, 0).is_none());
         assert!(slot(&mut game, 1).is_none());
         assert_eq!(slot(&mut game, 2).unwrap().count, 5);
-        assert_eq!(game.world.game_time, time);
+        assert_eq!(game.lv.world.game_time, time);
     }
 }
 
@@ -365,15 +368,17 @@ pub(crate) mod loot_kill_target_tests {
         // A real world open publishes its owned loot evaluator before commands run.
         game.load_server_loot();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
         assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let mut differences = Vec::new();
         for (n, color, sheared, wool) in [
             (1, 0, true, "minecraft:white_wool"),
@@ -386,10 +391,11 @@ pub(crate) mod loot_kill_target_tests {
                 "summon sheep 4.5 200 4.5 {{UUID:[I;36,0,0,{n}],Health:8f,NoAI:1b,NoGravity:1b,Age:0,Color:{color}b,Sheared:{}b,Motion:[0d,0d,0d]}}", i32::from(sheared)
             )));
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter()
-                .find(|m| game.persist.uuid_of(m.core.id) == Some([36, 0, 0, n]))
+                .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([36, 0, 0, n]))
                 .unwrap();
             assert_eq!(mob.kind.id, "minecraft:sheep");
             assert_eq!(mob.health, 8.0);
@@ -406,13 +412,13 @@ pub(crate) mod loot_kill_target_tests {
             assert!(game.run_command(&format!(
                 "setblock {x} 200 8 chest[facing=north,type=single,waterlogged=false] strict"
             )));
-            let Some(BlockEntity::Chest(initial)) = game.world.block_entities.get(&(x, 200, 8))
+            let Some(BlockEntity::Chest(initial)) = game.lv.world.block_entities.get(&(x, 200, 8))
             else {
                 panic!("real chest required")
             };
             assert!(initial.iter().all(Option::is_none));
             assert!(game.run_command(&format!("loot insert {x} 200 8 kill {uuid}")));
-            let Some(BlockEntity::Chest(items)) = game.world.block_entities.get(&(x, 200, 8))
+            let Some(BlockEntity::Chest(items)) = game.lv.world.block_entities.get(&(x, 200, 8))
             else {
                 panic!("real output chest required")
             };
@@ -432,6 +438,7 @@ pub(crate) mod loot_kill_target_tests {
                 differences.push((n, sheared, wool, actual));
             }
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -446,10 +453,10 @@ pub(crate) mod loot_kill_target_tests {
                 ),
                 before
             );
-            assert_eq!(game.persist.uuid_of(mob.core.id), Some([36, 0, 0, n]));
+            assert_eq!(game.lv.persist.uuid_of(mob.core.id), Some([36, 0, 0, n]));
             assert_eq!((mob.extra.color, mob.extra.sheared), (color, sheared));
         }
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         assert!(
             differences.is_empty(),
             "actual command wool-state differences: {differences:?}"

@@ -16,7 +16,8 @@ fn an_active_vault_ends_a_held_item_s_click_on_the_client() {
             .unwrap();
         game.set_local_mode(sunrise_command::args::GameMode::Survival);
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let hit = top_of(0, 0);
@@ -39,7 +40,7 @@ fn an_active_vault_ends_a_held_item_s_click_on_the_client() {
         };
         // VaultBlock.useItemOn: SUCCESS_SERVER for any held item on an ACTIVE vault, so the
         // click ends with UseItemOn and the hand swings only when the server says so.
-        game.world.set(0, 64, 0, vault("active")).unwrap();
+        game.lv.world.set(0, 64, 0, vault("active")).unwrap();
         for (hand, expected) in [
             (Hand::Main, &[(0, 1)][..]),
             (Hand::Off, &[(0, 1), (1, 2)][..]),
@@ -73,7 +74,7 @@ fn an_active_vault_ends_a_held_item_s_click_on_the_client() {
         // TRY_WITH_EMPTY_HAND otherwise: the vault has no useWithoutItem, so the click goes on.
         let (empty, _) = game.remote_block_reacts(&hit, None, true);
         assert!(!empty.consumes_action());
-        game.world.set(0, 64, 0, vault("unlocking")).unwrap();
+        game.lv.world.set(0, 64, 0, vault("unlocking")).unwrap();
         let key = ItemStack::new("minecraft:trial_key", 1);
         let (unlocking, _) = game.remote_block_reacts(&hit, Some(&key), true);
         assert!(!unlocking.consumes_action());

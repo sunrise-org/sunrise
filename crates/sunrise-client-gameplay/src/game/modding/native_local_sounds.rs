@@ -475,7 +475,7 @@ mod tests {
 
         super::super::native_entity_refs::tests::with_client_game(|game| {
             // Before login there is no loaded client level, so with_random declines.
-            let unlogged_level = LevelRef::new(WorldEpoch::new(0), game.common.dim.key());
+            let unlogged_level = LevelRef::new(WorldEpoch::new(0), game.common.lv.dim.key());
             let mut called = false;
             {
                 let host: &mut dyn ClientHost = &mut *game;
@@ -725,8 +725,9 @@ mod tests {
                 .get("minecraft:allay")
                 .expect("allay mob type")
                 .clone();
-            let allay_index = game.common.entities.mobs.len();
+            let allay_index = game.common.lv.entities.mobs.len();
             game.common
+                .lv
                 .entities
                 .mobs
                 .push(Mob::new(99, kind, Vec3::new(2.0, 64.0, 2.0), 0.0));

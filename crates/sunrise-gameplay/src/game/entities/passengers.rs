@@ -40,12 +40,13 @@ impl ServerGame<'_> {
             use sunrise_gameplay_common::game::entity_memory::{OffLevel, RemovedVehicle};
             let mob = if matches!(vehicle, RemovedVehicle::Mob { .. }) {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .find(|mob| mob.core.id == id)
                     .or_else(|| {
-                        let OffLevel::Mob(mob) = self.common.persist.off_level.get(&id)? else {
+                        let OffLevel::Mob(mob) = self.common.lv.persist.off_level.get(&id)? else {
                             return None;
                         };
                         Some(mob)
@@ -54,8 +55,8 @@ impl ServerGame<'_> {
                 None
             };
             let identity = vehicle.membership_identity(mob);
-            self.common.persist.insert_removed_vehicle(
-                self.common.dim.key(),
+            self.common.lv.persist.insert_removed_vehicle(
+                self.common.lv.dim.key(),
                 id,
                 vehicle,
                 identity,
@@ -65,7 +66,7 @@ impl ServerGame<'_> {
     }
 
     pub fn release_removed_vehicle(&mut self, id: u32) {
-        if self.common.persist.removed_vehicles.contains_key(&id)
+        if self.common.lv.persist.removed_vehicles.contains_key(&id)
             && self.common.riding != Some(id)
             && !self.ridden_by_guest(id)
             && !self
@@ -80,7 +81,7 @@ impl ServerGame<'_> {
     /// Resident passengers below an object that never joined cannot be reached
     /// by ServerLevel's recursive passenger tick. Empty on the normal path.
     pub fn mobs_below_off_level(&self) -> std::collections::HashSet<u32> {
-        if self.common.persist.off_level.is_empty() {
+        if self.common.lv.persist.off_level.is_empty() {
             return Default::default();
         }
         let mounts: HashMap<_, _> = self
@@ -89,6 +90,7 @@ impl ServerGame<'_> {
             .map(|m| (m.core.id, m.extra.mount))
             .collect();
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -96,7 +98,7 @@ impl ServerGame<'_> {
                 let mut mount = m.extra.mount;
                 for _ in 0..mounts.len() {
                     let id = mount?;
-                    if self.common.persist.off_level.contains_key(&id) {
+                    if self.common.lv.persist.off_level.contains_key(&id) {
                         return Some(m.core.id);
                     }
                     mount = mounts.get(&id).copied().flatten();
@@ -114,6 +116,7 @@ impl ServerGame<'_> {
     pub fn try_mount_mob(&mut self, rider: u32, vehicle: u32) -> bool {
         let vehicle = if self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -122,6 +125,7 @@ impl ServerGame<'_> {
             super::commands::Target::Boat(vehicle)
         } else if self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -136,14 +140,15 @@ impl ServerGame<'_> {
     /// Riders sit on their vehicles (`Entity.positionRider`), mobs or boats,
     /// and let go when the vehicle dies or is gone.
     pub fn sync_riders(&mut self) {
-        if !self.common.persist.off_level.is_empty()
-            || !self.common.persist.removed_vehicles.is_empty()
+        if !self.common.lv.persist.off_level.is_empty()
+            || !self.common.lv.persist.removed_vehicles.is_empty()
         {
             self.sync_retained_riders();
             self.position_riders();
-            if !self.common.persist.removed_vehicles.is_empty()
+            if !self.common.lv.persist.removed_vehicles.is_empty()
                 || self
                     .common
+                    .lv
                     .persist
                     .off_level
                     .values()
@@ -156,13 +161,14 @@ impl ServerGame<'_> {
             return;
         }
         // Entity.baseTick.
-        for m in &mut self.common.entities.mobs {
+        for m in &mut self.common.lv.entities.mobs {
             if m.extra.boarding_cooldown > 0 {
                 m.extra.boarding_cooldown -= 1;
             }
         }
         let boats: std::collections::HashSet<u32> = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -170,15 +176,23 @@ impl ServerGame<'_> {
             .collect();
         let carts: std::collections::HashSet<u32> = self
             .common
+            .lv
             .entities
             .carts
             .iter()
             .map(|c| c.core.id)
             .collect();
-        let cushions: std::collections::HashSet<u32> =
-            self.common.entities.cushions.iter().map(|c| c.id).collect();
+        let cushions: std::collections::HashSet<u32> = self
+            .common
+            .lv
+            .entities
+            .cushions
+            .iter()
+            .map(|c| c.id)
+            .collect();
         let tnts: std::collections::HashSet<u32> = self
             .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -187,6 +201,7 @@ impl ServerGame<'_> {
             .collect();
         let index: HashMap<u32, usize> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -194,13 +209,13 @@ impl ServerGame<'_> {
             .map(|(i, m)| (m.core.id, i))
             .collect();
         let mut riding: HashMap<u32, (i64, u32)> = HashMap::new();
-        for i in 0..self.common.entities.mobs.len() {
-            let Some(v) = self.common.entities.mobs[i].extra.mount else {
+        for i in 0..self.common.lv.entities.mobs.len() {
+            let Some(v) = self.common.lv.entities.mobs[i].extra.mount else {
                 continue;
             };
             // Not a text display: a server's display mounts come through
             // `remote_set_passengers`, which seats them in `position_riders`.
-            let valid = !self.common.entities.mobs[i].removed
+            let valid = !self.common.lv.entities.mobs[i].removed
                 && (boats.contains(&v)
                     || carts.contains(&v)
                     || tnts.contains(&v)
@@ -208,24 +223,24 @@ impl ServerGame<'_> {
                     || self.seat(v).is_some()
                     || index
                         .get(&v)
-                        .is_some_and(|&j| !self.common.entities.mobs[j].removed)
+                        .is_some_and(|&j| !self.common.lv.entities.mobs[j].removed)
                     || self.player_vehicle(v).is_some());
             if valid {
                 let place = (
-                    self.common.entities.mobs[i].extra.vehicle_order,
-                    self.common.entities.mobs[i].core.id,
+                    self.common.lv.entities.mobs[i].extra.vehicle_order,
+                    self.common.lv.entities.mobs[i].core.id,
                 );
                 riding
                     .entry(v)
                     .and_modify(|first| *first = (*first).min(place))
                     .or_insert(place);
             } else {
-                let m = &mut self.common.entities.mobs[i];
+                let m = &mut self.common.lv.entities.mobs[i];
                 m.extra.mount = None;
                 m.extra.passenger = false;
             }
         }
-        for m in &mut self.common.entities.mobs {
+        for m in &mut self.common.lv.entities.mobs {
             m.extra.rider = riding.get(&m.core.id).map(|&(_, id)| id);
         }
         self.position_riders();
@@ -240,15 +255,16 @@ impl ServerGame<'_> {
                 let v = m.extra.mount?;
                 // Removed vehicles are retried only in the passenger's own
                 // eligible entity tick, after its cancellable Pre event.
-                if self.common.persist.removed_vehicles.contains_key(&v) {
+                if self.common.lv.persist.removed_vehicles.contains_key(&v) {
                     return None;
                 }
                 let valid = self.common.mob_object(v).is_some_and(|m| !m.removed)
                     || self.boat_object(v).is_some()
                     || self.cart_object(v).is_some()
-                    || self.common.entities.cushions.iter().any(|c| c.id == v)
+                    || self.common.lv.entities.cushions.iter().any(|c| c.id == v)
                     || self
                         .common
+                        .lv
                         .entities
                         .tnts
                         .iter()
@@ -281,7 +297,7 @@ impl ServerGame<'_> {
             self.mob_object_mut(id).unwrap().extra.rider = first.get(&id).map(|&(_, id)| id);
         }
         let blocked = self.mobs_below_off_level();
-        for m in &mut self.common.entities.mobs {
+        for m in &mut self.common.lv.entities.mobs {
             if !blocked.contains(&m.core.id) && m.extra.boarding_cooldown > 0 {
                 m.extra.boarding_cooldown -= 1;
             }
@@ -320,6 +336,7 @@ impl ServerGame<'_> {
         }
         if let Some(b) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -330,6 +347,7 @@ impl ServerGame<'_> {
         }
         if let Some(c) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -339,6 +357,7 @@ impl ServerGame<'_> {
         }
         if let Some(t) = self
             .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -350,6 +369,7 @@ impl ServerGame<'_> {
         }
         if let Some(v) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -394,9 +414,10 @@ impl ServerGame<'_> {
         }
         if let Some(v) = index
             .get(&vehicle)
-            .map(|&j| &self.common.entities.mobs[j])
+            .map(|&j| &self.common.lv.entities.mobs[j])
             .or_else(|| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -417,6 +438,7 @@ impl ServerGame<'_> {
         }
         if let Some(b) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -428,6 +450,7 @@ impl ServerGame<'_> {
         }
         if let Some(c) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -438,6 +461,7 @@ impl ServerGame<'_> {
         }
         if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -468,7 +492,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn server_position_riders(&mut self) {
         let blocked = self.mobs_below_off_level();
         let mut riders = Riders::default();
-        for (j, m) in self.common.entities.mobs.iter().enumerate() {
+        for (j, m) in self.common.lv.entities.mobs.iter().enumerate() {
             if blocked.contains(&m.core.id) {
                 continue;
             }
@@ -477,9 +501,9 @@ impl ServerGame<'_> {
             }
         }
         let mut general_vehicles =
-            std::mem::take(&mut self.common.entities.general.riders.mob_vehicles);
+            std::mem::take(&mut self.common.lv.entities.general.riders.mob_vehicles);
         general_vehicles.clear();
-        if !self.common.entities.general.rows.is_empty() {
+        if !self.common.lv.entities.general.rows.is_empty() {
             general_vehicles.extend(
                 riders
                     .keys()
@@ -487,7 +511,7 @@ impl ServerGame<'_> {
                     .filter(|&vehicle| self.common.general_object(vehicle).is_some()),
             );
         }
-        self.common.entities.general.riders.mob_vehicles = general_vehicles;
+        self.common.lv.entities.general.riders.mob_vehicles = general_vehicles;
         self.seat_boat_mobs(&riders);
         self.common.seat_cart_mobs(&riders);
         self.common.seat_tnt_mobs(&riders);
@@ -495,6 +519,7 @@ impl ServerGame<'_> {
         self.seat_static_mobs(&riders);
         let index: HashMap<u32, usize> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -502,11 +527,11 @@ impl ServerGame<'_> {
             .map(|(i, m)| (m.core.id, i))
             .collect();
         for _ in 0..3 {
-            for i in 0..self.common.entities.mobs.len() {
-                if blocked.contains(&self.common.entities.mobs[i].core.id) {
+            for i in 0..self.common.lv.entities.mobs.len() {
+                if blocked.contains(&self.common.lv.entities.mobs[i].core.id) {
                     continue;
                 }
-                let Some(v) = self.common.entities.mobs[i].extra.mount else {
+                let Some(v) = self.common.lv.entities.mobs[i].extra.mount else {
                     continue;
                 };
                 let Some(&j) = index.get(&v) else {
@@ -516,25 +541,25 @@ impl ServerGame<'_> {
                     let _ = self.seat_player_passenger(i, v);
                     continue;
                 };
-                let vehicle = &self.common.entities.mobs[j];
+                let vehicle = &self.common.lv.entities.mobs[j];
                 let place = if sunrise_sim::mobs::camel::is_camel(vehicle.species())
                     || vehicle.species() == sunrise_sim::mobs::Species::HappyGhast
                     || vehicle.kind.passenger_attachments.len() > 1
                 {
-                    self.passenger_place(v, self.common.entities.mobs[i].core.id)
+                    self.passenger_place(v, self.common.lv.entities.mobs[i].core.id)
                 } else {
                     (0, 1)
                 };
                 let attach = sunrise_gameplay_common::game::CommonGame::mob_passenger_attachment(
                     vehicle,
-                    sunrise_sim::mobs::drops::is_animal(self.common.entities.mobs[i].species()),
+                    sunrise_sim::mobs::drops::is_animal(self.common.lv.entities.mobs[i].species()),
                     place.0,
                     place.1,
                 );
                 let (pos, prev) = (vehicle.core.position, vehicle.previous);
                 let (yaw, prev_yaw) = (vehicle.yaw, vehicle.previous_yaw);
                 let (body, prev_body) = (vehicle.body_yaw, vehicle.previous_body_yaw);
-                let rider = &self.common.entities.mobs[i];
+                let rider = &self.common.lv.entities.mobs[i];
                 let controlling = riders::controls_vehicle(
                     vehicle,
                     rider,
@@ -547,7 +572,7 @@ impl ServerGame<'_> {
                 let takes_body = riders::takes_vehicle_body(vehicle, rider, controlling);
                 let vehicle_width = vehicle.width();
                 let vehicle_box = vehicle.bounds();
-                let m = &mut self.common.entities.mobs[i];
+                let m = &mut self.common.lv.entities.mobs[i];
                 let offset = riders::vehicle_attachment(m, vehicle_width);
                 m.seated(v, offset, vehicle_box);
                 m.extra.passenger = true;
@@ -567,8 +592,8 @@ impl ServerGame<'_> {
                 m.ai.nav.stop();
             }
         }
-        for i in 0..self.common.entities.armor_stands.len() {
-            let Some(vehicle) = self.common.entities.armor_stands[i].vehicle else {
+        for i in 0..self.common.lv.entities.armor_stands.len() {
+            let Some(vehicle) = self.common.lv.entities.armor_stands[i].vehicle else {
                 continue;
             };
             let Some(at) = self.server_passenger_riding_position(vehicle, None, None, &index)
@@ -578,7 +603,7 @@ impl ServerGame<'_> {
             let before = index
                 .get(&vehicle)
                 .map(|&j| {
-                    let v = &self.common.entities.mobs[j];
+                    let v = &self.common.lv.entities.mobs[j];
                     riders::seat(
                         riders::passenger_attachment(v),
                         0.0,
@@ -586,9 +611,9 @@ impl ServerGame<'_> {
                         v.previous_yaw,
                     )
                 })
-                .unwrap_or(self.common.entities.armor_stands[i].previous);
+                .unwrap_or(self.common.lv.entities.armor_stands[i].previous);
             let at = Vec3::new(at.x, at.y, at.z);
-            let stand = &mut self.common.entities.armor_stands[i];
+            let stand = &mut self.common.lv.entities.armor_stands[i];
             stand.core.position = at;
             stand.previous = before;
             stand.core.velocity = Vec3::ZERO;
@@ -608,7 +633,7 @@ impl ServerGame<'_> {
             .collect();
         let mut sprung = Vec::new();
         let blocked = self.mobs_below_off_level();
-        for m in &mut self.common.entities.mobs {
+        for m in &mut self.common.lv.entities.mobs {
             if blocked.contains(&m.core.id) {
                 continue;
             }
@@ -636,6 +661,7 @@ impl ServerGame<'_> {
     pub fn spring_skeleton_trap(&mut self, id: u32) {
         let Some(horse) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -669,6 +695,7 @@ impl ServerGame<'_> {
             };
             if let Some(h) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -682,6 +709,7 @@ impl ServerGame<'_> {
                 self.mount_mob(rider, other);
                 let Some(horse) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -692,6 +720,7 @@ impl ServerGame<'_> {
                 let (dx, dz) = trap_horse_scatter(&mut horse.random);
                 if let Some(h) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -719,6 +748,7 @@ impl ServerGame<'_> {
         )?;
         let m = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -739,6 +769,7 @@ impl ServerGame<'_> {
         ] {
             if let Some(m) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

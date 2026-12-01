@@ -24,7 +24,7 @@ pub trait CartRailsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// in `#minecraft:rails` built on `BaseRailBlock` (`BaseRailBlock.isRail`), with the shape
     /// its parts answer (`IBaseRailBlockExtension.getRailDirection`).
     fn rail(&self, cart: Option<u32>, x: i32, y: i32, z: i32) -> Option<Rail> {
-        let state = self.world.block(x, y, z);
+        let state = self.lv.world.block(x, y, z);
         if !self.is_rail(state) {
             return None;
         }

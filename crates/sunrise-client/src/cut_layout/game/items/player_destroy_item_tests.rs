@@ -191,7 +191,8 @@ fn mining_reports_after_the_drop_hook(
     observer: &Observer,
 ) {
     use sunrise_core::position::ChunkPos;
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     let pos = [2, 64, 2];
@@ -201,16 +202,17 @@ fn mining_reports_after_the_drop_hook(
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     let mut tool = named_stack("minecraft:iron_pickaxe", 1);
     tool.damage = 249;
     game.common.inventory[game.common.selected] = Some(tool);
     observer.0.lock().unwrap().mining_order.clear();
     assert!(game.player_break_block(pos, None).unwrap());
     assert!(game.held().is_none());
-    assert_ne!(game.world.block(pos[0], pos[1], pos[2]), stone);
+    assert_ne!(game.lv.world.block(pos[0], pos[1], pos[2]), stone);
     assert!(
-        game.entities
+        game.lv
+            .entities
             .dropped
             .iter()
             .any(|item| &*item.stack.item == "minecraft:cobblestone")
@@ -228,7 +230,8 @@ fn continuations_preserve_listener_hand_writes(
 ) {
     // A broken steering stick must not install its fishing rod over the new stack.
     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-    game.entities
+    game.lv
+        .entities
         .mobs
         .push(sunrise_sim::mobs::Mob::new(21, pig, Vec3::ZERO, 0.0));
     game.riding = Some(21);
@@ -334,7 +337,8 @@ fn run_isolated() {
             native_entity_refs::tests::bind_local_player(game, 71, PLAYER);
             game.set_mode_id(0);
             game.selected = 0;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             // Both hands, partial consumption, and creative preservation.
@@ -400,8 +404,8 @@ fn run_isolated() {
 
             // Native entity interaction: the last wheat is eaten by an adult cow.
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            game.entities.mobs.clear();
-            game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+            game.lv.entities.mobs.clear();
+            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
                 42,
                 kind,
                 Vec3::new(0.5, 64.0, 2.5),
@@ -453,7 +457,8 @@ fn run_isolated() {
             game.set_local_mode(sunrise_command::args::GameMode::Survival);
             game.selected = 0;
             game.client.screen = Screen::Playing;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             // Both hands, partial consumption, and creative preservation.

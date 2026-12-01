@@ -239,7 +239,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fishing_tick_reference(
         &mut self,
     ) -> Vec<serde_json::Value> {
-        self.common.world.weather.raining = false;
+        self.common.lv.world.weather.raining = false;
         let mut rows = Vec::new();
         for seed in [0_i64, 1, 42, 123456789, -1] {
             for phase in 0..5 {
@@ -289,12 +289,13 @@ impl crate::game::ServerGame<'_> {
             hook.nibble = 10;
             hook.random = LegacyRandom::new(seed);
             self.install_fishing_hook(hook);
-            let item_start = self.common.entities.dropped.len();
-            let orb_start = self.common.entities.orbs.len();
-            self.common.world.random.set_seed(seed);
+            let item_start = self.common.lv.entities.dropped.len();
+            let orb_start = self.common.lv.entities.orbs.len();
+            self.common.lv.world.random.set_seed(seed);
             self.use_fishing_rod(&rod);
             let items: Vec<_> = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -303,6 +304,7 @@ impl crate::game::ServerGame<'_> {
                 .collect();
             let xp: Vec<_> = self
                 .common
+                .lv
                 .entities
                 .orbs
                 .iter()
@@ -310,7 +312,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|orb| orb.value)
                 .collect();
             rows.push(serde_json::json!({
-                "seed": seed, "level_next": self.common.world.random.next_long(), "items": items, "xp": xp,
+                "seed": seed, "level_next": self.common.lv.world.random.next_long(), "items": items, "xp": xp,
             }));
         }
         rows
@@ -325,7 +327,7 @@ impl crate::game::ServerGame<'_> {
             300,
             old_position.z.floor() as i32,
         ];
-        let old_block = self.common.world.block(block[0], block[1], block[2]);
+        let old_block = self.common.lv.world.block(block[0], block[1], block[2]);
         let water = self
             .common
             .pack
@@ -335,7 +337,7 @@ impl crate::game::ServerGame<'_> {
             .unwrap();
         self.level_set(block, water).unwrap();
         assert_eq!(
-            self.common.world.block(block[0], block[1], block[2]),
+            self.common.lv.world.block(block[0], block[1], block[2]),
             water,
             "bobbing fixture water not placed"
         );
@@ -349,7 +351,7 @@ impl crate::game::ServerGame<'_> {
             extra: None,
         });
         let old_hook = self.common.hook.extract();
-        self.common.world.weather.raining = false;
+        self.common.lv.world.weather.raining = false;
         let mut rows = Vec::new();
         for seed in [0_i64, 1, 42, 123456789, -1] {
             let Some(id) = self.server.next_entity.checked_add(1) else {
@@ -463,7 +465,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.hook.is_some() {
             let damage = self.retrieve_hook(stack);
             self.damage_held(damage);
-            let pitch = 0.4 / (self.common.world.random.next_float() * 0.4 + 0.8);
+            let pitch = 0.4 / (self.common.lv.world.random.next_float() * 0.4 + 0.8);
             self.server_play_sound("minecraft:entity.fishing_bobber.retrieve", at, 1.0, pitch);
             // A rod that broke during retrieval is now an empty ItemStack,
             // whose use-effects component is absent.
@@ -471,7 +473,7 @@ impl crate::game::ServerGame<'_> {
                 self.use_vibration(&rod, "minecraft:item_interact_finish");
             }
         } else {
-            let pitch = 0.4 / (self.common.world.random.next_float() * 0.4 + 0.8);
+            let pitch = 0.4 / (self.common.lv.world.random.next_float() * 0.4 + 0.8);
             self.server_play_sound("minecraft:entity.fishing_bobber.throw", at, 0.5, pitch);
             let (yaw, pitch) = (self.common.yaw, self.common.pitch);
             let (y_sin, y_cos, dir_y) = cast_direction(yaw, pitch);
@@ -561,7 +563,7 @@ impl crate::game::ServerGame<'_> {
         let damage = self.retrieve_hook_extracted(rod, &mut hook);
         self.common.hook.retire_extracted(id, join);
         crate::game::record_departure!(
-            self.common.dim,
+            self.common.lv.dim,
             id,
             "minecraft:fishing_bobber",
             Some("discarded")
@@ -585,6 +587,7 @@ impl crate::game::ServerGame<'_> {
             let mut hooked_item = false;
             if let Some(m) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -593,6 +596,7 @@ impl crate::game::ServerGame<'_> {
                 m.core.velocity = pulled(m.core.velocity);
             } else if let Some(item) = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter_mut()
@@ -602,6 +606,7 @@ impl crate::game::ServerGame<'_> {
                 hooked_item = true;
             } else if let Some(t) = self
                 .common
+                .lv
                 .entities
                 .tnts
                 .iter_mut()
@@ -610,6 +615,7 @@ impl crate::game::ServerGame<'_> {
                 t.core.velocity = pulled(t.core.velocity);
             } else if let Some(a) = self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter_mut()
@@ -618,16 +624,18 @@ impl crate::game::ServerGame<'_> {
                 a.core.velocity = pulled(a.core.velocity);
             } else if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
                 .position(|b| b.core.id == id)
             {
-                self.common.entities.boats.update(i, |b| {
+                self.common.lv.entities.boats.update(i, |b| {
                     b.core.velocity = pulled(b.core.velocity);
                 });
             } else if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -635,17 +643,20 @@ impl crate::game::ServerGame<'_> {
             {
                 // `AbstractMinecart` is pickable, so `pullEntity` moves it too.
                 self.common
+                    .lv
                     .entities
                     .carts
                     .update(i, |c| c.core.velocity = pulled(c.core.velocity));
             } else if let Some(i) = self
                 .common
+                .lv
                 .entities
                 .falling
                 .iter()
                 .position(|f| f.core.id == id)
             {
                 self.common
+                    .lv
                     .entities
                     .falling
                     .update(i, |f| f.core.velocity = pulled(f.core.velocity));
@@ -667,6 +678,7 @@ impl crate::game::ServerGame<'_> {
             // CriteriaTriggers.FISHING_ROD_HOOKED for any hooked entity type.
             let hooked = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -726,7 +738,7 @@ impl crate::game::ServerGame<'_> {
                 Some(sunrise_gameplay_common::game::creatures::to_loot(rod)),
             );
             let mut sequences = std::mem::take(&mut self.server.rand_sequences);
-            let mut random = self.common.world.random.clone();
+            let mut random = self.common.lv.world.random.clone();
             let items = caller.with(|| {
                 let level = crate::game::advancements::View(&*self);
                 let read = |predicate: &serde_json::Value, at: [f64; 3]| {
@@ -745,7 +757,7 @@ impl crate::game::ServerGame<'_> {
                 )
             });
             self.server.rand_sequences = sequences;
-            self.common.world.random = random;
+            self.common.lv.world.random = random;
             let mut caught: Vec<ItemStack> = items
                 .into_iter()
                 .map(|stack| {
@@ -845,7 +857,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// getOpenWaterTypeForBlock: 0 above water, 1 inside water, 2 invalid.
     pub fn open_water_type(&self, x: i32, y: i32, z: i32) -> u8 {
-        let state = self.common.world.block(x, y, z);
+        let state = self.common.lv.world.block(x, y, z);
         let f = self.common.res.facts().get(state);
         // `!state.isAir()`: cave_air and void_air are air too.
         if self.common.res.facts().is_air(state) || &*f.name == "minecraft:lily_pad" {
@@ -892,7 +904,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn catching_fish(&mut self, h: &mut Hook, b: [i32; 3]) {
         let mut speed = 1;
         let above = [b[0], b[1] + 1, b[2]];
-        let sky = self.common.world.light(above[0], above[1], above[2]) >> 4 == 15;
+        let sky = self.common.lv.world.light(above[0], above[1], above[2]) >> 4 == 15;
         // Level.isRainingAt: rain (not snow) reaches the position.
         if h.random.next_float() < 0.25
             && self.with_level(|b, level, _| {
@@ -961,7 +973,7 @@ impl crate::game::ServerGame<'_> {
                 for kind in [ParticleType::Bubble, ParticleType::Fishing] {
                     self.send_particles(kind, at, spread, f64::from(0.2f32), count);
                 }
-                trigger_bite(h, self.common.world.game_time);
+                trigger_bite(h, self.common.lv.world.game_time);
             }
         } else if h.time_until_lured > 0 {
             h.time_until_lured -= speed;
@@ -999,7 +1011,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `catchingFish`'s check below a fish: the block under it is water.
     pub(in crate::game::server_side) fn water_block(&self, fish: [f64; 3]) -> bool {
-        let state = self.common.world.block(
+        let state = self.common.lv.world.block(
             fish[0].floor() as i32,
             (fish[1] - 1.0).floor() as i32,
             fish[2].floor() as i32,
@@ -1021,7 +1033,7 @@ impl crate::game::ServerGame<'_> {
             None => {
                 self.common.hook.retire_extracted(id, join);
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     id,
                     "minecraft:fishing_bobber",
                     Some("discarded")
@@ -1034,7 +1046,7 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_fishing(&mut self) {
         if let Some((id, from, to)) = self.with_extracted_hook(|game, hook| {
             let (id, from) = (hook.id, hook.position);
-            crate::game::record_turn!(game.common.dim, id, "minecraft:fishing_bobber", None);
+            crate::game::record_turn!(game.common.lv.dim, id, "minecraft:fishing_bobber", None);
             let hook = game.tick_fishing_extracted(hook)?;
             let to = hook.position;
             Some((hook, (id, from, to)))
@@ -1195,6 +1207,7 @@ impl crate::game::ServerGame<'_> {
                     } else if id != 0 {
                         let breeze = self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -1265,6 +1278,7 @@ impl crate::game::ServerGame<'_> {
                 // updateHookedEntity: ride the hooked mob, player or item at 0.8 of its height.
                 let hooked = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1285,6 +1299,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .armor_stands
                             .iter()
@@ -1296,6 +1311,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .boats
                             .iter()
@@ -1309,6 +1325,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .carts
                             .iter()
@@ -1317,6 +1334,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .dropped
                             .iter()
@@ -1325,6 +1343,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .tnts
                             .iter()
@@ -1338,6 +1357,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .item_frames
                             .iter()
@@ -1356,6 +1376,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .paintings
                             .iter()
@@ -1374,6 +1395,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .falling
                             .iter()
@@ -1382,6 +1404,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .crystals
                             .iter()
@@ -1390,6 +1413,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .cushions
                             .iter()
@@ -1398,6 +1422,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .lv
                             .entities
                             .knots
                             .iter()
@@ -1418,6 +1443,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.server
+                            .lv
                             .others
                             .0
                             .iter()
@@ -1456,7 +1482,7 @@ impl crate::game::ServerGame<'_> {
                     h.out_of_water = (h.out_of_water - 1).max(0);
                     if h.nibble > 0 {
                         let mut sync_random =
-                            synchronized_random(h.uuid, self.common.world.game_time);
+                            synchronized_random(h.uuid, self.common.lv.world.game_time);
                         let dip = -0.1
                             * f64::from(sync_random.next_float())
                             * f64::from(sync_random.next_float());
@@ -1475,7 +1501,7 @@ impl crate::game::ServerGame<'_> {
                 .add_vector(Vec3::new(0.0, -f64::from(0.03_f32), 0.0));
         }
         let mut scene = SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -1669,7 +1695,7 @@ impl crate::game::ServerGame<'_> {
         let (at, bounds, mut ground) = (hook.position, hook.bounds(), hook.ground);
         ground.on_ground = on_ground;
         let mut scene = sunrise_level::collisions::SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };

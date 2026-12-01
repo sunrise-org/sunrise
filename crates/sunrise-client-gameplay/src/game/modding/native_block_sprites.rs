@@ -128,6 +128,7 @@ impl ClientGame<'_> {
         std::array::from_fn(|dz| {
             std::array::from_fn(|dx| {
                 self.common
+                    .lv
                     .world
                     .chunks
                     .get(&(cx + dx as i32 - 1, cz + dz as i32 - 1))
@@ -692,7 +693,7 @@ mod block_tint_color_tests {
                 });
             game.world_biomes = Some(biomes.clone());
             game.client.streaming.biome_blend = 0;
-            game.world.chunks.clear();
+            game.lv.world.chunks.clear();
             for (cx, name) in [(0, "minecraft:plains"), (4, "minecraft:cool")] {
                 for dz in -1..=1 {
                     for dx in -1..=1 {
@@ -704,7 +705,7 @@ mod block_tint_color_tests {
                                 }
                             }
                         }
-                        game.world.chunks.insert((cx + dx, dz), Arc::new(chunk));
+                        game.lv.world.chunks.insert((cx + dx, dz), Arc::new(chunk));
                     }
                 }
             }

@@ -31,6 +31,7 @@ impl crate::game::ClientGame<'_> {
             .ok_or("SUNRISE_SCREEN_BUILD_FIXTURE=CASES,OUTPUT")?;
         // The container screens read their panel from the block at POS.
         self.common
+            .lv
             .world
             .chunks
             .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
@@ -168,7 +169,7 @@ impl crate::game::ClientGame<'_> {
         self.client.title.0 = None;
         self.common.craft_size = 2;
         self.common.container = None;
-        self.common.world.block_entities.clear();
+        self.common.lv.world.block_entities.clear();
         self.common.level.recipe_book.open = [false; 4];
         let state = match kind {
             "chest" | "hopper" | "shulker" | "furnace" => {
@@ -199,7 +200,7 @@ impl crate::game::ClientGame<'_> {
                 } else {
                     BlockEntity::Chest(vec![None; slots])
                 };
-                self.common.world.block_entities.insert(POS, entity);
+                self.common.lv.world.block_entities.insert(POS, entity);
                 self.common.container = Some(POS);
                 state
             }
@@ -221,7 +222,7 @@ impl crate::game::ClientGame<'_> {
                 .ok_or("air")?,
             other => return Err(format!("unknown screen {other}").into()),
         };
-        self.common.world.set(POS.0, POS.1, POS.2, state)?;
+        self.common.lv.world.set(POS.0, POS.1, POS.2, state)?;
         let book_type = match kind {
             "furnace" => BookType::Furnace,
             _ => BookType::Crafting,

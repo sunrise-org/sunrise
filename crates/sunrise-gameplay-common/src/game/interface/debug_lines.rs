@@ -31,35 +31,38 @@ pub struct ServerDebug {
 impl crate::game::CommonGame<'_> {
     /// `Level.getEntityCount` over the entities Sunrise keeps.
     pub fn debug_entity_count(&self) -> usize {
-        self.entities.mobs.iter().filter(|m| !m.removed).count()
-            + self.entities.dropped.len()
-            + self.entities.orbs.len()
-            + self.entities.paintings.len()
-            + self.entities.item_frames.len()
-            + self.entities.armor_stands.len()
-            + self.entities.boats.len()
-            + self.entities.carts.len()
-            + self.entities.crystals.len()
-            + self.entities.projectiles.len()
+        self.lv.entities.mobs.iter().filter(|m| !m.removed).count()
+            + self.lv.entities.dropped.len()
+            + self.lv.entities.orbs.len()
+            + self.lv.entities.paintings.len()
+            + self.lv.entities.item_frames.len()
+            + self.lv.entities.armor_stands.len()
+            + self.lv.entities.boats.len()
+            + self.lv.entities.carts.len()
+            + self.lv.entities.crystals.len()
+            + self.lv.entities.projectiles.len()
     }
 
     /// The sections holding a mob, an item or an orb
     /// (`EntitySectionStorage.count`).
     pub fn debug_entity_sections(&self) -> usize {
         let sections: HashSet<[i32; 3]> = self
+            .lv
             .entities
             .mobs
             .iter()
             .filter(|m| !m.removed)
             .map(|m| [m.core.position.x, m.core.position.y, m.core.position.z])
             .chain(
-                self.entities
+                self.lv
+                    .entities
                     .dropped
                     .iter()
                     .map(|i| [i.core.position.x, i.core.position.y, i.core.position.z]),
             )
             .chain(
-                self.entities
+                self.lv
+                    .entities
                     .orbs
                     .iter()
                     .map(|o| [o.core.position.x, o.core.position.y, o.core.position.z]),

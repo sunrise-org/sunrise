@@ -204,6 +204,7 @@ fn visit_game_passenger_seats(
             lent_mobs: &[],
             off_level_mobs: || {
                 game.common
+                    .lv
                     .persist
                     .off_level
                     .values()
@@ -216,6 +217,7 @@ fn visit_game_passenger_seats(
             },
             bolts: || {
                 game.common
+                    .lv
                     .entities
                     .bolts
                     .iter()
@@ -401,7 +403,7 @@ impl ServerGame<'_> {
             .lan
             .iter()
             .flat_map(|h| h.hub.guests.iter())
-            .filter(move |g| g.placed && g.dimension == self.dim.id())
+            .filter(move |g| g.placed && g.dimension == self.lv.dim.id())
     }
 
     /// The parent behind a boarded seat. A displaced player's handle can be hidden during a
@@ -451,6 +453,7 @@ impl ServerGame<'_> {
         };
         if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -462,6 +465,7 @@ impl ServerGame<'_> {
             }
         } else if let Some(c) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -473,6 +477,7 @@ impl ServerGame<'_> {
             }
         } else if let Some(c) = self
             .common
+            .lv
             .entities
             .cushions
             .iter()
@@ -484,6 +489,7 @@ impl ServerGame<'_> {
             }
         } else if self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -499,6 +505,7 @@ impl ServerGame<'_> {
         let seat = [p.position.x, p.position.y, p.position.z];
         let effects: Vec<_> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -986,7 +993,7 @@ mod tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: game.dim.id().to_owned(),
+                    dimension: game.lv.dim.id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 4,
@@ -1014,30 +1021,34 @@ mod tests {
                 .hub
                 .guests
                 .push(test_guest(1, 510, Some(vehicle), 0));
-            let mob_index = game.common.entities.mobs.len();
+            let mob_index = game.common.lv.entities.mobs.len();
             game.common
+                .lv
                 .entities
                 .mobs
                 .push(test_mob(520, Some(vehicle), 0, false));
             game.common
+                .lv
                 .entities
                 .mobs
                 .push(test_mob(521, Some(vehicle), 0, true));
             game.common
+                .lv
                 .persist
                 .off_level
                 .insert(522, OffLevel::Mob(test_mob(522, Some(vehicle), 0, false)));
-            let general_index = game.common.entities.general.rows.len();
+            let general_index = game.common.lv.entities.general.rows.len();
             game.common
+                .lv
                 .entities
                 .general
                 .rows
                 .push(test_general_row(530, Some(vehicle), 0));
-            let bolt_index = game.common.entities.bolts.len();
+            let bolt_index = game.common.lv.entities.bolts.len();
             let (mut bolt, _) = Bolt::new(540, [0.0, 64.0, 0.0], false);
             bolt.mount = Some(vehicle);
             bolt.vehicle_order = 0;
-            game.common.entities.bolts.push(bolt);
+            game.common.lv.entities.bolts.push(bolt);
 
             assert_eq!(
                 game.seated_passengers(vehicle),
@@ -1075,15 +1086,18 @@ mod tests {
                 .guests
                 .update(guest_index, |g| g.vehicle_order = 1);
             game.common
+                .lv
                 .entities
                 .mobs
                 .update(mob_index, |m| m.extra.vehicle_order = -1);
             game.common
+                .lv
                 .entities
                 .general
                 .rows
                 .update(general_index, |r| r.vehicle_order = -1);
             game.common
+                .lv
                 .entities
                 .bolts
                 .update(bolt_index, |b| b.vehicle_order = 0);
@@ -1201,7 +1215,7 @@ mod tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: game.dim.id().to_owned(),
+                    dimension: game.lv.dim.id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 4,
@@ -1239,20 +1253,22 @@ mod tests {
 
             // Resident mobs, bolt, and armor stand with a vehicle link.
             game.common
+                .lv
                 .entities
                 .mobs
                 .push(test_mob(820, Some(vehicle), 0, false));
             game.common
+                .lv
                 .entities
                 .mobs
                 .push(test_mob(821, Some(mob_only_vehicle), 0, false));
             let (mut bolt, _) = Bolt::new(840, [0.0, 64.0, 0.0], false);
             bolt.mount = Some(vehicle);
             bolt.vehicle_order = 0;
-            game.common.entities.bolts.push(bolt);
+            game.common.lv.entities.bolts.push(bolt);
             let mut stand = ArmorStand::new(850, Vec3::new(0.0, 64.0, 0.0), 0.0);
             stand.vehicle = Some(vehicle);
-            game.common.entities.armor_stands.push(stand);
+            game.common.lv.entities.armor_stands.push(stand);
 
             // Stale VehicleMobs cache stays unbuilt on early player hit, builds on full scan.
             game.vehicles_ticking(true);
@@ -1262,7 +1278,7 @@ mod tests {
             let full = game.seated_passengers(vehicle);
             assert_eq!(
                 game.server.vehicle_mobs.riders_cache_stamp(),
-                Some(game.common.entities.mobs.stamp())
+                Some(game.common.lv.entities.mobs.stamp())
             );
             assert_eq!(
                 full,
@@ -1277,10 +1293,11 @@ mod tests {
             assert_eq!(game.passenger_order(vehicle), vec![811, 810, 820, 840]);
 
             // Physically lent mob list works with VehicleMobs indexing active.
-            let lent = game.common.entities.mobs.lift();
+            let lent = game.common.lv.entities.mobs.lift();
             assert!(!game.has_seated_passengers(mob_only_vehicle));
             assert!(game.has_seated_passengers_with_lent_mobs(mob_only_vehicle, &lent));
             game.common
+                .lv
                 .entities
                 .mobs
                 .restore(lent, RestoreOrder::SurvivorsFirst);
@@ -1288,11 +1305,13 @@ mod tests {
 
             // Fresh vs stale RiderIndex ordering for equal-place general rows.
             game.common
+                .lv
                 .entities
                 .general
                 .rows
                 .push(test_general_row(831, Some(gen_vehicle), 0));
             game.common
+                .lv
                 .entities
                 .general
                 .rows
@@ -1301,9 +1320,9 @@ mod tests {
                 game.seated_passengers(gen_vehicle),
                 vec![(0, 831, false), (0, 830, false)]
             );
-            game.common.entities.general.riders.refresh(
-                &game.common.entities.general.rows,
-                game.common.entities.general.mount_writes,
+            game.common.lv.entities.general.riders.refresh(
+                &game.common.lv.entities.general.rows,
+                game.common.lv.entities.general.mount_writes,
             );
             assert_eq!(
                 game.seated_passengers(gen_vehicle),

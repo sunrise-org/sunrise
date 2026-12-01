@@ -103,7 +103,7 @@ pub trait BlockEntitySaveAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
         // A detached unload column still has its live slots until after capture.
         self.capture_block_entity_payload_at(
             pos,
-            self.world.block_entities.generation(&pos),
+            self.lv.world.block_entities.generation(&pos),
             block,
             row,
             items,
@@ -120,16 +120,16 @@ pub trait BlockEntitySaveAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
     ) -> Option<Compound> {
         if self.is_logical_server()
             && mod_api::__private::has_part_hook(HookId::BlockEntitySaveAdditional)
-            && let Some(level) = self.level(self.dim.id())
+            && let Some(level) = self.level(self.lv.dim.id())
         {
-            let host = ReadLevel::new(self, level, &self.world);
+            let host = ReadLevel::new(self, level, &self.lv.world);
             save_additional(
                 level,
                 pos,
                 generation,
                 row,
                 items,
-                || owns_slots(&self.world, self.pack.assets.registry, block),
+                || owns_slots(&self.lv.world, self.pack.assets.registry, block),
                 |id, entity, tag| {
                     let pos = [pos.0, pos.1, pos.2];
                     mod_api::dispatch_block_entity_save_additional(

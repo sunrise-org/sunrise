@@ -34,7 +34,7 @@ fn cauldron_game<'a>(
                 .collect(),
         })
         .unwrap();
-    game.world.set(POS[0], POS[1], POS[2], block).unwrap();
+    game.lv.world.set(POS[0], POS[1], POS[2], block).unwrap();
     *game.held_mut() = Some(held);
     game.server.forced_hit = Some(Hit {
         pos: POS,
@@ -73,7 +73,7 @@ fn emptying_a_filled_bucket_counts_as_used() {
         .pack
         .assets
         .registry
-        .state(game.world.block(POS[0], POS[1] + 1, POS[2]))
+        .state(game.lv.world.block(POS[0], POS[1] + 1, POS[2]))
         .map(|state| state.name.as_str());
     assert_eq!(poured, Some("minecraft:water"), "the water went above");
     assert_eq!(hand(&*game), "minecraft:bucket", "the bucket came back");

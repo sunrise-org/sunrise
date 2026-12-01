@@ -67,6 +67,7 @@ impl ClientGame<'_> {
         let spawned = {
             let Some(m) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

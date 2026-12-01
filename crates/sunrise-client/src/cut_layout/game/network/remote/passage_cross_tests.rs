@@ -68,7 +68,8 @@ pub(crate) fn scene(
         relatives: 0,
     }))
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let doorway = PassageForm {

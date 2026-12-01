@@ -24,6 +24,7 @@ const COMMAND: &str = "setblock ~ ~1 ~ minecraft:gold_block";
 fn pending(game: &ServerGame<'_>) -> Vec<((i32, i32, i32), String, i64)> {
     let table = &game.res.behaviours().table;
     let mut rows: Vec<_> = game
+        .lv
         .block_ticks
         .blocks
         .chunk(BlockPos::new(0, 0, 0).chunk())
@@ -34,7 +35,7 @@ fn pending(game: &ServerGame<'_>) -> Vec<((i32, i32, i32), String, i64)> {
             (
                 (t.pos.x, t.pos.y, t.pos.z),
                 table.info(block).name.to_string(),
-                t.trigger_tick - game.world.game_time,
+                t.trigger_tick - game.lv.world.game_time,
             )
         })
         .collect();
@@ -51,7 +52,7 @@ fn flags(game: &ServerGame<'_>, pos: (i32, i32, i32)) -> (bool, bool, bool) {
 fn name_at(game: &ServerGame<'_>, pos: (i32, i32, i32)) -> String {
     game.res
         .facts()
-        .get(game.world.block(pos.0, pos.1, pos.2))
+        .get(game.lv.world.block(pos.0, pos.1, pos.2))
         .name
         .to_string()
 }
@@ -133,8 +134,12 @@ fn a_placed_command_block_ticks_as_its_loaded_data_asks() {
             // (`ChunkMap.prepareTickingChunk`, `ServerLevel.isPositionTickingWithEntitiesLoaded`).
             let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
             chunk.lit = true;
-            game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
-            game.block_ticks
+            game.lv
+                .world
+                .chunks
+                .insert((0, 0), std::sync::Arc::new(chunk));
+            game.lv
+                .block_ticks
                 .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
                 .unwrap();
             prepare_entity_ticking_neighborhood(game, BlockPos::new(0, 0, 0).chunk());
@@ -265,7 +270,7 @@ fn a_placed_command_block_ticks_as_its_loaded_data_asks() {
             due.sort();
             assert_eq!(pending(game), due, "the first ticks placing scheduled");
 
-            game.world.game_time += 1;
+            game.lv.world.game_time += 1;
             game.tick_scheduled().unwrap();
             assert_eq!(name_at(game, (14, Y + 1, 8)), "minecraft:gold_block");
             let mut again = vec![source];

@@ -39,7 +39,7 @@ impl Hooks for Unsettle {
 
 /// Guest 12 in bed for 100 ticks at night, in the rain, in this level.
 pub(super) fn deep_asleep(game: &mut ServerGame<'_>) {
-    let level = game.common.dim.id().to_owned();
+    let level = game.common.lv.dim.id().to_owned();
     game.server
         .lan
         .as_mut()
@@ -54,11 +54,11 @@ pub(super) fn deep_asleep(game: &mut ServerGame<'_>) {
         g.bed = Some([5, 64, 5]);
     });
     assert!(player.set_sleep_timer(game, 100));
-    let clock = game.level_clock_name(game.common.dim);
+    let clock = game.level_clock_name(game.common.lv.dim);
     game.set_command_clock_time(&clock, 13_000);
-    game.common.world.weather.raining = true;
-    game.common.world.weather.rain_time = 500;
-    game.common.world.weather.rain_level = (1.0, 1.0);
+    game.common.lv.world.weather.raining = true;
+    game.common.lv.world.weather.rain_time = 500;
+    game.common.lv.world.weather.rain_level = (1.0, 1.0);
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
             "players_sleeping_percentage",
             sunrise_game_data::gamerules::Value::Int(1)
         ));
-        let clock = game.level_clock_name(game.common.dim);
+        let clock = game.level_clock_name(game.common.lv.dim);
         deep_asleep(game);
         assert!(game.enough_slept());
 
@@ -80,10 +80,10 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
         mod_platform::testing::with_mods(mods, || game.tick_sleep());
         assert_eq!(
             *heard.lock().unwrap(),
-            [(game.common.dim.id().to_owned(), 1, 1, 2)]
+            [(game.common.lv.dim.id().to_owned(), 1, 1, 2)]
         );
         assert_eq!(game.command_clock_time(&clock), 13_000);
-        assert!(game.common.world.weather.raining);
+        assert!(game.common.lv.world.weather.raining);
         assert!(
             game.server.lan.as_ref().unwrap().hub.guests[0]
                 .bed
@@ -93,7 +93,7 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
         // With no mod canceling, the same tick skips the night as vanilla does.
         game.tick_sleep();
         assert_eq!(game.command_clock_time(&clock), 24_000);
-        assert!(!game.common.world.weather.raining);
+        assert!(!game.common.lv.world.weather.raining);
         assert!(
             game.server.lan.as_ref().unwrap().hub.guests[0]
                 .bed
@@ -110,7 +110,7 @@ fn a_listener_that_unsettles_the_sleepers_keeps_the_night() {
             "players_sleeping_percentage",
             sunrise_game_data::gamerules::Value::Int(1)
         ));
-        let clock = game.level_clock_name(game.common.dim);
+        let clock = game.level_clock_name(game.common.lv.dim);
         deep_asleep(game);
         assert!(game.enough_slept());
 
@@ -118,7 +118,7 @@ fn a_listener_that_unsettles_the_sleepers_keeps_the_night() {
         let mods: mod_api::Mods = vec![ModEntry::new("unsettle", Box::new(Unsettle(guest)))].into();
         mod_platform::testing::with_mods(mods, || game.tick_sleep());
         assert_eq!(game.command_clock_time(&clock), 13_000);
-        assert!(game.common.world.weather.raining);
+        assert!(game.common.lv.world.weather.raining);
         assert!(
             game.server.lan.as_ref().unwrap().hub.guests[0]
                 .bed

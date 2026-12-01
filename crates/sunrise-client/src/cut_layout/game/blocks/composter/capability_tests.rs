@@ -28,13 +28,13 @@ fn composter(game: &mut sunrise_gameplay::game::ServerGame<'_>, level: i32) {
             properties: [("level".into(), level.to_string())].into_iter().collect(),
         })
         .unwrap();
-    game.world.set(POS[0], POS[1], POS[2], state).unwrap();
+    game.lv.world.set(POS[0], POS[1], POS[2], state).unwrap();
 }
 
 fn quiet(game: &mut sunrise_gameplay::game::ServerGame<'_>, heard: &Mutex<Vec<String>>) {
-    game.world.modified.clear();
-    game.world.dirty_sections.clear();
-    game.world.block_log = Some(Default::default());
+    game.lv.world.modified.clear();
+    game.lv.world.dirty_sections.clear();
+    game.lv.world.block_log = Some(Default::default());
     game.start_audio_capture();
     heard.lock().unwrap().clear();
 }
@@ -44,25 +44,25 @@ fn assert_quiet(game: &sunrise_gameplay::game::ServerGame<'_>, heard: &Mutex<Vec
         heard.lock().unwrap().is_empty(),
         "game events escaped a transaction"
     );
-    assert!(game.level_events.is_empty());
+    assert!(game.lv.level_events.is_empty());
     assert!(
         game.server.pending_sounds.is_empty(),
         "sound escaped a transaction"
     );
     assert!(
-        game.world.modified.is_empty(),
+        game.lv.world.modified.is_empty(),
         "tentative state dirtied the save"
     );
     assert!(
-        game.world.dirty_sections.is_empty(),
+        game.lv.world.dirty_sections.is_empty(),
         "tentative state requested a remesh"
     );
     assert!(
-        game.world.block_log.as_ref().unwrap().is_empty(),
+        game.lv.world.block_log.as_ref().unwrap().is_empty(),
         "tentative state was published"
     );
     assert!(
-        game.entities.dropped.is_empty(),
+        game.lv.entities.dropped.is_empty(),
         "a container extraction spawned bone meal"
     );
 }
@@ -94,9 +94,10 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                 for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
                     let mut chunk = Chunk::empty(x, z);
                     chunk.lit = true;
-                    game.world.chunks.insert((x, z), Arc::new(chunk));
+                    game.lv.world.chunks.insert((x, z), Arc::new(chunk));
                 }
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
                 composter(game, 0);
@@ -191,10 +192,10 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                 })
                 .unwrap();
                 // Each position's capability-local owner takes its initial seed from the level.
-                game.world.random.set_seed(3448);
+                game.lv.world.random.set_seed(3448);
                 composter(game, 6);
                 quiet(game, &heard);
-                let state = game.world.block(POS[0], POS[1], POS[2]);
+                let state = game.lv.world.block(POS[0], POS[1], POS[2]);
                 let block = game.res.behaviours().block(state);
                 let at = BlockPos::new(POS[0], POS[1], POS[2]);
                 let aborted = game.storage_transaction(|game, tx| {
@@ -205,14 +206,14 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                     })?;
                     assert_eq!(game.composter_level(POS), Some(7));
                     assert_eq!(source.amount(game, 0), 63);
-                    assert!(!game.block_ticks.has_block_tick(at, block));
+                    assert!(!game.lv.block_ticks.has_block_tick(at, block));
                     assert_quiet(game, &heard);
                     Err::<(), ()>(())
                 });
                 assert_eq!(aborted, Err(()));
                 assert_eq!(game.composter_level(POS), Some(6));
                 assert_eq!(source.amount(game, 0), 64);
-                assert!(!game.block_ticks.has_block_tick(at, block));
+                assert!(!game.lv.block_ticks.has_block_tick(at, block));
                 assert_quiet(game, &heard);
 
                 // Inner abort does not discard an outer insert, and an outer commit runs only
@@ -246,7 +247,7 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                         assert_eq!(game.composter_level(POS), Some(expected));
                         assert_eq!(input.amount(game, 0), 0);
                         assert_eq!(output.amount(game, 0), 0);
-                        assert!(!game.block_ticks.has_block_tick(at, block));
+                        assert!(!game.lv.block_ticks.has_block_tick(at, block));
                         assert_quiet(game, &heard);
                     }
                     assert_eq!(input.insert_at(game, tx, 0, &seeds, 64), Ok(0));
@@ -259,13 +260,13 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                     "feedback must not replay intermediate states"
                 );
                 assert_eq!(heard.lock().unwrap().len(), 7);
-                assert!(game.block_ticks.has_block_tick(at, block));
+                assert!(game.lv.block_ticks.has_block_tick(at, block));
                 assert_eq!(input.capacity(game, 0, Some(&seeds)), 0);
-                let start = game.world.game_time;
-                game.world.game_time = start + 19;
+                let start = game.lv.world.game_time;
+                game.lv.world.game_time = start + 19;
                 game.tick_scheduled().unwrap();
                 assert_eq!(game.composter_level(POS), Some(7));
-                game.world.game_time = start + 20;
+                game.lv.world.game_time = start + 20;
                 game.tick_scheduled().unwrap();
                 assert_eq!(game.composter_level(POS), Some(8));
                 assert!(
@@ -303,7 +304,7 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                 assert_eq!(game.composter_level(POS), Some(0));
                 assert_eq!(heard.lock().unwrap().as_slice(), ["minecraft:block_change"]);
                 assert!(game.server.pending_sounds.is_empty());
-                assert!(game.entities.dropped.is_empty());
+                assert!(game.lv.entities.dropped.is_empty());
 
                 // A real bulk consumer offers all remaining items up to 64, not a pre-trimmed
                 // single item. Because `move_resources` visits each source index once per call
@@ -350,7 +351,8 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                     .registry
                     .default_state("minecraft:composter")
                     .unwrap();
-                game.world
+                game.lv
+                    .world
                     .set(bulk_pos[0], bulk_pos[1], bulk_pos[2], empty)
                     .unwrap();
                 let bulk = level
@@ -358,25 +360,25 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                     .unwrap();
                 let bulk_at = BlockPos::new(bulk_pos[0], bulk_pos[1], bulk_pos[2]);
                 quiet(game, &heard);
-                game.world.random.set_seed(3448);
-                let mut unrelated_world = game.world.random.clone();
+                game.lv.world.random.set_seed(3448);
+                let mut unrelated_world = game.lv.world.random.clone();
                 let aborted = game.storage_transaction(|game, tx| {
                     assert_eq!(move_all(game, &source, &bulk, tx), Ok(13));
                     assert_eq!(game.composter_level(bulk_pos), Some(7));
                     assert_eq!(source.amount(game, 0), 51);
-                    assert!(!game.block_ticks.has_block_tick(bulk_at, block));
+                    assert!(!game.lv.block_ticks.has_block_tick(bulk_at, block));
                     assert_quiet(game, &heard);
                     Err::<(), ()>(())
                 });
                 assert_eq!(aborted, Err(()));
                 assert_eq!(game.composter_level(bulk_pos), Some(0));
                 assert_eq!(source.amount(game, 0), 64);
-                assert!(!game.block_ticks.has_block_tick(bulk_at, block));
+                assert!(!game.lv.block_ticks.has_block_tick(bulk_at, block));
                 assert_quiet(game, &heard);
 
                 // Another dimension's unload must leave this cached owner intact, even
                 // after a first aborted insertion and a different seed in the level stream.
-                game.world.random.set_seed(0);
+                game.lv.world.random.set_seed(0);
                 unrelated_world.set_seed(0);
                 game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
@@ -396,7 +398,10 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                     });
                     assert_eq!(nested, Err(()));
                     assert_eq!(game.composter_level(bulk_pos), Some(1));
-                    assert_eq!(game.world.random.next_long(), unrelated_world.next_long());
+                    assert_eq!(
+                        game.lv.world.random.next_long(),
+                        unrelated_world.next_long()
+                    );
                     assert_eq!(bulk.insert_at(game, tx, 0, &seeds, 1), Ok(1));
                     assert_eq!(game.composter_level(bulk_pos), Some(2));
                     assert_quiet(game, &heard);
@@ -404,12 +409,15 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                 });
                 assert_eq!(aborted, Err(()));
                 assert_eq!(game.composter_level(bulk_pos), Some(0));
-                assert_eq!(game.world.random.next_long(), unrelated_world.next_long());
+                assert_eq!(
+                    game.lv.world.random.next_long(),
+                    unrelated_world.next_long()
+                );
                 game.storage_transaction(|game, tx| {
                     assert_eq!(move_all(game, &source, &bulk, tx), Ok(13));
                     assert_eq!(game.composter_level(bulk_pos), Some(7));
                     assert_eq!(source.amount(game, 0), 51);
-                    assert!(!game.block_ticks.has_block_tick(bulk_at, block));
+                    assert!(!game.lv.block_ticks.has_block_tick(bulk_at, block));
                     assert_quiet(game, &heard);
                     Ok::<_, ()>(())
                 })
@@ -417,8 +425,11 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                 assert_eq!(game.composter_level(bulk_pos), Some(7));
                 assert_eq!(source.amount(game, 0), 51);
                 assert_eq!(heard.lock().unwrap().len(), 7);
-                assert!(game.block_ticks.has_block_tick(bulk_at, block));
-                assert_eq!(game.world.random.next_long(), unrelated_world.next_long());
+                assert!(game.lv.block_ticks.has_block_tick(bulk_at, block));
+                assert_eq!(
+                    game.lv.world.random.next_long(),
+                    unrelated_world.next_long()
+                );
 
                 // The existing unload lifecycle retires the chunk's position-local owners.
                 // Reusing a retained handler after reload starts from the new level seed,
@@ -427,7 +438,8 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                 // A pending outer savepoint must retire too: aborting after unload cannot
                 // resurrect the previous owner's consumed chance sequence.
                 let aborted = game.storage_transaction(|game, tx| {
-                    game.world
+                    game.lv
+                        .world
                         .set(bulk_pos[0], bulk_pos[1], bulk_pos[2], empty)
                         .unwrap();
                     assert_eq!(bulk.insert_at(game, tx, 0, &seeds, 1), Ok(1));
@@ -435,10 +447,11 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                     Err::<(), ()>(())
                 });
                 assert_eq!(aborted, Err(()));
-                game.world
+                game.lv
+                    .world
                     .set(bulk_pos[0], bulk_pos[1], bulk_pos[2], empty)
                     .unwrap();
-                game.world.random.set_seed(3448);
+                game.lv.world.random.set_seed(3448);
                 quiet(game, &heard);
                 game.storage_transaction(|game, tx| {
                     assert_eq!(move_all(game, &source, &bulk, tx), Ok(13));
@@ -478,10 +491,11 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                 let bulk = reopened
                     .capability(game, &mod_api::ITEMS, bulk_pos, Some(Direction::Up))
                     .unwrap();
-                game.world
+                game.lv
+                    .world
                     .set(bulk_pos[0], bulk_pos[1], bulk_pos[2], empty)
                     .unwrap();
-                game.world.random.set_seed(3448);
+                game.lv.world.random.set_seed(3448);
                 game.storage_transaction(|game, tx| {
                     assert_eq!(source.insert_at(game, tx, 0, &seeds, 26), Ok(26));
                     assert_eq!(move_all(game, &source, &bulk, tx), Ok(13));
@@ -531,11 +545,13 @@ fn a_composter_click_supplies_its_interacting_player_and_no_this() {
         sunrise_core::geometry::Vec3::new(4.5, 64.0, 2.5),
     ));
     for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((x, z), Arc::new(Chunk::empty(x, z)));
     }
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     let click = |game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str| {

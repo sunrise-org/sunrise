@@ -115,7 +115,7 @@ pub struct BlockEntityTick<'g, 'a> {
 impl BlockEntityTick<'_, '_> {
     /// The visited block entity.
     pub(crate) fn block_entity(&mut self) -> Option<&mut BlockEntity> {
-        self.game.world.block_entities.get_mut(&self.pos)
+        self.game.lv.world.block_entities.get_mut(&self.pos)
     }
 }
 
@@ -310,18 +310,18 @@ impl ServerGame<'_> {
         this.tick_craft_table();
         this.tick_container_reach();
         this.ensure_stateful_entity_table();
-        if !this.world.block_entities.has_states() {
+        if !this.lv.world.block_entities.has_states() {
             this.bind_server_ticking_states();
             let containers = this.native_containers();
-            this.world.block_entities.set_mod_containers(containers);
+            this.lv.world.block_entities.set_mod_containers(containers);
             let fluids = this.native_fluid_tables();
-            this.world.block_entities.set_mod_fluids(fluids);
+            this.lv.world.block_entities.set_mod_fluids(fluids);
             let energy = this.native_energy_tables();
-            this.world.block_entities.set_mod_energy(energy);
+            this.lv.world.block_entities.set_mod_energy(energy);
         }
         // Only lingering cooldowns are dropped; a hopper that ticks checks
         // its own block. Once a second is soon enough for the rest.
-        if this.world.game_time % 20 == 0 {
+        if this.lv.world.game_time % 20 == 0 {
             this.forget_gone_hoppers();
         }
         // Items and vehicles have settled for this tick, mobs included: a
@@ -334,7 +334,7 @@ impl ServerGame<'_> {
         this.trial_spawner_tick_positions.clear();
         this.server.item_columns = Some(Default::default());
         this.server.pass_mobs = Some(Default::default());
-        let tickers = this.world.block_entity_tickers();
+        let tickers = this.lv.world.block_entity_tickers();
         let mut last_chunk = (i32::MIN, i32::MIN);
         let mut last_chunk_ticking = false;
         // The sampler's id of the last kind's ticker name: a kind always has the same name.
@@ -352,15 +352,15 @@ impl ServerGame<'_> {
             if !chunk_ticking {
                 continue;
             }
-            let inside = this.border.contains(f64::from(pos.0), f64::from(pos.2));
-            if this.world.block_entities.is_asleep(&pos) {
+            let inside = this.lv.border.contains(f64::from(pos.0), f64::from(pos.2));
+            if this.lv.world.block_entities.is_asleep(&pos) {
                 // A sleeping hopper's slot still passes: its cooldown and
                 // `tickedGameTime` advance as vanilla's do, without a transfer
                 // attempt, but only where its ticker would run. The published
                 // loop therefore does not visit it.
                 if inside
-                    && this.world.block_entities.is_live(ticker)
-                    && this.world.block_entities.is_hopper_asleep(&pos)
+                    && this.lv.world.block_entities.is_live(ticker)
+                    && this.lv.world.block_entities.is_hopper_asleep(&pos)
                 {
                     this.tick_sleeping_hopper(pos);
                 }
@@ -371,7 +371,7 @@ impl ServerGame<'_> {
             }
             // Ticks before this one can remove it (`TickingBlockEntity.isRemoved`): one read of the
             // slot and the block entity.
-            let Some((entity, _)) = this.world.block_entities.live_entity(ticker) else {
+            let Some((entity, _)) = this.lv.world.block_entities.live_entity(ticker) else {
                 continue;
             };
             let Some((kind, mod_type)) = TickedKind::with_type(entity) else {
@@ -403,6 +403,7 @@ impl ServerGame<'_> {
             // mod's of another type.
             if S::RECHECK
                 && this
+                    .lv
                     .world
                     .block_entities
                     .live_entity(ticker)
@@ -484,7 +485,7 @@ impl ServerGame<'_> {
             .copied()
             .collect();
         for pos in positions {
-            let state = self.common.world.block(pos[0], pos[1], pos[2]);
+            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             let Some(Ticker::Shulker { facing }) = self.server.be_anims.ticker(state.0) else {
                 gone.push(pos);
                 continue;
@@ -492,6 +493,7 @@ impl ServerGame<'_> {
             if !ticking(pos[0], pos[2])
                 || !self
                     .common
+                    .lv
                     .border
                     .contains(f64::from(pos[0]), f64::from(pos[2]))
             {
@@ -509,7 +511,7 @@ impl ServerGame<'_> {
             // end of an opening or closing lid: the box's collision shape
             // moved, so the neighbours' shapes and their redstone updates run.
             for _ in 0..tick.neighbor_updates {
-                let state = self.common.world.block(pos[0], pos[1], pos[2]);
+                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
                 let at = BlockPos::new(pos[0], pos[1], pos[2]);
                 self.with_level(|b, level, ticks| {
                     b.shulker_neighbor_updates(level, ticks, at, state)
@@ -527,8 +529,8 @@ impl ServerGame<'_> {
     /// Single-position read without copying the pending-entity set.
     pub(in crate::game) fn block_ticking_at(&self, x: i32, z: i32) -> bool {
         block_ticking_at(
-            &self.server.chunk_ticking.tickets.levels(),
-            &self.common.world.entities_pending,
+            &self.server.lv.chunk_ticking.tickets.levels(),
+            &self.common.lv.world.entities_pending,
             x,
             z,
         )
@@ -536,7 +538,7 @@ impl ServerGame<'_> {
     /// `DaylightDetectorBlock.tickEntity` of the detector at `pos`.
     pub(in crate::game) fn tick_daylight_detector(&mut self, pos: Pos) {
         // It updates every 20 game ticks (the behaviour checks this too).
-        if self.common.world.game_time % 20 != 0 {
+        if self.common.lv.world.game_time % 20 != 0 {
             return;
         }
         let at = BlockPos::new(pos.0, pos.1, pos.2);

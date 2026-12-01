@@ -43,7 +43,8 @@ impl mod_api::Hooks for StorageMod {
 fn chunk_game(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.options.dedicated = Some(Vec::new());
     game.native_level_opened(Dim::Overworld);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((2, 3), Arc::new(Chunk::empty(2, 3)));
 }

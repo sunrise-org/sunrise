@@ -463,7 +463,8 @@ pub(crate) mod tests {
                 let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(pipe, "PowerTags").unwrap();
                 game.handle_packet(login()).unwrap();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 place(game, [0, 0, 0], "minecraft:enchanting_table");
@@ -566,7 +567,8 @@ pub(crate) mod tests {
                 let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(pipe, "PowerCallbacks").unwrap();
                 game.handle_packet(login()).unwrap();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 place(game, [0, 0, 0], "minecraft:enchanting_table");
@@ -753,14 +755,14 @@ pub(crate) mod tests {
         };
         let predicting = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
             let hooks = game.damage_hooks.client_side();
-            let mut lent = sunrise_sim::health::LentLevel::take(&mut game.world);
+            let mut lent = sunrise_sim::health::LentLevel::take(&mut game.lv.world);
             let seen = {
                 let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
                     game.predicting_damage_level(&mut lent, &hooks),
                 );
                 reads(hit.tags())
             };
-            lent.give_back(&mut game.world);
+            lent.give_back(&mut game.lv.world);
             seen
         };
         let seen = Arc::new(Mutex::new(Vec::new()));

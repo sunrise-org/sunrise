@@ -10,14 +10,14 @@ use sunrise_sim::join_seq::residency::table::EntityLookup;
 
 fn live_mob_ids(game: &sunrise_gameplay::game::ServerGame<'_>, expected: usize) -> HashSet<u32> {
     let mut ids = Vec::new();
-    ids.extend(game.entities.mobs.iter().map(|mob| mob.core.id));
+    ids.extend(game.lv.entities.mobs.iter().map(|mob| mob.core.id));
     for dimension in [
         "minecraft:overworld",
         "minecraft:the_nether",
         "minecraft:the_end",
     ] {
         if let Some(parked) = game.server.levels.0.parked_of(dimension) {
-            ids.extend(parked.entities.mobs.iter().map(|mob| mob.core.id));
+            ids.extend(parked.lv.entities.mobs.iter().map(|mob| mob.core.id));
         }
     }
     assert_eq!(ids.len(), expected, "no live body lost during travel");
@@ -40,14 +40,14 @@ fn live_mob_ids(game: &sunrise_gameplay::game::ServerGame<'_>, expected: usize) 
 #[ignore = "daily"]
 fn runtime_id_allocator_remains_unique_across_loaded_levels_and_real_transfer() {
     with_game(|game| {
-        game.server.world_root = game.server.save.0.root.clone();
+        game.server.world_root = game.server.lv.save.0.root.clone();
         game.native_level_opened(Dim::Overworld);
         game.native_lifecycle.world_open_ready().unwrap();
         let mut spawned = Vec::new();
         for _ in 0..3 {
             for dimension in [Dim::Overworld, Dim::Nether, Dim::End] {
                 game.enter_level(dimension).unwrap();
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 let id = game
                     .spawn_mob(
                         "minecraft:cow",
@@ -100,7 +100,7 @@ fn cushion_get_entity_matches_vanilla_membership_oracle() {
         game.summon_with_nbt("minecraft:cushion", [0.5, 70.0, 0.5], "{}")
             .unwrap();
         game.lan_assign_ids();
-        let id = game.entities.cushions[0].id;
+        let id = game.lv.entities.cushions[0].id;
         assert!(
             matches!(game.level_entity(id as i32), Some(Target::Cushion(found)) if found == id)
         );
@@ -109,10 +109,10 @@ fn cushion_get_entity_matches_vanilla_membership_oracle() {
         game.enter_level(Dim::Nether).unwrap();
         assert!(game.level_entity(id as i32).is_none());
         game.enter_level(Dim::Overworld).unwrap();
-        let cushion = game.entities.cushions.remove(0);
+        let cushion = game.lv.entities.cushions.remove(0);
         assert!(game.level_entity(id as i32).is_none());
         game.enter_level(Dim::Nether).unwrap();
-        game.entities.cushions.push(cushion);
+        game.lv.entities.cushions.push(cushion);
         assert!(
             matches!(game.level_entity(id as i32), Some(Target::Cushion(found)) if found == id)
         );

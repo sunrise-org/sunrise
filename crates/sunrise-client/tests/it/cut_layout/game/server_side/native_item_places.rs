@@ -97,7 +97,7 @@ pub(crate) mod tests {
             player.inventory[3] = Some(ItemStack::new("minecraft:paper", 16));
             game.server.lan.as_mut().unwrap().hub.guests.push(player);
             let host_before = game.inventory.clone();
-            let dropped_before = game.entities.dropped.len();
+            let dropped_before = game.lv.entities.dropped.len();
             let inventory = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 game.server.lan.as_ref().unwrap().hub.guests[0]
                     .inventory
@@ -118,7 +118,7 @@ pub(crate) mod tests {
                 }))
             });
             assert_eq!(result, Ok(Ok(())));
-            assert_eq!(game.entities.dropped.len(), dropped_before);
+            assert_eq!(game.lv.entities.dropped.len(), dropped_before);
             assert_eq!(
                 inventory(game),
                 expected,
@@ -180,7 +180,7 @@ pub(crate) mod tests {
                 Ok(Err(ItemPlaceEditError::NotHeld))
             );
             assert_eq!(inventory(game), expected);
-            assert_eq!(game.entities.dropped.len(), dropped_before);
+            assert_eq!(game.lv.entities.dropped.len(), dropped_before);
         });
     }
     #[test]
@@ -284,7 +284,8 @@ pub(crate) mod tests {
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -334,7 +335,7 @@ pub(crate) mod tests {
                     .clone()
             };
             let block = |game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]| {
-                game.world.block(pos[0], pos[1], pos[2])
+                game.lv.world.block(pos[0], pos[1], pos[2])
             };
             // A full cauldron fills one of the three buckets, which splits off.
             assert_eq!(moved(game, a, &slot(0), true), Ok(1000));
@@ -461,15 +462,14 @@ pub(crate) mod tests {
 
             // With no tickets every chunk is entity-ticking; the zombie must lie outside that
             // range for the tracker to describe it idle (`ChunkMap.tick`).
-            game.server
-                .chunk_ticking
-                .tickets
-                .update(Some(sunrise_sim::ticket_levels::Sources {
+            game.server.lv.chunk_ticking.tickets.update(Some(
+                sunrise_sim::ticket_levels::Sources {
                     players: vec![(40, 40)],
                     view_distance: 2,
                     simulation_distance: 2,
                     ..Default::default()
-                }));
+                },
+            ));
             let id = zombie(game);
             let living = game.living(game.entity(id).unwrap()).unwrap();
             let slot = EquipmentSlot::Chest;
@@ -481,14 +481,14 @@ pub(crate) mod tests {
             armor.data_mut().trim = Some(("minecraft:iron".into(), "minecraft:coast".into()));
             assert!(game.living_set_equipment(living, slot, Some(armor)));
             // The separate gear data can differ from the resident stack.
-            let worn = game.entities.mobs[0].extra.gear.as_deref_mut().unwrap();
+            let worn = game.lv.entities.mobs[0].extra.gear.as_deref_mut().unwrap();
             worn.slots[gear::CHEST][0].1 = 3;
             worn.trims[gear::CHEST] = Some(("minecraft:gold".into(), "minecraft:sentry".into()));
-            game.entities.mobs[0].first_tick = false;
+            game.lv.entities.mobs[0].first_tick = false;
             // Track once to pair, again to cache a full idle state, then confirm it can go bare.
             for _ in 0..3 {
                 game.server.level_pass.packets_drained = true;
-                game.entities.mobs[0].needs_sync = false;
+                game.lv.entities.mobs[0].needs_sync = false;
                 game.tick_lan(false);
             }
             let host = game.server.lan.as_ref().unwrap();
@@ -558,7 +558,7 @@ pub(crate) mod tests {
                 received.data().unwrap().trim.as_ref().and_then(trim::named),
                 Some(("minecraft:gold", "minecraft:sentry"))
             );
-            let resident = game.entities.mobs[0]
+            let resident = game.lv.entities.mobs[0]
                 .extra
                 .equipment
                 .get(slot as usize)
@@ -583,7 +583,7 @@ pub(crate) mod tests {
                 })
             })
             .unwrap();
-            let resident = game.entities.mobs[0]
+            let resident = game.lv.entities.mobs[0]
                 .extra
                 .equipment
                 .get(slot as usize)
@@ -1080,14 +1080,14 @@ pub(crate) mod tests {
                 .as_mut()
                 .unwrap()
                 .hub
-                .resend_menu(1, window, &game.common.world);
+                .resend_menu(1, window, &game.common.lv.world);
             let _ = cursor_packets(&rx);
             game.server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
-                .sync_containers(&game.common.world);
+                .sync_containers(&game.common.lv.world);
             assert!(cursor_packets(&rx).is_empty());
 
             let acting_name = Tag::String("synced acting cursor".into());
@@ -1118,14 +1118,14 @@ pub(crate) mod tests {
                 .as_mut()
                 .unwrap()
                 .hub
-                .sync_containers(&game.common.world);
+                .sync_containers(&game.common.lv.world);
             assert_eq!(cursor_packets(&rx), vec![acting_net]);
             game.server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
-                .sync_containers(&game.common.world);
+                .sync_containers(&game.common.lv.world);
             game.server
                 .lan
                 .as_mut()
@@ -1189,7 +1189,8 @@ pub(crate) mod tests {
 
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -1586,7 +1587,7 @@ pub(crate) mod tests {
             ));
             // A mob can have gear that the raw stack does not carry at all.
             gear::upgrade(
-                &mut game.entities.mobs[0],
+                &mut game.lv.entities.mobs[0],
                 gear::CHEST,
                 "minecraft:protection",
                 2,
@@ -1655,7 +1656,7 @@ pub(crate) mod tests {
                     before,
                     "parent abort restores the original modifiers"
                 );
-                let mob = &game.entities.mobs[0];
+                let mob = &game.lv.entities.mobs[0];
                 let stack = mob.extra.equipment.get(slot as usize).unwrap();
                 assert_eq!(stack.item.as_ref(), "minecraft:diamond_chestplate");
                 assert!(stack.data().is_none(), "rollback restores the raw stack");
@@ -1931,7 +1932,7 @@ pub(crate) mod tests {
             assert_eq!(items.amount(host, 0), 1);
 
             // A gone entity answers nothing.
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             let host: &mut dyn ServerHost = game;
             assert_eq!(items.amount(host, 4), 0);
             assert_eq!(
@@ -1948,17 +1949,21 @@ pub(crate) mod tests {
         use mod_api::EquipmentSlot;
         with_resident_game(|game| {
             zombie(game);
-            game.common.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                31,
-                game.common
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone(),
-                sunrise_core::geometry::Vec3::new(2.5, 64.0, 0.5),
-                0.0,
-            ));
+            game.common
+                .lv
+                .entities
+                .mobs
+                .push(sunrise_sim::mobs::Mob::new(
+                    31,
+                    game.common
+                        .res
+                        .mob_types()
+                        .get("minecraft:zombie")
+                        .unwrap()
+                        .clone(),
+                    sunrise_core::geometry::Vec3::new(2.5, 64.0, 0.5),
+                    0.0,
+                ));
             let host: &mut dyn ServerHost = game;
             let chest = ItemStack::new("minecraft:diamond_chestplate", 1);
             // Through the handler, committed.
@@ -1983,7 +1988,7 @@ pub(crate) mod tests {
                 EquipmentSlot::Chest,
                 Some(chest.clone())
             ));
-            let (a, b) = (&game.entities.mobs[0], &game.entities.mobs[1]);
+            let (a, b) = (&game.lv.entities.mobs[0], &game.lv.entities.mobs[1]);
             assert_eq!(
                 a.equipment_stacks().get(4).cloned(),
                 b.equipment_stacks().get(4).cloned(),
@@ -2148,7 +2153,7 @@ pub(crate) mod tests {
         use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
         with_resident_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.entities.carts.push(Minecart::new(
+            game.lv.entities.carts.push(Minecart::new(
                 500,
                 CartKind::Chest,
                 sunrise_core::geometry::Vec3::ZERO,
@@ -2156,7 +2161,7 @@ pub(crate) mod tests {
             let host: &mut dyn ServerHost = game;
             let entity = host.entity(500).unwrap();
             let items = entity.capability(host, &ENTITY_ITEMS, ()).unwrap();
-            game.persist.removals.push(Target::Cart(500));
+            game.lv.persist.removals.push(Target::Cart(500));
             assert!(entity.capability(game, &ENTITY_ITEMS, ()).is_none());
             let sticks =
                 ItemResource::of(&ItemStack::new("minecraft:stick", 1).try_into_api().unwrap());
@@ -2251,7 +2256,7 @@ pub(crate) mod tests {
         use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
         with_resident_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.entities.carts.push(Minecart::new(
+            game.lv.entities.carts.push(Minecart::new(
                 500,
                 CartKind::Chest,
                 sunrise_core::geometry::Vec3::ZERO,
@@ -2648,7 +2653,8 @@ pub(crate) mod tests {
                 )
                 .unwrap();
 
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 pig(game, 700, 64.0);
@@ -2871,7 +2877,8 @@ pub(crate) mod tests {
         use sunrise_sim::lan::menu::Slots;
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -2885,7 +2892,7 @@ pub(crate) mod tests {
             host.hub.guests.push(guest(1));
             let title = sunrise_core::nbt::Tag::String("chest".into());
             host.hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 1,
                 "minecraft:generic_9x3",
                 title,
@@ -2906,7 +2913,7 @@ pub(crate) mod tests {
                 ItemPlace::MenuSlot { menu, slot: 54 },
             );
             let held = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                let Some(BlockEntity::Chest(items)) = game.world.block_entities.get(&(0, 64, 0))
+                let Some(BlockEntity::Chest(items)) = game.lv.world.block_entities.get(&(0, 64, 0))
                 else {
                     panic!("no chest")
                 };
@@ -2961,7 +2968,8 @@ pub(crate) mod tests {
         use sunrise_sim::lan::menu::Slots;
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -2982,7 +2990,7 @@ pub(crate) mod tests {
             game.server.lan.as_mut().unwrap().hub.guests.push(player);
             let title = sunrise_core::nbt::Tag::String("chest".into());
             game.server.lan.as_mut().unwrap().hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 1,
                 "minecraft:generic_9x3",
                 title,
@@ -3013,7 +3021,8 @@ pub(crate) mod tests {
             }
             let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
             assert_eq!(g.inventory[8], Some(ItemStack::new("minecraft:stick", 4)));
-            let Some(BlockEntity::Furnace(f)) = game.world.block_entities.get(&(0, 64, 0)) else {
+            let Some(BlockEntity::Furnace(f)) = game.lv.world.block_entities.get(&(0, 64, 0))
+            else {
                 panic!("no furnace")
             };
             assert!(f.items.iter().all(Option::is_none));
@@ -3132,7 +3141,8 @@ pub(crate) mod tests {
         use sunrise_sim::lan::menu::Slots;
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -3144,7 +3154,7 @@ pub(crate) mod tests {
             );
             game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
             game.server.lan.as_mut().unwrap().hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 1,
                 "minecraft:furnace",
                 sunrise_core::nbt::Tag::String("furnace".into()),
@@ -3340,7 +3350,7 @@ pub(crate) mod tests {
             let mut boat = Boat::new(600, "oak".into(), Vec3::new(1.0, 65.0, 2.0), 0.0);
             boat.chest = true;
             boat.items.resize(27, None);
-            game.entities.boats.push(boat);
+            game.lv.entities.boats.push(boat);
             assert_eq!(
                 game.edit_entity_slots(600, |slots, at| {
                     assert_eq!(at, [1.0, 65.0, 2.0]);
@@ -3354,7 +3364,8 @@ pub(crate) mod tests {
                 sunrise_gameplay_common::game::minecarts::CART_KEY_Y,
                 600,
             );
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(key, BlockEntity::Chest(vec![None; 27]));
             game.edit_entity_slots(600, |slots, _| {
@@ -3362,14 +3373,14 @@ pub(crate) mod tests {
                 slots[0] = Some(ItemStack::new("minecraft:sand", 7));
             });
             assert_eq!(
-                game.entities.boats[0].items[0],
+                game.lv.entities.boats[0].items[0],
                 Some(ItemStack::new("minecraft:stone", 4))
             );
             assert_eq!(
                 game.edit_entity_slots(600, |slots, _| slots[0].clone()),
                 Some(Some(ItemStack::new("minecraft:sand", 7)))
             );
-            game.entities.boats.remove(0);
+            game.lv.entities.boats.remove(0);
             assert_eq!(
                 game.edit_entity_slots(600, |_, _| panic!("stale owner reached its menu")),
                 None::<()>
@@ -3383,7 +3394,8 @@ pub(crate) mod tests {
         with_resident_game(|game| {
             game.options.dedicated = Some(Vec::new());
             let position = sunrise_core::geometry::Vec3::new(0.5, 65.0, 0.5);
-            game.entities
+            game.lv
+                .entities
                 .carts
                 .push(Minecart::new(500, CartKind::Chest, position));
             let host: &mut dyn ServerHost = game;
@@ -3401,20 +3413,21 @@ pub(crate) mod tests {
                 Err::<(), ()>(())
             });
             assert!(aborted.is_err());
-            assert!(game.entities.carts[0].items.iter().all(Option::is_none));
+            assert!(game.lv.entities.carts[0].items.iter().all(Option::is_none));
             let host: &mut dyn ServerHost = game;
             let went = host.transaction(|host, tx| items.insert(host, tx, &sticks, 70));
             assert_eq!(went, Ok(70));
             assert_eq!(
-                game.entities.carts[0].items[0],
+                game.lv.entities.carts[0].items[0],
                 Some(ItemStack::new("minecraft:stick", 64))
             );
             assert_eq!(
-                game.entities.carts[0].items[1],
+                game.lv.entities.carts[0].items[1],
                 Some(ItemStack::new("minecraft:stick", 6))
             );
             // A plain minecart has no items.
-            game.entities
+            game.lv
+                .entities
                 .carts
                 .push(Minecart::new(501, CartKind::Rideable, position));
             let host: &mut dyn ServerHost = game;
@@ -3438,15 +3451,15 @@ pub(crate) mod tests {
             };
             let mut cart = Minecart::new(600, CartKind::Chest, pos);
             cart.loot = Some(pending);
-            game.entities.carts.push(cart);
+            game.lv.entities.carts.push(cart);
 
             let _ = ItemPlace::EntitySlot {
                 entity: 600,
                 slot: 0,
             }
             .with_stack(game, |stack| stack.count());
-            assert!(game.entities.carts[0].loot.is_none());
-            let (cart_slot, cart_rolled) = game.entities.carts[0]
+            assert!(game.lv.entities.carts[0].loot.is_none());
+            let (cart_slot, cart_rolled) = game.lv.entities.carts[0]
                 .items
                 .iter()
                 .enumerate()
@@ -3466,7 +3479,8 @@ pub(crate) mod tests {
             let sand = ItemStack::new("minecraft:sand", 7);
             let mut open = vec![None; 27];
             open[2] = Some(sand.clone());
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert((i32::MAX - 15, CART_KEY_Y, 600), BlockEntity::Chest(open));
             assert_eq!(
@@ -3483,8 +3497,8 @@ pub(crate) mod tests {
             let mut read_boat = Boat::new(601, Arc::from("oak"), pos, 0.0);
             read_boat.chest = true;
             read_boat.items = vec![None; 27];
-            game.entities.boats.push(read_boat);
-            game.persist.raw.insert(
+            game.lv.entities.boats.push(read_boat);
+            game.lv.persist.raw.insert(
                 601,
                 Tag::compound([
                     (
@@ -3499,10 +3513,10 @@ pub(crate) mod tests {
                 slot: 0,
             }
             .with_stack(game, |stack| stack.count());
-            let read_raw = game.persist.raw.get(&601);
+            let read_raw = game.lv.persist.raw.get(&601);
             assert!(read_raw.and_then(|tag| tag.get("LootTable")).is_none());
             assert!(read_raw.and_then(|tag| tag.get("LootTableSeed")).is_none());
-            let (boat_slot, boat_rolled) = game.entities.boats[0]
+            let (boat_slot, boat_rolled) = game.lv.entities.boats[0]
                 .items
                 .iter()
                 .enumerate()
@@ -3522,8 +3536,8 @@ pub(crate) mod tests {
             let mut write_boat = Boat::new(602, Arc::from("oak"), pos, 0.0);
             write_boat.chest = true;
             write_boat.items = vec![None; 27];
-            game.entities.boats.push(write_boat);
-            game.persist.raw.insert(
+            game.lv.entities.boats.push(write_boat);
+            game.lv.persist.raw.insert(
                 602,
                 Tag::compound([
                     (
@@ -3537,7 +3551,7 @@ pub(crate) mod tests {
                 .edit_entity_slots(602, |slots, _| slots.iter().any(Option::is_some))
                 .expect("chest boat slots exist");
             assert!(saw_loot_before_edit);
-            let write_raw = game.persist.raw.get(&602);
+            let write_raw = game.lv.persist.raw.get(&602);
             assert!(write_raw.and_then(|tag| tag.get("LootTable")).is_none());
             assert!(write_raw.and_then(|tag| tag.get("LootTableSeed")).is_none());
         });
@@ -3609,9 +3623,10 @@ pub(crate) mod tests {
         with_game(|game| {
             let mut cart = Minecart::new(600, CartKind::Chest, Vec3::new(1.0, 65.0, 2.0));
             cart.items[0] = Some(ItemStack::new("minecraft:stone", 4));
-            game.entities.carts.push(cart);
+            game.lv.entities.carts.push(cart);
             let key = (i32::MAX - 15, CART_KEY_Y, 600);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(key, BlockEntity::Chest(vec![None; 27]));
             assert_eq!(
@@ -3622,16 +3637,16 @@ pub(crate) mod tests {
                 Some(27)
             );
             assert_eq!(
-                game.entities.carts[0].items[0],
+                game.lv.entities.carts[0].items[0],
                 Some(ItemStack::new("minecraft:stone", 4))
             );
-            let Some(BlockEntity::Chest(open)) = game.world.block_entities.get(&key) else {
+            let Some(BlockEntity::Chest(open)) = game.lv.world.block_entities.get(&key) else {
                 panic!("missing live menu");
             };
             assert_eq!(open[0], Some(ItemStack::new("minecraft:sand", 7)));
             game.store_cart_items(key);
             assert_eq!(
-                game.entities.carts[0].items[0],
+                game.lv.entities.carts[0].items[0],
                 Some(ItemStack::new("minecraft:sand", 7))
             );
             game.edit_cart_slots(600, |slots| {
@@ -3639,11 +3654,11 @@ pub(crate) mod tests {
             });
             game.close_cart_container(key);
             assert_eq!(
-                game.entities.carts[0].items[0],
+                game.lv.entities.carts[0].items[0],
                 Some(ItemStack::new("minecraft:gravel", 9))
             );
-            assert!(!game.world.block_entities.contains_key(&key));
-            game.entities.carts.remove(0);
+            assert!(!game.lv.world.block_entities.contains_key(&key));
+            game.lv.entities.carts.remove(0);
             assert_eq!(
                 game.edit_cart_slots(600, |_| panic!("stale owner reached its menu")),
                 None::<()>
@@ -3753,8 +3768,8 @@ pub(crate) mod tests {
                 let registry = &game.pack.assets.registry;
                 let lodestone = registry.default_state("minecraft:lodestone").unwrap();
                 let stone = registry.default_state("minecraft:stone").unwrap();
-                game.world.set(0, 63, 0, lodestone).unwrap();
-                game.world.set(1, 63, 0, stone).unwrap();
+                game.lv.world.set(0, 63, 0, lodestone).unwrap();
+                game.lv.world.set(1, 63, 0, stone).unwrap();
                 // The hopper pushes one stick down into the lodestone, which keeps none.
                 game.hopper_try_move_items((0, 64, 0));
                 assert_eq!(
@@ -3813,7 +3828,8 @@ pub(crate) mod tests {
             open_to_lan(game);
             hopper_with(game, "down", Some(ItemStack::new("minecraft:stick", 3)));
             let position = sunrise_core::geometry::Vec3::new(0.5, 63.0, 0.5);
-            game.entities
+            game.lv
+                .entities
                 .carts
                 .push(Minecart::new(500, CartKind::Chest, position));
             // A guest standing in the same cell, and no pig anywhere.
@@ -3829,7 +3845,7 @@ pub(crate) mod tests {
             );
             game.hopper_try_move_items((0, 64, 0));
             assert_eq!(
-                game.entities.carts[0].items[0],
+                game.lv.entities.carts[0].items[0],
                 Some(ItemStack::new("minecraft:stick", 1))
             );
             assert_eq!(
@@ -3846,7 +3862,8 @@ pub(crate) mod tests {
         let bin = Bin::default();
         with_bin_pigs(&bin, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let base = game
@@ -3856,22 +3873,23 @@ pub(crate) mod tests {
                 .default_state("minecraft:dropper")
                 .unwrap();
             let dropper = game.with_props(base, &[("facing", "down")]).unwrap();
-            game.world.set(0, 64, 0, dropper).unwrap();
+            game.lv.world.set(0, 64, 0, dropper).unwrap();
             let mut slots = vec![None; 9];
             slots[4] = Some(ItemStack::new("minecraft:stick", 2));
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert((0, 64, 0), BlockEntity::Chest(slots));
             pig(game, 700, 63.0);
-            let dropped = game.entities.dropped.len();
+            let dropped = game.lv.entities.dropped.len();
             game.dispense_from(sunrise_core::position::BlockPos::new(0, 64, 0), dropper)
                 .unwrap();
             assert_eq!(
                 *bin.held.lock().unwrap(),
                 Some(("minecraft:stick".into(), 1))
             );
-            assert_eq!(game.entities.dropped.len(), dropped);
-            match game.world.block_entities.get(&(0, 64, 0)) {
+            assert_eq!(game.lv.entities.dropped.len(), dropped);
+            match game.lv.world.block_entities.get(&(0, 64, 0)) {
                 Some(BlockEntity::Chest(slots)) => {
                     assert_eq!(slots[4], Some(ItemStack::new("minecraft:stick", 1)));
                 }
@@ -3892,7 +3910,8 @@ pub(crate) mod tests {
         let bin = Bin::default();
         with_bin_pigs(&bin, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let base = game
@@ -3913,38 +3932,39 @@ pub(crate) mod tests {
             for (before, after, refused) in [(0, 4, 0), (62, 64, 2), (64, 64, 4)] {
                 *bin.held.lock().unwrap() =
                     (before > 0).then(|| ("minecraft:stick".into(), before));
-                let Some(BlockEntity::Crafter(c)) = game.world.block_entities.get_mut(&(0, 64, 0))
+                let Some(BlockEntity::Crafter(c)) =
+                    game.lv.world.block_entities.get_mut(&(0, 64, 0))
                 else {
                     panic!("the placed crafter is missing");
                 };
                 c.items[0] = Some(ItemStack::new("minecraft:oak_planks", 1));
                 c.items[3] = Some(ItemStack::new("minecraft:oak_planks", 1));
-                let dropped = game.entities.dropped.len();
-                let mut random = game.world.random.clone();
+                let dropped = game.lv.entities.dropped.len();
+                let mut random = game.lv.world.random.clone();
                 game.dispense_from(BlockPos::new(0, 64, 0), crafter)
                     .unwrap();
                 assert_eq!(
                     *bin.held.lock().unwrap(),
                     Some(("minecraft:stick".into(), after))
                 );
-                let Some(BlockEntity::Crafter(c)) = game.world.block_entities.get(&(0, 64, 0))
+                let Some(BlockEntity::Crafter(c)) = game.lv.world.block_entities.get(&(0, 64, 0))
                 else {
                     panic!("the crafter is gone");
                 };
                 assert!(c.items.iter().all(Option::is_none));
-                let output = &game.entities.dropped[dropped..];
+                let output = &game.lv.entities.dropped[dropped..];
                 if refused == 0 {
                     assert!(output.is_empty());
                     // One candidate-selection draw, including a single candidate, and no
                     // dispensing draws when the handler took the whole result.
                     random.next_int_bound(1).unwrap();
-                    assert_eq!(game.world.random.clone().next_long(), random.next_long());
+                    assert_eq!(game.lv.world.random.clone().next_long(), random.next_long());
                 } else {
                     assert_eq!(output.len(), 1);
                     assert_eq!(output[0].stack, ItemStack::new("minecraft:stick", refused));
                 }
             }
-            assert!(!game.world.block_entities.contains_key(&(0, 63, 0)));
+            assert!(!game.lv.world.block_entities.contains_key(&(0, 63, 0)));
             let sides = bin.sides.lock().unwrap();
             assert!(!sides.is_empty());
             assert!(sides.iter().all(|side| *side == Some(Direction::Up)));
@@ -3971,7 +3991,7 @@ pub(crate) mod tests {
             with_game(|game| {
                 hopper_with(game, "down", Some(ItemStack::new("minecraft:stick", 3)));
                 pig(game, 700, 63.0);
-                let mut before = game.world.random.clone();
+                let mut before = game.lv.world.random.clone();
                 game.hopper_try_move_items((0, 64, 0));
                 // Nothing to reach, and no draw made: no container entity was a candidate.
                 assert_eq!(
@@ -3979,7 +3999,7 @@ pub(crate) mod tests {
                     Some(ItemStack::new("minecraft:stick", 3))
                 );
                 assert_eq!(
-                    game.world.random.clone().next_int_bound(1 << 30),
+                    game.lv.world.random.clone().next_int_bound(1 << 30),
                     before.next_int_bound(1 << 30)
                 );
             });
@@ -3997,14 +4017,16 @@ pub(crate) mod tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::entities::ArmorStand;
         with_resident_game(|game| {
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(40, Vec3::ZERO, 0.0));
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(41, Vec3::ZERO, 0.0));
             let stand_slot = |game: &sunrise_gameplay::game::ServerGame<'_>, id: usize| {
-                game.entities.armor_stands[id].equipment.get(4).cloned()
+                game.lv.entities.armor_stands[id].equipment.get(4).cloned()
             };
             let chestplate = ItemResource::of(
                 &ItemStack::new("minecraft:diamond_chestplate", 1)
@@ -4102,7 +4124,7 @@ pub(crate) mod tests {
         };
         with_game(|game| {
             let level = with_cauldron(game);
-            let cauldron = game.world.block(2, 64, 0);
+            let cauldron = game.lv.world.block(2, 64, 0);
             let api = |name, count| ItemStack::new(name, count).try_into_api().unwrap();
             let bucket = api("minecraft:bucket", 1);
             let buckets = ItemResource::of(&bucket);
@@ -4202,7 +4224,7 @@ pub(crate) mod tests {
                 Err(ScratchError::Stack(StackWriteError::InvalidMaximum))
             );
 
-            assert_eq!(game.world.block(2, 64, 0), cauldron);
+            assert_eq!(game.lv.world.block(2, 64, 0), cauldron);
             assert_eq!(game.live_scratch_count(), 0);
         });
 
@@ -4400,7 +4422,8 @@ pub(crate) mod tests {
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -4412,13 +4435,14 @@ pub(crate) mod tests {
             );
             let slots = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                 let Some(BlockEntity::Chest(items)) =
-                    game.world.block_entities.get_mut(&(0, 64, 0))
+                    game.lv.world.block_entities.get_mut(&(0, 64, 0))
                 else {
                     panic!("no chest")
                 };
                 items[..2].to_vec()
             };
-            if let Some(BlockEntity::Chest(items)) = game.world.block_entities.get_mut(&(0, 64, 0))
+            if let Some(BlockEntity::Chest(items)) =
+                game.lv.world.block_entities.get_mut(&(0, 64, 0))
             {
                 items[0] = Some(ItemStack::new("minecraft:stick", 64));
             }

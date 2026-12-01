@@ -255,7 +255,7 @@ fn summon(game: &mut ServerGame<'_>, kind: &str, x: f64, z: f64, nbt: &str) -> T
 }
 
 fn spawn_row(game: &mut ServerGame<'_>, x: f64, z: f64) -> Target {
-    let level = game.level(game.dim.id()).expect("open level");
+    let level = game.level(game.lv.dim.id()).expect("open level");
     let row = game
         .level_spawn_entity(
             level,
@@ -401,11 +401,11 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         ]
         .concat();
         assert_eq!(events(witness), expected);
-        assert_eq!(game.entities.armor_stands[0].tick_count, 1);
-        assert_eq!(game.entities.armor_stands[1].tick_count, 1);
-        assert_eq!(game.entities.rockets[0].life, 1);
+        assert_eq!(game.lv.entities.armor_stands[0].tick_count, 1);
+        assert_eq!(game.lv.entities.armor_stands[1].tick_count, 1);
+        assert_eq!(game.lv.entities.rockets[0].life, 1);
         assert_eq!(game.hook.as_ref().unwrap().tick_count, 1);
-        assert_eq!(game.entities.dropped[0].ticks, 1);
+        assert_eq!(game.lv.entities.dropped[0].ticks, 1);
         assert!(BORROWED_MOB_YIELDS.get() - yields_before >= 5);
 
         let phase_order = [
@@ -488,6 +488,7 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         assert_eq!(phases, phase_order);
 
         let joined_cow = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -496,6 +497,7 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             .core
             .id;
         let joined_arrow = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -564,7 +566,7 @@ fn general_roots_and_foreign_riders_keep_their_separate_walks_on_cancel() {
             ]
             .concat(),
         );
-        let rows = &game.entities.general.rows;
+        let rows = &game.lv.entities.general.rows;
         assert_eq!(rows.len(), 7);
         assert_eq!(
             rows.iter().map(|r| r.tick_count).collect::<Vec<_>>(),
@@ -614,8 +616,8 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
             },
         ]);
         game.tick_world(true).unwrap();
-        let painted = game.entities.paintings[2].id;
-        let afloat = game.entities.boats[1].core.id;
+        let painted = game.lv.entities.paintings[2].id;
+        let afloat = game.lv.entities.boats[1].core.id;
         assert_eq!(
             events(witness),
             [
@@ -628,7 +630,8 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
             .concat(),
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .paintings
                 .iter()
                 .map(|p| p.ticks)
@@ -642,7 +645,8 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
             turns(&[first, second, painted, boat, afloat])
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .paintings
                 .iter()
                 .map(|p| p.ticks)
@@ -663,13 +667,13 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         let frozen = level_phases(game, false);
         assert!(frozen.contains(&"tick_lan"));
         assert!(!frozen.contains(&"tick_end"));
-        assert_eq!(game.entities.tnts[0].fuse, 80);
-        assert_eq!(game.entities.falling[0].age, 1);
+        assert_eq!(game.lv.entities.tnts[0].fuse, 80);
+        assert_eq!(game.lv.entities.falling[0].age, 1);
         assert!(events(witness).is_empty());
 
         let late_tnt = id(summon(game, "minecraft:tnt", 8.5, 2.5, "{fuse:80s}"));
         let late_fall = id(summon(game, "minecraft:falling_block", 11.5, 2.5, FALLING));
-        let last_late_join = game.entities.falling[1].core.join;
+        let last_late_join = game.lv.entities.falling[1].core.join;
         let after_early = marker(game);
         {
             let mut witness = witness.lock().unwrap();
@@ -710,7 +714,8 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
             ],
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .tnts
                 .iter()
                 .map(|t| t.fuse)
@@ -718,7 +723,8 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
             [79, 79, 80]
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .falling
                 .iter()
                 .map(|f| f.age)
@@ -733,7 +739,8 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         game.tick_world(true).unwrap();
         assert_eq!(events(witness), turns(&[between_early, after_early]));
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .tnts
                 .iter()
                 .map(|t| t.fuse)
@@ -741,7 +748,8 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
             [78, 78, 79]
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .falling
                 .iter()
                 .map(|f| f.age)
@@ -751,7 +759,7 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         assert!(!mod_api::__private::mods().is_empty());
         prepare_landings(game);
         game.tick_world(true).unwrap();
-        assert_eq!(game.entities.falling.len(), 3);
+        assert_eq!(game.lv.entities.falling.len(), 3);
         assert_landings(game);
     });
 }
@@ -778,7 +786,10 @@ fn assert_landings(game: &ServerGame<'_>) {
         .default_state("minecraft:sand")
         .unwrap();
     assert_eq!(
-        [game.world.block(2, 100, 13), game.world.block(5, 100, 13)],
+        [
+            game.lv.world.block(2, 100, 13),
+            game.lv.world.block(5, 100, 13)
+        ],
         [sand, sand]
     );
 }
@@ -819,7 +830,8 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
                     batches
                 );
                 assert_eq!(
-                    game.entities
+                    game.lv
+                        .entities
                         .paintings
                         .iter()
                         .map(|p| p.ticks)
@@ -827,7 +839,8 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
                     [1, 1]
                 );
                 assert_eq!(
-                    game.entities
+                    game.lv
+                        .entities
                         .item_frames
                         .iter()
                         .map(|f| f.ticks)
@@ -835,16 +848,17 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
                     [1, 1]
                 );
                 assert_eq!(
-                    game.entities
+                    game.lv
+                        .entities
                         .tridents
                         .iter()
                         .map(|t| t.age)
                         .collect::<Vec<_>>(),
                     [1, 1]
                 );
-                assert_eq!(game.entities.armor_stands[0].tick_count, 1);
+                assert_eq!(game.lv.entities.armor_stands[0].tick_count, 1);
                 assert_eq!(BORROWED_MOB_YIELDS.get() - yields_before, 1);
-                assert!(game.entities.falling.is_empty());
+                assert!(game.lv.entities.falling.is_empty());
                 assert_landings(game);
             });
         })
@@ -859,15 +873,15 @@ fn projection_items(game: &mut ServerGame<'_>, field_backed: bool) {
     let items = game.common.res.shared_items();
     game.common.server_items = field_backed.then(|| Arc::clone(&items));
     assert!(std::ptr::eq(game.common.res.items(), items.as_ref()));
-    game.world.random = LevelRandom::for_level(LegacyRandom::new(173));
+    game.lv.world.random = LevelRandom::for_level(LegacyRandom::new(173));
     assert!(game.as_console(|g| g.run_command("gamerule random_tick_speed 0")));
 }
 
 fn reseed_entities(game: &mut ServerGame<'_>) {
-    for mob in &mut game.entities.mobs {
+    for mob in &mut game.lv.entities.mobs {
         mob.random = LegacyRandom::new(i64::from(mob.core.id));
     }
-    for stand in &mut game.entities.armor_stands {
+    for stand in &mut game.lv.entities.armor_stands {
         stand.random = LegacyRandom::new(i64::from(stand.core.id));
     }
 }
@@ -882,6 +896,7 @@ impl ProjectionOutcome {
         let items = game.common.res.items();
         Self {
             mobs: game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -907,7 +922,7 @@ impl ProjectionOutcome {
                 })
                 .collect(),
             level_random: {
-                let mut random = game.world.random.clone();
+                let mut random = game.lv.world.random.clone();
                 std::array::from_fn(|_| random.next_long())
             },
         }
@@ -953,7 +968,7 @@ fn ordered_projection_outcome(
         mobs.push(pig);
     }
     reseed_entities(game);
-    let before = game.entities.mobs.stamp();
+    let before = game.lv.entities.mobs.stamp();
     let counts = refresh_counts(legacy, || game.tick_world(true).unwrap());
     let expected_counts = if field_backed && !legacy {
         [1, 0, 2, 0]
@@ -962,6 +977,7 @@ fn ordered_projection_outcome(
     };
     assert_eq!(counts, expected_counts, "clean-cut refresh classes");
     let writes = game
+        .lv
         .entities
         .mobs
         .stamp()
@@ -969,7 +985,8 @@ fn ordered_projection_outcome(
         .expect("same resident mob list");
     assert_eq!(events(witness), turns(&expected));
     assert_eq!(
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter()
             .map(|mob| mob.core.id)
@@ -977,7 +994,8 @@ fn ordered_projection_outcome(
         mobs
     );
     assert!(
-        game.entities
+        game.lv
+            .entities
             .armor_stands
             .iter()
             .all(|stand| stand.tick_count == 1)
@@ -1166,7 +1184,7 @@ fn check_parked_guest_view(game: &mut ServerGame<'_>) {
     });
     game.server.guest_combat.0.get_mut(&1).unwrap().last_hurt_by = Some((
         (1235, sunrise_game_data::text::Text::literal("zombie")),
-        game.common.world.game_time,
+        game.common.lv.world.game_time,
     ));
     let n = GUEST_VIEW_LOANS.get();
     let parked = game.resume_guest_views();
@@ -1237,7 +1255,7 @@ fn check_parked_guest_read_order(game: &mut ServerGame<'_>) {
     let legacy = game.lan_guest_views();
     game.common.resident_entities.table.borrow_mut().drain();
     let at = BlockPos::new(2, 99, 70);
-    let old = game.common.world.block(at.x, at.y, at.z);
+    let old = game.common.lv.world.block(at.x, at.y, at.z);
     sunrise_sim::block_contact::landed(old, at, vec![LandingWrite::DestroyBlock { drop: false }]);
     let n = GUEST_VIEW_LOANS.get();
     let actual = game.resume_guest_views();
@@ -1247,7 +1265,7 @@ fn check_parked_guest_read_order(game: &mut ServerGame<'_>) {
         "only first guest drains the contact"
     );
     assert!(!sunrise_sim::block_contact::has_pending());
-    assert_ne!(game.common.world.block(at.x, at.y, at.z), old);
+    assert_ne!(game.common.lv.world.block(at.x, at.y, at.z), old);
     assert_eq!(format!("{actual:?}"), format!("{legacy:?}"));
 
     let n = GUEST_VIEW_LOANS.get();
@@ -1531,7 +1549,7 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
             cuts.push(stand);
             tails.push(tail);
         }
-        let wide = game.entities.mobs[2]
+        let wide = game.lv.entities.mobs[2]
             .seen(None, game.common.res.items())
             .bounds;
         {
@@ -1582,6 +1600,7 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
             }
         }
         let pig = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -1590,6 +1609,7 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
         assert_eq!(pig.core.velocity.x.to_bits(), 0.125_f64.to_bits());
         assert!(pig.seen(None, game.common.res.items()).invisible);
         let horse = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -1600,12 +1620,14 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
         let narrow = horse.bounds;
         assert!(narrow.size().x < wide.size().x);
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .all(|mob| mob.core.id != removed || mob.removed)
         );
         let child = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -1663,12 +1685,12 @@ fn built_in_stand_effects_between_mob_turns() {
                 summon(game, "minecraft:armor_stand", 3.5, 6.5, QUIET_STAND);
                 summon(game, "minecraft:pig", 2.5, 11.5, QUIET_MOB);
                 summon(game, "minecraft:armor_stand", 5.5, 5.5, "{}");
-                game.entities.armor_stands[1].core.velocity.y = -0.25;
-                game.entities.armor_stands[1].enchantment_fall_distance = 1.0;
+                game.lv.entities.armor_stands[1].core.velocity.y = -0.25;
+                game.lv.entities.armor_stands[1].enchantment_fall_distance = 1.0;
                 summon(game, "minecraft:pig", 5.5, 11.5, QUIET_MOB);
                 summon(game, "minecraft:armor_stand", 10.5, 10.5, FROST_BOOTS);
-                game.entities.armor_stands[2].core.velocity.y = -0.25;
-                game.entities.armor_stands[2].enchantment_fall_distance = 1.0;
+                game.lv.entities.armor_stands[2].core.velocity.y = -0.25;
+                game.lv.entities.armor_stands[2].enchantment_fall_distance = 1.0;
                 summon(game, "minecraft:pig", 9.5, 14.5, QUIET_MOB);
                 game.summon_with_nbt("minecraft:armor_stand", [14.5, 100.5, 4.5], "{}")
                     .unwrap()
@@ -1676,7 +1698,7 @@ fn built_in_stand_effects_between_mob_turns() {
                 summon(game, "minecraft:pig", 13.5, 11.5, QUIET_MOB);
 
                 reseed_entities(game);
-                let eggs = game.world.block(14, 100, 4);
+                let eggs = game.lv.world.block(14, 100, 4);
                 dispense_fixture::start_recording();
                 let counts = refresh_counts(false, || game.tick_world(true).unwrap());
                 let effects = dispense_fixture::stop_recording();
@@ -1691,23 +1713,23 @@ fn built_in_stand_effects_between_mob_turns() {
                     refresh_count(counts, MobRefresh::Repaired) >= 1,
                     "{counts:?}"
                 );
-                assert!(game.entities.armor_stands[1].ground.on_ground);
+                assert!(game.lv.entities.armor_stands[1].ground.on_ground);
                 assert_eq!(
                     game.pack
                         .assets
                         .registry
-                        .state(game.world.block(11, 99, 10))
+                        .state(game.lv.world.block(11, 99, 10))
                         .unwrap()
                         .name,
                     "minecraft:frosted_ice",
                 );
                 for _ in 0..500 {
-                    if game.world.block(14, 100, 4) != eggs {
+                    if game.lv.world.block(14, 100, 4) != eggs {
                         break;
                     }
                     game.tick_world(true).unwrap();
                 }
-                assert_ne!(game.world.block(14, 100, 4), eggs);
+                assert_ne!(game.lv.world.block(14, 100, 4), eggs);
             });
         });
     });
@@ -1741,7 +1763,7 @@ fn direct_bench_bodies(game: &mut ServerGame<'_>, mobs: usize, stands: usize, cu
         let mut stand = ArmorStand::new(id, position(stand_index + 2048), 0.0);
         stand.no_gravity = true;
         stand.random = LegacyRandom::new(i64::from(id));
-        game.entities.armor_stands.push(stand);
+        game.lv.entities.armor_stands.push(stand);
     };
     let mut stand_index = 0;
     for i in 0..mobs {
@@ -1764,7 +1786,7 @@ fn direct_bench_bodies(game: &mut ServerGame<'_>, mobs: usize, stands: usize, cu
         mob.no_ai = true;
         mob.persistent = true;
         mob.no_gravity = true;
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
     }
     for i in stand_index..stands {
         insert_stand(game, i);
@@ -1798,7 +1820,7 @@ fn install_bench_guests(
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.dim.id().to_owned(),
+            dimension: game.lv.dim.id().to_owned(),
             allow_flight: false,
             seed: 0,
             max_players: count as usize,
@@ -1815,7 +1837,7 @@ fn install_bench_guests(
             let (tx, rx) = std::sync::mpsc::channel();
             guest.sender = PlayerSender::new(tx, Arc::default());
             guest.entity_id = 10_000 + conn as i32;
-            guest.dimension = game.dim.id().to_owned();
+            guest.dimension = game.lv.dim.id().to_owned();
             guest.position = [f64::from(2 * conn) + 0.5, 100.0, 70.5];
             guest.previous_position = guest.position;
             guest.on_ground = true;
@@ -1833,7 +1855,7 @@ fn equip_parked_guests(game: &mut ServerGame<'_>) {
     use sunrise_gameplay_common::game::boats_common::Boat;
     let mut boat = Boat::new(20_001, "oak".into(), Vec3::new(2.5, 100.0, 70.5), 0.0);
     boat.no_gravity = true;
-    game.entities.boats.push(boat);
+    game.lv.entities.boats.push(boat);
     game.server
         .lan
         .as_mut()
@@ -1916,10 +1938,11 @@ fn measure_mob_cuts(
             }
             elapsed = start.elapsed().as_secs_f64();
         });
-        assert_eq!(game.entities.mobs.len(), mobs);
-        assert_eq!(game.entities.armor_stands.len(), stands);
+        assert_eq!(game.lv.entities.mobs.len(), mobs);
+        assert_eq!(game.lv.entities.armor_stands.len(), stands);
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .iter()
                 .all(|stand| stand.tick_count == (WARMUP + TICKS) as i32)
@@ -2062,7 +2085,7 @@ fn mob_projection_repairs_a_move_across_grid_columns() {
     with_schedule(|game, witness| {
         seed_shulker_cut(game);
         let moved = id(summon(game, "minecraft:pig", 3.5, 11.5, QUIET_MOB));
-        game.entities.mobs[1].no_physics = true;
+        game.lv.entities.mobs[1].no_physics = true;
         let cut = id(summon(game, "minecraft:armor_stand", 7.5, 7.5, QUIET_STAND));
         summon(game, "minecraft:pig", 14.5, 2.5, QUIET_MOB);
         witness
@@ -2076,6 +2099,7 @@ fn mob_projection_repairs_a_move_across_grid_columns() {
             "cross-column move"
         );
         let mob = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -2094,7 +2118,7 @@ fn mob_projection_reuse_shrinks_grid_reach_after_a_mob_turn() {
         let fish = id(summon(game, "minecraft:pufferfish", 7.5, 11.5, QUIET_MOB));
         summon(game, "minecraft:armor_stand", 7.5, 7.5, QUIET_STAND);
         summon(game, "minecraft:pig", 14.5, 2.5, QUIET_MOB);
-        for mob in &mut game.entities.mobs {
+        for mob in &mut game.lv.entities.mobs {
             if mob.core.id == fish {
                 Arc::make_mut(&mut mob.kind).width = 2.0;
                 mob.extra.size = 2;
@@ -2102,6 +2126,7 @@ fn mob_projection_reuse_shrinks_grid_reach_after_a_mob_turn() {
             }
         }
         let before = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -2112,6 +2137,7 @@ fn mob_projection_reuse_shrinks_grid_reach_after_a_mob_turn() {
             .x;
         let counts = refresh_counts(false, || game.tick_world(true).unwrap());
         let fish = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -2181,7 +2207,8 @@ fn mob_projection_rebuilds_after_visiting_a_departed_row() {
             "unvisited departing row"
         );
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .all(|mob| mob.core.id != departing),
@@ -2234,8 +2261,8 @@ fn mob_projection_keeps_a_split_parent_until_owning_removal() {
                     11.5,
                     "{Size:2,NoAI:1b,NoGravity:1b,PersistenceRequired:1b}",
                 ));
-                game.entities.mobs[1].health = 0.0;
-                game.entities.mobs[1].death_time = 19;
+                game.lv.entities.mobs[1].health = 0.0;
+                game.lv.entities.mobs[1].death_time = 19;
                 game.server.died.insert(parent);
                 summon(game, "minecraft:armor_stand", 7.5, 7.5, QUIET_STAND);
                 let tail = id(summon(game, "minecraft:pig", 14.5, 2.5, QUIET_MOB));
@@ -2247,17 +2274,17 @@ fn mob_projection_keeps_a_split_parent_until_owning_removal() {
                     "split dispatches once before the final removal"
                 );
                 assert_eq!(
-                    game.entities.mobs.len(),
+                    game.lv.entities.mobs.len(),
                     2,
                     "the parent leaves and no children join"
                 );
-                assert_eq!(game.entities.mobs[1].core.id, tail);
+                assert_eq!(game.lv.entities.mobs[1].core.id, tail);
                 assert_eq!(
-                    game.entities.mobs[1].age, 1,
+                    game.lv.entities.mobs[1].age, 1,
                     "the mob pass resumes after special removal"
                 );
                 assert_eq!(
-                    game.entities.armor_stands[1].tick_count, 1,
+                    game.lv.entities.armor_stands[1].tick_count, 1,
                     "the later stand still runs"
                 );
             });
@@ -2413,20 +2440,33 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                     equip_parked_guests(game);
                     for id in game
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
                         .map(|m| m.core.id)
                         .chain(
                             game.common
+                                .lv
                                 .entities
                                 .armor_stands
                                 .iter()
                                 .map(|stand| stand.core.id),
                         )
-                        .chain(game.common.entities.boats.iter().map(|boat| boat.core.id))
+                        .chain(
+                            game.common
+                                .lv
+                                .entities
+                                .boats
+                                .iter()
+                                .map(|boat| boat.core.id),
+                        )
                     {
-                        game.common.persist.uuids.insert(id, [0, 0, 0, id as i32]);
+                        game.common
+                            .lv
+                            .persist
+                            .uuids
+                            .insert(id, [0, 0, 0, id as i32]);
                     }
                     game.server
                         .lan
@@ -2587,7 +2627,7 @@ fn assert_guest_resume_pair(case: &str, expected_loans: usize, edit: impl Fn(&mu
                 );
             }
             let packets = guest_packet_bodies(&receivers[0]);
-            let block = game.world.block(2, 99, 70);
+            let block = game.lv.world.block(2, 99, 70);
             let score = game
                 .common
                 .score
@@ -2925,7 +2965,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                             name: String::from("guest1"),
                             from: [0.0; 3],
                             to: [1.0; 3],
-                            dimension: g.dim.id().to_owned(),
+                            dimension: g.lv.dim.id().to_owned(),
                         },
                     );
                 }),
@@ -2951,7 +2991,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 ("landing contact", |g| {
                     let at = sunrise_core::position::BlockPos::new(2, 99, 70);
                     sunrise_sim::block_contact::landed(
-                        g.world.block(at.x, at.y, at.z),
+                        g.lv.world.block(at.x, at.y, at.z),
                         at,
                         vec![sunrise_world::level::LandingWrite::DestroyBlock { drop: false }],
                     );
@@ -2977,9 +3017,13 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     g.server.ender_open = Some((2, 99, 70));
                 }),
                 ("moving level border", |g| {
-                    let size = g.common.border.size();
-                    g.common.border.lerp_between(size, size * 0.5, 20).unwrap();
-                    assert_eq!(g.common.border.size(), size);
+                    let size = g.common.lv.border.size();
+                    g.common
+                        .lv
+                        .border
+                        .lerp_between(size, size * 0.5, 20)
+                        .unwrap();
+                    assert_eq!(g.common.lv.border.size(), size);
                 }),
                 ("queued ender menu", |g| {
                     let uuid = g.server.lan.as_ref().unwrap().hub.guests[0].uuid;
@@ -3116,7 +3160,7 @@ fn parked_guest_view_fields_match_full_turns() {
                 ("expired attacker", |game| {
                     game.server.guest_combat.0.get_mut(&1).unwrap().last_hurt_by = Some((
                         (1234, sunrise_game_data::text::Text::literal("zombie")),
-                        game.world.game_time - 101,
+                        game.lv.world.game_time - 101,
                     ));
                 }),
                 ("zero health", |game| {
@@ -3229,7 +3273,7 @@ fn parked_guest_collection_reads_later_guests_after_the_earlier_turn() {
                             name: "guest1".into(),
                             from: [2.5, 100.0, 69.5],
                             to: [2.5, 100.0, 70.5],
-                            dimension: game.dim.id().to_owned(),
+                            dimension: game.lv.dim.id().to_owned(),
                         },
                     );
 

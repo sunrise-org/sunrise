@@ -32,7 +32,7 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         draws.clear();
-        let world = match self.common.dim {
+        let world = match self.common.lv.dim {
             Dim::Overworld | Dim::Extra(_) => Some(0),
             Dim::End => Some(1),
             Dim::Nether => None,
@@ -57,7 +57,7 @@ impl crate::game::ClientGame<'_> {
                 Weather::Clear
             };
             let conditions = Conditions {
-                day_time: self.common.world.day_time,
+                day_time: self.common.lv.world.day_time,
                 weather,
                 biome: self.biome_at(camera),
                 y: camera[1].floor() as i32,
@@ -78,7 +78,7 @@ impl crate::game::ClientGame<'_> {
             // texture is for, only when the pack has some. The Nether has one too; another
             // world takes the Overworld's.
             if !title && renderer.has_custom_lightmap() {
-                let world = match self.common.dim {
+                let world = match self.common.lv.dim {
                     Dim::Overworld | Dim::Extra(_) => 0,
                     Dim::Nether => -1,
                     Dim::End => 1,

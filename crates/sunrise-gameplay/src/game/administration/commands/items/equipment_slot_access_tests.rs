@@ -83,10 +83,11 @@ fn a_saddle_or_body_item_needs_a_mob_that_can_use_the_slot() {
                     "summon {mob} 4.5 200 4.5 {{UUID:[I;349,0,0,{n}],NoAI:1b,NoGravity:1b,Silent:1b{sep}{nbt}}}"
                 )));
                 let id = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
-                    .find(|m| game.persist.uuid_of(m.core.id) == Some([349, 0, 0, n]))
+                    .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([349, 0, 0, n]))
                     .unwrap()
                     .core
                     .id;

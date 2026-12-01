@@ -38,7 +38,8 @@ fn play_hit_sound_helper_and_eight_mining_ticks() {
         };
         mod_platform::testing::with_mods(mods.into(), || {
             with_client_game(|game| {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
@@ -92,7 +93,7 @@ fn play_hit_sound_helper_and_eight_mining_ticks() {
                     hits.lock().unwrap().clear();
                     game.breaking_block_effects([5, 63, 4], [-1, 0, 0], false);
                     assert!(game.test_audio_mut().heard.is_empty());
-                    game.world.set(5, 63, 4, state).unwrap();
+                    game.lv.world.set(5, 63, 4, state).unwrap();
                     game.breaking_block_effects([5, 63, 4], [-1, 0, 0], true);
                     assert_eq!(
                         game.test_audio_mut().heard.values().sum::<u32>(),
@@ -100,7 +101,7 @@ fn play_hit_sound_helper_and_eight_mining_ticks() {
                     );
                 }
                 for state in [stone, glass] {
-                    game.world.set(5, 63, 4, state).unwrap();
+                    game.lv.world.set(5, 63, 4, state).unwrap();
                     game.test_audio_mut().heard.clear();
                     hits.lock().unwrap().clear();
                     let mut played = Vec::new();

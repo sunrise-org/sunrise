@@ -22,16 +22,17 @@ fn an_end_crystal_click_on_a_block_ends_there() {
             .unwrap();
         game.set_local_mode(sunrise_command::args::GameMode::Survival);
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let registry = &game.pack.assets.registry;
         let obsidian = registry.default_state("minecraft:obsidian").unwrap();
         let grass = registry.default_state("minecraft:grass_block").unwrap();
         // Under the player (its own box fills the space above), clear, and grass.
-        game.world.set(0, 63, 0, obsidian).unwrap();
-        game.world.set(0, 63, 2, obsidian).unwrap();
-        game.world.set(0, 63, 4, grass).unwrap();
+        game.lv.world.set(0, 63, 0, obsidian).unwrap();
+        game.lv.world.set(0, 63, 2, obsidian).unwrap();
+        game.lv.world.set(0, 63, 4, grass).unwrap();
         let crystal = ItemStack::new("minecraft:end_crystal", 4);
         game.inventory[0] = Some(crystal.clone());
         game.offhand = Some(ItemStack::new("minecraft:shield", 1));

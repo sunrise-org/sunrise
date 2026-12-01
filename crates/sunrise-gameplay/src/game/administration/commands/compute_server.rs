@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(p) = c.block else {
                     return false;
                 };
-                let state = self.common.world.block(p[0], p[1], p[2]);
+                let state = self.common.lv.world.block(p[0], p[1], p[2]);
                 let Some(s) = self.common.pack.assets.registry.state(state) else {
                     return false;
                 };

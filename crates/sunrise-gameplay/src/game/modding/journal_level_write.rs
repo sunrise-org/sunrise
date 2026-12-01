@@ -32,7 +32,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
     }
 
     fn read(&self) -> ReadLevel<'_, 'a, ServerGame<'a>> {
-        ReadLevel::new(&*self.game, self.level, &self.game.world)
+        ReadLevel::new(&*self.game, self.level, &self.game.lv.world)
     }
 
     pub(in crate::game::server_side) fn write_block(
@@ -41,7 +41,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         state: BlockStateId,
         flags: i32,
     ) -> bool {
-        let old = self.game.world.block(pos[0], pos[1], pos[2]);
+        let old = self.game.lv.world.block(pos[0], pos[1], pos[2]);
         self.can_replace_block(pos, old, state) && self.replace_block(pos, old, state, flags)
     }
 
@@ -51,14 +51,15 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
             && !self.game.server.world_debug
             && (-30_000_000..30_000_000).contains(&x)
             && (-30_000_000..30_000_000).contains(&z)
-            && self.game.world.shape.contains_y(y)
+            && self.game.lv.world.shape.contains_y(y)
             && self
                 .game
+                .lv
                 .world
                 .chunks
                 .get(&(x >> 4, z >> 4))
                 .is_some_and(|chunk| chunk.section_index(y).is_some())
-            && !self.game.world.carrier_fences.locks_cell(&pos)
+            && !self.game.lv.world.carrier_fences.locks_cell(&pos)
             && self.game.pack.assets.registry.state(state).is_some()
     }
 
@@ -75,10 +76,10 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         let [x, y, z] = pos;
         let key = (x, y, z);
         let replaces_entity = !self.game.res.behaviours().keeps_block_entity(old, state);
-        if replaces_entity && self.game.world.block_entities.contains_key(&key) {
+        if replaces_entity && self.game.lv.world.block_entities.contains_key(&key) {
             self.game.journal_block_replacement(key);
         }
-        if self.game.captures_placement() && !self.game.world.block_entities.contains_key(&key) {
+        if self.game.captures_placement() && !self.game.lv.world.block_entities.contains_key(&key) {
             self.game.ensure_stateful_entity_table();
             let entity = self.game.with_placement_preview_level(|_, level, _| {
                 level.new_block_entity_for_state(state)
@@ -86,7 +87,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
             self.game.journal_stage_block_entity(key, entity);
         } else if replaces_entity {
             self.game.ensure_stateful_entity_table();
-            if !self.game.world.block_entities.stateful_entity(state.0)
+            if !self.game.lv.world.block_entities.stateful_entity(state.0)
                 && self.game.res.facts().get(old).name != self.game.res.facts().get(state).name
                 && let Some(entity) = self.game.new_block_entity_for_state(state)
             {
@@ -107,7 +108,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         collect: bool,
     ) -> Option<Vec<sunrise_items::items::ItemStack>> {
         let [x, y, z] = pos;
-        let old = self.game.world.block(x, y, z);
+        let old = self.game.lv.world.block(x, y, z);
         let behaviours = self.game.res.behaviours();
         let replacement = behaviours.legacy_block(behaviours.fluid(old));
         if behaviours.is_air(old) || !self.can_replace_block(pos, old, replacement) {
@@ -115,7 +116,7 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
         }
         if let Some(id) = behaviours.destroy_particle_event(old) {
             self.queue(PendingWrite::Event {
-                level: self.game.dim,
+                level: self.game.lv.dim,
                 id,
                 pos,
                 data: old.0 as i32,
@@ -156,9 +157,10 @@ impl<'g, 'a> JournalLevelWrite<'g, 'a> {
             self.game.journal_block_loot_random();
             // First access to container loot can fill the inventory and consume its loot table.
             let key = (x, y, z);
-            if self.game.world.block_entities.contains_key(&key)
+            if self.game.lv.world.block_entities.contains_key(&key)
                 && self
                     .game
+                    .lv
                     .world
                     .chunks
                     .get(&(x >> 4, z >> 4))
@@ -286,8 +288,8 @@ impl LevelHost for JournalLevelWrite<'_, '_> {
             let [x, y, z] = pos;
             mod_api::__private::voxel_shape_from_core(super::native_state_shapes::collision_shape(
                 self.game.collision,
-                &self.game.world,
-                self.game.world.block(x, y, z),
+                &self.game.lv.world,
+                self.game.lv.world.block(x, y, z),
                 pos,
             ))
         })
@@ -307,7 +309,7 @@ impl LevelRandomHost for JournalLevelWrite<'_, '_> {
     #[inline]
     fn lend_random(&mut self, draw: RandomDraw<'_>) {
         sunrise_gameplay_common::game::api_values::with_live_level_random(
-            &mut self.game.world.random,
+            &mut self.game.lv.world.random,
             draw,
         );
     }
@@ -340,7 +342,7 @@ impl LevelTicksHost for JournalLevelWrite<'_, '_> {
         };
         let level = super::Dim::from_id(self.level.dimension_id());
         let priority = sunrise_gameplay_common::game::api_values::engine_tick_priority(priority);
-        self.game.block_ticks.blocks.chunk(pos.chunk()).is_some()
+        self.game.lv.block_ticks.blocks.chunk(pos.chunk()).is_some()
             && self.queue(PendingWrite::BlockTick(level, pos, block, delay, priority))
     }
     /// `scheduleTick(pos, fluid, delay, priority)`, queued when the transaction commits.
@@ -369,7 +371,7 @@ impl JournalLevelWrite<'_, '_> {
         let pos = BlockPos::new(x, y, z);
         let level = super::Dim::from_id(self.level.dimension_id());
         let priority = sunrise_gameplay_common::game::api_values::engine_tick_priority(priority);
-        self.game.block_ticks.fluids.chunk(pos.chunk()).is_some()
+        self.game.lv.block_ticks.fluids.chunk(pos.chunk()).is_some()
             && self.queue(PendingWrite::FluidTick(level, pos, fluid, delay, priority))
     }
 }
@@ -400,7 +402,7 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         let [x, y, z] = pos;
         sunrise_gameplay_common::game::native_hooks::with_property(
             self.game.pack.assets.registry,
-            self.game.world.block(x, y, z),
+            self.game.lv.world.block(x, y, z),
             key,
             value,
         )
@@ -506,7 +508,7 @@ impl ServerGame<'_> {
     ) -> (BlockStateId, i32) {
         let [x, y, z] = pos;
         let at = BlockPos::new(x, y, z);
-        let state = self.common.world.block(x, y, z);
+        let state = self.common.lv.world.block(x, y, z);
         let replacement = self.with_level(|b, level, _| {
             level.adjust_remove_block(at, state, moved, b.legacy_block(b.fluid(state)))
         });
@@ -527,7 +529,7 @@ impl ServerGame<'_> {
         level: super::Dim,
         f: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        if self.common.dim == level {
+        if self.common.lv.dim == level {
             return Some(f(self));
         }
         if self.common.options.execution_role.is_client()
@@ -535,7 +537,7 @@ impl ServerGame<'_> {
         {
             return None;
         }
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         if let Err(e) = self.enter_level(level) {
             log::error!("could not switch to {} for effect replay: {e}", level.id());
             return None;
@@ -546,7 +548,7 @@ impl ServerGame<'_> {
         }
         impl Drop for Restore<'_, '_> {
             fn drop(&mut self) {
-                if self.game.dim != self.back
+                if self.game.lv.dim != self.back
                     && let Err(e) = self.game.enter_level(self.back)
                 {
                     log::error!(
@@ -599,8 +601,8 @@ impl ServerGame<'_> {
         match write {
             PendingWrite::BlockTick(level, pos, block, delay, priority) => {
                 let _ = self.with_effect_level(level, |game| {
-                    game.common.block_ticks.schedule_block(
-                        game.common.world.game_time,
+                    game.common.lv.block_ticks.schedule_block(
+                        game.common.lv.world.game_time,
                         pos,
                         block,
                         delay,
@@ -610,8 +612,8 @@ impl ServerGame<'_> {
             }
             PendingWrite::FluidTick(level, pos, fluid, delay, priority) => {
                 let _ = self.with_effect_level(level, |game| {
-                    game.common.block_ticks.schedule_fluid_with_priority(
-                        game.common.world.game_time,
+                    game.common.lv.block_ticks.schedule_fluid_with_priority(
+                        game.common.lv.world.game_time,
                         pos,
                         fluid,
                         delay,
@@ -697,7 +699,7 @@ impl ServerGame<'_> {
                     let Some(target) = game.native_player_sound_target(player) else {
                         return;
                     };
-                    let seed = game.world.random.next_long();
+                    let seed = game.lv.world.random.next_long();
                     game.deliver_player_sound(target, &sound, at, volume, pitch, source, seed);
                 });
             }

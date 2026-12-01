@@ -64,11 +64,17 @@ impl crate::game::ClientGame<'_> {
             }
             Target::Guest(_) => return None,
             Target::Mob(id) => {
-                let mob = common.entities.mobs.iter().find(|mob| mob.core.id == id)?;
+                let mob = common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|mob| mob.core.id == id)?;
                 (mob.fire_ticks, mob.fire_immune(), None)
             }
             Target::Stand(id) => {
                 let stand = common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -77,6 +83,7 @@ impl crate::game::ClientGame<'_> {
             }
             Target::Item(id) => {
                 let item = common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -87,6 +94,7 @@ impl crate::game::ClientGame<'_> {
             }
             Target::Orb(id) => (
                 common
+                    .lv
                     .entities
                     .orbs
                     .iter()
@@ -97,6 +105,7 @@ impl crate::game::ClientGame<'_> {
             ),
             Target::Boat(id) => (
                 common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -107,6 +116,7 @@ impl crate::game::ClientGame<'_> {
             ),
             Target::Projectile(id) => {
                 let shot = common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -124,6 +134,7 @@ impl crate::game::ClientGame<'_> {
             }
             Target::Trident(id) => (
                 common
+                    .lv
                     .entities
                     .tridents
                     .iter()
@@ -134,6 +145,7 @@ impl crate::game::ClientGame<'_> {
             ),
             Target::Falling(id) => (
                 common
+                    .lv
                     .entities
                     .falling
                     .iter()
@@ -144,6 +156,7 @@ impl crate::game::ClientGame<'_> {
             ),
             Target::Crystal(id) => (
                 common
+                    .lv
                     .entities
                     .crystals
                     .iter()
@@ -154,6 +167,7 @@ impl crate::game::ClientGame<'_> {
             ),
             Target::Bolt(id) => (
                 common
+                    .lv
                     .entities
                     .bolts
                     .iter()
@@ -164,6 +178,7 @@ impl crate::game::ClientGame<'_> {
             ),
             Target::Fangs(id) => (
                 common
+                    .lv
                     .entities
                     .fangs
                     .list
@@ -208,6 +223,7 @@ impl crate::game::ClientGame<'_> {
             Target::Mob(id) => {
                 let mob = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -280,6 +296,7 @@ impl crate::game::ClientGame<'_> {
             Target::Player => self.client.settings.main_hand_left,
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -305,6 +322,7 @@ impl crate::game::ClientGame<'_> {
                 Target::Mob(id) => {
                     let Some(mob) = self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -317,6 +335,7 @@ impl crate::game::ClientGame<'_> {
                 Target::Stand(id) => {
                     let Some(stand) = self
                         .common
+                        .lv
                         .entities
                         .armor_stands
                         .iter_mut()
@@ -385,7 +404,7 @@ impl crate::game::ClientGame<'_> {
             Body::Player(player) => Some(player.is_in_lava()),
             Body::Mob(mob) => Some(mob.fluids.in_lava),
             Body::Other(Target::General(id)) => {
-                Some(self.common.entities.general.row(id)?.fluids.in_lava)
+                Some(self.common.lv.entities.general.row(id)?.fluids.in_lava)
             }
             Body::Other(_) => None,
         }
@@ -396,6 +415,7 @@ impl crate::game::ClientGame<'_> {
             Target::Player => Some(self.common.player.as_ref()?.health.invulnerable_time),
             Target::Mob(id) => Some(
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -411,6 +431,7 @@ impl crate::game::ClientGame<'_> {
             Target::Player => Some(self.common.player.as_ref()?.health.hurt.cooldown),
             Target::Mob(id) => Some(
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -494,6 +515,7 @@ mod tests {
                     assert_eq!(game.entity_is_on_fire(entity), Some(true));
                     assert!(
                         game.common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -508,6 +530,7 @@ mod tests {
                         assert_eq!(game.entity_is_on_fire(entity), Some(burning));
                         assert_eq!(
                             game.common
+                                .lv
                                 .entities
                                 .mobs
                                 .iter()

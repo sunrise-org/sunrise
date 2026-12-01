@@ -55,16 +55,17 @@ impl crate::game::ServerGame<'_> {
         id: &str,
         ctx: &Context,
     ) -> R<i32> {
-        let dim = Text::literal(self.common.dim.id());
+        let dim = Text::literal(self.common.lv.dim.id());
         match id {
             "forceload.query" if ctx.get("pos").is_none() => {
-                let count = self.server.streaming.commanded().len();
+                let count = self.server.lv.streaming.commanded().len();
                 if count == 0 {
                     self.command_failure(Text::translate("commands.forceload.added.none", &[dim]));
                     return Ok(0);
                 }
                 let list = self
                     .server
+                    .lv
                     .streaming
                     .commanded_in_order()
                     .map(|(x, z)| format!("[{x}, {z}]"))
@@ -87,7 +88,7 @@ impl crate::game::ServerGame<'_> {
             "forceload.query" => {
                 let [x, z] = self.column_arg(ctx, "pos")?;
                 let key = (x >> 4, z >> 4);
-                if self.server.streaming.commanded().contains(&key) {
+                if self.server.lv.streaming.commanded().contains(&key) {
                     self.feedback(Text::translate(
                         "commands.forceload.query.success",
                         &[chunk_text(key.0, key.1), dim],
@@ -101,7 +102,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             "forceload.remove.all" => {
-                self.server.streaming.clear_forced();
+                self.server.lv.streaming.clear_forced();
                 self.feedback(Text::translate("commands.forceload.removed.all", &[dim]));
                 Ok(0)
             }
@@ -130,8 +131,8 @@ impl crate::game::ServerGame<'_> {
                 let mut tracker = Tracker::default();
                 for x in cx0..=cx1 {
                     for z in cz0..=cz1 {
-                        let changed = self.server.streaming.set_forced_loaded(
-                            &mut self.common.world,
+                        let changed = self.server.lv.streaming.set_forced_loaded(
+                            &mut self.common.lv.world,
                             x,
                             z,
                             add,
@@ -213,7 +214,7 @@ impl crate::game::ServerGame<'_> {
         };
         for cz in (lo[2] >> 4)..=(hi[2] >> 4) {
             for cx in (lo[0] >> 4)..=(hi[0] >> 4) {
-                if !self.common.world.chunks.contains_key(&(cx, cz)) {
+                if !self.common.lv.world.chunks.contains_key(&(cx, cz)) {
                     return Err(err("argument.pos.unloaded", &[]));
                 }
             }
@@ -224,7 +225,7 @@ impl crate::game::ServerGame<'_> {
             for y in (lo[1]..=hi[1]).step_by(4) {
                 for x in (lo[0]..=hi[0]).step_by(4) {
                     let key = (x >> 4, z >> 4);
-                    let Some(chunk) = self.common.world.chunks.get(&key) else {
+                    let Some(chunk) = self.common.lv.world.chunks.get(&key) else {
                         continue;
                     };
                     let current = chunk.biome(x, y, z);
@@ -237,9 +238,9 @@ impl crate::game::ServerGame<'_> {
                     if usize::from(current) == target {
                         continue;
                     }
-                    let qy = ((y - self.common.world.bottom_y()) >> 2)
-                        .clamp(0, self.common.world.layout().height() / 4 - 1);
-                    if let Some(chunk) = self.common.world.chunks.get_mut(&key) {
+                    let qy = ((y - self.common.lv.world.bottom_y()) >> 2)
+                        .clamp(0, self.common.lv.world.layout().height() / 4 - 1);
+                    if let Some(chunk) = self.common.lv.world.chunks.get_mut(&key) {
                         let chunk = std::sync::Arc::make_mut(chunk);
                         chunk.set_biome_cell((x & 15) >> 2, qy, (z & 15) >> 2, target as u16);
                     }
@@ -281,13 +282,17 @@ impl crate::game::ServerGame<'_> {
         columns: &[(i32, i32)],
     ) {
         for key in touched {
-            self.common.world.modified.insert(*key);
-            for sy in 0..self.common.world.layout().sections() as i32 {
-                self.common.world.dirty_sections.insert((key.0, sy, key.1));
+            self.common.lv.world.modified.insert(*key);
+            for sy in 0..self.common.lv.world.layout().sections() as i32 {
+                self.common
+                    .lv
+                    .world
+                    .dirty_sections
+                    .insert((key.0, sy, key.1));
             }
         }
         if let Some(host) = self.server.lan.as_mut() {
-            host.hub.resend_biomes(&self.common.world, columns);
+            host.hub.resend_biomes(&self.common.lv.world, columns);
         }
     }
     /// Set the biome cell holding `pos` (a 4x4x4 cell, `QuartPos`) to the biome named `biome`
@@ -306,19 +311,19 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let key = (pos[0] >> 4, pos[2] >> 4);
-        let Some(chunk) = self.common.world.chunks.get(&key) else {
+        let Some(chunk) = self.common.lv.world.chunks.get(&key) else {
             return false;
         };
-        if !self.common.world.shape.contains_y(pos[1])
+        if !self.common.lv.world.shape.contains_y(pos[1])
             || usize::from(chunk.biome(pos[0], pos[1], pos[2])) == target
         {
             return false;
         }
         let old = chunk.biome(pos[0], pos[1], pos[2]);
         self.journal_biome(pos, old);
-        let qy = ((pos[1] - self.common.world.bottom_y()) >> 2)
-            .clamp(0, self.common.world.layout().height() / 4 - 1);
-        if let Some(chunk) = self.common.world.chunks.get_mut(&key) {
+        let qy = ((pos[1] - self.common.lv.world.bottom_y()) >> 2)
+            .clamp(0, self.common.lv.world.layout().height() / 4 - 1);
+        if let Some(chunk) = self.common.lv.world.chunks.get_mut(&key) {
             let chunk = std::sync::Arc::make_mut(chunk);
             chunk.set_biome_cell((pos[0] & 15) >> 2, qy, (pos[2] & 15) >> 2, target as u16);
         }
@@ -348,7 +353,7 @@ impl crate::game::ServerGame<'_> {
         };
         match id {
             "worldborder.get" => {
-                let size = self.common.border.size();
+                let size = self.common.lv.border.size();
                 self.feedback(Text::translate(
                     "commands.worldborder.get",
                     &[Text::literal(super::percent_f(size, 0))],
@@ -356,14 +361,14 @@ impl crate::game::ServerGame<'_> {
                 Ok((size + 0.5).floor() as i32)
             }
             "worldborder.set" | "worldborder.add" => {
-                let current = self.common.border.size();
+                let current = self.common.lv.border.size();
                 // `add` measures from the size the border has now and, given a
                 // time, keeps a change in flight going for its remaining ticks
                 // plus the argument (`getLerpTime() + time`); `set` replaces it.
                 let (distance, ticks) = match (id, time) {
                     ("worldborder.add", Some(t)) => (
                         current + double,
-                        self.common.border.remaining_ticks().wrapping_add(t),
+                        self.common.lv.border.remaining_ticks().wrapping_add(t),
                     ),
                     ("worldborder.add", None) => (current + double, 0),
                     (_, t) => (double, t.unwrap_or(0)),
@@ -406,7 +411,7 @@ impl crate::game::ServerGame<'_> {
                     .position_arg(ctx, "pos")
                     .unwrap_or_else(|| self.source_position());
                 let (x, z) = (p[0], p[2]);
-                if self.common.border.center() == [x, z] {
+                if self.common.lv.border.center() == [x, z] {
                     return Err(err("commands.worldborder.center.failed", &[]));
                 }
                 if x.abs() > MAX_CENTER || z.abs() > MAX_CENTER {
@@ -429,9 +434,9 @@ impl crate::game::ServerGame<'_> {
                     _ => 0.0,
                 };
                 let current = if amount {
-                    self.common.border.damage_per_block
+                    self.common.lv.border.damage_per_block
                 } else {
-                    self.common.border.safe_zone
+                    self.common.lv.border.safe_zone
                 };
                 if current == value {
                     return Err(err(
@@ -464,7 +469,7 @@ impl crate::game::ServerGame<'_> {
                     Some(Arg::Int(v)) => *v,
                     _ => 0,
                 };
-                if self.common.border.warning_distance == d {
+                if self.common.lv.border.warning_distance == d {
                     return Err(err("commands.worldborder.warning.distance.failed", &[]));
                 }
                 Self::set_border_warning_blocks(&mut self.border_mut(target).map_err(failed)?, d);
@@ -479,7 +484,7 @@ impl crate::game::ServerGame<'_> {
                     Some(Arg::Int(v)) => *v,
                     _ => 0,
                 };
-                if self.common.border.warning_time == ticks {
+                if self.common.lv.border.warning_time == ticks {
                     return Err(err("commands.worldborder.warning.time.failed", &[]));
                 }
                 Self::set_border_warning_time(&mut self.border_mut(target).map_err(failed)?, ticks);
@@ -515,7 +520,8 @@ pub mod loot_mine_component_tests {
     use sunrise_level::containers::BlockEntity;
 
     pub fn slot(game: &crate::game::ServerGame<'_>, index: usize) -> ItemStack {
-        let Some(BlockEntity::Chest(items)) = game.world.block_entities.get(&(12, 200, 4)) else {
+        let Some(BlockEntity::Chest(items)) = game.lv.world.block_entities.get(&(12, 200, 4))
+        else {
             panic!("actual command-created chest required");
         };
         items[index]

@@ -15,7 +15,8 @@ fn zombie(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> MobRef {
         .get("minecraft:zombie")
         .unwrap()
         .clone();
-    game.entities
+    game.lv
+        .entities
         .mobs
         .push(Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0));
     game.mob(game.entity(99).unwrap()).unwrap()
@@ -54,7 +55,7 @@ fn navigation_flags_literal_values_and_current_path_unchanged() {
             dist_to_target: 0.0,
             reached: true,
         };
-        game.entities.mobs[0].ai.nav.path = Some(path.clone());
+        game.lv.entities.mobs[0].ai.nav.path = Some(path.clone());
         assert_eq!(mob.can_open_doors(game), Some(false));
         assert!(mob.set_can_open_doors(game, true));
         assert_eq!(mob.can_open_doors(game), Some(true));
@@ -64,7 +65,7 @@ fn navigation_flags_literal_values_and_current_path_unchanged() {
         assert_eq!(mob.can_float(game), Some(false));
         assert!(mob.set_can_float(game, true));
         assert_eq!(mob.can_float(game), Some(true));
-        assert_eq!(game.entities.mobs[0].ai.nav.path, Some(path));
+        assert_eq!(game.lv.entities.mobs[0].ai.nav.path, Some(path));
     });
 }
 #[test]
@@ -84,9 +85,10 @@ fn navigation_flags_refuse_stale_handle() {
 fn navigation_flags_refuse_held_out_of_level() {
     with_resident_game(|game| {
         let mob = zombie(game);
-        let held = game.entities.mobs.lift();
+        let held = game.lv.entities.mobs.lift();
         refused(game, mob);
-        game.entities
+        game.lv
+            .entities
             .mobs
             .restore(held, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
     });
@@ -102,7 +104,7 @@ fn navigation_flags_refuse_no_ground_or_flying_navigation() {
                 prefers_shallow: false,
             },
         ] {
-            game.entities.mobs[0].ai.nav.kind = kind;
+            game.lv.entities.mobs[0].ai.nav.kind = kind;
             refused(game, mob);
         }
     });
@@ -122,14 +124,15 @@ fn navigation_flags_refuse_client() {
 // Ask for exact reach (0) so this fixture can assert the literal goal block;
 // the public coordinate move_to normally allows a path within one block.
 fn path_to_exact_goal(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32) -> bool {
-    let mut mobs = game.entities.mobs.lift();
+    let mut mobs = game.lv.entities.mobs.lift();
     let index = mobs.iter().position(|m| m.core.id == id).unwrap();
     let started = {
         let world = game.mob_world_base(&[]);
         let path = mobs[index].create_path_to(&world, [10, 65, 3], 0);
         mobs[index].nav_move_to_path(&world, path, 1.0)
     };
-    game.entities
+    game.lv
+        .entities
         .mobs
         .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
     started
@@ -144,10 +147,12 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
             use sunrise_core::position::ChunkPos;
             use sunrise_level::chunk::Chunk;
             use sunrise_sim::mobs::{doors::BreakDoor, goals::GoalSelector};
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             game.load_ticking_neighbourhood(0, 0);
@@ -156,7 +161,7 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
             assert!(game.run_command("forceload add 0 0"));
             assert!(game.run_command("difficulty hard"));
             // Keep daylight burning out of this navigation comparison.
-            game.world.day_time = 18000;
+            game.lv.world.day_time = 18000;
             let stone = game
                 .pack
                 .assets
@@ -174,29 +179,32 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                 .unwrap();
             for x in 1..=12 {
                 for z in 2..=4 {
-                    game.world.set(x, 64, z, stone).unwrap();
+                    game.lv.world.set(x, 64, z, stone).unwrap();
                     if z != 3 {
                         for y in 65..=68 {
-                            game.world.set(x, y, z, stone).unwrap();
+                            game.lv.world.set(x, y, z, stone).unwrap();
                         }
                     }
                 }
-                game.world.set(x, 68, 3, stone).unwrap();
+                game.lv.world.set(x, 68, 3, stone).unwrap();
             }
-            game.world.set(6, 65, 3, door).unwrap();
+            game.lv.world.set(6, 65, 3, door).unwrap();
             let upper = game.with_props(door, &[("half", "upper")]).unwrap();
-            game.world.set(6, 66, 3, upper).unwrap();
+            game.lv.world.set(6, 66, 3, upper).unwrap();
             // Use the normal server insertion path for the moving mob.
             let id = game
                 .spawn_mob_raw("minecraft:zombie", [3.5, 65.0, 3.5], true)
                 .unwrap();
             let mob = game.mob(game.entity(id).unwrap()).unwrap(); // start block [3, 65, 3]
-            game.entities.mobs[0].ground.on_ground = true;
-            game.entities.mobs[0].persistent = true;
-            game.entities.mobs[0].ai.goals = GoalSelector::default();
-            game.entities.mobs[0].ai.targets = GoalSelector::default();
-            game.entities.mobs[0].ai.goals.add(1, BreakDoor::zombie());
-            game.entities.mobs[0].extra.can_break_doors = true;
+            game.lv.entities.mobs[0].ground.on_ground = true;
+            game.lv.entities.mobs[0].persistent = true;
+            game.lv.entities.mobs[0].ai.goals = GoalSelector::default();
+            game.lv.entities.mobs[0].ai.targets = GoalSelector::default();
+            game.lv.entities.mobs[0]
+                .ai
+                .goals
+                .add(1, BreakDoor::zombie());
+            game.lv.entities.mobs[0].extra.can_break_doors = true;
             assert!(mob.set_can_open_doors(game, true));
             assert!(mob.set_can_pass_doors(game, passable));
             path_to_exact_goal(game, id); // goal block [10, 65, 3]
@@ -208,6 +216,7 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                     path_to_exact_goal(game, id);
                 }
                 let before = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -215,6 +224,7 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                     .map(|m| (m.core.position, m.health));
                 game.tick().unwrap();
                 let at = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -236,7 +246,8 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                 reached,
                 passable,
                 "600 ticks, can_pass_doors={passable}, final={:?}",
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id)

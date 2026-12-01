@@ -69,7 +69,8 @@ pub(crate) fn breathing_tick(meddle: bool) -> (Vec<i32>, i32, i32) {
                 game.server.world_root = scratch.0.clone();
                 game.enter_level(Dim::Overworld).unwrap();
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 assert!(game.entity_ticking_area()(1, 0));
@@ -87,9 +88,15 @@ pub(crate) fn breathing_tick(meddle: bool) -> (Vec<i32>, i32, i32) {
                         "minecraft:iron_sword",
                         1,
                     )));
-                game.entities.mobs.push(mob);
+                game.lv.entities.mobs.push(mob);
                 game.tick_creature_entities().unwrap();
-                let mob = game.entities.mobs.iter().find(|m| m.core.id == 72).unwrap();
+                let mob = game
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == 72)
+                    .unwrap();
                 left = (mob.air, mob.extra.main_hand_stack().unwrap().damage);
             });
         },
@@ -118,7 +125,8 @@ fn retained_breathing_tail() {
                 game.server.world_root = scratch.0.clone();
                 game.enter_level(Dim::Overworld).unwrap();
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let kind = game
@@ -135,10 +143,16 @@ fn retained_breathing_tail() {
                         "minecraft:iron_sword",
                         1,
                     )));
-                game.entities.mobs.push(mob);
+                game.lv.entities.mobs.push(mob);
                 game.tick_creature_entities().unwrap();
                 assert_eq!(calls.load(Ordering::SeqCst), 1);
-                let mob = game.entities.mobs.iter().find(|m| m.core.id == 72).unwrap();
+                let mob = game
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == 72)
+                    .unwrap();
                 assert_eq!(mob.air, 100);
                 assert_eq!(mob.extra.main_hand_stack().unwrap().damage, 0);
                 assert_eq!(
@@ -151,7 +165,13 @@ fn retained_breathing_tail() {
                 // Next tick skips the poisoned listener and applies vanilla breathing (+4 air).
                 game.tick_creature_entities().unwrap();
                 assert_eq!(calls.load(Ordering::SeqCst), 1);
-                let mob = game.entities.mobs.iter().find(|m| m.core.id == 72).unwrap();
+                let mob = game
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == 72)
+                    .unwrap();
                 assert_eq!(mob.air, 104);
                 assert_eq!(mob.extra.main_hand_stack().unwrap().damage, 0);
             });
@@ -167,13 +187,14 @@ fn retained_stale_push_target() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.server.world_root = scratch.0.clone();
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.common
             .creatures
             .pending
-            .entry(game.common.dim.id())
+            .entry(game.common.lv.dim.id())
             .or_default()
             .pushes
             .push(999, Vec3::new(0.25, 0.0, 0.0));
@@ -181,10 +202,10 @@ fn retained_stale_push_target() {
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         let mut mob = Mob::new(999, kind, Vec3::new(1.0, 80.0, 0.5), 0.0);
         mob.no_ai = true;
-        game.entities.mobs.push(mob);
+        game.lv.entities.mobs.push(mob);
         game.tick_creature_entities().unwrap();
         assert_eq!(
-            game.entities.mobs[0].core.velocity.x, 0.0,
+            game.lv.entities.mobs[0].core.velocity.x, 0.0,
             "obsolete target push reached a later occupant"
         );
     });
@@ -250,7 +271,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             }
             let guests = matches!(output, Output::Guest | Output::Mixed);
             if guests {
-                game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
+                game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
                 let host = game.server.lan.as_mut().unwrap();
                 for i in 0..host.hub.guests.len() {
                     host.hub.guests.update(i, |g| {
@@ -266,22 +287,24 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                 }
                 assert_eq!(game.lan_guest_views().len(), 2);
             }
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             assert!(game.entity_ticking_area()(1, 0));
             if output == Output::Reset {
                 let old_chicken = fixture_mob(game, 71, family, output);
-                game.entities.mobs.push(old_chicken);
+                game.lv.entities.mobs.push(old_chicken);
                 queue_egg(game);
                 game.clear_entities();
             }
             let journal = Journal::default();
             let owner = Owner {
-                dimension: game.dim.key(),
+                dimension: game.lv.dim.key(),
                 kind: Kind::Mob,
             };
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .bind_residency(&journal, owner, |m| (m.core.id, m.core.join));
             let ids: &[u32] = match output {
@@ -291,14 +314,14 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             };
             for &id in ids {
                 let mob = fixture_mob(game, id, family, output);
-                game.entities.mobs.push(mob);
+                game.lv.entities.mobs.push(mob);
             }
             if output == Output::Mixed {
                 // A guest action already queued in an older batch must beat the egg produced by 73.
                 game.common
                     .creatures
                     .pending
-                    .entry(game.common.dim.id())
+                    .entry(game.common.lv.dim.id())
                     .or_default()
                     .batches
                     .push_back(MobOutputBatch {
@@ -311,24 +334,25 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                 sunrise_gameplay_common::game::combat_common::PlayerCredit(99),
             );
             let rows: Vec<_> = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .map(|m| (m.core.id, m.core.join))
                 .collect();
             VALUE
-                .set(&mut game.world.attachments, Holder::Level, 42)
+                .set(&mut game.lv.world.attachments, Holder::Level, 42)
                 .unwrap();
-            game.world.attachment_syncs.insert(Holder::Level);
-            let syncs = game.world.attachment_syncs.clone();
-            game.world.path_writes = Some(Vec::new());
+            game.lv.world.attachment_syncs.insert(Holder::Level);
+            let syncs = game.lv.world.attachment_syncs.clone();
+            game.lv.world.path_writes = Some(Vec::new());
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(4, 80, 4, stone).unwrap();
+            game.lv.world.set(4, 80, 4, stone).unwrap();
             let floor_depth = if output != Output::Quiet {
                 5
             } else if family == Family::MountedGoal {
@@ -338,20 +362,20 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             };
             for x in 0..5 {
                 for z in 0..floor_depth {
-                    game.world.set(x, 79, z, stone).unwrap();
+                    game.lv.world.set(x, 79, z, stone).unwrap();
                 }
             }
             if matches!(family, Family::Movement | Family::Landing) {
-                game.world.set(2, 79, 0, stone).unwrap();
+                game.lv.world.set(2, 79, 0, stone).unwrap();
             }
-            let writes = game.world.path_writes.clone();
+            let writes = game.lv.world.path_writes.clone();
             assert!(writes.as_ref().is_some_and(|writes| !writes.is_empty()));
-            game.world.random =
+            game.lv.world.random =
                 sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(LEVEL_SEED));
             let guest_before = guests.then(|| guest_health(game));
-            let push_before = game.entities.mobs[0].core.velocity.x;
+            let push_before = game.lv.entities.mobs[0].core.velocity.x;
             let target = ids.iter().position(|&id| id == 72).unwrap();
-            let health_before = game.entities.mobs[target].health;
+            let health_before = game.lv.entities.mobs[target].health;
 
             let unwind = if family.is_goal() {
                 // Registered goals keep their own unwind contract; this is not hook dispatch.
@@ -384,7 +408,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                     .expect("original typed payload");
                 assert_eq!(Some(token as *const PanicToken as usize), payload_address);
                 assert_eq!(token.0, 0xdecaf);
-                assert_eq!(game.world.path_writes, writes);
+                assert_eq!(game.lv.world.path_writes, writes);
             } else {
                 assert_panic_report(FAILING_MOD, family.hook());
                 assert_eq!(std::mem::take(&mut *probe.posts.lock().unwrap()), ids);
@@ -400,24 +424,27 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                     "later callback did not see the last accepted proposal"
                 );
                 assert_eq!(
-                    game.world.path_writes,
+                    game.lv.world.path_writes,
                     Some(Vec::new()),
                     "tick did not consume its path writes"
                 );
                 match family {
                     Family::Damage | Family::Shield | Family::Landing => {
                         assert!(
-                            game.entities.mobs[target].health < health_before,
+                            game.lv.entities.mobs[target].health < health_before,
                             "failed proposal stopped vanilla damage"
                         );
                     }
                     Family::Totem => {
                         assert!(
-                            game.entities.mobs[target].health > 0.0,
+                            game.lv.entities.mobs[target].health > 0.0,
                             "failed proposal vetoed the totem"
                         );
                         assert!(
-                            game.entities.mobs[target].extra.main_hand_stack().is_none(),
+                            game.lv.entities.mobs[target]
+                                .extra
+                                .main_hand_stack()
+                                .is_none(),
                             "totem was not consumed"
                         );
                     }
@@ -443,7 +470,8 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             assert!(lifts > 0);
             assert_eq!(depth, 0, "borrowed region was not restored");
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .map(|m| (m.core.id, m.core.join))
@@ -461,7 +489,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             };
             assert_eq!(
                 VALUE
-                    .get_existing(&mut game.world.attachments, Holder::Level)
+                    .get_existing(&mut game.lv.world.attachments, Holder::Level)
                     .unwrap(),
                 Some(expected_value)
             );
@@ -469,7 +497,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                 game.server.last_hurt_by_player.get(&71).map(|c| c.0),
                 Some(99)
             );
-            assert_eq!(game.world.attachment_syncs, syncs);
+            assert_eq!(game.lv.world.attachment_syncs, syncs);
             let mut random = LegacyRandom::new(LEVEL_SEED);
             let draw = (expected_value == 314).then(|| random.next_long());
             assert_eq!(*probe.draw.lock().unwrap(), draw, "seeded callback draw");
@@ -477,14 +505,14 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             // sequence, entity motion and sound pitches use their own streams, and the
             // directed guest hits and pig pushes need no random direction.
             assert_eq!(
-                game.world.random.clone().next_long(),
+                game.lv.world.random.clone().next_long(),
                 random.next_long(),
                 "level RNG position after the first tick"
             );
             let mut table = EntityTable::new(journal);
             for &(id, join) in &rows {
                 let found = table.entity_lookup(&owner.dimension, id, |at| {
-                    let m = &game.entities.mobs[game.entities.mobs.locate(at.join)?];
+                    let m = &game.lv.entities.mobs[game.lv.entities.mobs.locate(at.join)?];
                     Some(SourceEntity {
                         id: m.core.id,
                         value: m.core.join,
@@ -498,27 +526,30 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
 
             if unwind.is_some() {
                 assert!(
-                    game.entities.mobs[1]
+                    game.lv.entities.mobs[1]
                         .ai
                         .targets
                         .is_running("BorrowedTarget"),
                     "actual native target selector was lost"
                 );
                 assert!(
-                    game.entities.mobs[1].ai.goals.is_running("BorrowedProbe"),
+                    game.lv.entities.mobs[1]
+                        .ai
+                        .goals
+                        .is_running("BorrowedProbe"),
                     "actual native goal selector was lost"
                 );
                 if family == Family::MountedGoal {
                     assert_eq!(
-                        game.entities.mobs[1].ai.nav.speed_modifier, 3.75,
+                        game.lv.entities.mobs[1].ai.nav.speed_modifier, 3.75,
                         "private rider navigation not restored"
                     );
                     assert_eq!(
-                        game.entities.mobs[0].ai.nav.speed_modifier, 1.25,
+                        game.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25,
                         "vehicle navigation lost requested progress (or routing never loaned)"
                     );
                     assert!(
-                        game.entities.mobs[0].ai.nav.path.is_some(),
+                        game.lv.entities.mobs[0].ai.nav.path.is_some(),
                         "vehicle lost successful native path"
                     );
                     eprintln!(
@@ -538,7 +569,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                 }
                 assert_eq!(
                     VALUE
-                        .get_existing(&mut game.world.attachments, Holder::Level)
+                        .get_existing(&mut game.lv.world.attachments, Holder::Level)
                         .unwrap(),
                     Some(expected_value)
                 );
@@ -560,7 +591,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             );
             if output == Output::Egg {
                 assert!(
-                    game.entities.mobs[0].extra.egg_time > 1,
+                    game.lv.entities.mobs[0].extra.egg_time > 1,
                     "laying did not advance the cooldown"
                 );
             }
@@ -571,7 +602,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                     "guest 12 did not take the hit on the returning tick"
                 );
                 assert_eq!(after13, before13, "the hit reached the wrong guest");
-                game.entities.mobs[0].no_ai = true;
+                game.lv.entities.mobs[0].no_ai = true;
                 game.as_guest(12, |g| {
                     g.player.as_mut().unwrap().health.invulnerable_time = 0
                 })
@@ -580,17 +611,17 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             });
             if output == Output::Push {
                 assert!(
-                    game.entities.mobs[0].core.velocity.x > push_before,
+                    game.lv.entities.mobs[0].core.velocity.x > push_before,
                     "completed push was lost"
                 );
-                game.entities.mobs[1].no_ai = true;
-                game.entities.mobs[1].core.position.x = 8.0;
+                game.lv.entities.mobs[1].no_ai = true;
+                game.lv.entities.mobs[1].core.position.x = 8.0;
                 // Isolate the old impulse from carry-over velocity and other contacts.
-                game.entities.mobs[0].core.velocity.x = 0.0;
-                game.entities.mobs[target].core.position.x = 4.0;
+                game.lv.entities.mobs[0].core.velocity.x = 0.0;
+                game.lv.entities.mobs[target].core.position.x = 4.0;
             }
 
-            prime_hook(&mut game.entities.mobs[target], family);
+            prime_hook(&mut game.lv.entities.mobs[target], family);
             tick_in_level(game).unwrap();
             assert_eq!(
                 probe.calls.load(Ordering::SeqCst),
@@ -606,7 +637,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
             table.end_tick().unwrap();
             assert_eq!(
                 VALUE
-                    .get_existing(&mut game.world.attachments, Holder::Level)
+                    .get_existing(&mut game.lv.world.attachments, Holder::Level)
                     .unwrap(),
                 Some(expected_value)
             );
@@ -624,7 +655,10 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                 assert_eq!(guest_health(game), health, "guest action replayed");
             }
             if output == Output::Push {
-                assert_eq!(game.entities.mobs[0].core.velocity.x, 0.0, "push replayed");
+                assert_eq!(
+                    game.lv.entities.mobs[0].core.velocity.x, 0.0,
+                    "push replayed"
+                );
             }
         });
     });
@@ -660,7 +694,8 @@ pub(crate) fn with_consumer_game(
             game.enter_level(dim).unwrap();
             game.options.dedicated = Some(Vec::new());
             game.load_server_loot();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             test(game, &probe);

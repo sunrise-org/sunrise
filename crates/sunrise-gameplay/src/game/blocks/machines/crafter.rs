@@ -42,7 +42,7 @@ impl crate::game::ServerGame<'_> {
         flags: i32,
     ) {
         let registry = self.common.pack.assets.registry;
-        let old = self.common.world.block(pos.0, pos.1, pos.2);
+        let old = self.common.lv.world.block(pos.0, pos.1, pos.2);
         let Some(mut state) = registry.state(old).cloned() else {
             return;
         };
@@ -61,10 +61,10 @@ impl crate::game::ServerGame<'_> {
     /// `CrafterBlockEntity.serverTick` of the crafter at `pos`, and the
     /// powered flag following the block state.
     pub(in crate::game) fn tick_crafter(&mut self, pos: Pos) {
-        let state = self.common.world.block(pos.0, pos.1, pos.2);
+        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
         let triggered = self.containers().prop(state, "triggered") == Some("true");
         let mut finished = false;
-        if let Some(BlockEntity::Crafter(c)) = self.common.world.block_entities.get_mut(&pos) {
+        if let Some(BlockEntity::Crafter(c)) = self.common.lv.world.block_entities.get_mut(&pos) {
             // CrafterBlock.neighborChanged sets the flag with the state; a
             // loaded crafter keeps its saved flag until then.
             if c.state_triggered.is_some_and(|t| t != triggered) {
@@ -114,7 +114,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return Ok(());
         };
-        if let Some(BlockEntity::Crafter(c)) = self.common.world.block_entities.get_mut(&key) {
+        if let Some(BlockEntity::Crafter(c)) = self.common.lv.world.block_entities.get_mut(&key) {
             c.crafting_ticks = CRAFTING_TICKS;
         }
         self.set_bool_prop(
@@ -139,7 +139,7 @@ impl crate::game::ServerGame<'_> {
         }
         // One of each input used, from the slots that held one: a part in front may have handed
         // the output on into an empty slot of this grid.
-        if let Some(BlockEntity::Crafter(c)) = self.common.world.block_entities.get_mut(&key) {
+        if let Some(BlockEntity::Crafter(c)) = self.common.lv.world.block_entities.get_mut(&key) {
             for (slot, _) in c
                 .items
                 .iter_mut()
@@ -321,10 +321,11 @@ pub(in crate::game) mod tests {
             .registry
             .default_state("minecraft:crafter")
             .unwrap();
-        game.world.set(key.0, key.1, key.2, state).unwrap();
+        game.lv.world.set(key.0, key.1, key.2, state).unwrap();
         let mut crafter = Crafter::default();
         crafter.set_slot_state(3, false);
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(key, BlockEntity::Crafter(crafter));
         crate::game::server_side::native_item_places::tests::open_to_lan(game);
@@ -354,22 +355,22 @@ pub(in crate::game) mod tests {
             asks_still_valid: false,
             opening_item: None,
             block_openers: sunrise_sim::lan::menu::Slots::Block(key)
-                .block_openers(&game.world, Some(key)),
+                .block_openers(&game.lv.world, Some(key)),
             opener_block: Some("minecraft:crafter".into()),
             removed: false,
             slot_changed_seen: None,
         });
         game.server.lan.as_mut().unwrap().hub.guests.push(player);
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
 
         game.lan_crafter_slot_state(1, 1, 3, true);
 
-        let Some(BlockEntity::Crafter(c)) = game.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Crafter(c)) = game.lv.world.block_entities.get(&key) else {
             panic!("no crafter");
         };
         assert!(!c.disabled[3], "the click enabled the slot");
         assert!(
-            game.world.modified.contains(&(0, 0)),
+            game.lv.world.modified.contains(&(0, 0)),
             "the toggled slot left the chunk unmarked"
         );
     }
@@ -423,9 +424,9 @@ pub(in crate::game) mod tests {
         let game = fixture.game_mut();
         let at = Vec3::new(9.5, 64.0, 8.5);
         for kind in [CartKind::Chest, CartKind::Hopper] {
-            game.entities.carts.clear();
-            game.entities.boats.clear();
-            game.entities.carts.push(Minecart::new(1, kind, at));
+            game.lv.entities.carts.clear();
+            game.lv.entities.boats.clear();
+            game.lv.entities.carts.push(Minecart::new(1, kind, at));
             game.crafter_eject(
                 (8, 64, 8),
                 Direction::East,
@@ -433,18 +434,20 @@ pub(in crate::game) mod tests {
                 "minecraft:pumpkin_pie",
             );
             let cart = game
+                .lv
                 .entities
                 .carts
                 .first()
                 .expect("the cart is still there");
             assert_eq!(cart.items[0].as_ref().map(|s| s.count), Some(3));
             assert!(
-                game.entities.dropped.is_empty(),
+                game.lv.entities.dropped.is_empty(),
                 "nothing is dropped beside it"
             );
         }
-        game.entities.carts.clear();
-        game.entities
+        game.lv.entities.carts.clear();
+        game.lv
+            .entities
             .boats
             .push(Boat::new(1, Arc::from("oak"), at, 0.0).with_chest());
         game.crafter_eject(
@@ -454,13 +457,14 @@ pub(in crate::game) mod tests {
             "minecraft:pumpkin_pie",
         );
         let boat = game
+            .lv
             .entities
             .boats
             .first()
             .expect("the boat is still there");
         assert_eq!(boat.items[0].as_ref().map(|s| s.count), Some(3));
         assert!(
-            game.entities.dropped.is_empty(),
+            game.lv.entities.dropped.is_empty(),
             "nothing is dropped beside it"
         );
     }
@@ -481,7 +485,7 @@ pub(in crate::game) mod tests {
             .registry
             .default_state("minecraft:composter")
             .unwrap();
-        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
         // Pumpkin pie composts one layer always (`compostable/always_add_one`).
         game.crafter_eject(
             (8, 64, 8),
@@ -491,6 +495,7 @@ pub(in crate::game) mod tests {
         );
         assert_eq!(game.composter_level([pos.0, pos.1, pos.2]), Some(1));
         let dropped: Vec<(String, u32)> = game
+            .lv
             .entities
             .dropped
             .iter()

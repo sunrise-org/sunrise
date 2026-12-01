@@ -287,14 +287,14 @@ fn nether_portal_stops_use_in_target_level() {
                 game.enter_level(Dim::Overworld).unwrap();
                 let mut chunk = Chunk::empty(0, 0);
                 chunk.lit = true;
-                game.world.chunks.insert((0, 0), Arc::new(chunk));
+                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 let portal = game
                     .pack
                     .assets
                     .registry
                     .default_state("minecraft:nether_portal")
                     .unwrap();
-                game.world.set(8, 70, 8, portal).unwrap();
+                game.lv.world.set(8, 70, 8, portal).unwrap();
                 let mut player = guest(1);
                 player.position = [8.5, 70.0, 8.5];
                 player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));

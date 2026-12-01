@@ -120,6 +120,7 @@ pub(in crate::game) fn record_arrival_ticket(game: &ServerGame<'_>, changed: boo
             let [x, _, z] = END_SPAWN;
             let present = game
                 .server
+                .lv
                 .chunk_ticking
                 .tickets
                 .portal_tickets()
@@ -365,7 +366,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             assert!(game.server.levels.0.parked_world(Dim::End).is_none());
 
             use_on(game, HIT, 7);
-            assert_eq!(game.dim, Dim::Overworld);
+            assert_eq!(game.lv.dim, Dim::Overworld);
             if mode == Travel::Refuse {
                 assert_eq!(*events.lock().unwrap(), ["travel"]);
                 assert!(!game.has_pending_travel(A));
@@ -422,8 +423,9 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             for dx in -2..=2 {
                 for dz in -2..=2 {
                     game.server
+                        .lv
                         .streaming
-                        .insert_remote(&mut game.common.world, Chunk::empty(cx + dx, cz + dz));
+                        .insert_remote(&mut game.common.lv.world, Chunk::empty(cx + dx, cz + dz));
                 }
             }
             game.set_state_named([x, y - 2, z], "minecraft:stone", &[])
@@ -504,12 +506,12 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
 
             if mode == Travel::Allow {
                 let destination = LevelId::loaded(game, Dim::End).unwrap();
-                game.server.chunk_ticking.tickets.tick_portal(|_| true);
+                game.server.lv.chunk_ticking.tickets.tick_portal(|_| true);
                 game.enter_level(Dim::Overworld).unwrap();
                 let chunk = (cx, cz);
                 let active = LevelId::loaded(game, Dim::Overworld).unwrap();
                 game.place_portal_ticket(active, chunk);
-                game.server.chunk_ticking.tickets.tick_portal(|_| true);
+                game.server.lv.chunk_ticking.tickets.tick_portal(|_| true);
                 let before = game.portal_tickets_in(Dim::Overworld).to_vec();
                 game.place_portal_ticket(destination, chunk);
                 assert_eq!(game.portal_tickets_in(Dim::Overworld), before);
@@ -734,13 +736,13 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                 );
                 wire_ack(game, &out, 1);
 
-                let size = game.common.border.size();
-                game.common.border.set_size(2.0).unwrap();
+                let size = game.common.lv.border.size();
+                game.common.lv.border.set_size(2.0).unwrap();
                 let start = out().len();
                 use_on(game, HIT, 2);
                 assert!(events.lock().unwrap().is_empty());
                 correction_order(&out()[start..], 2, [false, false], false);
-                game.common.border.set_size(size).unwrap();
+                game.common.lv.border.set_size(size).unwrap();
                 wire_ack(game, &out, 2);
 
                 suppress.store(true, Ordering::Relaxed);
@@ -921,7 +923,7 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
         let id = game
             .spawn_falling_block_entity(sand, at, Default::default(), true, damage)
             .unwrap();
-        let join = game.entities.falling[0].core.join;
+        let join = game.lv.entities.falling[0].core.join;
         let outcome = game.with_extracted_falling(0, id, join, |game, owner| {
             game.enter_level(Dim::Nether).unwrap();
             if level_closes {
@@ -931,11 +933,12 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
             Some((owner, 7))
         });
         let home = &game.server.levels.0.parked[&Dim::Overworld]
+            .lv
             .entities
             .falling;
-        assert_eq!(game.dim, Dim::Nether);
+        assert_eq!(game.lv.dim, Dim::Nether);
         assert!(
-            game.entities.falling.is_empty(),
+            game.lv.entities.falling.is_empty(),
             "nothing lands in the installed level"
         );
         if level_closes {
@@ -977,7 +980,8 @@ fn mounted_vehicle_arrival(stale_source: bool) {
         game.server_lifecycle_world_ready();
         let id = game.server.next_entity + 1;
         game.server.next_entity += 2;
-        game.entities
+        game.lv
+            .entities
             .carts
             .push(sunrise_gameplay_common::game::minecarts::Minecart::new(
                 id,
@@ -994,10 +998,11 @@ fn mounted_vehicle_arrival(stale_source: bool) {
         }
         let at = sunrise_core::geometry::Vec3::new(1.5, 70.0, 1.5);
         game.arrive_vehicle(departure, arrival, id, at, 0.0);
-        let arrived = game.entities.carts.iter().any(|cart| cart.core.id == id);
+        let arrived = game.lv.entities.carts.iter().any(|cart| cart.core.id == id);
         assert_eq!(arrived, !stale_source);
         assert!(
             game.server.levels.0.parked[&Dim::Overworld]
+                .lv
                 .entities
                 .carts
                 .iter()

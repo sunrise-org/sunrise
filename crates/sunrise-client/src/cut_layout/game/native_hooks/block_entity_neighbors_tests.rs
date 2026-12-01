@@ -69,8 +69,9 @@ fn block_entity_neighbor_traversal_keeps_far_chunk_unloaded() {
         mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.clear();
-            game.world
+            game.lv.world.chunks.clear();
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -83,11 +84,15 @@ fn block_entity_neighbor_traversal_keeps_far_chunk_unloaded() {
                 ((8, 64, 14), (8, 64, 15), (8, 64, 16)),
                 ((8, 64, 1), (8, 64, 0), (8, 64, -1)),
             ] {
-                game.world.set(source.0, source.1, source.2, chest).unwrap();
-                game.world
+                game.lv
+                    .world
+                    .set(source.0, source.1, source.2, chest)
+                    .unwrap();
+                game.lv
+                    .world
                     .set(adjacent.0, adjacent.1, adjacent.2, stone)
                     .unwrap();
-                let resident = game.world.chunks.len();
+                let resident = game.lv.world.chunks.len();
                 notices.lock().unwrap().clear();
                 queries.store(0, Ordering::SeqCst);
                 game.container_changed(source);
@@ -96,8 +101,8 @@ fn block_entity_neighbor_traversal_keeps_far_chunk_unloaded() {
                     BlockPos::new(far.0, far.1, far.2),
                     BlockPos::new(source.0, source.1, source.2),
                 )));
-                assert_eq!(game.world.chunks.len(), resident);
-                assert!(!game.world.loaded(far.0, far.2));
+                assert_eq!(game.lv.world.chunks.len(), resident);
+                assert!(!game.lv.world.loaded(far.0, far.2));
             }
         });
     });

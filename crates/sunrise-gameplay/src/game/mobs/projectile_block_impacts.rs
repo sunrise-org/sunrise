@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
         });
         if let Some(strength) = hit {
             let _ = self.server_process_level_events();
-            self.native_target_hit(self.common.dim.id(), pos, strength);
+            self.native_target_hit(self.common.lv.dim.id(), pos, strength);
             if p.owner == Some(Who::Player)
                 && (p.guest.is_none() || p.guest == self.server.lan_acting)
             {

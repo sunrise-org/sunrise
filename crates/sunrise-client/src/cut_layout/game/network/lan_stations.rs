@@ -87,7 +87,8 @@ pub(crate) mod anvil_tests {
         )];
         mod_platform::testing::with_mods(mods.into(), || {
             with_guests(|game| {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let [x, y, z] = POS;
@@ -97,7 +98,7 @@ pub(crate) mod anvil_tests {
                     .registry
                     .default_state("minecraft:anvil")
                     .unwrap();
-                game.world.set(x, y, z, state).unwrap();
+                game.lv.world.set(x, y, z, state).unwrap();
                 game.server
                     .lan
                     .as_mut()

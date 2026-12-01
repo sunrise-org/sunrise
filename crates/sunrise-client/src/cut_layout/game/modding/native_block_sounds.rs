@@ -174,11 +174,12 @@ pub(crate) mod tests {
                 // stone's position (`AbstractHorse.playStepSound`): volume 2.0 × 0.15, pitch 1.5.
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let snow = registry.default_state("minecraft:snow").unwrap();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                game.world.set(5, 64, 5, stone).unwrap();
-                game.world.set(5, 65, 5, snow).unwrap();
+                game.lv.world.set(5, 64, 5, stone).unwrap();
+                game.lv.world.set(5, 65, 5, snow).unwrap();
                 let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
                 let mut horse = Mob::new(12, kind, Vec3::ZERO, 0.0);
                 let mut events = Vec::new();
@@ -203,7 +204,7 @@ pub(crate) mod tests {
                 let planks = registry.default_state("minecraft:oak_planks").unwrap();
                 let answered = sunrise_sim::block_sounds::sound_type(
                     sunrise_sim::motion::FrictionLevel {
-                        world: &game.world,
+                        world: &game.lv.world,
                         registry: game.pack.assets.registry,
                         context: &game.loop_context,
                         side: &*game,
@@ -216,13 +217,13 @@ pub(crate) mod tests {
                     Step,
                 );
                 assert_eq!(answered.place.as_str(), "mymod:unused_place");
-                game.world.set(5, 65, 5, air).unwrap();
+                game.lv.world.set(5, 65, 5, air).unwrap();
                 for (block, expected) in [
                     ("minecraft:oak_planks", "entity.horse.step_wood"),
                     ("minecraft:pumpkin_stem", "entity.horse.step"),
                 ] {
                     let state = registry.default_state(block).unwrap();
-                    game.world.set(5, 64, 5, state).unwrap();
+                    game.lv.world.set(5, 64, 5, state).unwrap();
                     events.clear();
                     equine::play_step(
                         &mut horse,

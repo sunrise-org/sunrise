@@ -641,7 +641,7 @@ pub(crate) mod tests {
             };
             for track in [true, false] {
                 if let Some(BlockEntity::CommandBlock(block)) =
-                    game.world.block_entities.get_mut(&(1, 64, 1))
+                    game.lv.world.block_entities.get_mut(&(1, 64, 1))
                 {
                     block.track_output = track;
                     block.last_output = None;
@@ -650,7 +650,7 @@ pub(crate) mod tests {
                     game.native_feedback(Text::literal("answer"), false)
                 });
                 let Some(BlockEntity::CommandBlock(block)) =
-                    game.world.block_entities.get(&(1, 64, 1))
+                    game.lv.world.block_entities.get(&(1, 64, 1))
                 else {
                     panic!("block missing")
                 };
@@ -735,19 +735,19 @@ pub(crate) mod tests {
                         with_command_sources(|game| {
                             game.command_block_tick(BlockPos::new(1, 64, 1));
                             let Some(BlockEntity::CommandBlock(block)) =
-                                game.world.block_entities.get(&(1, 64, 1))
+                                game.lv.world.block_entities.get(&(1, 64, 1))
                             else {
                                 panic!("block missing")
                             };
                             assert_eq!(block.success_count, 1);
                             let source = heard.lock().unwrap()[0].clone();
                             assert!(
-                                matches!(source, CommandSource::CommandBlock { position: [1, 64, 1], level, .. } if level == game.dim.key())
+                                matches!(source, CommandSource::CommandBlock { position: [1, 64, 1], level, .. } if level == game.lv.dim.key())
                             );
                             assert_eq!(source.permission(), Permission::Gamemasters);
                             assert!(game.perform_cart_command(99));
-                            assert_eq!(game.entities.carts[0].command.success_count, 1);
-                            assert!(game.entities.carts[0].command.last_output.is_some());
+                            assert_eq!(game.lv.entities.carts[0].command.success_count, 1);
+                            assert!(game.lv.entities.carts[0].command.last_output.is_some());
                             assert!(
                                 matches!(heard.lock().unwrap().last().unwrap(), CommandSource::CommandBlockMinecart { entity, .. } if entity.id() == 99)
                             );
@@ -873,9 +873,9 @@ pub(crate) mod tests {
                                 ] {
                                     assert_eq!(game.perform_native_command(12, 4, line, false), Some(false), "{line}");
                                 }
-                                let random = game.world.random.state();
+                                let random = game.lv.world.random.state();
                                 assert_eq!(game.perform_native_command(12, 0, "protected @r", false), None);
-                                assert_eq!(game.world.random.state(), random, "denied selectors must not resolve");
+                                assert_eq!(game.lv.world.random.state(), random, "denied selectors must not resolve");
                                 assert!(heard.lock().unwrap().is_empty(), "failed input must not reach listeners");
                                 for line in [
                                     "typed give guest13 37 hello typed world",
@@ -1179,7 +1179,7 @@ pub(crate) mod fake_action_tests {
                 Ok(ActionOutcome::EffectBlocked(FakeEffect::Menu))
             );
             assert!(game.server.ender_open.is_none());
-            match game.world.block_entities.get(&key) {
+            match game.lv.world.block_entities.get(&key) {
                 Some(sunrise_level::chunk::block_entity::BlockEntity::Chest(items)) => assert!(
                     items.iter().all(Option::is_none),
                     "the player's items stayed"
@@ -1191,7 +1191,7 @@ pub(crate) mod fake_action_tests {
                 "the server's own ender items changed"
             );
             assert!(
-                !game.server.lid_openers.contains_key(&key),
+                !game.server.lv.lid_openers.contains_key(&key),
                 "its lid stayed open"
             );
         });
@@ -1263,7 +1263,7 @@ pub(crate) mod fake_action_tests {
                         ))
                     );
                     assert!(game.server.use_failed, "outer per-action flag restored");
-                    let level = game.level(game.dim.id()).unwrap();
+                    let level = game.level(game.lv.dim.id()).unwrap();
                     assert_eq!(
                         game.level_block(level, [1, 64, 0])
                             .and_then(mod_api::__private::block_key_id),
@@ -1309,7 +1309,7 @@ pub(crate) mod fake_action_tests {
                     &ItemStack::new("minecraft:bucket", 1)
                 ))
             );
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert_eq!(
                 game.level_block(level, [2, 64, 2])
                     .and_then(mod_api::__private::block_key_id),
@@ -1391,7 +1391,7 @@ pub(crate) mod fake_action_tests {
         use mod_api::PlayerActionSetup;
         super::super::native_entity_refs::tests::with_game(|game| {
             let (player, ..) = fake(game, None, 0);
-            let dim = game.dim;
+            let dim = game.lv.dim;
             let config = RespawnConfig {
                 dim,
                 pos: [1, 2, 3],
@@ -1425,7 +1425,7 @@ pub(crate) mod fake_action_tests {
             assert_eq!(game.server.respawn_config, Some(config));
             assert_eq!(game.spawn, Some(spawn));
             assert_eq!(game.server.ender_open, Some(stand_in));
-            assert!(game.world.block_entities.get(&stand_in).is_some());
+            assert!(game.lv.world.block_entities.get(&stand_in).is_some());
 
             let setup = PlayerActionSetup::new(
                 Some(sunrise_gameplay_common::game::api_values::test_snapshot(
@@ -1520,7 +1520,7 @@ pub(crate) mod fake_action_tests {
                     60.0,
                     false,
                 ));
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 game.native_level_tick_pre(level);
                 game.native_level_tick_post(level);
                 let used = |stage| {
@@ -1580,7 +1580,7 @@ pub(crate) mod fake_action_tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(FAR[0], FAR[1], FAR[2], stone).unwrap();
+            game.lv.world.set(FAR[0], FAR[1], FAR[2], stone).unwrap();
             let far = |game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]| {
                 let host = game.server.lan.as_ref().unwrap();
                 let g = host.hub.guests.iter().find(|g| g.uuid == 2).unwrap();
@@ -1603,7 +1603,7 @@ pub(crate) mod fake_action_tests {
                     Ok(ActionOutcome::Consumed)
                 );
             });
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let log = game.level_block_property(level, [10, 64, 0], "axis");
             assert_eq!(log, Some("y"), "the far use placed the log");
         });

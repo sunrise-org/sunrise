@@ -98,10 +98,10 @@ impl ClientGame<'_> {
                 .chunk_format
                 .clone();
             let mut chunk = format.column(packet).map_err(Error::new)?;
-            column_groups(&mut chunk, &self.common.world, sections, limit)?;
+            column_groups(&mut chunk, &self.common.lv.world, sections, limit)?;
             self.remote_chunk(packet, Some((&format, Ok(chunk))));
         } else {
-            let mut groups = block_groups(&self.common.world, packet, sections)?;
+            let mut groups = block_groups(&self.common.lv.world, packet, sections)?;
             self.check_active_group_updates(&groups, limit)?;
             match packet {
                 C::BlockUpdate(packet) => {

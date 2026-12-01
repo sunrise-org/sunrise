@@ -18,7 +18,8 @@ fn game_with_guest<'a>(
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
     let game = fixture.game_mut();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     game.build_registries();
@@ -166,7 +167,7 @@ fn a_wildcard_reset_names_tracked_holders_without_their_team_formatting() {
     }
     // `Scoreboard.getTrackedPlayers` hands out `ScoreHolder.forNameOnly`, which has no display name.
     let (ok, lines) = game
-        .with_guest_swap(2, game.dim, |game| {
+        .with_guest_swap(2, game.lv.dim, |game| {
             game.server.chat_capture = Some(Vec::new());
             let permission = std::mem::replace(&mut game.ui.registries.permission, 4);
             let ok = game.run_command("scoreboard players reset *");

@@ -12,10 +12,9 @@ impl ClientGame<'_> {
     }
     /// `getTicksSinceLastKineticHitFeedback` of this window's player.
     pub(in crate::game) fn kinetic_hit_ticks(&self, partial: f32) -> f32 {
-        self.common
-            .kinetic_feedback
-            .get(&OWN)
-            .map_or(0.0, |&t| (self.common.world.game_time - t) as f32 + partial)
+        self.common.kinetic_feedback.get(&OWN).map_or(0.0, |&t| {
+            (self.common.lv.world.game_time - t) as f32 + partial
+        })
     }
     /// `LivingEntity.handleEntityEvent(2)` on a server's client: the
     /// player `id` (this one, or another) was hit by the spear it uses.
@@ -36,6 +35,7 @@ impl ClientGame<'_> {
         } else {
             let mob = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()

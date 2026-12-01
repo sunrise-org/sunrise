@@ -54,7 +54,7 @@ impl ClientGame<'_> {
         self.open_screen_overlay("sign_editor", |game| {
             // Minecraft.setScreen: the editor already open is removed first.
             game.close_sign_editor();
-            let lines = match game.world.block_entities.get(&pos) {
+            let lines = match game.lv.world.block_entities.get(&pos) {
                 Some(BlockEntity::Sign(sign)) if front => sign.front.lines.clone(),
                 Some(BlockEntity::Sign(sign)) => sign.back.lines.clone(),
                 _ => Default::default(),
@@ -96,7 +96,7 @@ impl ClientGame<'_> {
             );
         }
         let sign = matches!(
-            self.world.block_entities.get(&edit.pos),
+            self.lv.world.block_entities.get(&edit.pos),
             Some(BlockEntity::Sign(_))
         );
         if !sign || !near {
@@ -126,6 +126,7 @@ impl ClientGame<'_> {
         // `SignBlockEntity.updateSignText`'s `setAllowedPlayerEditor(null)`:
         // the editor that closes gives the sign up.
         self.common
+            .lv
             .world
             .block_entities
             .set_sign_editor(edit.pos, None);
@@ -136,7 +137,7 @@ impl ClientGame<'_> {
     pub fn remote_open_sign_editor(&mut self, p: play::OpenSignEditor) {
         let key = (p.pos[0], p.pos[1], p.pos[2]);
         if matches!(
-            self.world.block_entities.get(&key),
+            self.lv.world.block_entities.get(&key),
             Some(BlockEntity::Sign(_))
         ) {
             self.open_sign_editor(key, p.front);
@@ -219,7 +220,7 @@ impl ClientGame<'_> {
     /// The edited line's text.
     pub(in crate::game::client_side) fn sign_current(&self) -> Option<String> {
         let edit = self.client.sign_edit.as_ref()?;
-        let BlockEntity::Sign(sign) = self.common.world.block_entities.get(&edit.pos)? else {
+        let BlockEntity::Sign(sign) = self.common.lv.world.block_entities.get(&edit.pos)? else {
             return None;
         };
         let side = if edit.front { &sign.front } else { &sign.back };
@@ -247,7 +248,8 @@ impl ClientGame<'_> {
         if let Some(edit) = self.client.sign_edit.as_mut() {
             edit.lines[line].clone_from(&value);
         }
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get_mut(&pos) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get_mut(&pos)
+        else {
             return;
         };
         let side = if front {
@@ -262,7 +264,8 @@ impl ClientGame<'_> {
         let Some(edit) = self.client.sign_edit.as_ref() else {
             return false;
         };
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get(&edit.pos) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get(&edit.pos)
+        else {
             return false;
         };
         HudBatch::text_width(&self.client.gui.atlas, value) <= sign.max_line_width()
@@ -395,7 +398,7 @@ impl ClientGame<'_> {
         width: f32,
     ) -> Option<(f32, f32, f32, f32, Vec<String>)> {
         let edit = self.client.sign_edit.as_ref()?;
-        let BlockEntity::Sign(sign) = self.common.world.block_entities.get(&edit.pos)? else {
+        let BlockEntity::Sign(sign) = self.common.lv.world.block_entities.get(&edit.pos)? else {
             return None;
         };
         let text = if edit.front { &sign.front } else { &sign.back };
@@ -414,7 +417,8 @@ impl ClientGame<'_> {
         let Some(edit) = &self.client.sign_edit else {
             return;
         };
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get(&edit.pos) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get(&edit.pos)
+        else {
             return;
         };
         self.render_transparent_background("sign_editor", batch);
@@ -433,7 +437,12 @@ impl ClientGame<'_> {
         let tw = HudBatch::text_width(atlas, &title);
         batch.text(atlas, &title, (w - tw) / 2.0, 40.0, u32::MAX, true);
         let facts = self.common.res.facts();
-        let block = facts.get(self.common.world.block(edit.pos.0, edit.pos.1, edit.pos.2));
+        let block = facts.get(
+            self.common
+                .lv
+                .world
+                .block(edit.pos.0, edit.pos.1, edit.pos.2),
+        );
         let wood = facts.wood_type(&block.name).unwrap_or("oak");
         let cx = w / 2.0;
         let y = if sign.hanging {

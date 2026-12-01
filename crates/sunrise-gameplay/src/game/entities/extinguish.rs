@@ -12,6 +12,7 @@ impl ServerGame<'_> {
     /// block (`ServerPlayer.mayInteract`). The fire goes out either way.
     pub(in crate::game) fn may_interact_at(&self, pos: BlockPos) -> bool {
         self.common
+            .lv
             .border
             .geometry()
             .is_within_bounds(f64::from(pos.x), f64::from(pos.z), 0.0)
@@ -19,8 +20,11 @@ impl ServerGame<'_> {
                 .server
                 .lan_acting_spawn_protection
                 .is_some_and(|radius| {
-                    self.common
-                        .spawn_protects(radius, self.common.dim.id(), [pos.x, pos.y, pos.z])
+                    self.common.spawn_protects(
+                        radius,
+                        self.common.lv.dim.id(),
+                        [pos.x, pos.y, pos.z],
+                    )
                 })
     }
     /// `Entity.applyEffectsFromBlocks` along a server player's moves: the
@@ -55,7 +59,7 @@ impl ServerGame<'_> {
         if !self.common.is_logical_server() || !self.may_interact_at(pos) {
             return;
         }
-        self.cauldron_extinguish_at(pos, self.common.world.block(pos.x, pos.y, pos.z));
+        self.cauldron_extinguish_at(pos, self.common.lv.world.block(pos.x, pos.y, pos.z));
     }
 
     /// `LayeredCauldronBlock.handleEntityOnFireInside` when the inside pass takes the encountered
@@ -63,7 +67,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn cauldron_extinguish_at(&mut self, pos: BlockPos, state: BlockStateId) {
         let at = [pos.x, pos.y, pos.z];
         let registry = self.common.pack.assets.registry;
-        let judged = self.common.world.block(pos.x, pos.y, pos.z);
+        let judged = self.common.lv.world.block(pos.x, pos.y, pos.z);
         let Some(old) = registry
             .state(state)
             .filter(|s| {
@@ -105,7 +109,7 @@ impl ServerGame<'_> {
         }
         // The cauldron level change listener may have changed the block during
         // this call. Earlier inside callbacks are not part of that check.
-        if self.common.world.block(at[0], at[1], at[2]) != judged {
+        if self.common.lv.world.block(at[0], at[1], at[2]) != judged {
             return;
         }
         if self.level_set(at, new).is_ok() {

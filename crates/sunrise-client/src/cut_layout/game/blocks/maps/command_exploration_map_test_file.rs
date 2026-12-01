@@ -53,7 +53,7 @@ mod command_exploration_map_tests {
             .locate_for_map(&names, [0, 64, 0], 50, false)
             .unwrap();
         assert_eq!([target.1[0], target.1[2]], [784, -176]);
-        assert_eq!(game.world.game_time, 0);
+        assert_eq!(game.lv.world.game_time, 0);
         assert!(game.run_command(
             "item replace entity @s hotbar.0 with map[custom_data={map_command_sentinel:2109}]"
         ));
@@ -107,7 +107,7 @@ mod command_exploration_map_tests {
                 d.get("scale").cloned(),
             )
         });
-        assert_eq!(game.world.game_time, 0);
+        assert_eq!(game.lv.world.game_time, 0);
         assert_eq!(
             (
                 item_id,
@@ -213,12 +213,12 @@ mod added_preservation_tests {
         assert!(!structure_blocks::has_pending_map(&request));
         assert_eq!(request.count, 1);
         assert!(game.resolve_pending_map(&mut request, [0.; 3]));
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             (1, 200, 1),
             BlockEntity::Chest(vec![Some(pending()), Some(original.clone())]),
         );
         game.resolve_container_maps((1, 200, 1), [0.; 3]);
-        let Some(BlockEntity::Chest(slots)) = game.world.block_entities.get(&(1, 200, 1)) else {
+        let Some(BlockEntity::Chest(slots)) = game.lv.world.block_entities.get(&(1, 200, 1)) else {
             panic!("actual container missing")
         };
         assert!(
@@ -228,7 +228,7 @@ mod added_preservation_tests {
         assert_eq!(slots[1].as_ref(), Some(&original));
         assert!(game.maps.data.is_empty());
         assert!(game.maps.last_id.is_none());
-        assert_eq!(game.world.game_time, 0);
+        assert_eq!(game.lv.world.game_time, 0);
     }
 
     #[test]
@@ -299,7 +299,7 @@ mod added_preservation_tests {
         assert!(game.inventory[0].is_none());
         assert!(game.maps.data.is_empty());
         assert!(game.maps.last_id.is_none());
-        assert_eq!(game.world.game_time, 0);
+        assert_eq!(game.lv.world.game_time, 0);
         let _ = std::fs::remove_dir_all(&game.server.world_root);
     }
 }

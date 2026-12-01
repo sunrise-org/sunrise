@@ -406,7 +406,8 @@ fn a_hit_listener_reads_its_victim_and_causer_live_and_their_attachments_read_on
 
             // A lent attacker that is removed is no causing entity.
             let set_removed = |game: &mut sunrise_gameplay::game::ServerGame<'_>, removed: bool| {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter_mut()
                     .find(|m| m.core.id == zombie)

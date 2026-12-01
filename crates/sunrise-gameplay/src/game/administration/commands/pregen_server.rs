@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
                 let total = pregen.total;
                 self.feedback(Text::literal(format!(
                     "Pregenerating {total} chunks of {}: a {} of radius {radius} around {x} {z}",
-                    self.dim.id(),
+                    self.lv.dim.id(),
                     match shape {
                         Shape::Square => "square",
                         Shape::Circle => "circle",
@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
                 )));
                 self.server.cmds.0.pregen = Some(PregenTask {
                     pregen,
-                    dim: self.common.dim,
+                    dim: self.common.lv.dim,
                     paused: false,
                     ran: Duration::ZERO,
                     resumed: now,
@@ -69,8 +69,8 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 let (progress, dim) = (task.progress(), task.dim);
-                if pause && self.common.dim == dim {
-                    self.server.streaming.set_band(None);
+                if pause && self.common.lv.dim == dim {
+                    self.server.lv.streaming.set_band(None);
                 }
                 self.feedback(
                     Text::literal(if pause { "Paused. " } else { "Continuing. " }).append(progress),
@@ -85,8 +85,8 @@ impl crate::game::ServerGame<'_> {
                     .pregen
                     .take()
                     .ok_or_else(|| failure("No pregeneration is running"))?;
-                if self.common.dim == task.dim {
-                    self.server.streaming.set_band(None);
+                if self.common.lv.dim == task.dim {
+                    self.server.lv.streaming.set_band(None);
                 }
                 self.feedback(Text::literal("Cancelled. ").append(task.progress()));
                 Ok(task.pregen.done as i32)
@@ -118,7 +118,7 @@ impl crate::game::ServerGame<'_> {
             .0
             .pregen
             .as_ref()
-            .is_some_and(|t| t.dim == self.common.dim && !t.paused)
+            .is_some_and(|t| t.dim == self.common.lv.dim && !t.paused)
     }
     /// Keep the workers fed until `until`: collect what they finished and
     /// hand them the next jobs as soon as each one is done, rather than once
@@ -139,11 +139,11 @@ impl crate::game::ServerGame<'_> {
         // only asked for by the tick's own `update_world`.
         // A viewed area's chunks (#3716) as the forced ones.
         let players = !paused && self.server.spawn_wait.is_empty();
-        let viewed = self.viewed_level(self.common.dim).is_some();
+        let viewed = self.viewed_level(self.common.lv.dim).is_some();
         let mut idle = Duration::ZERO;
         while self.pregen_runs_here()
-            || ((players || viewed || !self.server.streaming.forced.is_empty())
-                && self.server.streaming.busy())
+            || ((players || viewed || !self.server.lv.streaming.forced.is_empty())
+                && self.server.lv.streaming.busy())
         {
             let now = Instant::now();
             if now >= until {
@@ -151,6 +151,7 @@ impl crate::game::ServerGame<'_> {
             }
             idle += self
                 .server
+                .lv
                 .streaming
                 .wait((until - now).min(Duration::from_millis(5)));
             self.server_update_world();
@@ -165,13 +166,13 @@ impl crate::game::ServerGame<'_> {
         let Some(task) = self.server.cmds.0.pregen.as_mut() else {
             return;
         };
-        if task.dim != self.common.dim || task.paused {
+        if task.dim != self.common.lv.dim || task.paused {
             return;
         }
         // A row is done once its chunks are lit and post-processed
         // (`postprocess_chunks`, on the tick), as vanilla's are by the time
         // they are FULL: then they may unload and be saved.
-        let (streaming, chunks) = (&mut self.server.streaming, &self.common.world.chunks);
+        let (streaming, chunks) = (&mut self.server.lv.streaming, &self.common.lv.world.chunks);
         if task.pregen.advance(|x, z| {
             streaming.is_lit(x, z)
                 && chunks
@@ -190,7 +191,8 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .filter(|k| chunks.get(k).is_some_and(|c| !c.postprocess.is_empty()))
                 .count();
-            let [missing, lighting, unlit] = streaming.unstick_light(&mut self.common.world, &row);
+            let [missing, lighting, unlit] =
+                streaming.unstick_light(&mut self.common.lv.world, &row);
             log::warn!(
                 "Sunrise: pregeneration waits on row {:?}: {missing} not loaded, {lighting} being lit, \
                  {unlit} unlit with no light job (queued again), {waiting} not post-processed; {:?}",

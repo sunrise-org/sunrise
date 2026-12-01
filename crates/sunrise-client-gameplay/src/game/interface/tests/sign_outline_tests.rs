@@ -35,7 +35,10 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
     let mut chunk = Chunk::empty(0, 0);
     let section = chunk.section_index(POS[1]).unwrap();
     std::sync::Arc::make_mut(&mut chunk.sections[section]).light = Light::Uniform(0x83);
-    game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
+    game.lv
+        .world
+        .chunks
+        .insert((0, 0), std::sync::Arc::new(chunk));
     let set_camera = |game: &mut crate::game::ClientGame<'_>, camera_id| {
         game.handle_packet(C::SetCamera(play::SetCamera { camera_id }))
             .unwrap();
@@ -63,7 +66,10 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
         };
         // One red glyph. Holding the sign data, position and light fixed across the
         // series exercises cached vertices on both sides of an outline transition.
-        game.world.block_entities.insert((0, 0, 0), sign(14, true));
+        game.lv
+            .world
+            .block_entities
+            .insert((0, 0, 0), sign(14, true));
         let cases = [
             (
                 "first_person_active_scope",
@@ -141,7 +147,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
                     assert!(game.start_using_item());
                 }
                 set_camera(game, player_id);
-                game.entities.armor_stands.clear();
+                game.lv.entities.armor_stands.clear();
                 if let Some(subject) = subject {
                     let at = Vec3::new(subject.x, subject.y, subject.z);
                     let mut stand = ArmorStand::new(SUBJECT as u32, at, 0.0);
@@ -149,7 +155,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
                     if name == "exact_distance" {
                         stand.previous = Vec3::new(NEAR.x, NEAR.y, NEAR.z);
                     }
-                    game.entities.armor_stands.push(stand);
+                    game.lv.entities.armor_stands.push(stand);
                     set_camera(game, SUBJECT);
                 }
                 let visual = match name {
@@ -171,7 +177,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
                     }
                     "scoping_without_subject" => {
                         // Loss of the held object before a new camera subject is available.
-                        game.entities.armor_stands.push(ArmorStand::new(
+                        game.lv.entities.armor_stands.push(ArmorStand::new(
                             SUBJECT as u32,
                             Vec3::ZERO,
                             0.0,
@@ -200,7 +206,8 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
             ("plain_near", 14, false, NEAR, 1),
         ] {
             game.player.as_mut().unwrap().position = Vec3::new(at.x, at.y, at.z);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert((0, 0, 0), sign(color, glowing));
             for cached in [true, false] {
@@ -212,7 +219,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
 
         // The front and back are independent. Keep their data and light fixed while
         // the back gains and loses its outline, in both standing and hanging paths.
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             (0, 0, 0),
             BlockEntity::Sign(SignData {
                 hanging,
@@ -314,7 +321,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
             check(game, true);
             remove(game, CART);
 
-            game.entities.armor_stands.push(ArmorStand::new(
+            game.lv.entities.armor_stands.push(ArmorStand::new(
                 SUBJECT as u32,
                 Vec3::new(2.5, 0.5, 0.5),
                 0.0,
@@ -322,7 +329,8 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
             set_camera(game, SUBJECT);
             check(game, true);
             // Move after selection: removal must keep the last base position, not the first.
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .last_mut()
                 .unwrap()
@@ -330,7 +338,8 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
                 .position
                 .x = FAR.x;
             check(game, false);
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .last_mut()
                 .unwrap()
@@ -338,7 +347,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
                 .position
                 .x = 4.5;
             remove(game, SUBJECT);
-            assert!(game.entities.armor_stands.is_empty());
+            assert!(game.lv.entities.armor_stands.is_empty());
             assert_eq!(
                 game.camera_subject().unwrap().camera.position,
                 [4.5, 0.5, 0.5]

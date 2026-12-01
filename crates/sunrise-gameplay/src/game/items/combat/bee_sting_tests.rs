@@ -7,6 +7,7 @@ use sunrise_sim::mobs::{Mob, Who, ai::do_hurt_target, goals::Cx};
 pub fn spawn(game: &mut crate::game::ServerGame<'_>, id: u32, kind: &str, position: Vec3) -> u32 {
     let kind = game.common.res.mob_types().get(kind).unwrap().clone();
     game.common
+        .lv
         .entities
         .mobs
         .push(Mob::new(id, kind, position, 0.0));
@@ -15,7 +16,7 @@ pub fn spawn(game: &mut crate::game::ServerGame<'_>, id: u32, kind: &str, positi
 
 /// One `Bee.doHurtTarget` from the bee, then the game's event handling.
 pub fn sting(game: &mut crate::game::ServerGame<'_>, bee_id: u32, who: Who) {
-    let mut mobs = game.common.entities.mobs.lift();
+    let mut mobs = game.common.lv.entities.mobs.lift();
     let i = mobs.iter().position(|m| m.core.id == bee_id).unwrap();
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut events = Vec::new();
@@ -29,6 +30,7 @@ pub fn sting(game: &mut crate::game::ServerGame<'_>, bee_id: u32, who: Who) {
         do_hurt_target(&mut mobs[i], who, &mut cx);
     }
     game.common
+        .lv
         .entities
         .mobs
         .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);

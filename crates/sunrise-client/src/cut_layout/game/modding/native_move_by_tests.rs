@@ -16,10 +16,11 @@ const PIG: u32 = 913;
 fn with_scene(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     with_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.entities
+        game.lv
+            .entities
             .armor_stands
             .push(ArmorStand::new(STAND, Vec3::new(0.5, 64.0, 0.5), 0.0));
-        game.entities.item_frames.push(ItemFrame {
+        game.lv.entities.item_frames.push(ItemFrame {
             attachment_lifetime: Default::default(),
             join: Default::default(),
             id: FRAME,
@@ -36,7 +37,7 @@ fn with_scene(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
             check_interval: 0,
             ticks: 0,
         });
-        game.entities.paintings.push(Painting {
+        game.lv.entities.paintings.push(Painting {
             attachment_lifetime: Default::default(),
             join: Default::default(),
             id: PAINTING,
@@ -58,7 +59,7 @@ fn with_scene(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
 #[ignore = "daily"]
 fn an_area_query_lists_the_frames_and_paintings_in_the_box() {
     with_scene(|game| {
-        fixture_resident_column(&mut game.world, (0, 0));
+        fixture_resident_column(&mut game.lv.world, (0, 0));
         let level = game.level("minecraft:overworld").unwrap();
         let frame = game.entity(FRAME).unwrap();
         let painting = game.entity(PAINTING).unwrap();
@@ -85,12 +86,12 @@ fn move_by_stops_at_a_wall_and_refuses_what_has_no_physics() {
             .default_state("minecraft:stone")
             .unwrap();
         // A wall in the stand's column once it has moved north to z = 1.5.
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
         for y in 63..67 {
-            game.world.set(2, y, 1, stone).unwrap();
+            game.lv.world.set(2, y, 1, stone).unwrap();
         }
         let stand = game.entity(STAND).unwrap();
         // Open air: the whole way.
@@ -98,8 +99,8 @@ fn move_by_stops_at_a_wall_and_refuses_what_has_no_physics() {
             game.entity_move_by(stand, [0.0, 0.0, 1.0], MoveCause::SelfMovement),
             Ok([0.0, 0.0, 1.0])
         );
-        assert_eq!(game.entities.armor_stands[0].core.position.z, 1.5);
-        game.entities.armor_stands[0].core.velocity = Vec3::new(0.3, 0.0, 0.1);
+        assert_eq!(game.lv.entities.armor_stands[0].core.position.z, 1.5);
+        game.lv.entities.armor_stands[0].core.velocity = Vec3::new(0.3, 0.0, 0.1);
         // Towards the wall at x = 2: the stand's half width (0.25) stops it at x = 1.75
         // (`2.0 - 0.25 = 1.75`, displacement `1.75 - 0.5 = 1.25`, both exact in IEEE-754 double).
         let moved = game
@@ -109,26 +110,26 @@ fn move_by_stops_at_a_wall_and_refuses_what_has_no_physics() {
         assert_eq!(moved[1].to_bits(), 0.0_f64.to_bits());
         assert_eq!(moved[2].to_bits(), 0.0_f64.to_bits());
         assert_eq!(
-            game.entities.armor_stands[0].core.position.x.to_bits(),
+            game.lv.entities.armor_stands[0].core.position.x.to_bits(),
             1.75_f64.to_bits()
         );
         assert_eq!(
-            game.entities.armor_stands[0].core.velocity,
+            game.lv.entities.armor_stands[0].core.velocity,
             Vec3::new(0.3, 0.0, 0.1),
             "a blocked move keeps the velocity"
         );
         // A marker stand has no physics: the whole delta, through the wall.
-        game.entities.armor_stands[0].marker = true;
+        game.lv.entities.armor_stands[0].marker = true;
         let moved = game
             .entity_move_by(stand, [1.0, 0.0, 0.0], MoveCause::SelfMovement)
             .unwrap();
         assert_eq!(moved, [1.0, 0.0, 0.0]);
-        game.entities.armor_stands[0].marker = false;
+        game.lv.entities.armor_stands[0].marker = false;
         // A piston's cause applies its per-tick limit (`Mth.clamp(delta + 0.0, -0.51, 0.51) - 0.0 = 0.51`):
         // a second move in the same tick (a mob keeps its own budget) goes nowhere.
         // At x = 8.5, `(8.5 + 0.51) - 8.5 = 0.5099999999999998` in IEEE-754 double.
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+        game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
             PIG,
             kind,
             Vec3::new(8.5, 80.0, 8.5),

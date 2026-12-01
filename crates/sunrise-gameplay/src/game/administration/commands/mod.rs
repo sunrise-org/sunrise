@@ -422,7 +422,7 @@ impl crate::game::ServerGame<'_> {
         if let (Some(entity), Some(to)) = (self.network_entity_id(t), self.target_position(t))
             && let (true, Some(from)) = (self.common.options.dedicated.is_some(), from)
         {
-            self.native_entity_teleport(self.common.dim.id(), entity as u32, from, to);
+            self.native_entity_teleport(self.common.lv.dim.id(), entity as u32, from, to);
         }
     }
 
@@ -486,7 +486,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(entity) = self.entity(id) {
                     self.entity_stop_riding(entity);
                 }
-                if let Some(row) = self.common.entities.general.row_mut(id) {
+                if let Some(row) = self.common.lv.entities.general.row_mut(id) {
                     row.core.position = v;
                     row.previous = v;
                     if let Some([yaw, pitch]) = rotation {
@@ -536,7 +536,7 @@ impl crate::game::ServerGame<'_> {
                             name,
                             from,
                             to: pos,
-                            dimension: self.common.dim.id().to_owned(),
+                            dimension: self.common.lv.dim.id().to_owned(),
                         });
                 }
             }
@@ -548,6 +548,7 @@ impl crate::game::ServerGame<'_> {
                 self.dismount_mob(id);
                 if let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -580,6 +581,7 @@ impl crate::game::ServerGame<'_> {
             Target::Item(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .dropped
                     .iter_mut()
@@ -595,6 +597,7 @@ impl crate::game::ServerGame<'_> {
             Target::Orb(id) => {
                 if let Some(o) = self
                     .common
+                    .lv
                     .entities
                     .orbs
                     .iter_mut()
@@ -610,12 +613,13 @@ impl crate::game::ServerGame<'_> {
             Target::Projectile(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
                     .position(|a| a.core.id == id)
                 {
-                    self.common.entities.projectiles.update(i, |a| {
+                    self.common.lv.entities.projectiles.update(i, |a| {
                         a.core.position = v;
                         a.previous = v;
                         if let Some(r) = rotation {
@@ -627,6 +631,7 @@ impl crate::game::ServerGame<'_> {
             Target::Stand(id) => {
                 if let Some(a) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -646,12 +651,13 @@ impl crate::game::ServerGame<'_> {
             Target::Boat(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
                     .position(|b| b.core.id == id)
                 {
-                    self.common.entities.boats.update(i, |b| {
+                    self.common.lv.entities.boats.update(i, |b| {
                         b.core.position = v;
                         b.previous = v;
                         if let Some(r) = rotation {
@@ -663,12 +669,13 @@ impl crate::game::ServerGame<'_> {
             Target::Cart(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
                     .position(|c| c.core.id == id)
                 {
-                    self.common.entities.carts.update(i, |c| {
+                    self.common.lv.entities.carts.update(i, |c| {
                         c.core.position = v;
                         c.previous = v;
                         if let Some(r) = rotation {
@@ -680,13 +687,14 @@ impl crate::game::ServerGame<'_> {
             Target::Fangs(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .fangs
                     .list
                     .iter()
                     .position(|e| e.id == id)
                 {
-                    self.common.entities.fangs.list.update(i, |f| {
+                    self.common.lv.entities.fangs.list.update(i, |f| {
                         f.pos = [v.x, v.y, v.z];
                         if let Some([yaw, _]) = rotation.filter(|r| r[0].is_finite()) {
                             f.yaw = yaw;
@@ -695,8 +703,8 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Other(id) => {
-                if let Some(i) = self.server.others.0.iter().position(|e| e.id == id) {
-                    self.server.others.0.update(i, |o| {
+                if let Some(i) = self.server.lv.others.0.iter().position(|e| e.id == id) {
+                    self.server.lv.others.0.update(i, |o| {
                         o.position = v;
                         if let Some([yaw, pitch]) = rotation {
                             if yaw.is_finite() {
@@ -712,6 +720,7 @@ impl crate::game::ServerGame<'_> {
             Target::Crystal(id) => {
                 if let Some(c) = self
                     .common
+                    .lv
                     .entities
                     .crystals
                     .iter_mut()
@@ -722,7 +731,14 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Dragon(id) => {
-                if let Some(d) = self.common.entities.dragon.as_mut().filter(|d| d.id == id) {
+                if let Some(d) = self
+                    .common
+                    .lv
+                    .entities
+                    .dragon
+                    .as_mut()
+                    .filter(|d| d.id == id)
+                {
                     d.position = v;
                     d.previous = v;
                 }
@@ -730,6 +746,7 @@ impl crate::game::ServerGame<'_> {
             Target::Tnt(id) => {
                 if let Some(t) = self
                     .common
+                    .lv
                     .entities
                     .tnts
                     .iter_mut()
@@ -748,6 +765,7 @@ impl crate::game::ServerGame<'_> {
                 // BlockAttachedEntity.setPos: the block it rests on follows the position.
                 if let Some(c) = self
                     .common
+                    .lv
                     .entities
                     .cushions
                     .iter_mut()
@@ -763,12 +781,13 @@ impl crate::game::ServerGame<'_> {
             Target::Falling(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .falling
                     .iter()
                     .position(|f| f.core.id == id)
                 {
-                    self.common.entities.falling.update(i, |f| {
+                    self.common.lv.entities.falling.update(i, |f| {
                         f.core.position = v;
                         f.previous = v;
                         if let Some(r) = rotation {
@@ -780,6 +799,7 @@ impl crate::game::ServerGame<'_> {
             Target::Rocket(id) => {
                 if let Some(r) = self
                     .common
+                    .lv
                     .entities
                     .rockets
                     .iter_mut()
@@ -795,6 +815,7 @@ impl crate::game::ServerGame<'_> {
             Target::Trident(id) => {
                 if let Some(t) = self
                     .common
+                    .lv
                     .entities
                     .tridents
                     .iter_mut()
@@ -810,12 +831,13 @@ impl crate::game::ServerGame<'_> {
             Target::Spawner(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .ominous_spawners
                     .iter()
                     .position(|e| e.id == id)
                 {
-                    self.common.entities.ominous_spawners.update(i, |s| {
+                    self.common.lv.entities.ominous_spawners.update(i, |s| {
                         s.position = [v.x, v.y, v.z];
                     });
                 }
@@ -823,19 +845,27 @@ impl crate::game::ServerGame<'_> {
             Target::Cloud(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .breath_clouds
                     .iter()
                     .position(|e| e.id == id)
                 {
-                    self.common.entities.breath_clouds.update(i, |c| {
+                    self.common.lv.entities.breath_clouds.update(i, |c| {
                         c.at = pos;
                     });
                 }
             }
             Target::Bolt(id) => {
-                if let Some(i) = self.common.entities.bolts.iter().position(|e| e.id == id) {
-                    self.common.entities.bolts.update(i, |b| {
+                if let Some(i) = self
+                    .common
+                    .lv
+                    .entities
+                    .bolts
+                    .iter()
+                    .position(|e| e.id == id)
+                {
+                    self.common.lv.entities.bolts.update(i, |b| {
                         b.at = pos;
                         if let Some([yaw, pitch]) = rotation {
                             if yaw.is_finite() {
@@ -861,6 +891,7 @@ impl crate::game::ServerGame<'_> {
             if let Target::Dragon(id) = t
                 && let Some(dragon) = self
                     .common
+                    .lv
                     .entities
                     .dragon
                     .as_mut()
@@ -906,7 +937,7 @@ impl crate::game::ServerGame<'_> {
     /// separate; built-in timelines and markers belong only to Overworld.
     pub(in crate::game::server_side) fn cmd_time(&mut self, id: &str, ctx: &Context) -> R<i32> {
         if id == "time.query.gametime" {
-            let t = self.common.world.game_time;
+            let t = self.common.lv.world.game_time;
             self.feedback_unbroadcast(Text::tr("commands.time.query.gametime", &[&t]));
             return Ok((t % i64::from(i32::MAX)) as i32);
         }
@@ -918,7 +949,7 @@ impl crate::game::ServerGame<'_> {
                 None => {
                     return Err(err(
                         "commands.time.no_default_clock",
-                        &[&self.common.dim.id()],
+                        &[&self.common.lv.dim.id()],
                     ));
                 }
             },
@@ -931,7 +962,7 @@ impl crate::game::ServerGame<'_> {
                     return Err(err("commands.time.set.already_at_time", &[&clock, &t]));
                 }
                 let mut cancel = false;
-                self.native_time_skip(self.common.dim.id(), total, t, "command", &mut cancel);
+                self.native_time_skip(self.common.lv.dim.id(), total, t, "command", &mut cancel);
                 if !cancel {
                     self.common.set_command_clock_time(&clock, t);
                     self.common.command_clock_state(&clock).partial = 0.0;
@@ -962,7 +993,13 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
                 let mut cancel = false;
-                self.native_time_skip(self.common.dim.id(), total, target, "command", &mut cancel);
+                self.native_time_skip(
+                    self.common.lv.dim.id(),
+                    total,
+                    target,
+                    "command",
+                    &mut cancel,
+                );
                 if !cancel {
                     self.common.set_command_clock_time(&clock, target);
                     self.common.command_clock_state(&clock).partial = 0.0;
@@ -977,7 +1014,13 @@ impl crate::game::ServerGame<'_> {
                 let t = i64::from(Self::int(ctx, "time").unwrap_or(0));
                 let target = (total + t).max(0);
                 let mut cancel = false;
-                self.native_time_skip(self.common.dim.id(), total, target, "command", &mut cancel);
+                self.native_time_skip(
+                    self.common.lv.dim.id(),
+                    total,
+                    target,
+                    "command",
+                    &mut cancel,
+                );
                 if !cancel {
                     self.common.set_command_clock_time(&clock, target);
                 }
@@ -1076,7 +1119,8 @@ impl crate::game::ServerGame<'_> {
         let (key, clear, time, raining, thundering) = if ctx.has("clear") {
             (
                 "commands.weather.set.clear",
-                duration.unwrap_or_else(|| sample(12_000, 180_000, &mut self.common.world.random)),
+                duration
+                    .unwrap_or_else(|| sample(12_000, 180_000, &mut self.common.lv.world.random)),
                 0,
                 false,
                 false,
@@ -1085,7 +1129,8 @@ impl crate::game::ServerGame<'_> {
             (
                 "commands.weather.set.rain",
                 0,
-                duration.unwrap_or_else(|| sample(12_000, 24_000, &mut self.common.world.random)),
+                duration
+                    .unwrap_or_else(|| sample(12_000, 24_000, &mut self.common.lv.world.random)),
                 true,
                 false,
             )
@@ -1093,12 +1138,12 @@ impl crate::game::ServerGame<'_> {
             (
                 "commands.weather.set.thunder",
                 0,
-                duration.unwrap_or_else(|| sample(3_600, 15_600, &mut self.common.world.random)),
+                duration.unwrap_or_else(|| sample(3_600, 15_600, &mut self.common.lv.world.random)),
                 true,
                 true,
             )
         };
-        if !self.set_weather_parameters(self.dim.id(), clear, time, raining, thundering) {
+        if !self.set_weather_parameters(self.lv.dim.id(), clear, time, raining, thundering) {
             return Err(err("command.failed", &[]));
         }
         self.feedback(Text::translate(key, &[]));
@@ -1164,7 +1209,7 @@ impl crate::game::ServerGame<'_> {
     /// `{...}` against the block entity's `saveWithFullMetadata`
     /// (`NbtUtils.compareNbt(…, true)`); no block entity fails.
     pub(in crate::game::server_side) fn block_matches(&self, b: &BlockInput, p: [i32; 3]) -> bool {
-        let state = self.common.world.block(p[0], p[1], p[2]);
+        let state = self.common.lv.world.block(p[0], p[1], p[2]);
         if !self.command_block_state_matches(b, state) {
             return false;
         }
@@ -1236,7 +1281,7 @@ impl crate::game::ServerGame<'_> {
         strict: bool,
         command: bool,
     ) -> R<bool> {
-        let previous = self.common.world.block(pos[0], pos[1], pos[2]);
+        let previous = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if previous == state {
             return Ok(false);
         }
@@ -1252,7 +1297,7 @@ impl crate::game::ServerGame<'_> {
         let key = (pos[0], pos[1], pos[2]);
         if old != new {
             self.jukebox_removed(pos);
-            self.common.world.block_entities.remove(&key);
+            self.common.lv.world.block_entities.remove(&key);
         }
         if strict {
             self.with_level(|b, level, ticks| {
@@ -1281,15 +1326,20 @@ impl crate::game::ServerGame<'_> {
         }
         // LevelChunk.setBlockState creates it when the block, not the state, is still
         // there after onPlace: a powered hopper turns itself `enabled=false`.
-        let landed = self.common.world.block(pos[0], pos[1], pos[2]);
-        let needs_entity =
-            !self.common.world.block_entities.stateful_entity(landed.0) && old != new;
+        let landed = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let needs_entity = !self
+            .common
+            .lv
+            .world
+            .block_entities
+            .stateful_entity(landed.0)
+            && old != new;
         if needs_entity
             && self.common.res.facts().get(landed).name == new
             && !self.sculk_place_entity(landed)
             && let Some(entity) = self.new_block_entity_for_state(landed)
         {
-            self.common.world.block_entities.insert(key, entity);
+            self.common.lv.world.block_entities.insert(key, entity);
         }
         Ok(true)
     }
@@ -1372,7 +1422,7 @@ impl crate::game::ServerGame<'_> {
             .then(|| sunrise_sim::save::PendingContainerLoot::from_tag(tag))
             .flatten();
         let mut changed = false;
-        self.common.world.with_chunk_extras(key, |extras| {
+        self.common.lv.world.with_chunk_extras(key, |extras| {
             changed = extras.pending_loot.get(&key) != pending.as_ref();
             extras.pending_loot.remove(&key);
             extras.pending_loot.extend(pending.map(|p| (key, p)));
@@ -1424,12 +1474,12 @@ impl crate::game::ServerGame<'_> {
     /// placed in the target level. The command's own level is back in place,
     /// whatever happened, before the command reports.
     pub(in crate::game::server_side) fn cmd_clone(&mut self, ctx: &Context) -> R<i32> {
-        let here = self.common.dim;
+        let here = self.common.lv.dim;
         let result = self.clone_levels(ctx);
-        if self.common.dim != here {
+        if self.common.lv.dim != here {
             self.enter_command_level(here);
         }
-        if self.common.dim != here {
+        if self.common.lv.dim != here {
             log::error!("/clone could not return to {}", here.id());
             return Err(err("commands.clone.failed", &[]));
         }
@@ -1450,20 +1500,21 @@ impl crate::game::ServerGame<'_> {
             Some(dim) => self.clone_enter(dim)?,
             None => {
                 self.clone_enter(here)?;
-                if source_level != self.common.dim {
+                if source_level != self.common.lv.dim {
                     return Err(err("argument.pos.unloaded", &[]));
                 }
             }
         }
         if !self
             .common
+            .lv
             .world
             .chunks
             .contains_key(&(p[0] >> 4, p[2] >> 4))
         {
             return Err(err("argument.pos.unloaded", &[]));
         }
-        if p[1] < self.common.world.shape.min_y || p[1] >= self.common.world.shape.max_y() {
+        if p[1] < self.common.lv.world.shape.min_y || p[1] >= self.common.lv.world.shape.max_y() {
             return Err(err("argument.pos.outofworld", &[]));
         }
         Ok(())
@@ -1488,10 +1539,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// Put `dim`'s level in place for the clone, or fail it when it cannot be.
     pub(in crate::game) fn clone_enter(&mut self, dim: Dim) -> R<()> {
-        if self.common.dim != dim {
+        if self.common.lv.dim != dim {
             self.enter_command_level(dim);
         }
-        if self.common.dim != dim {
+        if self.common.lv.dim != dim {
             return Err(err("commands.clone.failed", &[]));
         }
         Ok(())
@@ -1769,7 +1820,7 @@ impl crate::game::ServerGame<'_> {
         let yaw = ((rot[0] + 180.0).rem_euclid(360.0)) - 180.0;
         let pitch = rot[1].clamp(-90.0, 90.0);
         // SetSpawnCommand: a forced point in the source's level, for each target.
-        let level = self.common.dim;
+        let level = self.common.lv.dim;
         for &t in &targets {
             self.for_player(t, |g| {
                 g.set_respawn_point(Some(super::respawn_anchor::RespawnConfig::forced(
@@ -1777,7 +1828,7 @@ impl crate::game::ServerGame<'_> {
                 )));
             });
         }
-        let dim = Text::literal(self.common.dim.id());
+        let dim = Text::literal(self.common.lv.dim.id());
         let p = pos.map(|v| Text::literal(v.to_string()));
         let mut args = vec![
             p[0].clone(),
@@ -2103,7 +2154,7 @@ impl crate::game::ServerGame<'_> {
         let (cx1, cz1) = ((from[0] + RANGE) >> 4, (from[2] + RANGE) >> 4);
         for cx in cx0..=cx1 {
             for cz in cz0..=cz1 {
-                let Some(chunk) = self.common.world.chunks.get(&(cx, cz)) else {
+                let Some(chunk) = self.common.lv.world.chunks.get(&(cx, cz)) else {
                     continue;
                 };
                 for (i, section) in chunk.sections.iter().enumerate() {
@@ -2119,7 +2170,7 @@ impl crate::game::ServerGame<'_> {
                     if !section.blocks.maybe_has(&mut wanted_state) {
                         continue;
                     }
-                    let base_y = self.common.world.bottom_y() + 16 * i as i32;
+                    let base_y = self.common.lv.world.bottom_y() + 16 * i as i32;
                     for j in 0..4096 {
                         let state = section.get(j);
                         let Some(kind) = cache.get(&state).copied().flatten() else {
@@ -2181,8 +2232,8 @@ impl crate::game::ServerGame<'_> {
                 radius: 6400,
                 horizontal: 32,
                 vertical: 64,
-                min_y: self.common.world.bottom_y(),
-                max_y: self.common.world.top_y() - 1,
+                min_y: self.common.lv.world.bottom_y(),
+                max_y: self.common.lv.world.top_y() - 1,
             };
             let found = self
                 .common
@@ -2500,8 +2551,9 @@ pub(in crate::game) mod forced_respawn_tests {
                 for x in -2..=2 {
                     for z in -2..=2 {
                         game.server
+                            .lv
                             .streaming
-                            .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                            .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
                     }
                 }
                 game.level.world_spawn = Some([0, 80, 0]);
@@ -2522,9 +2574,9 @@ pub(in crate::game) mod forced_respawn_tests {
                         .default_state(&format!("minecraft:{block}"))
                         .unwrap();
                     for height in [0, 1] {
-                        game.world.set(5, 64, 5, air).unwrap();
-                        game.world.set(5, 65, 5, air).unwrap();
-                        game.world.set(5, 64 + height, 5, state).unwrap();
+                        game.lv.world.set(5, 64, 5, air).unwrap();
+                        game.lv.world.set(5, 65, 5, air).unwrap();
+                        game.lv.world.set(5, 64 + height, 5, state).unwrap();
                         assert!(
                             game.as_console(|g| g.run_command("spawnpoint guest12 5 64 5 45 10"))
                         );

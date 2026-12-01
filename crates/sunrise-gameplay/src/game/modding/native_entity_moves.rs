@@ -198,7 +198,7 @@ impl crate::game::ServerGame<'_> {
                         }
                     })
                     .ok_or(MoveWriteError::Unavailable)?;
-                if self.target_level(t) == self.common.dim {
+                if self.target_level(t) == self.common.lv.dim {
                     self.entity_section_moved_id(entity.id());
                     self.tell_entity_sections();
                 } else {
@@ -214,6 +214,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Dragon(id) => {
                 self.common
+                    .lv
                     .entities
                     .dragon
                     .as_mut()
@@ -230,6 +231,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Crystal(id) => {
                 self.common
+                    .lv
                     .entities
                     .crystals
                     .iter_mut()
@@ -240,6 +242,7 @@ impl crate::game::ServerGame<'_> {
             Target::Cushion(id) => {
                 let c = self
                     .common
+                    .lv
                     .entities
                     .cushions
                     .iter_mut()
@@ -251,33 +254,46 @@ impl crate::game::ServerGame<'_> {
             Target::Fangs(id) => {
                 let i = self
                     .common
+                    .lv
                     .entities
                     .fangs
                     .list
                     .iter()
                     .position(|e| e.id == id)
                     .ok_or(MoveWriteError::Stale)?;
-                self.common.entities.fangs.list.update(i, |f| f.pos = pos);
+                self.common
+                    .lv
+                    .entities
+                    .fangs
+                    .list
+                    .update(i, |f| f.pos = pos);
             }
             Target::Cloud(id) => {
                 let i = self
                     .common
+                    .lv
                     .entities
                     .breath_clouds
                     .iter()
                     .position(|e| e.id == id)
                     .ok_or(MoveWriteError::Stale)?;
-                self.common.entities.breath_clouds.update(i, |c| c.at = pos);
+                self.common
+                    .lv
+                    .entities
+                    .breath_clouds
+                    .update(i, |c| c.at = pos);
             }
             Target::Spawner(id) => {
                 let i = self
                     .common
+                    .lv
                     .entities
                     .ominous_spawners
                     .iter()
                     .position(|e| e.id == id)
                     .ok_or(MoveWriteError::Stale)?;
                 self.common
+                    .lv
                     .entities
                     .ominous_spawners
                     .update(i, |s| s.position = pos);
@@ -285,22 +301,24 @@ impl crate::game::ServerGame<'_> {
             Target::Bolt(id) => {
                 let i = self
                     .common
+                    .lv
                     .entities
                     .bolts
                     .iter()
                     .position(|e| e.id == id)
                     .ok_or(MoveWriteError::Stale)?;
-                self.common.entities.bolts.update(i, |b| b.at = pos);
+                self.common.lv.entities.bolts.update(i, |b| b.at = pos);
             }
             Target::Other(id) => {
                 let i = self
                     .server
+                    .lv
                     .others
                     .0
                     .iter()
                     .position(|e| e.id == id)
                     .ok_or(MoveWriteError::Stale)?;
-                self.server.others.0.update(i, |o| o.position = v);
+                self.server.lv.others.0.update(i, |o| o.position = v);
             }
             _ => {
                 let h = self
@@ -385,6 +403,7 @@ impl crate::game::ServerGame<'_> {
             Target::Mob(id) => {
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -398,17 +417,17 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Target::Other(id) => {
-                let Some(i) = self.server.others.0.iter().position(|o| o.id == id) else {
+                let Some(i) = self.server.lv.others.0.iter().position(|o| o.id == id) else {
                     return false;
                 };
-                self.server.others.0.update(i, |o| {
+                self.server.lv.others.0.update(i, |o| {
                     o.yaw = yaw;
                     o.pitch = pitch;
                 });
                 true
             }
             Target::General(id) => {
-                let Some(row) = self.common.entities.general.row_mut(id) else {
+                let Some(row) = self.common.lv.entities.general.row_mut(id) else {
                     return false;
                 };
                 row.rotation = [yaw, pitch];
@@ -427,6 +446,7 @@ impl crate::game::ServerGame<'_> {
         match t {
             Target::Mob(id) => Some(
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -434,7 +454,8 @@ impl crate::game::ServerGame<'_> {
                     .head_yaw,
             ),
             Target::Stand(id) => Some(
-                self.entities
+                self.lv
+                    .entities
                     .armor_stands
                     .iter()
                     .find(|a| a.core.id == id)?
@@ -448,6 +469,7 @@ impl crate::game::ServerGame<'_> {
         match self.native_entity_target(entity)? {
             Target::Mob(id) => Some(
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -455,13 +477,14 @@ impl crate::game::ServerGame<'_> {
                     .body_yaw,
             ),
             Target::Stand(id) => Some(
-                self.entities
+                self.lv
+                    .entities
                     .armor_stands
                     .iter()
                     .find(|a| a.core.id == id)?
                     .body_yaw,
             ),
-            Target::Dragon(_) => Some(self.common.entities.dragon.as_ref()?.body_yaw),
+            Target::Dragon(_) => Some(self.common.lv.entities.dragon.as_ref()?.body_yaw),
             t @ (Target::Player | Target::Guest(_)) => Some(self.native_player_body(t)?.body_yaw),
             _ => None,
         }
@@ -477,6 +500,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -497,6 +521,7 @@ impl crate::game::ServerGame<'_> {
             }
             Some(Target::Stand(id)) => {
                 let Some(a) = self
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -510,7 +535,7 @@ impl crate::game::ServerGame<'_> {
                 a.previous_head_yaw = yaw;
                 true
             }
-            Some(Target::Dragon(_)) => self.common.entities.dragon.as_mut().is_some_and(|d| {
+            Some(Target::Dragon(_)) => self.common.lv.entities.dragon.as_mut().is_some_and(|d| {
                 d.body_yaw = yaw;
                 true
             }),
@@ -534,6 +559,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 match self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -619,10 +645,14 @@ impl crate::game::ServerGame<'_> {
         }
         with_entity_mut!(self, h, e => *e.velocity_mut() = next);
         match h {
-            EntityHandle::Mob(i) => self.common.entities.mobs[i].needs_sync = true,
-            EntityHandle::Item(i) => self.common.entities.dropped[i].needs_sync = true,
+            EntityHandle::Mob(i) => self.common.lv.entities.mobs[i].needs_sync = true,
+            EntityHandle::Item(i) => self.common.lv.entities.dropped[i].needs_sync = true,
             _ => {
-                self.common.persist.needs_sync_entities.insert(entity.id());
+                self.common
+                    .lv
+                    .persist
+                    .needs_sync_entities
+                    .insert(entity.id());
             }
         }
         Ok(())
@@ -647,6 +677,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         }
         self.common
+            .lv
             .persist
             .sync_velocity_entities
             .insert(entity.id());
@@ -745,7 +776,7 @@ impl crate::game::ServerGame<'_> {
             (from, guest.spectator())
         };
         let delta = if !spectator && mover == MoverType::Piston {
-            let time = self.common.world.game_time;
+            let time = self.common.lv.world.game_time;
             let (_, motion) = self
                 .player_motion_mut(t)
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -781,9 +812,9 @@ impl crate::game::ServerGame<'_> {
                     conn,
                     from,
                     to,
-                    &self.common.world,
+                    &self.common.lv.world,
                     self.common.collision,
-                    self.common.border.geometry(),
+                    self.common.lv.border.geometry(),
                     &entities,
                 )
                 .ok_or(MoveWriteError::Unavailable)?
@@ -868,12 +899,12 @@ pub(in crate::game) mod tests {
             mob.extra.passenger = true;
             mob.fall_distance = 5.0;
             mob.core.velocity.y = -2.0;
-            fixture_resident_column(&mut game.world, (0, 0));
-            game.entities.mobs.push(mob);
+            fixture_resident_column(&mut game.lv.world, (0, 0));
+            game.lv.entities.mobs.push(mob);
             let entity = game.entity(12).unwrap();
-            fixture_resident_column(&mut game.world, (0, -1));
+            fixture_resident_column(&mut game.lv.world, (0, -1));
             assert!(entity.teleport_to(game, [5.0, 70.0, -3.0], Some([90.0, 120.0])));
-            let mob = &game.entities.mobs[0];
+            let mob = &game.lv.entities.mobs[0];
             assert!(mob.ai.nav.path.is_none());
             assert!(mob.extra.mount.is_none());
             assert!(!mob.extra.passenger);
@@ -900,12 +931,14 @@ pub(in crate::game) mod tests {
                 entity.push(game, [0.0, f64::INFINITY, 0.0]),
                 Err(mod_api::MoveWriteError::NotFinite)
             );
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(sunrise_sim::entities::ArmorStand::new(13, Vec3::ZERO, 0.0));
             let stand = game.entity(13).unwrap();
             assert!(!stand.set_rotation(game, 30.0, 10.0));
             game.server
+                .lv
                 .others
                 .0
                 .push(super::super::commands::OtherEntity {
@@ -925,7 +958,8 @@ pub(in crate::game) mod tests {
             let marker = game.entity(14).unwrap();
             assert_eq!(marker.head_yaw(game), Some(0.0));
             assert!(!marker.set_head_yaw(game, 10.0));
-            game.entities
+            game.lv
+                .entities
                 .paintings
                 .push(sunrise_sim::entities::Painting {
                     attachment_lifetime: Default::default(),

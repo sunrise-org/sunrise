@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let target = super::super::commands::Target::Cart(c.core.id);
-        if self.common.persist.destroying_vehicles.contains(&target) {
+        if self.common.lv.persist.destroying_vehicles.contains(&target) {
             return true;
         }
         let power = if explodes {
@@ -31,6 +31,7 @@ impl crate::game::ServerGame<'_> {
         // also preserves any changes made by the hooks.
         if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -45,6 +46,7 @@ impl crate::game::ServerGame<'_> {
         if self
             .with_destroying_vehicle(target, |game| {
                 if game
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -53,14 +55,15 @@ impl crate::game::ServerGame<'_> {
                     game.release_vehicle_container(c.core.id);
                 }
                 if let Some(i) = game
+                    .lv
                     .entities
                     .carts
                     .iter()
                     .position(|x| x.core.id == c.core.id && x.core.join == c.core.join)
                 {
-                    let removed = game.entities.carts.remove(i);
+                    let removed = game.lv.entities.carts.remove(i);
                     crate::game::record_departure!(
-                        game.common.dim,
+                        game.common.lv.dim,
                         removed.core.id,
                         removed.kind.id(),
                         Some("killed")

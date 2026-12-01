@@ -58,7 +58,7 @@ macro_rules! motion_world {
             side: &$side,
             entities: &[],
             player: $player,
-            scene: &mut $game.common.world,
+            scene: &mut $game.common.lv.world,
             assets: &$game.common.pack.assets,
             collision_binding: $game.common.collision,
             resources: $game.common.motion,
@@ -385,7 +385,7 @@ impl crate::game::ServerGame<'_> {
                     sound,
                     particles,
                 } => {
-                    if self.common.world.game_time % 20 == 0 {
+                    if self.common.lv.world.game_time % 20 == 0 {
                         self.as_guest(conn, |game| game.trigger_honey_slide([pos.x, pos.y, pos.z]));
                     }
                     let Some((id, at)) = self
@@ -453,7 +453,7 @@ impl crate::game::ServerGame<'_> {
             self.as_guest(conn, |game| game.tick_mob_effects());
             self.as_guest(conn, |game| {
                 game.handle_shoulder_entities();
-                let rules = game.world.health_rules;
+                let rules = game.lv.world.health_rules;
                 let blocking = game.player_blocking_component().is_some();
                 let Some(player) = game.common.player.as_mut() else {
                     return;
@@ -510,7 +510,7 @@ impl crate::game::ServerGame<'_> {
         }
         let in_wall = !sleeping && self.in_wall(conn, at, dimensions);
         let events = self.as_guest(conn, |game| {
-            let (rules, motion) = (game.world.health_rules, game.motion);
+            let (rules, motion) = (game.lv.world.health_rules, game.motion);
             let health = &motion.health;
             let leather_boots = super::super::worn_boots::leather_boots(&game.armor);
             let freeze_immune = game.wears_freeze_immune();
@@ -911,7 +911,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     #[inline]
     fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
-        let level = self.game.level(self.game.common.dim.id())?;
+        let level = self.game.level(self.game.common.lv.dim.id())?;
         self.game
             .level_block_state(level, pos)
             .and_then(|id| id.try_into_api().ok())
@@ -1024,7 +1024,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let Some(level) = self.game.level(self.game.common.dim.id()) else {
+        let Some(level) = self.game.level(self.game.common.lv.dim.id()) else {
             return false;
         };
         let Ok(id) = state.try_into_engine(&self.game.common) else {
@@ -1038,7 +1038,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
 
     #[inline]
     fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
-        let Some(level) = self.game.level(self.game.common.dim.id()) else {
+        let Some(level) = self.game.level(self.game.common.lv.dim.id()) else {
             return false;
         };
         self.game
@@ -1067,7 +1067,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
                 let Some(p) = self.game.common.player.as_mut() else {
                     return;
                 };
-                p.fire_ignite_contact(&mut self.game.common.world.random);
+                p.fire_ignite_contact(&mut self.game.common.lv.world.random);
             }
             mod_api::InsideEffect::LavaIgnite => {
                 if let Some(p) = self.game.common.player.as_mut()

@@ -63,8 +63,8 @@ fn the_dragon_boss_bar_takes_the_dragons_custom_name() {
     // The chunks `EnderDragonFight.isArenaLoaded` waits for, lit as received
     // chunks are, so the fight's next player scan adopts or makes its dragon.
     {
-        let streaming = &mut game.server.streaming;
-        let world = &mut game.common.world;
+        let streaming = &mut game.server.lv.streaming;
+        let world = &mut game.common.lv.world;
         for z in -2..=1 {
             for x in -2..=1 {
                 streaming.insert_remote(world, Chunk::empty(x, z));
@@ -107,6 +107,7 @@ fn the_dragon_boss_bar_takes_the_dragons_custom_name() {
         game.tick_fight();
     }
     let id = game
+        .lv
         .entities
         .dragon
         .as_ref()
@@ -124,7 +125,7 @@ fn the_dragon_boss_bar_takes_the_dragons_custom_name() {
     );
     // The name a summoned dragon carries: `remember_tags` keeps its
     // `CustomName` for `/data get`, and `updateDragon` reads it.
-    game.persist.raw.insert(
+    game.lv.persist.raw.insert(
         id,
         Tag::compound([("CustomName", Tag::String("Bob".into()))]),
     );
@@ -137,12 +138,13 @@ fn the_dragon_boss_bar_takes_the_dragons_custom_name() {
     assert_eq!(named.name.plain(), "Bob");
     // A living NoAI dragon's `aiStep` does not call `updateDragon`, so the
     // bar keeps the name it had.
-    game.entities
+    game.lv
+        .entities
         .dragon
         .as_mut()
         .expect("the fight's dragon")
         .no_ai = true;
-    game.persist.raw.insert(
+    game.lv.persist.raw.insert(
         id,
         Tag::compound([("CustomName", Tag::String("Not Yet".into()))]),
     );

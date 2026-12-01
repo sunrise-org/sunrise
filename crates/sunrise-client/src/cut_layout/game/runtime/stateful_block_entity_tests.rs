@@ -127,7 +127,8 @@ fn stateful_creation_fixture(strict: bool) {
         sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
     with_guests_at(root.prepared().to_path_buf(), |game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let registry = game.pack.assets.registry;
@@ -149,7 +150,7 @@ fn stateful_creation_fixture(strict: bool) {
         let populated_api = populated.try_into_api().unwrap();
         let empty_api = empty.try_into_api().unwrap();
         observed.populated.set(populated_api).unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let stone = registry.default_state("minecraft:stone").unwrap();
         for x in [1, 2, 3] {
             assert_eq!(
@@ -176,7 +177,7 @@ fn stateful_creation_fixture(strict: bool) {
                     only: None,
                 }],
             };
-            game.world.block_log = Some(Vec::new());
+            game.lv.world.block_log = Some(Vec::new());
             let strict_row = game
                 .storage_transaction(|game, _| {
                     player
@@ -202,9 +203,9 @@ fn stateful_creation_fixture(strict: bool) {
             );
             assert_eq!(*observed.calls.lock().unwrap(), [populated_api]);
             assert_eq!(game.block_entity(level, MIXED), Some(strict_row));
-            assert_eq!(game.world.block(x, y, z), chest);
-            assert!(game.world.bulk_log.contains(&(x >> 4, z >> 4)));
-            assert!(game.entities.dropped.is_empty());
+            assert_eq!(game.lv.world.block(x, y, z), chest);
+            assert!(game.lv.world.bulk_log.contains(&(x >> 4, z >> 4)));
+            assert!(game.lv.entities.dropped.is_empty());
             return;
         }
 
@@ -219,7 +220,8 @@ fn stateful_creation_fixture(strict: bool) {
             .block_entity(level, [1, 64, 0])
             .expect("factory entity");
         assert_eq!(handle.kind(game).as_ref(), observed.kind.get());
-        let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&(1, 64, 0)) else {
+        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&(1, 64, 0))
+        else {
             panic!("registered type must override its vanilla banner template");
         };
         assert_eq!(entity.id(), KIND);
@@ -246,7 +248,7 @@ fn stateful_creation_fixture(strict: bool) {
             Ok(true)
         );
         assert_eq!(*observed.calls.lock().unwrap(), [populated_api, empty_api]);
-        assert!(game.world.block_entities.get(&(2, 64, 0)).is_none());
+        assert!(game.lv.world.block_entities.get(&(2, 64, 0)).is_none());
         assert!(game.block_entity(level, [2, 64, 0]).is_none());
 
         // A chosen state of the same block can create its first entity. The
@@ -395,16 +397,17 @@ fn admitted_minecraft_and_custom_blocks_share_stateful_tables_capabilities_and_m
         sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
     with_game_at(root.prepared().to_path_buf(), |game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.ensure_stateful_entity_table();
         let containers = game.native_containers();
-        game.world.block_entities.set_mod_containers(containers);
+        game.lv.world.block_entities.set_mod_containers(containers);
         let fluids = game.native_fluid_tables();
-        game.world.block_entities.set_mod_fluids(fluids);
+        game.lv.world.block_entities.set_mod_fluids(fluids);
         let energy = game.native_energy_tables();
-        game.world.block_entities.set_mod_energy(energy);
+        game.lv.world.block_entities.set_mod_energy(energy);
         let level = game.level("minecraft:overworld").unwrap();
         let registry = game.pack.assets.registry;
         for (x, id) in [(1, MC_BLOCK), (2, ALT_BLOCK)] {
@@ -438,7 +441,8 @@ fn admitted_minecraft_and_custom_blocks_share_stateful_tables_capabilities_and_m
                 game.open_mod_menu((x, 64, 0)),
                 "open_mod_menu failed for {id}"
             );
-            let Some(BlockEntity::Mod(opened)) = game.world.block_entities.get(&(x, 64, 0)) else {
+            let Some(BlockEntity::Mod(opened)) = game.lv.world.block_entities.get(&(x, 64, 0))
+            else {
                 panic!("expected mod block entity for {id}");
             };
             assert_eq!(opened.items.len(), 9, "{id}");
@@ -450,9 +454,15 @@ fn admitted_minecraft_and_custom_blocks_share_stateful_tables_capabilities_and_m
             game.level_set_block(level, chest_pos, chest, BlockUpdateFlags::NONE),
             Ok(true)
         );
-        assert!(game.world.block_entities.mod_container(chest.0).is_none());
-        assert!(game.world.block_entities.mod_fluids(chest.0).is_none());
-        assert!(game.world.block_entities.mod_energy(chest.0).is_none());
+        assert!(
+            game.lv
+                .world
+                .block_entities
+                .mod_container(chest.0)
+                .is_none()
+        );
+        assert!(game.lv.world.block_entities.mod_fluids(chest.0).is_none());
+        assert!(game.lv.world.block_entities.mod_energy(chest.0).is_none());
         assert_eq!(game.mod_menu_at((3, 64, 0)), None);
         assert!(!game.open_mod_menu((3, 64, 0)));
     });

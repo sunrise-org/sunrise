@@ -862,7 +862,7 @@ fn with_live_depot_guests(test: impl FnOnce(&mut sunrise_gameplay::game::ServerG
 
 /// A resident mod container (a block entity of the mod's registered type) with stone 10 in slot 0.
 fn place_depot(game: &mut sunrise_gameplay::game::ServerGame<'_>, menu: Option<&str>) {
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
     );
@@ -872,8 +872,8 @@ fn place_depot(game: &mut sunrise_gameplay::game::ServerGame<'_>, menu: Option<&
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(POS.0, POS.1, POS.2, state).unwrap();
-    game.world.block_entities.set_mod_containers(
+    game.lv.world.set(POS.0, POS.1, POS.2, state).unwrap();
+    game.lv.world.block_entities.set_mod_containers(
         [(
             state.0,
             Arc::new(ModContainer {
@@ -891,7 +891,7 @@ fn place_depot(game: &mut sunrise_gameplay::game::ServerGame<'_>, menu: Option<&
         ..Default::default()
     };
     fields.items[0] = Some(ItemStack::new("minecraft:stone", 10));
-    game.world.block_entities.insert(
+    game.lv.world.block_entities.insert(
         POS,
         BlockEntity::Mod(Box::new(ModBlockEntity::new(
             "movemod:depot".into(),
@@ -905,7 +905,7 @@ fn open_depot(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> i32 {
     place_depot(game, None);
     let host = game.server.lan.as_mut().unwrap();
     host.hub.open_container(
-        &game.common.world,
+        &game.common.lv.world,
         12,
         "minecraft:generic_9x1",
         sunrise_core::nbt::Tag::String("test".into()),
@@ -941,11 +941,11 @@ fn a_replaced_block_entity_makes_an_admitted_quick_move_stale() {
         let admitted = Admitted::of(game, 12, POS, 9, window).expect("the menu is open");
         assert!(admitted.holds(game));
         // The same values written again keep the block entity's identity: still fresh.
-        let same = game.world.block_entities.get(&POS).unwrap().clone();
-        game.world.block_entities.insert(POS, same.clone());
+        let same = game.lv.world.block_entities.get(&POS).unwrap().clone();
+        game.lv.world.block_entities.insert(POS, same.clone());
         assert!(admitted.holds(game));
         // Another instance with equal values, which a listener's command could have placed: stale.
-        game.world.block_entities.replace(POS, same);
+        game.lv.world.block_entities.replace(POS, same);
         assert!(!admitted.holds(game));
         // A fresh admission on the replacement holds, and a closed window does not.
         let admitted = Admitted::of(game, 12, POS, 9, window).unwrap();
@@ -972,8 +972,11 @@ fn second_block(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(SECOND.0, SECOND.1, SECOND.2, state).unwrap();
-    game.world.block_entities.insert(
+    game.lv
+        .world
+        .set(SECOND.0, SECOND.1, SECOND.2, state)
+        .unwrap();
+    game.lv.world.block_entities.insert(
         SECOND,
         BlockEntity::Mod(Box::new(ModBlockEntity::new(
             "movemod:depot".into(),
@@ -996,7 +999,7 @@ fn stone_everywhere(game: &sunrise_gameplay::game::ServerGame<'_>) -> (u32, u32,
             .sum::<u32>()
     };
     let block = |pos| {
-        let Some(BlockEntity::Mod(m)) = game.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(m)) = game.lv.world.block_entities.get(&pos) else {
             panic!("the block entity is gone");
         };
         held(&m.items)
@@ -1010,7 +1013,7 @@ fn stone_everywhere(game: &sunrise_gameplay::game::ServerGame<'_>) -> (u32, u32,
 
 /// The block's slots 0, 1 and 2, and guest 12's slot 20.
 fn depot(game: &sunrise_gameplay::game::ServerGame<'_>) -> (u32, u32, u32, u32) {
-    let Some(BlockEntity::Mod(m)) = game.world.block_entities.get(&POS) else {
+    let Some(BlockEntity::Mod(m)) = game.lv.world.block_entities.get(&POS) else {
         panic!("the block entity is gone");
     };
     let slot = |k: usize| count(m.items.get(k).unwrap_or(&None));
@@ -1163,7 +1166,8 @@ fn a_panicking_live_quick_move_rolls_back_and_disables_only_its_callback() {
                     ..Default::default()
                 },
             );
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .replace(POS, BlockEntity::Mod(Box::new(healthy)));
             script(Script {
@@ -1201,7 +1205,7 @@ fn mod_entity_at<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
     pos: (i32, i32, i32),
 ) -> &'a ModBlockEntity {
-    let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&pos) else {
+    let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&pos) else {
         panic!("live resident block entity missing at {pos:?}");
     };
     entity.as_ref()
@@ -1252,11 +1256,12 @@ fn menu_button_validates_writes_and_contains_panics_on_live_resident_block_entit
                     .registry
                     .default_state("minecraft:cobblestone")
                     .unwrap();
-                game.world.set(POS.0, POS.1, POS.2, stone).unwrap();
-                game.world
+                game.lv.world.set(POS.0, POS.1, POS.2, stone).unwrap();
+                game.lv
+                    .world
                     .set(SECOND.0, SECOND.1, SECOND.2, cobble)
                     .unwrap();
-                game.world.block_entities.set_mod_containers(
+                game.lv.world.block_entities.set_mod_containers(
                     [
                         (
                             stone.0,
@@ -1278,7 +1283,7 @@ fn menu_button_validates_writes_and_contains_panics_on_live_resident_block_entit
                     .into_iter()
                     .collect(),
                 );
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     POS,
                     BlockEntity::Mod(Box::new(ModBlockEntity::new(
                         "movemod:depot".into(),
@@ -1289,7 +1294,7 @@ fn menu_button_validates_writes_and_contains_panics_on_live_resident_block_entit
                         },
                     ))),
                 );
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     SECOND,
                     BlockEntity::Mod(Box::new(ModBlockEntity::new(
                         "healthy_menu:depot".into(),
@@ -1382,13 +1387,16 @@ fn menu_quick_move_validates_writes_and_contains_panics_on_live_resident_block_e
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(SECOND.0, SECOND.1, SECOND.2, stone).unwrap();
+            game.lv
+                .world
+                .set(SECOND.0, SECOND.1, SECOND.2, stone)
+                .unwrap();
             let mut healthy_fields = ModBlockEntityFields {
                 items: vec![None; 9],
                 ..Default::default()
             };
             healthy_fields.items[0] = Some(ItemStack::new("minecraft:stone", 10));
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 SECOND,
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(
                     "healthy_menu:depot".into(),
@@ -1463,7 +1471,7 @@ fn menu_quick_move_validates_writes_and_contains_panics_on_live_resident_block_e
             // A healthy owner's block entity still runs `menu_quick_move` in place.
             let host = game.server.lan.as_mut().unwrap();
             host.hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 12,
                 "minecraft:generic_9x1",
                 sunrise_core::nbt::Tag::String("healthy".into()),
@@ -1504,7 +1512,7 @@ fn a_stale_quick_move_restores_the_original_source_and_menu_without_fallback() {
             );
             for (handled, reopen) in [(true, false), (false, false), (true, true)] {
                 let window = open_live_depot(game);
-                let holder = game.world.block_entities.identity(POS).unwrap();
+                let holder = game.lv.world.block_entities.identity(POS).unwrap();
                 let generation = game.server.lan.as_ref().unwrap().hub.guests[0].menu_generation;
                 // The source is removed using the journal, with and without a new menu.
                 // Neither a proposed remainder, a take callback nor ordinary routing can
@@ -1519,7 +1527,7 @@ fn a_stale_quick_move_restores_the_original_source_and_menu_without_fallback() {
                 game.lan_guest_packet(12, container_click(window, 0, 1));
                 assert_eq!(DISPATCHES.get(), 1);
                 assert_eq!(TAKE.get(), None);
-                assert_eq!(game.world.block_entities.identity(POS), Some(holder));
+                assert_eq!(game.lv.world.block_entities.identity(POS), Some(holder));
                 assert_eq!(depot(game), (10, 0, 0, 0));
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                 assert!(guest.inventory.iter().all(Option::is_none));
@@ -1697,7 +1705,7 @@ fn a_quick_move_does_not_notify_a_replaced_items_destination_or_its_watchers() {
             game.build_registries();
             let window = open_depot(game);
             second_block(game);
-            let before = game.world.block_entities.identity(SECOND).unwrap();
+            let before = game.lv.world.block_entities.identity(SECOND).unwrap();
             let level = game.native_level_here().unwrap();
             game.block_entity(level, [1, 64, 1])
                 .unwrap()
@@ -1711,7 +1719,10 @@ fn a_quick_move_does_not_notify_a_replaced_items_destination_or_its_watchers() {
             });
             game.lan_guest_packet(12, container_click(window, 0, 1));
 
-            assert_ne!(game.world.block_entities.identity(SECOND).unwrap(), before);
+            assert_ne!(
+                game.lv.world.block_entities.identity(SECOND).unwrap(),
+                before
+            );
             assert_eq!(stone_everywhere(game), (6, 10, 0));
             assert_eq!(
                 observer.0.lock().unwrap().as_slice(),
@@ -2026,8 +2037,8 @@ fn depot_container(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(POS.0, POS.1, POS.2, state).unwrap();
-    game.world.block_entities.set_mod_containers(
+    game.lv.world.set(POS.0, POS.1, POS.2, state).unwrap();
+    game.lv.world.block_entities.set_mod_containers(
         [(
             state.0,
             Arc::new(ModContainer {
@@ -2344,7 +2355,7 @@ fn a_block_menu_click_commits_only_the_replacement_or_a_fresh_default() {
                     let content = |game: &sunrise_gameplay::game::ServerGame<'_>,
                                    pos,
                                    slot: usize| {
-                        let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&pos)
+                        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&pos)
                         else {
                             panic!("missing {pos:?}")
                         };
@@ -2438,7 +2449,7 @@ fn a_block_menu_click_commits_only_the_replacement_or_a_fresh_default() {
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.carried = None;
                     });
-                    let Some(BlockEntity::Mod(depot)) = game.world.block_entities.get_mut(&POS)
+                    let Some(BlockEntity::Mod(depot)) = game.lv.world.block_entities.get_mut(&POS)
                     else {
                         panic!("missing depot at {POS:?}");
                     };
@@ -2506,7 +2517,8 @@ fn chest(
     use sunrise_level::chunk::Chunk;
     use sunrise_world::chunk::BlockState;
 
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let state = game
@@ -2563,7 +2575,7 @@ fn block_and_ender_menu_providers_replace_the_live_window_only_on_commit() {
             assert_eq!(result.is_ok(), commit);
             assert_eq!(active(game), commit.then_some(Slots::Block(POS)));
             assert_eq!(
-                game.server.lid_openers.get(&POS).copied(),
+                game.server.lv.lid_openers.get(&POS).copied(),
                 commit.then_some(1)
             );
         }
@@ -2594,7 +2606,7 @@ fn block_and_ender_menu_providers_replace_the_live_window_only_on_commit() {
                 })
             );
             assert_eq!(
-                game.server.lid_openers.get(&POS).copied(),
+                game.server.lv.lid_openers.get(&POS).copied(),
                 (!commit).then_some(1)
             );
         }
@@ -2627,7 +2639,7 @@ fn a_click_replaces_another_players_container_in_its_own_level() {
             let other_chest = chest(game, mod_api::DimensionKey::NETHER);
             let other = game.player(13).unwrap();
             assert_eq!(other.open_menu(game, other_chest), Ok(true));
-            assert_eq!(game.server.lid_openers.get(&POS), Some(&1));
+            assert_eq!(game.server.lv.lid_openers.get(&POS), Some(&1));
             game.enter_level(Dim::Overworld).unwrap();
 
             script(Script {
@@ -2635,8 +2647,8 @@ fn a_click_replaces_another_players_container_in_its_own_level() {
                 ..Script::default()
             });
             game.lan_guest_packet(12, container_click(window, 0, 0));
-            assert_eq!(game.dim, Dim::Overworld);
-            assert_eq!(game.server.lid_openers.get(&POS), Some(&1));
+            assert_eq!(game.lv.dim, Dim::Overworld);
+            assert_eq!(game.server.lv.lid_openers.get(&POS), Some(&1));
             let hub = &game.server.lan.as_ref().unwrap().hub;
             assert_eq!(hub.guest(12).unwrap().menu.as_ref().unwrap().window, window);
             assert_eq!(
@@ -2644,7 +2656,7 @@ fn a_click_replaces_another_players_container_in_its_own_level() {
                 Slots::Native
             );
             game.enter_level(Dim::Nether).unwrap();
-            assert!(!game.server.lid_openers.contains_key(&POS));
+            assert!(!game.server.lv.lid_openers.contains_key(&POS));
         });
     });
 }

@@ -15,14 +15,14 @@ use {
 /// `getRedstoneSignalFromBlockEntity` for the block at `pos`, the path a
 /// comparator's `getAnalogOutputSignal` takes.
 fn signal(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: Pos) -> i32 {
-    let state = game.world.block(pos.0, pos.1, pos.2);
+    let state = game.lv.world.block(pos.0, pos.1, pos.2);
     game.with_level(|_, level, _| {
         level.block_entity_analog_signal(BlockPos::new(pos.0, pos.1, pos.2), state, Direction::West)
     })
 }
 
 fn saved_count(game: &sunrise_gameplay::game::ServerGame<'_>, pos: Pos) -> u32 {
-    let tag = spill::saved_entity(&game.world, [pos.0, pos.1, pos.2]).expect("a saved pot");
+    let tag = spill::saved_entity(&game.lv.world, [pos.0, pos.1, pos.2]).expect("a saved pot");
     save::item_from_nbt(tag.get("item").expect("the pot's item"))
         .expect("a decodable pot item")
         .count
@@ -86,7 +86,8 @@ fn a_hopper_inserted_item_updates_the_comparator_beside_the_pot() {
     ));
     assert!(game.run_command("setblock 9 200 8 minecraft:comparator[facing=west]"));
     let output = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-        game.block_ticks
+        game.lv
+            .block_ticks
             .comparator_outputs
             .get(&comparator)
             .copied()
@@ -99,7 +100,7 @@ fn a_hopper_inserted_item_updates_the_comparator_beside_the_pot() {
     tick(game);
     assert_eq!(output(&*game), 14, "63 items: lerpDiscrete(63/64, 0, 15)");
     for _ in 0..8 {
-        game.world.game_time += 1;
+        game.lv.world.game_time += 1;
         game.tick_hopper(hopper);
     }
     assert_eq!(saved_count(&*game, pot), 64, "the hopper filled the pot");

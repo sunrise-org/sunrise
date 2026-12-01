@@ -70,6 +70,7 @@ fn check_fangs_motion(
     let expected_tag = Some(Tag::List(want.into_iter().map(Tag::Double).collect()));
     let (live_motion, saved) = {
         let fangs = game
+            .lv
             .entities
             .fangs
             .list
@@ -226,13 +227,21 @@ pub(crate) fn run_fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not
         let mut spawned = Vec::with_capacity(cases.len());
         for (name, uuid, command) in cases {
             assert!(game.run_command(command), "{command}");
-            let id = game.entities.fangs.list.last().expect("summoned fangs").id;
+            let id = game
+                .lv
+                .entities
+                .fangs
+                .list
+                .last()
+                .expect("summoned fangs")
+                .id;
             spawned.push((name, uuid, id));
         }
         assert!(game.run_command(
             "summon minecraft:evoker_fangs 326.5 200 3.5 {UUID:[I;2362,0,1,1],Warmup:100}"
         ));
         let non_ticking_id = game
+            .lv
             .entities
             .fangs
             .list
@@ -253,6 +262,7 @@ pub(crate) fn run_fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not
             }
             // Non-entity-ticking loaded chunk must never push or warm down fangs.
             let non_ticking = game
+                .lv
                 .entities
                 .fangs
                 .list
@@ -273,9 +283,10 @@ pub(crate) fn run_fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not
         // Fangs added during the current mob pass (id > ticked_entities_through) wait for next tick.
         game.server.ticked_entities_through = game.server.next_entity;
         game.add_fangs([6.5, 200.0, 3.5], 0.0, 100, 0);
-        let late_id = game.entities.fangs.list.last().unwrap().id;
+        let late_id = game.lv.entities.fangs.list.last().unwrap().id;
         game.tick_mobs().unwrap();
         let late = game
+            .lv
             .entities
             .fangs
             .list
@@ -295,6 +306,7 @@ pub(crate) fn run_fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not
         // Next full world tick admits them and pushes them to the exact tick-1 water_north bits.
         game.tick_world(true).unwrap();
         let late = game
+            .lv
             .entities
             .fangs
             .list
@@ -312,7 +324,7 @@ pub(crate) fn run_fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not
     // Fast-lava (Nether) cases against the exact 26.3 Nether witness.
     with_game(|game| {
         prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-        game.world.fast_lava = true;
+        game.lv.world.fast_lava = true;
         game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
         game.update_chunk_tickets();
         bind_local_player(game, 1, 99);
@@ -343,7 +355,14 @@ pub(crate) fn run_fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not
         let mut spawned = Vec::with_capacity(cases.len());
         for (name, uuid, command) in cases {
             assert!(game.run_command(command), "{command}");
-            let id = game.entities.fangs.list.last().expect("summoned fangs").id;
+            let id = game
+                .lv
+                .entities
+                .fangs
+                .list
+                .last()
+                .expect("summoned fangs")
+                .id;
             spawned.push((name, uuid, id));
         }
         for tick in 0..=2usize {

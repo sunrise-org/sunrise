@@ -292,7 +292,7 @@ impl crate::game::ClientGame<'_> {
         self.local_player()
     }
     pub(in crate::game) fn client_chunks_loaded(&mut self) {
-        self.common.world.loaded_chunks.clear();
+        self.common.lv.world.loaded_chunks.clear();
     }
     pub(in crate::game) fn client_chunks_unloaded(
         &mut self,

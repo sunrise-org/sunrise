@@ -146,7 +146,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         // Only enter another level to read a found entity's pose, not to probe every level.
-        let back = if dim == self.common.dim {
+        let back = if dim == self.common.lv.dim {
             None
         } else if let Some(back) = self.enter_command_level(dim) {
             Some(back)
@@ -404,7 +404,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .filter(|m| m.window == p.container)
             .map(|m| m.slots);
-        let before = slots.and_then(|s| s.read(&self.common.world, &host.hub.guests[gi]));
+        let before = slots.and_then(|s| s.read(&self.common.lv.world, &host.hub.guests[gi]));
         let Some(drops) = self.lan_hub_click(conn, p) else {
             return false;
         };
@@ -412,7 +412,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if let Some(Slots::Block(key) | Slots::Double(key, _)) = slots
-            && slots.and_then(|s| s.read(&self.common.world, &host.hub.guests[gi])) != before
+            && slots.and_then(|s| s.read(&self.common.lv.world, &host.hub.guests[gi])) != before
         {
             self.after_commit(sunrise_gameplay_common::game::transactions::After::Changed(
                 key,
@@ -623,6 +623,7 @@ impl crate::game::ServerGame<'_> {
                     // dug (the ack puts it back on the client).
                     if !self
                         .common
+                        .lv
                         .border
                         .contains(f64::from(a.pos[0]), f64::from(a.pos[2]))
                     {
@@ -634,7 +635,7 @@ impl crate::game::ServerGame<'_> {
                     // attacks, digs and breaks nothing (the ack puts the
                     // block back on the client).
                     let canceled = self.as_guest(conn, |g| {
-                        let state = g.world.block(a.pos[0], a.pos[1], a.pos[2]);
+                        let state = g.lv.world.block(a.pos[0], a.pos[1], a.pos[2]);
                         let mut canceled = false;
                         g.native_left_click_block(a.pos, face, state, &mut canceled);
                         canceled
@@ -670,7 +671,10 @@ impl crate::game::ServerGame<'_> {
                         if g.block_action_restricted(pos) {
                             return StartDig::Restricted;
                         }
-                        if g.res.facts().is_air(g.world.block(pos[0], pos[1], pos[2])) {
+                        if g.res
+                            .facts()
+                            .is_air(g.lv.world.block(pos[0], pos[1], pos[2]))
+                        {
                             g.mining = Some(Mining {
                                 pos,
                                 progress: 0.0,
@@ -772,7 +776,7 @@ impl crate::game::ServerGame<'_> {
                     // clock `destroy_pos` names is left to the next START (#4124).
                     host.play.entry(conn).or_default().dig_ended();
                     host.hub
-                        .send_authoritative_block(conn, &self.common.world, a.pos);
+                        .send_authoritative_block(conn, &self.common.lv.world, a.pos);
                     self.guest_crack_progress(conn, a.pos, -1);
                     let Some(host) = self.server.lan.as_ref() else {
                         return;
@@ -1180,7 +1184,7 @@ impl crate::game::ServerGame<'_> {
                         conn,
                         slot,
                         p.index,
-                        &mut self.common.world,
+                        &mut self.common.lv.world,
                         self.common.res.items(),
                     );
                     if mod_api::__private::listened(mod_api::HookId::PlayerBundleItemSelect) {
@@ -1258,7 +1262,7 @@ impl crate::game::ServerGame<'_> {
                     self.update_mob_spawning_flags();
                     self.common.sync_rules();
                     if self.common.ui.difficulty == 0 {
-                        self.common.entities.mobs.retain(|m| !m.hostile());
+                        self.common.lv.entities.mobs.retain(|m| !m.hostile());
                     }
                     let Some(host) = self.server.lan.as_mut() else {
                         return;
@@ -1462,7 +1466,7 @@ impl crate::game::ServerGame<'_> {
             S::PickItemFromBlock(p) => {
                 self.guest_pick_item(conn, false, p.pos, 0, |g| {
                     // handlePickItemFromBlock: within reach and loaded.
-                    if !g.world.loaded(p.pos[0], p.pos[2]) {
+                    if !g.lv.world.loaded(p.pos[0], p.pos[2]) {
                         return None;
                     }
                     let eye = g.eye_position()?;

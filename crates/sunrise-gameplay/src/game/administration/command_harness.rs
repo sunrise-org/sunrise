@@ -68,7 +68,7 @@ impl ServerGame<'_> {
         let (conn, dim, back) = (
             guest.conn,
             super::Dim::from_id(&guest.dimension),
-            self.common.dim,
+            self.common.lv.dim,
         );
         self.enter_level(dim)?;
         let result = self
@@ -126,7 +126,7 @@ impl ServerGame<'_> {
                 .as_ref()
                 .ok_or("command harness: portal without a player")?;
             let entry = sunrise_core::position::BlockPos::containing(p.position);
-            let block = g.world.block(entry.x, entry.y, entry.z);
+            let block = g.lv.world.block(entry.x, entry.y, entry.z);
             if &*g.res.facts().get(block).name != "minecraft:nether_portal" {
                 return Err("command harness: the player is not in a nether portal".into());
             }
@@ -184,19 +184,19 @@ impl ServerGame<'_> {
                 // Finish requested terrain before inspecting it, so worker
                 // timing cannot change which command positions are loaded.
                 if (std::env::var_os("SUNRISE_HARNESS_TERRAIN_ONLY").is_some()
-                    || !self.server.streaming.busy())
+                    || !self.server.lv.streaming.busy())
                     && match required_chunks.as_deref() {
                         None => (-1..=1).all(|dz| {
-                            (-1..=1).all(|dx| self.server.streaming.is_lit(cx + dx, cz + dz))
+                            (-1..=1).all(|dx| self.server.lv.streaming.is_lit(cx + dx, cz + dz))
                         }),
                         Some(chunks) => chunks.iter().all(|&(x, z)| {
-                            self.server.streaming.is_lit(x, z)
-                                && self.common.world.chunks.contains_key(&(x, z))
+                            self.server.lv.streaming.is_lit(x, z)
+                                && self.common.lv.world.chunks.contains_key(&(x, z))
                         }),
                     }
                 {
                     if let Some(chunks) = required_chunks.as_deref() {
-                        let levels = self.server.chunk_ticking.tickets.levels();
+                        let levels = self.server.lv.chunk_ticking.tickets.levels();
                         let not_ticking: Vec<(i32, i32)> = chunks
                             .iter()
                             .copied()
@@ -213,7 +213,7 @@ impl ServerGame<'_> {
                     // in those chunks (areEntitiesActuallyLoadedAndTicking):
                     // after a dimension change they come back from the save.
                     self.spawn_loaded_entities();
-                    self.common.world.entities_pending.clear();
+                    self.common.lv.world.entities_pending.clear();
                     return Ok(());
                 }
             }
@@ -221,9 +221,9 @@ impl ServerGame<'_> {
                 eprintln!(
                     "settle: player {:?} center {:?} chunks {} pending {}",
                     self.player.as_ref().map(|p| p.position),
-                    self.server.streaming.center,
-                    self.world.chunks.len(),
-                    self.server.streaming.pending()
+                    self.server.lv.streaming.center,
+                    self.lv.world.chunks.len(),
+                    self.server.lv.streaming.pending()
                 );
             }
             if Instant::now() > deadline {
@@ -377,7 +377,8 @@ impl ServerGame<'_> {
                 }
                 "mob_damage_state" => {
                     if let Some(seed) = op["level_seed"].as_i64() {
-                        *self.common.world.random = sunrise_core::random::LegacyRandom::new(seed);
+                        *self.common.lv.world.random =
+                            sunrise_core::random::LegacyRandom::new(seed);
                     }
                     let uuid = u128::from_str_radix(
                         &op["uuid"]
@@ -404,9 +405,9 @@ impl ServerGame<'_> {
                     let index = self
                         .common
                         .mob_index
-                        .find(&self.common.entities.mobs, id)
+                        .find(&self.common.lv.entities.mobs, id)
                         .ok_or("mob damage state: missing row")?;
-                    let mob = &mut self.common.entities.mobs[index];
+                    let mob = &mut self.common.lv.entities.mobs[index];
                     if let Some(seed) = op["no_action_time"].as_i64() {
                         mob.ai.no_action_time = i32::try_from(seed)?;
                     }
@@ -434,11 +435,11 @@ impl ServerGame<'_> {
                         let Some(super::commands::Target::Projectile(id)) = g.target_by_uuid(uuid) else {
                             return Err("projectile type: missing loaded projectile".into());
                         };
-                        let actual = *g.persist.uuids.get(&id).ok_or("projectile type: missing actual UUID")?;
+                        let actual = *g.lv.persist.uuids.get(&id).ok_or("projectile type: missing actual UUID")?;
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("projectile type: UUID mismatch".into());
                         }
-                        let p = g.entities.projectiles.iter().find(|p| p.core.id == id)
+                        let p = g.lv.entities.projectiles.iter().find(|p| p.core.id == id)
                             .ok_or("projectile type: missing model")?;
                         // Read the live save adapter's type, not the generic selector alias.
                         // No Duration value is supplied by this admission observation.
@@ -473,21 +474,21 @@ impl ServerGame<'_> {
                         let Some(super::commands::Target::Mob(id)) = g.target_by_uuid(uuid) else {
                             return Err("anger state: UUID is not a loaded mob".into());
                         };
-                        let actual = g
-                            .persist
-                            .uuids
-                            .get(&id)
-                            .copied()
-                            .ok_or("anger state: no saved UUID")?;
+                        let actual =
+                            g.lv.persist
+                                .uuids
+                                .get(&id)
+                                .copied()
+                                .ok_or("anger state: no saved UUID")?;
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("anger state: UUID mismatch".into());
                         }
-                        let m = g
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == id && m.alive() && !m.removed)
-                            .ok_or("anger state: missing live actor")?;
+                        let m =
+                            g.lv.entities
+                                .mobs
+                                .iter()
+                                .find(|m| m.core.id == id && m.alive() && !m.removed)
+                                .ok_or("anger state: missing live actor")?;
                         if Some(m.kind.id.as_str()) != op["kind"].as_str() {
                             return Err("anger state: wrong actor type".into());
                         }
@@ -502,7 +503,7 @@ impl ServerGame<'_> {
                             m,
                             hub,
                             None,
-                            g.world.game_time,
+                            g.lv.world.game_time,
                             &mut meta,
                             &mut defaults,
                         );
@@ -518,7 +519,7 @@ impl ServerGame<'_> {
                             return Err("anger state: metadata value is not long".into());
                         };
                         Ok(json!({"uuid":actual,"kind":m.kind.id,"index":index,
-                            "serializer":entry.1,"value":value,"game_time":g.world.game_time}))
+                            "serializer":entry.1,"value":value,"game_time":g.lv.world.game_time}))
                     })?;
                     out.push_str(
                         &json!({"cmd":format!("#mob_anger {}",op["label"].as_str().unwrap_or("")),
@@ -547,17 +548,23 @@ impl ServerGame<'_> {
                     #[cfg(feature = "state-digest")]
                     let mut entity_ticking = false;
                     let state = self.harness_owner(|g| {
-                        let resident = g.world.chunks.contains_key(&(x, z));
+                        let resident = g.lv.world.chunks.contains_key(&(x, z));
                         #[cfg(feature = "state-digest")]
                         if check_entity_ticking {
                             entity_ticking = resident
-                                && g.server.chunk_ticking.tickets.levels().entity_ticking(x, z);
+                                && g.server
+                                    .lv
+                                    .chunk_ticking
+                                    .tickets
+                                    .levels()
+                                    .entity_ticking(x, z);
                         }
                         Ok([
                             resident,
-                            g.server.streaming.is_lit(x, z),
+                            g.server.lv.streaming.is_lit(x, z),
                             resident
                                 && !g
+                                    .lv
                                     .world
                                     .loaded_entities
                                     .iter()
@@ -607,16 +614,17 @@ impl ServerGame<'_> {
                             g.update_chunk_tickets();
                             g.spawn_loaded_entities();
                             if targets.iter().all(|&(x, z)| {
-                                g.world.chunks.contains_key(&(x, z))
-                                    && g.server.streaming.is_lit(x, z)
+                                g.lv.world.chunks.contains_key(&(x, z))
+                                    && g.server.lv.streaming.is_lit(x, z)
                                     && !g
+                                        .lv
                                         .world
                                         .loaded_entities
                                         .iter()
                                         .any(|(key, _)| *key == (x, z))
                             }) {
                                 // The oracle waits for `areEntitiesLoaded` too.
-                                g.world.entities_pending.clear();
+                                g.lv.world.entities_pending.clear();
                                 break;
                             }
                             if Instant::now() > deadline {
@@ -630,7 +638,7 @@ impl ServerGame<'_> {
                 "weather_state" => {
                     // Saved state guards, separate from effective-weather predicates.
                     let state = self.harness_owner(|g| {
-                        let w = g.world.weather;
+                        let w = g.lv.world.weather;
                         Ok([
                             i32::from(w.raining),
                             i32::from(w.thundering),
@@ -718,7 +726,7 @@ impl ServerGame<'_> {
                     let target = op["target"]
                         .as_i64()
                         .ok_or("align_game_time: missing target")?;
-                    let current = self.harness_owner(|g| Ok(g.world.game_time))?;
+                    let current = self.harness_owner(|g| Ok(g.lv.world.game_time))?;
                     if current > target {
                         return Err("align_game_time: target is in the past".into());
                     }
@@ -728,7 +736,7 @@ impl ServerGame<'_> {
                         }
                         self.tick_server(false)?;
                     }
-                    if self.harness_owner(|g| Ok(g.world.game_time))? != target {
+                    if self.harness_owner(|g| Ok(g.lv.world.game_time))? != target {
                         return Err("align_game_time: ticks did not reach the target".into());
                     }
                 }
@@ -898,7 +906,7 @@ impl ServerGame<'_> {
                         let id = g
                             .mob_by_uuid(sunrise_sim::lan::playerdata::uuid_ints(uuid))
                             .filter(|id| {
-                                g.entities
+                                g.lv.entities
                                     .mobs
                                     .iter()
                                     .any(|m| m.core.id == *id && !m.removed)
@@ -1022,8 +1030,8 @@ impl ServerGame<'_> {
                         let Some(super::commands::Target::Frame(id)) = g.target_by_uuid(uuid) else {
                             return Err("frame map: UUID is not a live frame".into());
                         };
-                        let actual = *g.persist.uuids.get(&id).ok_or("frame map: no UUID")?;
-                        let frame = g.entities.item_frames.iter().find(|f| f.id == id)
+                        let actual = *g.lv.persist.uuids.get(&id).ok_or("frame map: no UUID")?;
+                        let frame = g.lv.entities.item_frames.iter().find(|f| f.id == id)
                             .ok_or("frame map: missing frame")?.clone();
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("frame map: UUID mismatch".into());
@@ -1299,7 +1307,7 @@ impl ServerGame<'_> {
                             _ => return Err("merchant oracle: unknown action".into()),
                         };
                         eprintln!("merchant action receipt: action={} owner={owner:032x} conn={conn} menu={:?} clock={}",
-                            op["action"], g.harness_merchant(host, conn).map(|(w, r, _)| (w, r)), g.world.game_time);
+                            op["action"], g.harness_merchant(host, conn).map(|(w, r, _)| (w, r)), g.lv.world.game_time);
                         g.lan_guest_packet(conn, packet);
                         Ok(Value::Null)
                     })?;
@@ -1391,7 +1399,7 @@ impl ServerGame<'_> {
                     let [x, y, z] =
                         std::array::from_fn(|i| op["pos"][i].as_i64().unwrap_or(0) as i32);
                     self.harness_owner(|g| {
-                        let state = g.world.block(x, y, z);
+                        let state = g.lv.world.block(x, y, z);
                         let name = &*g.res.facts().get(state).name;
                         if name != "minecraft:crafter" && name != "minecraft:dispenser" {
                             return Err(
@@ -1444,12 +1452,12 @@ impl ServerGame<'_> {
                         }
                         g.server.next_entity = u32::try_from(entity_id)?;
                         sunrise_core::random::RandomSource::set_seed(
-                            &mut g.world.random,
+                            &mut g.lv.world.random,
                             level_seed,
                         );
                         #[cfg(feature = "state-digest")]
                         if let Some(rv) = rand_value {
-                            g.common.block_ticks.random_tick_value = rv;
+                            g.common.lv.block_ticks.random_tick_value = rv;
                         }
                         #[cfg(feature = "state-digest")]
                         if let Some(ps) = player_seed
@@ -1491,7 +1499,7 @@ impl ServerGame<'_> {
                     let dimension = op["dimension"].as_str().unwrap_or("minecraft:overworld");
                     let block = op["block"].as_str().unwrap_or("minecraft:sand");
                     let no_gravity = op["no_gravity"].as_bool().unwrap_or(false);
-                    let back = self.common.dim;
+                    let back = self.common.lv.dim;
                     self.enter_level(super::Dim::from_id(dimension))?;
                     let facts = self.common.res.facts();
                     let matches = |f: &super::FallingBlock| {
@@ -1499,13 +1507,14 @@ impl ServerGame<'_> {
                     };
                     let count = self
                         .common
+                        .lv
                         .entities
                         .falling
                         .iter()
                         .filter(|f| matches(f))
                         .count();
                     if op["discard"].as_bool() == Some(true) {
-                        self.common.entities.falling.retain(|f| !matches(f));
+                        self.common.lv.entities.falling.retain(|f| !matches(f));
                     }
                     self.enter_level(back)?;
                     let record = json!({

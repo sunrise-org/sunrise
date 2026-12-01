@@ -60,24 +60,28 @@ pub(crate) mod general_handle_tests {
     #[ignore = "daily"]
     fn removed_general_row_refuses_its_handle_and_the_next_row_takes_a_new_id() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_client::chunk::Chunk::empty(0, 0)),
             );
             let uuid = [21, 22, 23, 24];
-            game.entities.general.rows.push(row(42, uuid, 7.0));
+            game.lv.entities.general.rows.push(row(42, uuid, 7.0));
             let handle = game.entity(42).expect("the row became a handle");
             assert_eq!(handle.id(), 42);
             assert!(game.native_entity_target(handle).is_some());
 
             // The row leaves; the handle refuses.
-            game.entities.general.rows.retain(|row| row.core.id != 42);
+            game.lv
+                .entities
+                .general
+                .rows
+                .retain(|row| row.core.id != 42);
             assert!(game.entity(42).is_none());
             assert!(game.native_entity_target(handle).is_none());
 
             // The next row is id 43 — the counter moved on, the same UUID
             // notwithstanding — and the old handle still refuses.
-            game.entities.general.rows.push(row(43, uuid, 7.0));
+            game.lv.entities.general.rows.push(row(43, uuid, 7.0));
             let fresh = game.entity(43).expect("the next row became a handle");
             assert_ne!(fresh.id(), handle.id());
             assert!(
@@ -89,6 +93,7 @@ pub(crate) mod general_handle_tests {
                 .expect("the next row's handle resolves");
             assert!(matches!(target, Target::General(43)));
             let next = game
+                .lv
                 .entities
                 .general
                 .rows
@@ -106,11 +111,12 @@ pub(crate) mod general_handle_tests {
     #[ignore = "daily"]
     fn general_handle_of_an_earlier_epoch_refuses_by_the_epoch_check() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_client::chunk::Chunk::empty(0, 0)),
             );
-            game.entities
+            game.lv
+                .entities
                 .general
                 .rows
                 .push(row(42, [21, 22, 23, 24], 7.0));
@@ -249,14 +255,15 @@ pub(crate) mod tests {
             assert!(game.as_console(|game| game.run_command(
                 "execute in minecraft:the_nether run summon cow 8.5 70 8.5 {UUID:[I;7,0,0,3],NoAI:1b}"
             )));
-            let original = game.dim;
+            let original = game.lv.dim;
             game.enter_command_level(sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_client::chunk::Chunk::empty(0, 0)),
             );
             let id = *game
+                .lv
                 .persist
                 .uuids
                 .iter()
@@ -278,7 +285,7 @@ pub(crate) mod tests {
             assert_eq!(game.entity_uuid(entity), Some(uuid));
             assert_eq!(game.entity_nbt(entity), Some(nbt));
             game.enter_command_level(original).unwrap();
-            assert_eq!(game.dim, original);
+            assert_eq!(game.lv.dim, original);
         });
     }
 
@@ -292,7 +299,8 @@ pub(crate) mod tests {
         mod_platform::__private::part_tests::weak_power_game_thread();
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -307,8 +315,8 @@ pub(crate) mod tests {
                 })
                 .unwrap();
             let pos = BlockPos::new(5, 64, 5);
-            game.world.set(5, 64, 5, glass).unwrap();
-            game.world.set(6, 64, 5, source).unwrap();
+            game.lv.world.set(5, 64, 5, glass).unwrap();
+            game.lv.world.set(6, 64, 5, source).unwrap();
             let signal = game.with_level(|b, level, ticks| {
                 b.best_neighbor_signal(level, ticks, BlockPos::new(pos.x - 1, pos.y, pos.z))
             });
@@ -324,7 +332,8 @@ pub(crate) mod tests {
         use sunrise_level::chunk::Chunk;
 
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -339,9 +348,9 @@ pub(crate) mod tests {
                         .collect(),
                 })
                 .unwrap();
-            game.world.set(5, 64, 5, glass).unwrap();
-            game.world.set(6, 64, 5, lever).unwrap();
-            game.world.set(9, 64, 5, stone).unwrap();
+            game.lv.world.set(5, 64, 5, glass).unwrap();
+            game.lv.world.set(6, 64, 5, lever).unwrap();
+            game.lv.world.set(9, 64, 5, stone).unwrap();
             game.with_level(|_, level, ticks| {
                 let view = level.view(ticks);
                 // The glass has a powered lever on its east side; the stone nothing.
@@ -377,14 +386,15 @@ pub(crate) mod tests {
         mod_platform::__private::part_tests::sustain_plant_game_thread();
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let state = |name: &str| registry.default_state(name).unwrap();
             let dandelion = state("minecraft:dandelion");
             let survives = |game: &mut sunrise_gameplay::game::ServerGame<'_>, soil: &str| {
-                game.world.set(5, 64, 5, state(soil)).unwrap();
+                game.lv.world.set(5, 64, 5, state(soil)).unwrap();
                 game.with_level(|b, level, ticks| {
                     b.can_survive(level, ticks, BlockPos::new(5, 65, 5), dandelion)
                 })
@@ -430,10 +440,12 @@ pub(crate) mod tests {
             game.build_registries();
             game.set_allow_commands(true);
             assert!(game.run_command("gamemode survival"));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
@@ -464,16 +476,17 @@ pub(crate) mod tests {
             ] {
                 let state = registry.default_state(block).unwrap();
                 let harvest = !part.unwrap_or(by_hand);
-                game.world.set(pos[0], pos[1], pos[2], state).unwrap();
+                game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
                 let divisor = if harvest { 30.0 } else { 100.0 };
                 assert_eq!(
                     game.destroy_progress(pos),
                     1.0 / hardness / divisor,
                     "{block}"
                 );
-                game.entities.dropped.clear();
+                game.lv.entities.dropped.clear();
                 game.break_block(pos).unwrap();
                 let dropped = game
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -491,7 +504,7 @@ pub(crate) mod tests {
 
         with_game(|game| {
             lever_on(game, "minecraft:stone");
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let (stone, lever, beside, far) = ([5, 64, 5], [6, 64, 5], [4, 64, 5], [5, 64, 9]);
             // A powered lever: weak 15 every way, strong 15 only into the block it hangs on,
             // which lies the way it faces from that block (LeverBlock.getDirectSignal).
@@ -511,7 +524,7 @@ pub(crate) mod tests {
         // Glass is no conductor: the lever's power stops at it.
         with_game(|game| {
             lever_on(game, "minecraft:glass");
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert_eq!(level.best_neighbor_signal(game, [4, 64, 5]), Some(0));
             assert_eq!(level.signal(game, [5, 64, 5], West), Some(0));
         });
@@ -525,32 +538,33 @@ pub(crate) mod tests {
 
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let farmland = registry.default_state("minecraft:farmland").unwrap();
             let wheat = registry.default_state("minecraft:wheat").unwrap();
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(0, 63, 0, farmland).unwrap();
-            game.world.set(0, 64, 0, wheat).unwrap();
-            game.world.set(5, 64, 5, stone).unwrap();
-            let level = game.level(game.dim.id()).unwrap();
+            game.lv.world.set(0, 63, 0, farmland).unwrap();
+            game.lv.world.set(0, 64, 0, wheat).unwrap();
+            game.lv.world.set(5, 64, 5, stone).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert!(game.level_bone_meal(level, [0, 64, 0]));
-            assert_ne!(game.world.block(0, 64, 0), wheat, "the crop grew");
+            assert_ne!(game.lv.world.block(0, 64, 0), wheat, "the crop grew");
             assert!(!game.level_bone_meal(level, [5, 64, 5]), "stone");
             assert!(!game.level_bone_meal(level, [100_000, 64, 0]), "unloaded");
 
-            let current = usize::from(game.world.chunks[&(0, 0)].biome(0, 64, 0));
+            let current = usize::from(game.lv.world.chunks[&(0, 0)].biome(0, 64, 0));
             let target = usize::from(current == 0);
             let name = world_biomes!(game).list[target].name.clone();
             assert!(game.level_set_biome(level, [0, 64, 0], &name));
             assert_eq!(
-                usize::from(game.world.chunks[&(0, 0)].biome(3, 67, 3)),
+                usize::from(game.lv.world.chunks[&(0, 0)].biome(3, 67, 3)),
                 target,
                 "the whole 4x4x4 cell changed"
             );
-            assert!(game.world.modified.contains(&(0, 0)));
+            assert!(game.lv.world.modified.contains(&(0, 0)));
             assert!(
                 !game.level_set_biome(level, [0, 64, 0], &name),
                 "already set"
@@ -567,7 +581,7 @@ pub(crate) mod tests {
         use sunrise_core::geometry::Direction::East;
 
         let lit = |game: &sunrise_gameplay::game::ServerGame<'_>, [x, y, z]: [i32; 3]| {
-            let state = game.world.block(x, y, z);
+            let state = game.lv.world.block(x, y, z);
             game.pack
                 .assets
                 .registry
@@ -579,15 +593,15 @@ pub(crate) mod tests {
         let set =
             |game: &mut sunrise_gameplay::game::ServerGame<'_>, [x, y, z]: [i32; 3], name: &str| {
                 let state = game.pack.assets.registry.default_state(name).unwrap();
-                game.world.set(x, y, z, state).unwrap();
+                game.lv.world.set(x, y, z, state).unwrap();
             };
         // The powered lever at (6, 64, 5) on stone; unlit lamps beside it, east and above,
         // placed without updates, so they don't know it powers them yet.
         let (lever, east, above) = ([6, 64, 5], [7, 64, 5], [6, 65, 5]);
         with_game(|game| {
             lever_on(game, "minecraft:stone");
-            let level = game.level(game.dim.id()).unwrap();
-            let state = game.world.block(6, 64, 5);
+            let level = game.level(game.lv.dim.id()).unwrap();
+            let state = game.lv.world.block(6, 64, 5);
             set(game, east, "minecraft:redstone_lamp");
             set(game, above, "minecraft:redstone_lamp");
             // `updateNeighborsAtExceptFromFacing(lever, East)`: every neighbour but the east one.
@@ -611,8 +625,8 @@ pub(crate) mod tests {
         // `Level.neighborChanged(east, lever)`: only that lamp hears.
         with_game(|game| {
             lever_on(game, "minecraft:stone");
-            let level = game.level(game.dim.id()).unwrap();
-            let state = game.world.block(6, 64, 5);
+            let level = game.level(game.lv.dim.id()).unwrap();
+            let state = game.lv.world.block(6, 64, 5);
             set(game, east, "minecraft:redstone_lamp");
             set(game, above, "minecraft:redstone_lamp");
             assert_eq!(
@@ -628,10 +642,11 @@ pub(crate) mod tests {
         // can't call `update_neighbors` from within one: re-entry goes through the queue.
         with_game(|game| {
             lever_on(game, "minecraft:stone");
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             set(game, [7, 63, 5], "minecraft:stone");
             let repeater = game
                 .pack
@@ -650,23 +665,23 @@ pub(crate) mod tests {
                     .collect(),
                 })
                 .unwrap();
-            game.world.set(7, 64, 5, repeater).unwrap();
+            game.lv.world.set(7, 64, 5, repeater).unwrap();
             let block = game.res.behaviours().block(repeater);
             let at = sunrise_core::position::BlockPos::new(7, 64, 5);
-            let state = game.world.block(6, 64, 5);
-            assert!(!game.block_ticks.has_block_tick(at, block));
+            let state = game.lv.world.block(6, 64, 5);
+            assert!(!game.lv.block_ticks.has_block_tick(at, block));
             assert_eq!(
                 level.update_neighbors(game, lever, state.try_into_api().unwrap(), Neighbours),
                 Ok(true)
             );
-            assert!(game.block_ticks.has_block_tick(at, block));
+            assert!(game.lv.block_ticks.has_block_tick(at, block));
             assert_eq!(
                 level.update_neighbors(game, lever, state.try_into_api().unwrap(), Neighbours),
                 Ok(true)
             );
-            assert!(game.block_ticks.has_block_tick(at, block));
+            assert!(game.lv.block_ticks.has_block_tick(at, block));
             assert_eq!(
-                game.world.block(7, 64, 5),
+                game.lv.world.block(7, 64, 5),
                 repeater,
                 "unpowered until its tick runs"
             );
@@ -675,10 +690,11 @@ pub(crate) mod tests {
         // outputs 14 when whole while the comparator still reads 0, schedules its tick.
         with_game(|game| {
             lever_on(game, "minecraft:stone");
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             // Both stand on stone, as they must to survive a neighbour update.
             set(game, [10, 63, 5], "minecraft:stone");
             set(game, [11, 63, 5], "minecraft:stone");
@@ -699,11 +715,11 @@ pub(crate) mod tests {
                     .collect(),
                 })
                 .unwrap();
-            game.world.set(11, 64, 5, comparator).unwrap();
+            game.lv.world.set(11, 64, 5, comparator).unwrap();
             let block = game.res.behaviours().block(comparator);
             let at = sunrise_core::position::BlockPos::new(11, 64, 5);
-            assert!(!game.block_ticks.has_block_tick(at, block));
-            let cake = game.world.block(10, 64, 5);
+            assert!(!game.lv.block_ticks.has_block_tick(at, block));
+            let cake = game.lv.world.block(10, 64, 5);
             assert_eq!(
                 level.update_neighbors(
                     game,
@@ -713,7 +729,7 @@ pub(crate) mod tests {
                 ),
                 Ok(true)
             );
-            assert!(game.block_ticks.has_block_tick(at, block));
+            assert!(game.lv.block_ticks.has_block_tick(at, block));
             // Off the level in place: refused, nothing done.
             assert_eq!(
                 level.update_neighbors(
@@ -773,19 +789,23 @@ pub(crate) mod tests {
             for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
                 let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
                 chunk.lit = true;
-                game.world.chunks.insert((x, z), std::sync::Arc::new(chunk));
+                game.lv
+                    .world
+                    .chunks
+                    .insert((x, z), std::sync::Arc::new(chunk));
             }
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
             // A lever on the east face of stone, and glass north of the lever: the lever's
             // weak power reaches it from the south.
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(5, 64, 5, stone).unwrap();
-            game.world.set(6, 64, 4, glass).unwrap();
-            game.world.set(6, 64, 5, lever("false")).unwrap();
-            let dimension = game.dim.id().to_owned();
-            let start = game.world.game_time;
+            game.lv.world.set(5, 64, 5, stone).unwrap();
+            game.lv.world.set(6, 64, 4, glass).unwrap();
+            game.lv.world.set(6, 64, 5, lever("false")).unwrap();
+            let dimension = game.lv.dim.id().to_owned();
+            let start = game.lv.world.game_time;
             assert!(signal_reads().is_empty());
 
             // Pulling the lever updates its neighbours (`Block.UPDATE_ALL`), the glass among them.
@@ -797,7 +817,7 @@ pub(crate) mod tests {
             // The tick it scheduled runs through the level's own queue, 2 ticks later, and
             // reads the lever south of it from `tick_block` (`LevelWriteHost: LevelTicksHost`).
             for (elapsed, reads) in [(1, vec![]), (2, vec![SignalRead::Ticked([6, 64, 4], 15)])] {
-                game.world.game_time = start + elapsed;
+                game.lv.world.game_time = start + elapsed;
                 game.tick_scheduled().unwrap();
                 assert_eq!(signal_reads(), reads, "after {elapsed} ticks");
             }
@@ -843,20 +863,24 @@ pub(crate) mod tests {
             for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
                 let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
                 chunk.lit = true;
-                game.world.chunks.insert((x, z), std::sync::Arc::new(chunk));
+                game.lv
+                    .world
+                    .chunks
+                    .insert((x, z), std::sync::Arc::new(chunk));
             }
             // A lever on the east face of stone. `NeighborUpdater.UPDATE_ORDER` is west, east,
             // down, up, north, south: glass `a` east of the lever hears second (west is the
             // stone), glass `b` above it fourth. Glass `c` east of `a` hears only `a`'s write.
             let (a, b, c) = ([7, 64, 5], [6, 65, 5], [8, 64, 5]);
-            game.world
+            game.lv
+                .world
                 .set(5, 64, 5, registry.default_state("minecraft:stone").unwrap())
                 .unwrap();
-            game.world.set(6, 64, 5, lever("false")).unwrap();
+            game.lv.world.set(6, 64, 5, lever("false")).unwrap();
             for [x, y, z] in [a, b, c] {
-                game.world.set(x, y, z, glass).unwrap();
+                game.lv.world.set(x, y, z, glass).unwrap();
             }
-            let dimension = game.dim.id().to_owned();
+            let dimension = game.lv.dim.id().to_owned();
             let key = |state: sunrise_world::registry::BlockStateId| {
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
                 let state: mod_api::BlockState = state.try_into_api().unwrap();
@@ -876,9 +900,9 @@ pub(crate) mod tests {
             );
             // Both glasses the lever reached changed in the same call, with no tick run.
             for [x, y, z] in [a, b] {
-                assert_eq!(game.world.block(x, y, z), lit);
+                assert_eq!(game.lv.world.block(x, y, z), lit);
             }
-            assert_eq!(game.world.block(c[0], c[1], c[2]), glass);
+            assert_eq!(game.lv.world.block(c[0], c[1], c[2]), glass);
         });
     }
 
@@ -936,35 +960,40 @@ pub(crate) mod tests {
             for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
                 let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
                 chunk.lit = true;
-                game.world.chunks.insert((x, z), std::sync::Arc::new(chunk));
+                game.lv
+                    .world
+                    .chunks
+                    .insert((x, z), std::sync::Arc::new(chunk));
             }
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
             // A repeater on stone reading a redstone block west of it, its output glass `a`
             // east of it; glass `b` far from both.
             let (a, b) = ([8, 64, 5], [8, 64, 12]);
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(7, 63, 5, stone).unwrap();
-            game.world
+            game.lv.world.set(7, 63, 5, stone).unwrap();
+            game.lv
+                .world
                 .set(6, 64, 5, state("minecraft:redstone_block", &[]))
                 .unwrap();
-            game.world.set(7, 64, 5, repeater("false")).unwrap();
+            game.lv.world.set(7, 64, 5, repeater("false")).unwrap();
             for [x, y, z] in [a, b] {
-                game.world.set(x, y, z, glass).unwrap();
+                game.lv.world.set(x, y, z, glass).unwrap();
             }
-            let start = game.world.game_time;
+            let start = game.lv.world.game_time;
             let glass_block = game.res.behaviours().block(glass);
             let repeater_block = game.res.behaviours().block(repeater("false"));
             // `b`'s NORMAL tick, due next tick, is queued first; then the repeater's, due now.
-            game.block_ticks.schedule_block(
+            game.lv.block_ticks.schedule_block(
                 start,
                 BlockPos::new(b[0], b[1], b[2]),
                 glass_block,
                 1,
                 TickPriority::Normal,
             );
-            game.block_ticks.schedule_block(
+            game.lv.block_ticks.schedule_block(
                 start,
                 BlockPos::new(7, 64, 5),
                 repeater_block,
@@ -977,7 +1006,7 @@ pub(crate) mod tests {
             // (`updateNeighborsInFront`): `a` schedules its HIGH tick, which waits, and a
             // VERY_HIGH water tick, which the in-line writer queues at that priority.
             game.tick_scheduled().unwrap();
-            assert_eq!(game.world.block(7, 64, 5), repeater("true"));
+            assert_eq!(game.lv.world.block(7, 64, 5), repeater("true"));
             assert_eq!(
                 priority_ticks(),
                 [
@@ -988,6 +1017,7 @@ pub(crate) mod tests {
             let water =
                 sunrise_core::ticks::TickTypeId(sunrise_world::fluid::FluidKind::Water.tick_id());
             let fluid_ticks: Vec<_> = game
+                .lv
                 .block_ticks
                 .fluids
                 .all_queued()
@@ -997,7 +1027,7 @@ pub(crate) mod tests {
             assert_eq!(fluid_ticks, [(start + 5, TickPriority::VeryHigh)]);
 
             // Both due now: `a`'s HIGH tick runs before `b`'s NORMAL one, queued before it.
-            game.world.game_time = start + 1;
+            game.lv.world.game_time = start + 1;
             game.tick_scheduled().unwrap();
             assert_eq!(
                 priority_ticks(),
@@ -1015,7 +1045,7 @@ pub(crate) mod tests {
         mod_platform::__private::part_tests::weak_power_game_thread();
         with_game(|game| {
             lever_on(game, "minecraft:glass");
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert_eq!(level.signal(game, [5, 64, 5], West), Some(15));
             assert_eq!(level.best_neighbor_signal(game, [4, 64, 5]), Some(15));
             // Strong power into the glass is its own; the part changes only what it conducts.
@@ -1076,7 +1106,8 @@ pub(crate) mod tests {
         mod_platform::__private::part_tests::removal_game_thread();
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -1096,9 +1127,9 @@ pub(crate) mod tests {
             // piston, a removal tells no neighbour itself, so only the part's request can.
             let lamp = BlockPos::new(6, 64, 5);
             for (state, heard) in [(stone, false), (glass, true)] {
-                game.world.set(5, 64, 5, state).unwrap();
-                game.world.set(6, 64, 5, lamp_state("false")).unwrap();
-                game.world.set(7, 64, 5, power).unwrap();
+                game.lv.world.set(5, 64, 5, state).unwrap();
+                game.lv.world.set(6, 64, 5, lamp_state("false")).unwrap();
+                game.lv.world.set(7, 64, 5, power).unwrap();
                 let lit = game.with_level(|b, level, ticks| {
                     // Flags 82: how a piston pushes a block out (`PistonBaseBlock.moveBlocks`).
                     use sunrise_world::level::flags;
@@ -1129,7 +1160,8 @@ pub(crate) mod tests {
         mod_platform::__private::part_tests::sticky_game_thread();
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             // The block below, the block on top of it, and whether the top one moves.
@@ -1184,7 +1216,7 @@ pub(crate) mod tests {
         let heard = mod_platform::__private::part_tests::restitution_game_thread();
         sunrise_gameplay_common::game::native_hooks::install_block_contact_hooks();
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -1197,7 +1229,7 @@ pub(crate) mod tests {
             );
             let pos = BlockPos::new(3, 64, 5);
             let mut read = |block, own, client_side| {
-                game.world.set(pos.x, pos.y, pos.z, block).unwrap();
+                game.lv.world.set(pos.x, pos.y, pos.z, block).unwrap();
                 let contact = Contact {
                     entity: 7,
                     kind: "minecraft:pig",
@@ -1219,7 +1251,7 @@ pub(crate) mod tests {
                 });
                 bounce_restitution(
                     sunrise_sim::motion::FrictionLevel {
-                        world: &game.world,
+                        world: &game.lv.world,
                         registry,
                         context: &context,
                         side: &game_side!(game),
@@ -1258,7 +1290,8 @@ pub(crate) mod tests {
         mod_platform::__private::part_tests::redstone_game_thread();
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -1267,8 +1300,8 @@ pub(crate) mod tests {
             let stone = registry.default_state("minecraft:stone").unwrap();
             let pos = BlockPos::new(5, 64, 5);
             let neighbour = BlockPos::new(6, 64, 5);
-            game.world.set(5, 63, 5, stone).unwrap();
-            game.world.set(6, 64, 5, glass).unwrap();
+            game.lv.world.set(5, 63, 5, stone).unwrap();
+            game.lv.world.set(6, 64, 5, glass).unwrap();
             let connected = game.with_level(|b, level, ticks| {
                 b.update_shape(level, ticks, wire, pos, Direction::East, neighbour, glass)
             });
@@ -1276,7 +1309,7 @@ pub(crate) mod tests {
                 registry.state(connected).unwrap().properties["east"],
                 "side"
             );
-            game.world.set(6, 64, 5, stone).unwrap();
+            game.lv.world.set(6, 64, 5, stone).unwrap();
             let vanilla = game.with_level(|b, level, ticks| {
                 b.update_shape(level, ticks, wire, pos, Direction::East, neighbour, stone)
             });
@@ -1294,7 +1327,8 @@ pub(crate) mod tests {
         mod_platform::__private::part_tests::connection_game_thread();
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -1304,13 +1338,13 @@ pub(crate) mod tests {
             let pos = BlockPos::new(5, 64, 5);
             let neighbour = BlockPos::new(6, 64, 5);
             let side = |game: &mut sunrise_gameplay::game::ServerGame<'_>, block, beside| {
-                game.world.set(6, 64, 5, beside).unwrap();
+                game.lv.world.set(6, 64, 5, beside).unwrap();
                 let shaped = game.with_level(|b, level, ticks| {
                     b.update_shape(level, ticks, block, pos, Direction::East, neighbour, beside)
                 });
                 registry.state(shaped).unwrap().properties["east"].clone()
             };
-            game.world.set(5, 63, 5, stone).unwrap();
+            game.lv.world.set(5, 63, 5, stone).unwrap();
             // Vanilla joins each to a sturdy face and not to a torch. The part on
             // the oak fence, cobblestone wall and glass pane flips both answers;
             // the spruce fence, brick wall and iron bars have none.
@@ -1339,10 +1373,11 @@ pub(crate) mod tests {
         use sunrise_level::chunk::Chunk;
         let mut server_level = None;
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((-2, 3), Arc::new(Chunk::empty(-2, 3)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             server_level = Some(level);
             // Server-only write guards do not exist on ClientGame.
             for (role, dedicated) in [
@@ -1352,7 +1387,7 @@ pub(crate) mod tests {
                 game.options.execution_role = role;
                 game.options.dedicated = dedicated.then(Vec::new);
                 assert!(game.native_simulates());
-                assert!(game.level(game.dim.id()).is_some());
+                assert!(game.level(game.lv.dim.id()).is_some());
                 assert!(game.level_in_place(level));
                 assert!(game.native_level_write_allowed(level, [-32, 64, 48]));
             }
@@ -1360,11 +1395,12 @@ pub(crate) mod tests {
         let level = server_level.unwrap();
         with_client_game(|client| {
             client
+                .lv
                 .world
                 .chunks
                 .insert((-2, 3), Arc::new(Chunk::empty(-2, 3)));
             assert!(!client.is_logical_server());
-            assert!(client.level(client.dim.id()).is_none());
+            assert!(client.level(client.lv.dim.id()).is_none());
             assert!(!client.level_in_place(level));
             assert!(client.native_current_level().is_none());
         });
@@ -1377,8 +1413,9 @@ pub(crate) mod tests {
         use std::sync::Arc;
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
-            game.world
+            let level = game.level(game.lv.dim.id()).unwrap();
+            game.lv
+                .world
                 .chunks
                 .insert((-2, 3), Arc::new(Chunk::empty(-2, 3)));
             let chunk = game.chunk(level, [-2, 3]).unwrap();
@@ -1397,10 +1434,11 @@ pub(crate) mod tests {
                 game.enter_command_level(sunrise_gameplay_common::game::Dim::Overworld)
                     .is_some()
             );
-            game.world.chunks.remove(&(-2, 3));
+            game.lv.world.chunks.remove(&(-2, 3));
             assert!(!chunk.loaded(game));
             assert_eq!(chunk.status(game), None);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((-2, 3), Arc::new(Chunk::empty(-2, 3)));
             game.native_lifecycle
@@ -1418,19 +1456,20 @@ pub(crate) mod tests {
         use std::sync::Arc;
         use sunrise_level::chunk::{Chunk, LevelShape};
         with_game(|game| {
-            game.world.shape = LevelShape::new(0, 128, 128, true, false).unwrap();
-            game.world
+            game.lv.world.shape = LevelShape::new(0, 128, 128, true, false).unwrap();
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(0, 127, 0, stone).unwrap();
-            game.world.set(0, 128, 0, stone).unwrap();
+            game.lv.world.set(0, 127, 0, stone).unwrap();
+            game.lv.world.set(0, 128, 0, stone).unwrap();
             assert!(game.level_is_loaded(level, [0, 127, 0]));
             assert_eq!(game.level_block_state(level, [0, 127, 0]), Some(stone));
             assert_eq!(
@@ -1476,8 +1515,8 @@ pub(crate) mod tests {
                 held.damage = 7;
                 held.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("kept".into()));
                 game.common.inventory[game.common.selected] = Some(held.clone());
-                let index = game.entities.mobs.len();
-                game.entities.mobs.push(mob);
+                let index = game.lv.entities.mobs.len();
+                game.lv.entities.mobs.push(mob);
                 let used = match id {
                     12 => game.interact_mount(index, item),
                     13 => game.interact_llama(index, item),
@@ -1488,7 +1527,7 @@ pub(crate) mod tests {
                 assert_eq!(game.inventory[game.selected].as_ref().unwrap().count, 2);
                 held.count = 1;
                 assert_eq!(
-                    game.entities.mobs[index].equipment_stacks()[6],
+                    game.lv.entities.mobs[index].equipment_stacks()[6],
                     Some(held),
                     "{item}"
                 );
@@ -1514,18 +1553,22 @@ pub(crate) mod tests {
             let mut held = ItemStack::new(&item, 3);
             held.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("kept".into()));
             game.common.inventory[game.common.selected] = Some(held.clone());
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(12, kind.clone(), Vec3::ZERO, 0.0));
             assert!(game.interact_sulfur_cube(0, &item));
             assert_eq!(game.inventory[game.selected].as_ref().unwrap().count, 2);
             held.count = 1;
             assert_eq!(
-                game.entities.mobs[0].equipment_stacks()[6],
+                game.lv.entities.mobs[0].equipment_stacks()[6],
                 Some(held.clone())
             );
-            game.entities.mobs.clear();
-            game.entities.mobs.push(Mob::new(13, kind, Vec3::ZERO, 0.0));
+            game.lv.entities.mobs.clear();
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(13, kind, Vec3::ZERO, 0.0));
             game.creatures.ticked.insert(13);
             game.spawn_item(
                 ItemStack {
@@ -1537,8 +1580,8 @@ pub(crate) mod tests {
                 0,
             );
             game.sulfur_cube_pickups();
-            assert_eq!(game.entities.mobs[0].equipment_stacks()[6], Some(held));
-            assert_eq!(game.entities.dropped[0].stack.count, 2);
+            assert_eq!(game.lv.entities.mobs[0].equipment_stacks()[6], Some(held));
+            assert_eq!(game.lv.entities.dropped[0].stack.count, 2);
         });
     }
 
@@ -1560,8 +1603,8 @@ pub(crate) mod tests {
                 stack.damage = 7;
                 stack.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("kept".into()));
                 mob.extra.set_body_stack(Some(stack.clone()));
-                let index = game.entities.mobs.len();
-                game.entities.mobs.push(mob);
+                let index = game.lv.entities.mobs.len();
+                game.lv.entities.mobs.push(mob);
                 game.common.inventory[game.common.selected] =
                     Some(ItemStack::new("minecraft:shears", 1));
                 let used = if item.ends_with("carpet") {
@@ -1570,8 +1613,14 @@ pub(crate) mod tests {
                     game.interact_happy_ghast(index, "minecraft:shears")
                 };
                 assert!(used);
-                assert!(game.entities.dropped.iter().any(|drop| drop.stack == stack));
-                assert!(game.entities.mobs[index].extra.body_id().is_none());
+                assert!(
+                    game.lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .any(|drop| drop.stack == stack)
+                );
+                assert!(game.lv.entities.mobs[index].extra.body_id().is_none());
             }
         });
     }
@@ -1607,7 +1656,7 @@ pub(crate) mod tests {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: game.dim.id().to_owned(),
+                dimension: game.lv.dim.id().to_owned(),
                 allow_flight: true,
                 seed: 0,
                 max_players: 2,
@@ -1849,7 +1898,7 @@ pub(crate) mod tests {
                 .unwrap()
                 .abilities;
             assert!(stored.may_fly && stored.walking_speed == 0.3);
-            game.with_guest_swap(12, game.dim, |game| {
+            game.with_guest_swap(12, game.lv.dim, |game| {
                 assert!(game.entity(12).is_some());
                 let other = game.entity(13).unwrap();
                 assert_eq!(other.position(game), Some([3.0, 64.0, 5.0]));
@@ -1876,10 +1925,12 @@ pub(crate) mod tests {
                 let acting = game.player(12).unwrap();
                 assert!(game.player_set_game_mode(acting, GameMode::Adventure));
                 assert_eq!(game.player_game_mode(acting), Some(GameMode::Adventure));
-                game.with_guest_swap(13, game.dim, |game| {
+                game.with_guest_swap(13, game.lv.dim, |game| {
                     assert!(
-                        game.with_guest_swap(12, game.dim, |_| panic!("active guest re-entered"))
-                            .is_none()
+                        game.with_guest_swap(12, game.lv.dim, |_| panic!(
+                            "active guest re-entered"
+                        ))
+                        .is_none()
                     );
                     assert_eq!(game.server.lan_acting, Some(13));
                     assert!(game.entity(12).is_none());
@@ -1934,11 +1985,12 @@ pub(crate) mod tests {
             assert_eq!(joined(game, false), (1, true, true, true));
             assert_eq!(joined(game, true), (0, false, false, true));
             // A remote guest can mount through the same handle path as the acting player.
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
                 21,
                 kind,
                 sunrise_core::geometry::Vec3::ZERO,
@@ -1970,12 +2022,14 @@ pub(crate) mod tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::entities::ArmorStand;
         with_resident_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
-            game.entities
+            let level = game.level(game.lv.dim.id()).unwrap();
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(0, Vec3::new(0.5, 0.0, 0.0), 0.0));
             assert!(game.entity(0).is_none());
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(12, Vec3::new(1.0, 0.0, 0.0), 0.0));
             let found =
@@ -1996,7 +2050,7 @@ pub(crate) mod tests {
             assert_eq!(
                 collect_game_entities_in(
                     game,
-                    LevelRef::new(WorldEpoch::new(0), game.dim.key()),
+                    LevelRef::new(WorldEpoch::new(0), game.lv.dim.key()),
                     [0.0; 3],
                     [2.0; 3]
                 ),
@@ -2042,7 +2096,7 @@ pub(crate) mod tests {
             )
             .unwrap();
             game.server.next_entity = 0x7FFF_FFFF;
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let made = game.fake_player(level, 4321, "boundary").unwrap();
             assert_eq!(made.entity().id(), 0x8000_0000);
             assert_eq!(made.uuid(), 4321);
@@ -2194,6 +2248,7 @@ pub(crate) mod tests {
             game.lan_update_streaming();
             assert!(
                 game.server
+                    .lv
                     .streaming
                     .extra
                     .iter()
@@ -2202,6 +2257,7 @@ pub(crate) mod tests {
             assert!(
                 !game
                     .server
+                    .lv
                     .streaming
                     .extra
                     .iter()
@@ -2210,7 +2266,7 @@ pub(crate) mod tests {
             game.server.next_entity = 100;
             game.server.lan.as_ref().unwrap().hub.lan.shared.next_id();
             game.server.lan.as_ref().unwrap().hub.lan.shared.next_id();
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let role = game.options.execution_role;
             game.options.execution_role =
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
@@ -2561,7 +2617,7 @@ pub(crate) mod tests {
                 0
             );
             assert!(rx.try_recv().is_err());
-            game.with_guest_swap(real_id, game.dim, |game| {
+            game.with_guest_swap(real_id, game.lv.dim, |game| {
                 assert!(!game.server.lan_acting_fake);
                 game.server
                     .guest_cooldowns
@@ -2598,7 +2654,7 @@ pub(crate) mod tests {
             assert!(rx.try_recv().is_err());
 
             // A real turn nested in a fake must not receive the fake's cooldown.
-            game.with_guest_swap(fake_id, game.dim, |game| {
+            game.with_guest_swap(fake_id, game.lv.dim, |game| {
                 assert!(game.server.lan_acting_fake);
                 game.server
                     .guest_cooldowns
@@ -2657,7 +2713,7 @@ pub(crate) mod tests {
             );
             second.placed = true;
             game.server.lan.as_mut().unwrap().hub.guests.push(second);
-            game.with_guest_swap(real_id, game.dim, |game| {
+            game.with_guest_swap(real_id, game.lv.dim, |game| {
                 game.server
                     .guest_cooldowns
                     .push(("minecraft:real_outer".into(), 10));
@@ -2816,7 +2872,7 @@ pub(crate) mod tests {
             let old = game.fake_player(level, 6789, "reopen").unwrap();
             game.native_lifecycle_world_closed();
             game.native_lifecycle_open_started();
-            let reopened = game.level(game.dim.id()).unwrap();
+            let reopened = game.level(game.lv.dim.id()).unwrap();
             assert_ne!(level.epoch(), reopened.epoch());
             assert_eq!(game.player_is_fake(old), None);
             let fresh = game.fake_player(reopened, 6789, "reopen").unwrap();
@@ -2830,17 +2886,18 @@ pub(crate) mod tests {
         use std::sync::Arc;
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             for (name, conducts) in [
                 ("minecraft:stone", true),
                 ("minecraft:glass", false),
                 ("minecraft:stone_slab", false),
             ] {
                 let state = game.pack.assets.registry.default_state(name).unwrap();
-                game.world.set(0, 64, 0, state).unwrap();
+                game.lv.world.set(0, 64, 0, state).unwrap();
                 assert_eq!(
                     level.is_redstone_conductor(game, [0, 64, 0]),
                     Some(conducts),
@@ -2862,10 +2919,11 @@ pub(crate) mod tests {
         use sunrise_client::chunk::Chunk;
         use sunrise_level::shulker_box::{Shulker, ShulkerStatus};
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let [stone, glass, shulker] = [
                 "minecraft:stone",
                 "minecraft:glass",
@@ -2896,14 +2954,14 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:shulker_box")
                 .unwrap();
-            game.world.set(0, 64, 0, placed).unwrap();
+            game.lv.world.set(0, 64, 0, placed).unwrap();
             for status in [
                 ShulkerStatus::Closed,
                 ShulkerStatus::Opening,
                 ShulkerStatus::Opened,
                 ShulkerStatus::Closing,
             ] {
-                game.world.shulkers.insert(
+                game.lv.world.shulkers.insert(
                     [0, 64, 0],
                     Shulker {
                         status,
@@ -2927,7 +2985,7 @@ pub(crate) mod tests {
                 Some(true)
             );
             // A parked level answers from its own block entities.
-            game.world.shulkers.insert(
+            game.lv.world.shulkers.insert(
                 [0, 64, 0],
                 Shulker {
                     status: ShulkerStatus::Opened,
@@ -2946,7 +3004,7 @@ pub(crate) mod tests {
                 game.enter_command_level(sunrise_gameplay_common::game::Dim::Overworld)
                     .is_some()
             );
-            game.world.shulkers.remove(&[0, 64, 0]);
+            game.lv.world.shulkers.remove(&[0, 64, 0]);
             // Unloaded and out-of-height positions are unknown, not a guess.
             assert_eq!(level.state_is_suffocating(game, stone, [160, 64, 0]), None);
             assert_eq!(level.state_is_suffocating(game, stone, [0, 10000, 0]), None);
@@ -2976,14 +3034,15 @@ pub(crate) mod tests {
                 let _ = std::fs::remove_dir_all(&root);
                 game.options.game_dir = Some(root.join("game"));
                 game.build_registries();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let [stone, dirt] = ["minecraft:stone", "minecraft:dirt"].map(|name| {
                     mod_api::prelude::BlockStatesHost::block_state_id(&*game, name).unwrap()
                 });
                 // The game's own tables: stone suffocates and is a pickaxe's, dirt a shovel's.
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 assert_eq!(game.block_states().is_suffocating(stone), Some(true));
                 assert_eq!(
                     level.state_is_suffocating(game, stone, [0, 64, 0]),
@@ -3054,7 +3113,7 @@ pub(crate) mod tests {
                     .tables;
                 assert!(game.server.world_tables.0.is_some());
                 // The world's tables: dirt is the only member of both tags.
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 assert_eq!(game.block_states().is_suffocating(stone), Some(false));
                 assert_eq!(
                     level.state_is_suffocating(game, stone, [0, 64, 0]),
@@ -3102,17 +3161,18 @@ pub(crate) mod tests {
         use std::sync::Arc;
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let slab = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone_slab")
                 .unwrap();
-            game.world.set(0, 64, 0, slab).unwrap();
+            game.lv.world.set(0, 64, 0, slab).unwrap();
             assert_eq!(
                 level.block_face_sturdy(game, [0, 64, 0], Face::Down, Support::Full),
                 Some(true)
@@ -3127,7 +3187,7 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:cobblestone_wall")
                 .unwrap();
-            game.world.set(0, 64, 0, wall).unwrap();
+            game.lv.world.set(0, 64, 0, wall).unwrap();
             assert_eq!(
                 level.block_face_sturdy(game, [0, 64, 0], Face::Up, Support::Center),
                 Some(true)
@@ -3158,16 +3218,19 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:shulker_box")
                 .unwrap();
-            game.world.set(0, 64, 0, shulker).unwrap();
+            game.lv.world.set(0, 64, 0, shulker).unwrap();
             use sunrise_level::shulker_box::{Shulker, ShulkerStatus};
             // The early guest packet pass changes opener status before entity
             // hooks run, and before tick_block_entities synchronizes animations.
             // Exercise that producer with both an absent and a closed snapshot.
             for had_snapshot in [false, true] {
                 game.server.be_anims.level.shulkers.remove(&[0, 64, 0]);
-                game.world.shulkers.remove(&[0, 64, 0]);
+                game.lv.world.shulkers.remove(&[0, 64, 0]);
                 if had_snapshot {
-                    game.world.shulkers.insert([0, 64, 0], Shulker::default());
+                    game.lv
+                        .world
+                        .shulkers
+                        .insert([0, 64, 0], Shulker::default());
                 }
                 for support in [Support::Full, Support::Center, Support::Rigid] {
                     assert_eq!(
@@ -3204,7 +3267,7 @@ pub(crate) mod tests {
                 );
                 assert!(game.container_openers_changed((0, 64, 0), false));
                 assert_eq!(
-                    game.world.shulkers[&[0, 64, 0]].status,
+                    game.lv.world.shulkers[&[0, 64, 0]].status,
                     ShulkerStatus::Closing
                 );
                 for support in [Support::Full, Support::Center, Support::Rigid] {
@@ -3221,7 +3284,7 @@ pub(crate) mod tests {
                 ShulkerStatus::Opened,
                 ShulkerStatus::Closing,
             ] {
-                game.world.shulkers.insert(
+                game.lv.world.shulkers.insert(
                     [0, 64, 0],
                     Shulker {
                         status,
@@ -3251,7 +3314,7 @@ pub(crate) mod tests {
                 game.enter_command_level(sunrise_gameplay_common::game::Dim::Overworld)
                     .is_some()
             );
-            game.world.shulkers.remove(&[0, 64, 0]);
+            game.lv.world.shulkers.remove(&[0, 64, 0]);
             assert_eq!(
                 level.block_face_sturdy(game, [0, 64, 0], Face::Up, Support::Full),
                 Some(true),
@@ -3262,7 +3325,7 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:moving_piston")
                 .unwrap();
-            game.world.set(0, 64, 0, moving).unwrap();
+            game.lv.world.set(0, 64, 0, moving).unwrap();
             assert_eq!(
                 level.block_face_sturdy(game, [0, 64, 0], Face::Up, Support::Full),
                 Some(false),
@@ -3273,7 +3336,7 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.moving_pistons.push((
+            game.lv.world.moving_pistons.push((
                 [0, 64, 0],
                 sunrise_world::piston_shape::MovingPistonState {
                     moved_state: stone,
@@ -3288,8 +3351,8 @@ pub(crate) mod tests {
                 level.block_face_sturdy(game, [0, 64, 0], Face::Up, Support::Full),
                 Some(true),
             );
-            game.world.moving_pistons[0].1.progress = 0.5;
-            game.world.moving_pistons[0].1.previous_progress = 0.5;
+            game.lv.world.moving_pistons[0].1.progress = 0.5;
+            game.lv.world.moving_pistons[0].1.previous_progress = 0.5;
             assert_eq!(
                 level.block_face_sturdy(game, [0, 64, 0], Face::Up, Support::Full),
                 Some(false),
@@ -3334,10 +3397,11 @@ pub(crate) mod tests {
             let [x, y, z] = [2, 65, 3];
             let pos = [x, y, z];
             let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world.set(x, y, z, unlit).unwrap();
+            game.lv.world.set(x, y, z, unlit).unwrap();
             let level = game.level("minecraft:overworld").unwrap();
             assert_eq!(
                 level.set_block_property(game, pos, "lit", "false", flags),
@@ -3346,10 +3410,11 @@ pub(crate) mod tests {
 
             let nether = sunrise_gameplay_common::game::Dim::Nether;
             game.enter_command_level(nether).unwrap();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world.set(x, y, z, unlit).unwrap();
+            game.lv.world.set(x, y, z, unlit).unwrap();
 
             game.storage_scope(|game, _| {
                 assert_eq!(
@@ -3367,14 +3432,14 @@ pub(crate) mod tests {
                 level.set_block_property(game, pos, "lit", "true", flags),
                 Ok(true)
             );
-            assert_eq!(game.dim, nether);
-            assert_eq!(game.world.block(x, y, z), unlit);
+            assert_eq!(game.lv.dim, nether);
+            assert_eq!(game.lv.world.block(x, y, z), unlit);
             assert_eq!(game.native_level_world(level).unwrap().block(x, y, z), lit);
             assert_eq!(
                 level.set_block_property(game, pos, "lit", "true", flags),
                 Ok(false)
             );
-            assert_eq!(game.dim, nether);
+            assert_eq!(game.lv.dim, nether);
         });
     }
 
@@ -3384,7 +3449,8 @@ pub(crate) mod tests {
         use mod_api::{EntityRef, EquipmentSlot, LivingRef};
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
             let id = game
@@ -3399,6 +3465,7 @@ pub(crate) mod tests {
                 .unwrap();
             let mob = game.living(game.entity(id).unwrap()).unwrap();
             let zombie = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -3415,6 +3482,7 @@ pub(crate) mod tests {
             );
             // `EQUIPMENT_SLOTS` order: mainhand, offhand, feet, legs, chest, head, body, saddle.
             let zombie = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -3501,9 +3569,10 @@ pub(crate) mod tests {
                             game.options.dedicated = Some(Vec::new());
                             game.sculk_prepare();
                             game.server
+                                .lv
                                 .streaming
-                                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
-                            let level = game.level(game.dim.id()).unwrap();
+                                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
+                            let level = game.level(game.lv.dim.id()).unwrap();
                             let reg = game.pack.assets.registry;
                             let [chorus_flower, sensor, air] = [
                                 "minecraft:chorus_flower",
@@ -3514,7 +3583,7 @@ pub(crate) mod tests {
                             let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
                             let pig_kind =
                                 game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                            game.entities.mobs.push(Mob::new(
+                            game.lv.entities.mobs.push(Mob::new(
                                 42,
                                 pig_kind,
                                 Vec3::new(0.5, 64.0, 2.5),
@@ -3530,7 +3599,7 @@ pub(crate) mod tests {
                             let sensor_vibration =
                                 |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                                     let Some(sunrise_level::containers::BlockEntity::Sculk(sculk)) =
-                                        game.world.block_entities.get_mut(&(2, 64, 0))
+                                        game.lv.world.block_entities.get_mut(&(2, 64, 0))
                                     else {
                                         panic!("sculk sensor missing");
                                     };
@@ -3559,7 +3628,7 @@ pub(crate) mod tests {
                                 ),
                                 Some(Vec::new())
                             );
-                            assert!(game.entities.dropped.is_empty());
+                            assert!(game.lv.entities.dropped.is_empty());
                             let info = sensor_vibration(game).expect("sculk sensor heard break");
                             assert_eq!(info.source, None);
 
@@ -3583,7 +3652,7 @@ pub(crate) mod tests {
                                 )
                                 .is_none()
                             );
-                            assert_eq!(game.world.block(0, 64, 0), chorus_flower);
+                            assert_eq!(game.lv.world.block(0, 64, 0), chorus_flower);
 
                             // With a breaker outside a transaction: chorus_flower drops, hooks & sculk see pig.
                             let _ = sensor_vibration(game);
@@ -3598,19 +3667,19 @@ pub(crate) mod tests {
                                 ),
                                 Some(Vec::new())
                             );
-                            assert_eq!(game.world.block(0, 64, 0), air);
+                            assert_eq!(game.lv.world.block(0, 64, 0), air);
                             assert!(
-                                game.entities
-                                    .dropped
-                                    .iter()
-                                    .any(|item| item.stack.item.as_ref()
-                                        == "minecraft:chorus_flower")
+                                game.lv.entities.dropped.iter().any(|item| item
+                                    .stack
+                                    .item
+                                    .as_ref()
+                                    == "minecraft:chorus_flower")
                             );
                             let info = sensor_vibration(game).expect("sculk sensor heard break");
                             assert_eq!(info.source, Some(EventSource::Mob(42)));
 
                             // Same with a breaker inside a committed transaction.
-                            game.entities.dropped.clear();
+                            game.lv.entities.dropped.clear();
                             assert_eq!(
                                 game.level_set_block(level, [0, 64, 0], chorus_flower, flags),
                                 Ok(true)
@@ -3628,17 +3697,17 @@ pub(crate) mod tests {
                                     ),
                                     Some(Vec::new())
                                 );
-                                assert!(game.entities.dropped.is_empty());
+                                assert!(game.lv.entities.dropped.is_empty());
                                 Ok(())
                             });
                             assert!(ok.is_ok());
-                            assert_eq!(game.world.block(0, 64, 0), air);
+                            assert_eq!(game.lv.world.block(0, 64, 0), air);
                             assert!(
-                                game.entities
-                                    .dropped
-                                    .iter()
-                                    .any(|item| item.stack.item.as_ref()
-                                        == "minecraft:chorus_flower")
+                                game.lv.entities.dropped.iter().any(|item| item
+                                    .stack
+                                    .item
+                                    .as_ref()
+                                    == "minecraft:chorus_flower")
                             );
                             let info = sensor_vibration(game).expect("sculk sensor heard break");
                             assert_eq!(info.source, Some(EventSource::Mob(42)));
@@ -3672,13 +3741,15 @@ pub(crate) mod tests {
             let root = tempfile::tempdir().unwrap();
             game.server.session_lock.0 =
                 Some(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, -1), Arc::new(Chunk::empty(0, -1)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let stone = game.block_state_id("minecraft:stone").unwrap();
             let water_src = game.block_state_id("minecraft:water[level=0]").unwrap();
             let water_flow3 = game.block_state_id("minecraft:water[level=5]").unwrap();
@@ -3704,15 +3775,15 @@ pub(crate) mod tests {
                 (4, slab_bot, h8, [false, true, true, true]),
             ];
             for &(x, state, _, _) in &cells {
-                game.world.set(x, 63, 0, stone).unwrap();
-                game.world.set(x, 64, 0, state).unwrap();
+                game.lv.world.set(x, 63, 0, stone).unwrap();
+                game.lv.world.set(x, 64, 0, state).unwrap();
             }
             // Flowing water under same fluid lifts its shape height to 1.0.
-            game.world.set(5, 64, 0, water_flow4).unwrap();
-            game.world.set(5, 65, 0, water_src).unwrap();
+            game.lv.world.set(5, 64, 0, water_flow4).unwrap();
+            game.lv.world.set(5, 65, 0, water_src).unwrap();
             // Solid-on-tie comparison: plain water vs waterlogged top slab.
-            game.world.set(6, 64, 0, water_src).unwrap();
-            game.world.set(7, 64, 0, slab_top).unwrap();
+            game.lv.world.set(6, 64, 0, water_src).unwrap();
+            game.lv.world.set(7, 64, 0, slab_top).unwrap();
 
             let modes = [Fluid::None, Fluid::SourceOnly, Fluid::Any, Fluid::Water];
             for &(x, state, height, stops) in &cells {
@@ -3790,7 +3861,7 @@ pub(crate) mod tests {
             assert_eq!((tagged_hit.block, tagged_hit.face), ([2, 64, 0], Face::Up));
             assert_eq!(tagged_hit.location[1], 64.0 + h8);
             game.common.server_items = None;
-            assert_eq!(game.world.chunks.len(), 2, "clip loads no chunks");
+            assert_eq!(game.lv.world.chunks.len(), 2, "clip loads no chunks");
             game.server.session_lock.0 = None;
         });
     }
@@ -3818,27 +3889,32 @@ pub(crate) mod tests {
         use sunrise_level::chunk::Chunk;
         use sunrise_sim::mobs::Mob;
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let scaffolding = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:scaffolding")
                 .unwrap();
-            game.world.set(1, 64, 0, scaffolding).unwrap();
+            game.lv.world.set(1, 64, 0, scaffolding).unwrap();
             let zombie = game
                 .res
                 .mob_types()
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.entities
-                .mobs
-                .push(Mob::new(12, zombie.clone(), Vec3::new(1.5, 60.0, 0.5), 0.0));
-            game.entities
+            game.lv.entities.mobs.push(Mob::new(
+                12,
+                zombie.clone(),
+                Vec3::new(1.5, 60.0, 0.5),
+                0.0,
+            ));
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(13, zombie, Vec3::new(1.5, 70.0, 0.5), 0.0));
             let (below, above) = (game.entity(12).unwrap(), game.entity(13).unwrap());
@@ -3877,13 +3953,14 @@ pub(crate) mod tests {
         use std::sync::Arc;
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let place = |game: &mut sunrise_gameplay::game::ServerGame<'_>, block: &str| {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let state = game.pack.assets.registry.default_state(block).unwrap();
-                game.world.set(1, 64, 0, state).unwrap();
+                game.lv.world.set(1, 64, 0, state).unwrap();
             };
             let (from, to) = ([0.5, 64.5, 0.5], [2.5, 64.5, 0.5]);
             for (block, collider) in [
@@ -3941,17 +4018,18 @@ pub(crate) mod tests {
         use std::sync::Arc;
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(1, 64, 0, stone).unwrap();
+            game.lv.world.set(1, 64, 0, stone).unwrap();
             let from = [0.5, 64.5, 0.5];
             let to = [2.5, 64.5, 0.5];
             for mode in [Block::Collider, Block::Outline] {
@@ -3962,7 +4040,7 @@ pub(crate) mod tests {
                 assert_eq!(hit.location, [1.0, 64.5, 0.5]);
                 assert!(!hit.inside && !hit.world_border);
             }
-            let chunks_before_gap = game.world.chunks.len();
+            let chunks_before_gap = game.lv.world.chunks.len();
             // Crossing into a missing column stops at its first cell: neither a miss nor air,
             // and nothing is loaded.
             assert_eq!(
@@ -4007,17 +4085,18 @@ pub(crate) mod tests {
                     "{from:?} to {to:?}"
                 );
             }
-            assert!(!game.world.chunks.contains_key(&(1, 0)));
-            assert_eq!(game.world.chunks.len(), chunks_before_gap);
+            assert!(!game.lv.world.chunks.contains_key(&(1, 0)));
+            assert_eq!(game.lv.world.chunks.len(), chunks_before_gap);
             // A straight ray through 300 loaded columns has no length cap: it hits a block more
             // than 4096 cells away, and misses the row above it.
             for cx in 1..=300 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((cx, 0), Arc::new(Chunk::empty(cx, 0)));
             }
-            game.world.set(4805, 64, 0, stone).unwrap();
-            let chunks_with_far = game.world.chunks.len();
+            game.lv.world.set(4805, 64, 0, stone).unwrap();
+            let chunks_with_far = game.lv.world.chunks.len();
             for mode in [Block::Collider, Block::Outline] {
                 let far_hit = hit_of(level.clip(
                     game,
@@ -4065,7 +4144,7 @@ pub(crate) mod tests {
                 level.line_of_sight(game, [15.5, 65.5, 0.5], [4810.5, 65.5, 0.5]),
                 Some(true)
             );
-            assert_eq!(game.world.chunks.len(), chunks_with_far);
+            assert_eq!(game.lv.world.chunks.len(), chunks_with_far);
             assert_eq!(
                 level.clip(
                     game,
@@ -4109,7 +4188,7 @@ pub(crate) mod tests {
             use sunrise_world::world_ray::RayWorld;
             let mut ordinary = sunrise_gameplay_common::game::collider_rays::ColliderRays {
                 scene: sunrise_level::collisions::SceneCollisions {
-                    world: &game.world,
+                    world: &game.lv.world,
                     binding: game.collision,
                     subject: None,
                 },
@@ -4134,7 +4213,7 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:bamboo")
                 .unwrap();
-            game.world.set(1, 64, 2, bamboo).unwrap();
+            game.lv.world.set(1, 64, 2, bamboo).unwrap();
             let bx = 1.3833333402872086;
             let bz = 2.3166666701436043;
             let bamboo_hit = hit_of(level.clip(
@@ -4166,7 +4245,7 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:dandelion")
                 .unwrap();
-            game.world.set(4, 64, 4, plant).unwrap();
+            game.lv.world.set(4, 64, 4, plant).unwrap();
             let facts = game.res.facts().get(plant);
             assert!(facts.outline_offset);
             let offset = sunrise_gameplay_common::game::native_state_shapes::outline_offset(
@@ -4196,7 +4275,7 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:cauldron")
                 .unwrap();
-            game.world.set(0, 64, 2, cauldron).unwrap();
+            game.lv.world.set(0, 64, 2, cauldron).unwrap();
             let bowl = hit_of(level.clip(
                 game,
                 [0.5, 65.27, 0.5],
@@ -4238,7 +4317,7 @@ pub(crate) mod tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::{entities::ArmorStand, mobs::Mob};
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_client::chunk::Chunk::empty(0, 0)),
             );
@@ -4248,16 +4327,18 @@ pub(crate) mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
             let mut dragon =
                 sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = 14;
-            game.entities.dragon.replace(dragon);
+            game.lv.entities.dragon.replace(dragon);
             for (id, max) in [(12, 20.0), (13, 20.0), (14, 200.0)] {
                 let living = game.living(game.entity(id).unwrap()).unwrap();
                 assert_eq!(
@@ -4314,7 +4395,8 @@ pub(crate) mod tests {
         )
         .unwrap();
         game.server.world_root = saves.path().to_path_buf();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         {
@@ -4331,7 +4413,8 @@ pub(crate) mod tests {
 
         let level = game.level("minecraft:overworld").unwrap();
         assert!(game.enter_command_level(Dim::Nether).is_some());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let stone = game
@@ -4340,7 +4423,7 @@ pub(crate) mod tests {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(0, 64, 0, stone).unwrap();
+        game.lv.world.set(0, 64, 0, stone).unwrap();
         let nether = game.level("minecraft:the_nether").unwrap();
         let host: &dyn mod_api::ServerHost = &game;
         let levels = host.levels();
@@ -4375,7 +4458,7 @@ pub(crate) mod tests {
         );
         let shape = |game: &mut sunrise_gameplay::game::ServerGame<'_>, name: &str, kind| {
             let state = game.pack.assets.registry.default_state(name).unwrap();
-            game.world.set(0, 64, 0, state).unwrap();
+            game.lv.world.set(0, 64, 0, state).unwrap();
             game.collect_level_block_shape(level, state, [0, 64, 0], kind)
                 .unwrap()
         };
@@ -4486,7 +4569,8 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.native_lifecycle
@@ -4513,7 +4597,8 @@ pub(crate) mod tests {
             .unwrap();
         let flags = BlockUpdateFlags::NEIGHBORS;
         let count = |game: &sunrise_gameplay::game::ServerGame<'_>, item: &str| {
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .filter(|dropped| dropped.stack.item.as_ref() == item)
@@ -4532,21 +4617,25 @@ pub(crate) mod tests {
                 .iter()
                 .any(|stack| stack.item.as_ref() == "minecraft:cobblestone")
         );
-        assert!(game.entities.dropped.is_empty(), "collected, not spawned");
-        assert_eq!(game.world.block(0, 64, 0), stone, "the block stays");
+        assert!(
+            game.lv.entities.dropped.is_empty(),
+            "collected, not spawned"
+        );
+        assert_eq!(game.lv.world.block(0, 64, 0), stone, "the block stays");
         assert_eq!(
             game.level_drop_resources(level, [0, 64, 0], None, None, false),
             Some(Vec::new())
         );
         assert_eq!(count(&game, "minecraft:cobblestone"), 1);
-        assert_eq!(game.world.block(0, 64, 0), stone);
-        game.entities.dropped.clear();
+        assert_eq!(game.lv.world.block(0, 64, 0), stone);
+        game.lv.entities.dropped.clear();
 
         assert_eq!(
             game.level_set_block(level, [0, 64, 0], chest, flags),
             Ok(true)
         );
-        let Some(BlockEntity::Chest(items)) = game.world.block_entities.get_mut(&(0, 64, 0)) else {
+        let Some(BlockEntity::Chest(items)) = game.lv.world.block_entities.get_mut(&(0, 64, 0))
+        else {
             panic!("chest block entity missing")
         };
         items[0] = Some(ItemStack {
@@ -4563,12 +4652,12 @@ pub(crate) mod tests {
         // (`Containers.dropContents`), which this doesn't do.
         assert_eq!(count(&game, "minecraft:chest"), 1);
         assert_eq!(count(&game, "minecraft:diamond"), 0);
-        assert_eq!(game.world.block(0, 64, 0), chest);
-        let Some(BlockEntity::Chest(items)) = game.world.block_entities.get(&(0, 64, 0)) else {
+        assert_eq!(game.lv.world.block(0, 64, 0), chest);
+        let Some(BlockEntity::Chest(items)) = game.lv.world.block_entities.get(&(0, 64, 0)) else {
             panic!("chest block entity missing")
         };
         assert_eq!(items[0].as_ref().map(|stack| stack.count), Some(3));
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
 
         // Inside a transaction: rolled now, spawned at commit.
         let host: &mut dyn mod_api::ServerHost = &mut game;
@@ -4583,8 +4672,8 @@ pub(crate) mod tests {
         })
         .unwrap();
         assert_eq!(count(&game, "minecraft:chest"), 1);
-        assert_eq!(game.world.block(0, 64, 0), chest);
-        game.entities.dropped.clear();
+        assert_eq!(game.lv.world.block(0, 64, 0), chest);
+        game.lv.entities.dropped.clear();
 
         assert!(game.ui.rules.set(
             "block_drops",
@@ -4594,7 +4683,7 @@ pub(crate) mod tests {
             game.level_drop_resources(level, [0, 64, 0], None, None, true),
             Some(Vec::new())
         );
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
 
         assert_eq!(
             game.level_set_block(level, [0, 64, 0], air, flags),
@@ -4645,7 +4734,8 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.native_lifecycle
@@ -4681,8 +4771,8 @@ pub(crate) mod tests {
                 mod_api::BlockStateError::UnknownState
             ))
         );
-        assert_eq!(game.world.block(0, 64, 0), air);
-        game.world.block_log = Some(Vec::new());
+        assert_eq!(game.lv.world.block(0, 64, 0), air);
+        game.lv.world.block_log = Some(Vec::new());
         assert_eq!(
             level.update_neighbors(
                 &mut game,
@@ -4700,19 +4790,19 @@ pub(crate) mod tests {
                 mod_api::BlockStateError::UnknownState
             ))
         );
-        assert_eq!(game.world.block(0, 64, 0), air);
-        assert!(game.world.block_log.as_ref().unwrap().is_empty());
+        assert_eq!(game.lv.world.block(0, 64, 0), air);
+        assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
         // Flag-aware writes log only client updates; ordinary World::set still logs by default.
         assert_eq!(
             game.level_set_block(level, [2, 64, 0], stone, BlockUpdateFlags::NONE),
             Ok(true)
         );
-        assert!(game.world.block_log.as_ref().unwrap().is_empty());
+        assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
         assert_eq!(
             game.level_set_block(level, [3, 64, 0], stone, BlockUpdateFlags::CLIENTS),
             Ok(true)
         );
-        assert_eq!(game.world.block_log.as_ref().unwrap(), &vec![(3, 64, 0)]);
+        assert_eq!(game.lv.world.block_log.as_ref().unwrap(), &vec![(3, 64, 0)]);
         assert_eq!(
             game.level_set_block(
                 level,
@@ -4723,27 +4813,34 @@ pub(crate) mod tests {
             Ok(true)
         );
         assert_eq!(
-            game.world.block_log.as_ref().unwrap(),
+            game.lv.world.block_log.as_ref().unwrap(),
             &vec![(3, 64, 0), (4, 64, 0)]
         );
         // `sendBlockUpdated` queues the block again without writing; out of height it queues nothing.
-        game.world.modified.clear();
-        let dirty_before = game.world.modified.clone();
-        let block_before = game.world.block(5, 64, 0);
+        game.lv.world.modified.clear();
+        let dirty_before = game.lv.world.modified.clone();
+        let block_before = game.lv.world.block(5, 64, 0);
         assert!(game.level_send_block_updated(level, [5, 64, 0]));
         assert!(game.level_send_block_updated(level, [5, 64, 0]));
-        assert_eq!(game.world.modified.clone(), dirty_before);
-        assert_eq!(game.world.block(5, 64, 0), block_before);
+        assert_eq!(game.lv.world.modified.clone(), dirty_before);
+        assert_eq!(game.lv.world.block(5, 64, 0), block_before);
         let host: &mut dyn mod_api::ServerHost = &mut game;
         let aborted: Result<(), mod_api::TransactionError<()>> = host.transaction(|host, _| {
             assert!(level.send_block_updated(host, [6, 64, 0]));
             Err(())
         });
         assert!(aborted.is_err());
-        assert!(game.world.block_log.as_ref().unwrap().contains(&(6, 64, 0)));
+        assert!(
+            game.lv
+                .world
+                .block_log
+                .as_ref()
+                .unwrap()
+                .contains(&(6, 64, 0))
+        );
         assert!(!game.level_send_block_updated(level, [5, 10_000, 0]));
         assert_eq!(
-            game.world.block_log.as_ref().unwrap(),
+            game.lv.world.block_log.as_ref().unwrap(),
             &vec![(3, 64, 0), (4, 64, 0), (5, 64, 0), (6, 64, 0)]
         );
         // A bare hand mines at the base speed; an unloaded position has none.
@@ -4781,7 +4878,7 @@ pub(crate) mod tests {
             Some(2.0)
         );
         // Server-side game: the client-only crack is refused at compile time.
-        game.world.block_log = None;
+        game.lv.world.block_log = None;
         let waterlogged = game
             .pack
             .assets
@@ -4803,24 +4900,24 @@ pub(crate) mod tests {
             .default_state("minecraft:water")
             .unwrap();
         for moved in [false, true] {
-            game.world.set(5, 64, 0, waterlogged).unwrap();
+            game.lv.world.set(5, 64, 0, waterlogged).unwrap();
             assert!(game.level_remove_block(level, [5, 64, 0], moved));
-            assert_eq!(game.world.block(5, 64, 0), water);
-            game.world.set(5, 64, 0, waterlogged).unwrap();
+            assert_eq!(game.lv.world.block(5, 64, 0), water);
+            game.lv.world.set(5, 64, 0, waterlogged).unwrap();
             let removed = game.with_level(|_, level, ticks| {
                 let mut host =
                     sunrise_gameplay_common::game::mod_api_host::LevelTicks::new(level, ticks);
                 mod_api::LevelWriteHost::remove_block(&mut host, [5, 64, 0], moved)
             });
             assert!(removed);
-            assert_eq!(game.world.block(5, 64, 0), water);
+            assert_eq!(game.lv.world.block(5, 64, 0), water);
         }
         let flags = BlockUpdateFlags::NEIGHBORS;
         assert_eq!(
             game.level_set_block(level, [0, 64, 0], stone, flags),
             Ok(true)
         );
-        assert_eq!(game.world.block(0, 64, 0), stone);
+        assert_eq!(game.lv.world.block(0, 64, 0), stone);
         assert_eq!(
             game.level_set_block(level, [16, 64, 0], stone, flags),
             Ok(false)
@@ -4843,7 +4940,7 @@ pub(crate) mod tests {
         );
         let fill_chest = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
             let Some(sunrise_level::containers::BlockEntity::Chest(items)) =
-                game.world.block_entities.get_mut(&(0, 64, 0))
+                game.lv.world.block_entities.get_mut(&(0, 64, 0))
             else {
                 panic!("chest block entity missing")
             };
@@ -4864,7 +4961,8 @@ pub(crate) mod tests {
             Ok(true)
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .filter(|item| item.stack.item.as_ref() == "minecraft:diamond")
@@ -4872,7 +4970,7 @@ pub(crate) mod tests {
                 .sum::<u32>(),
             3
         );
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         assert_eq!(
             game.level_set_block(level, [0, 64, 0], chest, flags),
             Ok(true)
@@ -4887,8 +4985,8 @@ pub(crate) mod tests {
             ),
             Ok(true)
         );
-        assert!(!game.world.block_entities.contains_key(&(0, 64, 0)));
-        assert!(game.entities.dropped.is_empty());
+        assert!(!game.lv.world.block_entities.contains_key(&(0, 64, 0)));
+        assert!(game.lv.entities.dropped.is_empty());
         assert_eq!(
             game.level_set_block(level, [0, 64, 0], stone, flags),
             Ok(true)
@@ -4897,8 +4995,8 @@ pub(crate) mod tests {
             game.level_destroy_block(level, [0, 64, 0], false, None, None, false)
                 .is_some()
         );
-        assert!(game.entities.dropped.is_empty());
-        assert_eq!(game.world.block(0, 64, 0), air);
+        assert!(game.lv.entities.dropped.is_empty());
+        assert_eq!(game.lv.world.block(0, 64, 0), air);
         assert_eq!(
             game.level_set_block(level, [0, 64, 0], stone, flags),
             Ok(true)
@@ -4908,7 +5006,8 @@ pub(crate) mod tests {
                 .is_some()
         );
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .any(|item| item.stack.item.as_ref() == "minecraft:cobblestone")
@@ -4917,7 +5016,7 @@ pub(crate) mod tests {
             game.level_destroy_block(level, [0, 64, 0], true, None, None, false)
                 .is_none()
         );
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         assert_eq!(
             game.level_set_block(level, [0, 64, 0], chest, flags),
             Ok(true)
@@ -4938,10 +5037,10 @@ pub(crate) mod tests {
             Err(())
         });
         assert_eq!(rolled_back, Err(mod_api::TransactionError::Aborted(())));
-        assert_eq!(game.world.block(0, 64, 0), chest);
-        assert!(game.entities.dropped.is_empty());
+        assert_eq!(game.lv.world.block(0, 64, 0), chest);
+        assert!(game.lv.entities.dropped.is_empty());
         let Some(sunrise_level::containers::BlockEntity::Chest(restored)) =
-            game.world.block_entities.get(&(0, 64, 0))
+            game.lv.world.block_entities.get(&(0, 64, 0))
         else {
             panic!("transaction did not restore the chest");
         };
@@ -4957,9 +5056,10 @@ pub(crate) mod tests {
             Ok::<_, ()>(())
         })
         .unwrap();
-        assert_eq!(game.world.block(0, 64, 0), air);
+        assert_eq!(game.lv.world.block(0, 64, 0), air);
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .filter(|item| item.stack.item.as_ref() == "minecraft:chest")
@@ -4968,7 +5068,8 @@ pub(crate) mod tests {
             1
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .filter(|item| item.stack.item.as_ref() == "minecraft:diamond")
@@ -4976,7 +5077,7 @@ pub(crate) mod tests {
                 .sum::<u32>(),
             3
         );
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         assert_eq!(
             game.level_set_block(level, [0, 64, 0], stone, flags),
             Ok(true)
@@ -4993,8 +5094,8 @@ pub(crate) mod tests {
             })
             .unwrap();
         assert_eq!(collected.len(), 1);
-        assert!(game.entities.dropped.is_empty());
-        assert_eq!(game.world.block(0, 64, 0), air);
+        assert!(game.lv.entities.dropped.is_empty());
+        assert_eq!(game.lv.world.block(0, 64, 0), air);
         let copper = game
             .pack
             .assets
@@ -5017,12 +5118,12 @@ pub(crate) mod tests {
             Ok(true)
         );
         let Some(sunrise_level::containers::BlockEntity::Chest(items)) =
-            game.world.block_entities.get(&(0, 64, 0))
+            game.lv.world.block_entities.get(&(0, 64, 0))
         else {
             panic!("copper chest entity missing")
         };
         assert_eq!(items[0].as_ref().unwrap().count, 3);
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
         let sensor = game
             .pack
             .assets
@@ -5034,7 +5135,7 @@ pub(crate) mod tests {
             Ok(true)
         );
         assert!(matches!(
-            game.world.block_entities.get(&(0, 64, 0)),
+            game.lv.world.block_entities.get(&(0, 64, 0)),
             Some(sunrise_level::containers::BlockEntity::Sculk(_))
         ));
         assert_eq!(
@@ -5042,7 +5143,7 @@ pub(crate) mod tests {
             Ok(true)
         );
         assert!(matches!(
-            game.world.block_entities.get(&(0, 64, 0)),
+            game.lv.world.block_entities.get(&(0, 64, 0)),
             Some(sunrise_level::containers::BlockEntity::Chest(_))
         ));
         assert!(
@@ -5200,9 +5301,12 @@ pub(crate) mod tests {
             add_player(game, 20, 11, 0.5);
             game.bind_local_player_residency();
             assert!(
-                [18, 19, 20]
+                [18, 19, 20].iter().all(|id| game
+                    .lv
+                    .entities
+                    .mobs
                     .iter()
-                    .all(|id| game.entities.mobs.iter().any(|m| m.core.id == *id))
+                    .any(|m| m.core.id == *id))
             );
             let level = game.level("minecraft:overworld").unwrap();
             let ids = |host: &dyn Host, level: LevelRef, min, max| {
@@ -5314,7 +5418,8 @@ pub(crate) mod tests {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
             for x in 0..=2 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
             }

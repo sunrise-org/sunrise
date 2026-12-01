@@ -89,7 +89,7 @@ impl crate::game::ServerGame<'_> {
                     .common
                     .res
                     .facts()
-                    .get(self.common.world.block(x, y, z));
+                    .get(self.common.lv.world.block(x, y, z));
                 f.full_collision && f.solid_render && !spared(x, z)
             })
         });
@@ -166,7 +166,7 @@ impl crate::game::ServerGame<'_> {
         let Some(Some(index)) = index else {
             return;
         };
-        let m = &mut self.common.entities.mobs[index];
+        let m = &mut self.common.lv.entities.mobs[index];
         let camel = sunrise_sim::mobs::camel::is_camel(m.species()).then_some(m.core.id);
         let Some((sound, volume)) = crate::game::mounts::start_riding_jump(m, data) else {
             return;

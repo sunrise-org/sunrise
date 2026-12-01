@@ -49,7 +49,7 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
     // Equipment breaks are server notifications, with no local visual RNG.
     game.server.lan_acting = Some(1);
     let position = Vec3::new(4.5, 100.0, 4.5);
-    game.common.entities.falling.push(FallingBlock {
+    game.common.lv.entities.falling.push(FallingBlock {
         size_answer: None,
         state: game
             .common
@@ -76,7 +76,7 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
         damage: Default::default(),
         saved: None,
     });
-    let entity = game.entities.falling[0].core.id;
+    let entity = game.lv.entities.falling[0].core.id;
     let cases: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/fixtures/helmet_damage.json"
@@ -120,7 +120,10 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
             }
             game.apply_equipment();
             game.apply_effect_status();
-            game.world.random.set_seed(case["seed"].as_i64().unwrap());
+            game.lv
+                .world
+                .random
+                .set_seed(case["seed"].as_i64().unwrap());
             let source = format!("minecraft:{}", case["source"].as_str().unwrap());
             if path == 0 {
                 game.falling_hurt_player(entity, position, bounds(position), 8.0, &source);
@@ -142,7 +145,7 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
             let head = game.armor[0].as_ref().map_or(-1, |s| i64::from(s.damage));
             let boots = game.armor[3].as_ref().map_or(-1, |s| i64::from(s.damage));
             let health = game.player.as_ref().unwrap().health.health();
-            let next = game.world.random.clone().next_long();
+            let next = game.lv.world.random.clone().next_long();
             println!(
                 "HELMET {index} {head} {boots} {:08x} {next}",
                 health.to_bits()
@@ -160,7 +163,7 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
                 head,
                 "equipment must not wear twice when events drain"
             );
-            assert_eq!(game.world.random.clone().next_long(), next);
+            assert_eq!(game.lv.world.random.clone().next_long(), next);
         }
     }
     // LivingEntity.hurtServer wears the helmet even when the cooldown then

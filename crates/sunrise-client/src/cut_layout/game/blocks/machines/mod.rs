@@ -72,7 +72,7 @@ pub(crate) mod brewing_fuel_transfer_tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -83,8 +83,9 @@ pub(crate) mod brewing_fuel_transfer_tests {
                     .registry
                     .default_state("minecraft:hopper")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-                game.world
+                game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                game.lv
+                    .world
                     .block_entities
                     .insert(pos, BlockEntity::Chest(vec![None; HOPPER_SLOTS]));
                 if fill {
@@ -94,8 +95,9 @@ pub(crate) mod brewing_fuel_transfer_tests {
                         .registry
                         .default_state("minecraft:chest")
                         .unwrap();
-                    game.world.set(8, 63, 8, chest).unwrap();
-                    game.world
+                    game.lv.world.set(8, 63, 8, chest).unwrap();
+                    game.lv
+                        .world
                         .block_entities
                         .insert((8, 63, 8), BlockEntity::Chest(vec![None; 27]));
                 }
@@ -110,7 +112,7 @@ pub(crate) mod brewing_fuel_transfer_tests {
                     );
                     assert_eq!(containers.get(&target, 0).unwrap().count, 1);
                     assert!(containers.is_empty(&containers.view(pos, false).unwrap()));
-                    assert_eq!(game.server.hoppers[&pos].cooldown, 8);
+                    assert_eq!(game.server.lv.hoppers[&pos].cooldown, 8);
                 }
             })
         });
@@ -132,7 +134,7 @@ pub(crate) mod brewing_fuel_transfer_tests {
     #[ignore = "daily"]
     fn hopper_brewing_fuel_transfer_respects_stack_components() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -143,7 +145,7 @@ pub(crate) mod brewing_fuel_transfer_tests {
                 (stand_pos, "minecraft:brewing_stand"),
             ] {
                 let state = game.pack.assets.registry.default_state(block).unwrap();
-                game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
             }
             let default = ItemStack::new("minecraft:blaze_powder", 2);
             let mut custom = ItemStack::new("minecraft:stone", 2);
@@ -167,10 +169,11 @@ pub(crate) mod brewing_fuel_transfer_tests {
                 (removed, false),
                 (ItemStack::new("minecraft:stone", 2), false),
             ] {
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert(hopper_pos, BlockEntity::Chest(vec![Some(stack); 5]));
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     stand_pos,
                     BlockEntity::Brewing(Box::new(BrewingStand::new())),
                 );
@@ -239,6 +242,7 @@ pub(crate) mod furnace_fuel_transfer_tests {
             .properties
             .insert("facing".into(), "east".into());
         game.common
+            .lv
             .world
             .set(
                 hopper.0,
@@ -248,6 +252,7 @@ pub(crate) mod furnace_fuel_transfer_tests {
             )
             .unwrap();
         game.common
+            .lv
             .world
             .set(
                 furnace.0,
@@ -268,10 +273,11 @@ pub(crate) mod furnace_fuel_transfer_tests {
             let moves: bool = moves.parse().unwrap();
             let mut hopper_slots = vec![None; HOPPER_SLOTS];
             hopper_slots[0] = Some(stack.clone());
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(hopper, BlockEntity::Chest(hopper_slots));
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 furnace,
                 BlockEntity::Furnace(Furnace {
                     kind: FurnaceKind::Furnace,
@@ -284,7 +290,7 @@ pub(crate) mod furnace_fuel_transfer_tests {
                     recipes_used: Default::default(),
                 }),
             );
-            game.server.hoppers.remove(&hopper);
+            game.server.lv.hoppers.remove(&hopper);
 
             game.hopper_try_move_items(hopper);
 
@@ -355,7 +361,8 @@ pub(crate) mod part_front_tests {
         };
         with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -380,14 +387,15 @@ pub(crate) mod part_front_tests {
                 game.level_set_block(level, [1, 64, 8], pipe, BlockUpdateFlags::NONE),
                 Ok(true)
             );
-            if let Some(BlockEntity::Crafter(c)) = game.world.block_entities.get_mut(&(2, 64, 8)) {
+            if let Some(BlockEntity::Crafter(c)) = game.lv.world.block_entities.get_mut(&(2, 64, 8))
+            {
                 c.items[3] = Some(stack("minecraft:oak_planks", 1));
                 c.items[6] = Some(stack("minecraft:oak_planks", 1));
             }
-            let dropped = game.entities.dropped.len();
+            let dropped = game.lv.entities.dropped.len();
             game.dispense_from(BlockPos::new(2, 64, 8), crafter)
                 .unwrap();
-            let held = match game.world.block_entities.get(&(2, 64, 8)) {
+            let held = match game.lv.world.block_entities.get(&(2, 64, 8)) {
                 Some(BlockEntity::Crafter(c)) => c
                     .items
                     .iter()
@@ -397,7 +405,7 @@ pub(crate) mod part_front_tests {
                 _ => panic!("no crafter"),
             };
             assert_eq!(
-                (held, game.entities.dropped.len() - dropped),
+                (held, game.lv.entities.dropped.len() - dropped),
                 (vec![("minecraft:stick".into(), 4)], 0),
                 "a pipe routing output back into the grid must conserve four crafted sticks"
             );
@@ -416,7 +424,8 @@ pub(crate) mod part_front_tests {
         };
         with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -439,21 +448,22 @@ pub(crate) mod part_front_tests {
                 game.level_set_block(level, [1, 64, 8], pipe, BlockUpdateFlags::NONE),
                 Ok(true)
             );
-            if let Some(BlockEntity::Chest(items)) = game.world.block_entities.get_mut(&(2, 64, 8))
+            if let Some(BlockEntity::Chest(items)) =
+                game.lv.world.block_entities.get_mut(&(2, 64, 8))
             {
                 items[0] = Some(stack("minecraft:stick", 2));
             }
-            let dropped = game.entities.dropped.len();
+            let dropped = game.lv.entities.dropped.len();
             game.dispense_from(BlockPos::new(2, 64, 8), dropper)
                 .unwrap();
-            let held = match game.world.block_entities.get(&(2, 64, 8)) {
+            let held = match game.lv.world.block_entities.get(&(2, 64, 8)) {
                 Some(BlockEntity::Chest(items)) => {
                     items.iter().flatten().map(|s| s.count).sum::<u32>()
                 }
                 _ => panic!("no dropper"),
             };
             assert_eq!(
-                (held, game.entities.dropped.len() - dropped),
+                (held, game.lv.entities.dropped.len() - dropped),
                 (2, 0),
                 "a pipe routing back into the source must conserve its items"
             );
@@ -474,7 +484,8 @@ pub(crate) mod part_front_tests {
         };
         with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -498,6 +509,7 @@ pub(crate) mod part_front_tests {
                 .unwrap();
             let flags = BlockUpdateFlags::NEIGHBORS;
             let chest_items = |game: &sunrise_gameplay::game::ServerGame<'_>, z| match game
+                .lv
                 .world
                 .block_entities
                 .get(&(2, 64, z))
@@ -520,13 +532,13 @@ pub(crate) mod part_front_tests {
                     Ok(true)
                 );
                 if let Some(BlockEntity::Chest(items)) =
-                    game.world.block_entities.get_mut(&(0, 64, z))
+                    game.lv.world.block_entities.get_mut(&(0, 64, z))
                 {
                     items[4] = Some(stack("minecraft:stick", 2));
                 }
                 game.dispense_from(BlockPos::new(0, 64, z), dropper)
                     .unwrap();
-                let left = match game.world.block_entities.get(&(0, 64, z)) {
+                let left = match game.lv.world.block_entities.get(&(0, 64, z)) {
                     Some(BlockEntity::Chest(items)) => items[4].as_ref().map_or(0, |s| s.count),
                     _ => panic!("no dropper"),
                 };
@@ -550,15 +562,15 @@ pub(crate) mod part_front_tests {
                     Ok(true)
                 );
                 if let Some(BlockEntity::Crafter(c)) =
-                    game.world.block_entities.get_mut(&(0, 64, z))
+                    game.lv.world.block_entities.get_mut(&(0, 64, z))
                 {
                     c.items[0] = Some(stack("minecraft:oak_planks", 1));
                     c.items[3] = Some(stack("minecraft:oak_planks", 1));
                 }
-                let items = game.entities.dropped.len();
+                let items = game.lv.entities.dropped.len();
                 game.dispense_from(BlockPos::new(0, 64, z), crafter)
                     .unwrap();
-                let spawned = game.entities.dropped.len() - items;
+                let spawned = game.lv.entities.dropped.len() - items;
                 assert_eq!(
                     (chest_items(game, z), spawned),
                     if taken { (4, 0) } else { (0, 1) },
@@ -611,10 +623,11 @@ pub(crate) mod hopper_cart_transfer_tests {
             for player in [false, true] {
                 game.server.next_entity += 1;
                 let id = game.server.next_entity;
-                game.entities
+                game.lv
+                    .entities
                     .boats
                     .push(Boat::new(id, "oak".into(), Vec3::new(8.5, 65.0, 8.5), 0.0).with_chest());
-                game.persist.raw.insert(
+                game.lv.persist.raw.insert(
                     id,
                     Tag::compound([
                         (
@@ -624,7 +637,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                         ("LootTableSeed", Tag::Long(73)),
                     ]),
                 );
-                let i = game.entities.boats.len() - 1;
+                let i = game.lv.entities.boats.len() - 1;
                 game.as_guest(12, |game| {
                     game.unpack_boat_loot(i, player);
                     assert_eq!(game.adv.progress.done(&game.adv.tree.list[ai]), player);
@@ -664,14 +677,15 @@ pub(crate) mod hopper_cart_transfer_tests {
                         id as i32,
                     );
                     if open {
-                        game.world
+                        game.lv
+                            .world
                             .block_entities
                             .insert(key, BlockEntity::Chest(boat.items.clone()));
                         // The menu copy is authoritative, even if the entity is stale.
                         boat.items.fill(None);
                     }
-                    game.entities.boats.push(boat);
-                    game.persist.raw.insert(
+                    game.lv.entities.boats.push(boat);
+                    game.lv.persist.raw.insert(
                         id,
                         Tag::compound([
                             (
@@ -683,7 +697,12 @@ pub(crate) mod hopper_cart_transfer_tests {
                     );
                     let items = game
                         .with_entity_container(id, |g, _| {
-                            g.world.block_entities.get(&key).unwrap().slots().to_vec()
+                            g.lv.world
+                                .block_entities
+                                .get(&key)
+                                .unwrap()
+                                .slots()
+                                .to_vec()
                         })
                         .unwrap();
                     assert_eq!(items[12], sentinel);
@@ -695,12 +714,12 @@ pub(crate) mod hopper_cart_transfer_tests {
                             .flatten()
                             .all(|item| Some(item) == sentinel.as_ref())
                     );
-                    assert!(game.persist.raw[&id].get("LootTable").is_none());
-                    assert!(game.persist.raw[&id].get("LootTableSeed").is_none());
-                    assert_eq!(game.entities.boats.last().unwrap().items, items);
+                    assert!(game.lv.persist.raw[&id].get("LootTable").is_none());
+                    assert!(game.lv.persist.raw[&id].get("LootTableSeed").is_none());
+                    assert_eq!(game.lv.entities.boats.last().unwrap().items, items);
                     game.with_entity_container(id, |g, _| {
                         if let Some(BlockEntity::Chest(items)) =
-                            g.world.block_entities.get_mut(&key)
+                            g.lv.world.block_entities.get_mut(&key)
                         {
                             items.fill(None);
                         }
@@ -708,7 +727,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                     .unwrap();
                     game.with_entity_container(id, |g, _| {
                         assert!(
-                            g.world
+                            g.lv.world
                                 .block_entities
                                 .get(&key)
                                 .unwrap()
@@ -735,11 +754,11 @@ pub(crate) mod hopper_cart_transfer_tests {
     fn hopper_cart_takes_one_item_a_tick() {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.server.streaming.forced.insert((0, 0));
+            game.server.lv.streaming.forced.insert((0, 0));
             let rail = game
                 .pack
                 .assets
@@ -754,9 +773,9 @@ pub(crate) mod hopper_cart_transfer_tests {
                 .unwrap();
             // A rail holds the cart still; the chest sits in the block the cart
             // pulls from (`getLevelY` is y + 0.5, so the block above is y + 1.5).
-            game.world.set(8, 64, 8, rail).unwrap();
-            game.world.set(8, 65, 8, chest).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(8, 64, 8, rail).unwrap();
+            game.lv.world.set(8, 65, 8, chest).unwrap();
+            game.lv.world.block_entities.insert(
                 (8, 65, 8),
                 BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:stone", 64)); 27]),
             );
@@ -764,13 +783,14 @@ pub(crate) mod hopper_cart_transfer_tests {
             let id = game.server.next_entity;
             let mut cart = Minecart::new(id, CartKind::Hopper, Vec3::new(8.5, 64.0625, 8.5));
             cart.enabled = true;
-            game.entities.carts.push(cart);
+            game.lv.entities.carts.push(cart);
             let count = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                let in_chest: u32 = match game.world.block_entities.get(&(8, 65, 8)) {
+                let in_chest: u32 = match game.lv.world.block_entities.get(&(8, 65, 8)) {
                     Some(BlockEntity::Chest(s)) => s.iter().flatten().map(|s| s.count).sum(),
                     _ => 0,
                 };
                 let in_cart: u32 = game
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -810,13 +830,13 @@ pub(crate) mod pot_hopper_insertion_tests {
     };
 
     fn count(game: &sunrise_gameplay::game::ServerGame<'_>, pos: Pos, slot: usize) -> u32 {
-        let Some(BlockEntity::Chest(slots)) = game.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Chest(slots)) = game.lv.world.block_entities.get(&pos) else {
             panic!("actual command-created inventory missing at {pos:?}");
         };
         slots[slot].as_ref().map_or(0, |item| item.count)
     }
     fn pot(game: &sunrise_gameplay::game::ServerGame<'_>, z: i32) -> (Tag, ItemStack) {
-        let tag = spill::saved_entity(&game.world, [5, 200, z]).expect("actual saved pot");
+        let tag = spill::saved_entity(&game.lv.world, [5, 200, z]).expect("actual saved pot");
         let item = save::item_from_nbt(tag.get("item").expect("positive actual item")).unwrap();
         (tag, item)
     }
@@ -829,7 +849,8 @@ pub(crate) mod pot_hopper_insertion_tests {
         let game = fixture.game_mut();
         game.build_registries();
         game.set_allow_commands(true);
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
             .unwrap();
         assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
@@ -852,7 +873,7 @@ pub(crate) mod pot_hopper_insertion_tests {
             assert_eq!(count(&*game, (4, 200, z), 0), 40);
             assert_eq!(count(&*game, (4, 200, z), 4), 2);
             if target == "decorated_pot" {
-                assert!(!game.world.block_entities.contains_key(&(5, 200, z)));
+                assert!(!game.lv.world.block_entities.contains_key(&(5, 200, z)));
                 assert!(
                     game.containers().view((5, 200, z), false).is_none(),
                     "generic discovery stays unchanged"
@@ -864,10 +885,10 @@ pub(crate) mod pot_hopper_insertion_tests {
             }
         }
         assert_eq!(count(&*game, (5, 200, 12), 0), 3);
-        let start = game.world.game_time;
+        let start = game.lv.world.game_time;
         let mut failures = Vec::new();
         for elapsed in 1..=217 {
-            game.world.game_time = start + elapsed;
+            game.lv.world.game_time = start + elapsed;
             for z in [4, 8, 12] {
                 game.tick_hopper((4, 200, z));
             }
@@ -900,7 +921,7 @@ pub(crate) mod pot_hopper_insertion_tests {
                 }
             }
         }
-        assert_eq!(game.world.game_time - start, 217);
+        assert_eq!(game.lv.world.game_time - start, 217);
         assert!(
             failures.is_empty(),
             "actual hopper/pot transfer missing: {failures:?}"
@@ -914,7 +935,8 @@ pub(crate) mod pot_hopper_insertion_tests {
         let game = fixture.game_mut();
         game.build_registries();
         game.set_allow_commands(true);
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
             .unwrap();
         assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
@@ -928,17 +950,17 @@ pub(crate) mod pot_hopper_insertion_tests {
                 "setblock 5 200 4 hopper[facing=down,enabled=true]{TransferCooldown:0}"
             )
         );
-        let start = game.world.game_time;
+        let start = game.lv.world.game_time;
         for elapsed in 1..=9 {
-            game.world.game_time = start + elapsed;
+            game.lv.world.game_time = start + elapsed;
             game.tick_hopper((5, 200, 4));
         }
-        let Some(BlockEntity::Chest(slots)) = game.world.block_entities.get(&(5, 200, 4)) else {
+        let Some(BlockEntity::Chest(slots)) = game.lv.world.block_entities.get(&(5, 200, 4)) else {
             panic!("hopper inventory missing");
         };
         let held: u32 = slots.iter().flatten().map(|s| s.count).sum();
         assert_eq!(held, 2, "the hopper took both items");
-        let tag = spill::saved_entity(&game.world, [5, 201, 4]).expect("saved pot");
+        let tag = spill::saved_entity(&game.lv.world, [5, 201, 4]).expect("saved pot");
         assert!(tag.get("item").is_none(), "the pot is empty");
     }
 }
@@ -968,8 +990,9 @@ pub(crate) mod tests {
             .registry
             .default_state("minecraft:oak_shelf")
             .unwrap();
-        game.world.set(key.0, key.1, key.2, state).unwrap();
-        game.world
+        game.lv.world.set(key.0, key.1, key.2, state).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(key, BlockEntity::Shelf(Box::default()));
         let view = game
@@ -1018,21 +1041,22 @@ pub(crate) mod tests {
         item: Option<ItemStack>,
     ) {
         let state = hopper_facing(game, facing, enabled);
-        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
         let mut slots = vec![None; HOPPER_SLOTS];
         slots[0] = item;
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(pos, BlockEntity::Chest(slots));
     }
     fn hopper_count(game: &sunrise_gameplay::game::ServerGame<'_>, pos: Pos) -> u32 {
-        match game.world.block_entities.get(&pos) {
+        match game.lv.world.block_entities.get(&pos) {
             Some(BlockEntity::Chest(items)) => items.iter().flatten().map(|s| s.count).sum(),
             other => panic!("no hopper at {pos:?}: {other:?}"),
         }
     }
     fn tick_block_entities(game: &mut sunrise_gameplay::game::ServerGame<'_>, time: i64) {
-        game.world.game_time = time;
+        game.lv.world.game_time = time;
         game.tick_block_entities().unwrap();
     }
 
@@ -1056,7 +1080,7 @@ pub(crate) mod tests {
                 ));
                 game.update_chunk_tickets();
                 assert!(game.block_ticking_area()(1, 1));
-                let start = game.world.game_time;
+                let start = game.lv.world.game_time;
                 let stone = || Some(ItemStack::new("minecraft:stone", 1));
 
                 // The receiver ticks first and goes idle; the side feeder is
@@ -1066,7 +1090,10 @@ pub(crate) mod tests {
                 place_hopper(game, side_receiver, "down", true, None);
                 tick_block_entities(game, start + 1);
                 assert!(
-                    game.world.block_entities.is_hopper_asleep(&side_receiver),
+                    game.lv
+                        .world
+                        .block_entities
+                        .is_hopper_asleep(&side_receiver),
                     "an empty hopper with no source above sleeps"
                 );
                 place_hopper(game, side_feeder, "west", true, stone());
@@ -1103,7 +1130,7 @@ pub(crate) mod tests {
                 place_hopper(game, powered, "down", false, None);
                 tick_block_entities(game, start + 4);
                 assert!(
-                    game.world.block_entities.is_hopper_asleep(&powered),
+                    game.lv.world.block_entities.is_hopper_asleep(&powered),
                     "a powered hopper sleeps"
                 );
                 place_hopper(game, above_feeder, "down", true, stone());
@@ -1114,7 +1141,7 @@ pub(crate) mod tests {
                     7,
                     "a powered receiver fed above keeps the 7-tick cooldown"
                 );
-                assert!(!game.world.block_entities.is_asleep(&powered));
+                assert!(!game.lv.world.block_entities.is_asleep(&powered));
             },
         );
     }
@@ -1154,21 +1181,25 @@ pub(crate) mod can_take_tests {
             .default_state("minecraft:hopper")
             .unwrap();
         game.common
+            .lv
             .world
             .set(shelf_pos.0, shelf_pos.1, shelf_pos.2, shelf_state)
             .unwrap();
         game.common
+            .lv
             .world
             .set(hopper_pos.0, hopper_pos.1, hopper_pos.2, hopper_state)
             .unwrap();
         let book = ItemStack::new("minecraft:book", 1);
         let mut shelf = ChiseledBookshelf::default();
         shelf.items[0] = Some(book.clone());
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(shelf_pos, BlockEntity::ChiseledBookshelf(Box::new(shelf)));
         let stone = ItemStack::new("minecraft:stone", 64);
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(hopper_pos, BlockEntity::Chest(vec![Some(stone.clone()); 5]));
         let shelf_view = game.containers().view(shelf_pos, false).expect("shelf");
@@ -1187,7 +1218,8 @@ pub(crate) mod can_take_tests {
             ),
             "a full hopper takes no book"
         );
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(hopper_pos, BlockEntity::Chest(vec![None; 5]));
         let empty_hopper = game.containers().view(hopper_pos, false).expect("hopper");
@@ -1231,17 +1263,21 @@ pub(crate) mod can_take_tests {
             .default_state("minecraft:oak_sign")
             .unwrap();
         game.common
+            .lv
             .world
             .set(hopper_pos.0, hopper_pos.1, hopper_pos.2, hopper_state)
             .unwrap();
         game.common
+            .lv
             .world
             .set(sign_pos.0, sign_pos.1, sign_pos.2, sign_state)
             .unwrap();
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(hopper_pos, BlockEntity::Chest(vec![None; 5]));
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(sign_pos, BlockEntity::Sign(Default::default()));
 

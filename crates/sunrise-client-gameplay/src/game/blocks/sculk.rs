@@ -166,7 +166,7 @@ impl ClientGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(pos.x, pos.y, pos.z))
+                .get(self.common.lv.world.block(pos.x, pos.y, pos.z))
                 .full_collision;
             let (particles, spread) = if solid { (40, 0.45f32) } else { (20, 0.25f32) };
             let options = ParticleOptions::simple(ParticleType::SculkChargePop);
@@ -234,7 +234,7 @@ impl ClientGame<'_> {
                 [0.0; 3],
             );
         }
-        let state = self.common.world.block(pos.x, pos.y, pos.z);
+        let state = self.common.lv.world.block(pos.x, pos.y, pos.z);
         let waterlogged = self
             .common
             .pack
@@ -262,7 +262,7 @@ impl ClientGame<'_> {
             (at[1] - 0.2).floor() as i32,
             at[2].floor() as i32,
         );
-        let state = self.common.world.block(below.0, below.1, below.2);
+        let state = self.common.lv.world.block(below.0, below.1, below.2);
         let Some((sprite, tint)) = self.particle_sprite(state, [below.0, below.1, below.2]) else {
             return;
         };
@@ -303,7 +303,7 @@ impl ClientGame<'_> {
         ];
         for step in FACES {
             let next = [pos[0] + step[0], pos[1] + step[1], pos[2] + step[2]];
-            let state = self.common.world.block(next[0], next[1], next[2]);
+            let state = self.common.lv.world.block(next[0], next[1], next[2]);
             if self.common.res.facts().get(state).solid_render {
                 continue;
             }

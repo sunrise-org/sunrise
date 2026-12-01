@@ -586,11 +586,11 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
             &mut |entity| {
                 let Some(index) = common
                     .mob_index
-                    .find_ref(&common.entities.mobs, entity.id())
+                    .find_ref(&common.lv.entities.mobs, entity.id())
                 else {
                     return std::ops::ControlFlow::Continue(());
                 };
-                let mob = &common.entities.mobs[index];
+                let mob = &common.lv.entities.mobs[index];
                 if !mob.removed && !skip_mob(mob) && obstructs(mob.bounds()) {
                     mob_obstructs = true;
                     return std::ops::ControlFlow::Break(());
@@ -601,6 +601,7 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
         .map_err(|_| PlacementQueryError::Unavailable)?;
     if mob_obstructs
         || common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -612,11 +613,12 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
     Ok(!entities
         .non_mob_building_blocker_boxes(
             common
+                .lv
                 .entities
                 .carts
                 .iter()
                 .map(crate::game::minecarts::Minecart::bounds),
-            &common.entities.crystals,
+            &common.lv.entities.crystals,
         )
         .any(obstructs))
 }

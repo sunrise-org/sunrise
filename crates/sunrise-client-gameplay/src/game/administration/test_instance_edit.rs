@@ -340,7 +340,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `LocalPlayer.openTestInstanceBlock`.
     pub(in crate::game::client_side) fn open_test_instance_block(&mut self, pos: Pos) {
-        let Some(BlockEntity::TestInstanceBlock(b)) = self.common.world.block_entities.get(&pos)
+        let Some(BlockEntity::TestInstanceBlock(b)) = self.common.lv.world.block_entities.get(&pos)
         else {
             return;
         };

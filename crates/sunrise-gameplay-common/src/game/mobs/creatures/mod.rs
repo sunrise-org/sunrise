@@ -358,7 +358,7 @@ pub enum OrbOrder {
 impl crate::game::CommonGame<'_> {
     /// Initializes sulfur cubes' missing attribute maps from defaults and saved attributes before applying body modifiers.
     pub fn init_sulfur_attribute_maps(&mut self) {
-        for m in &mut self.entities.mobs {
+        for m in &mut self.lv.entities.mobs {
             if m.species() == sunrise_sim::mobs::Species::SulfurCube {
                 sunrise_sim::mobs::finalize::attribute_map(m, self.motion.attributes());
             }
@@ -367,7 +367,7 @@ impl crate::game::CommonGame<'_> {
     /// Biome facts at a position for finalizeSpawn and variant rules.
     pub fn biome_facts(&self, x: i32, y: i32, z: i32) -> BiomeFacts {
         biome_facts::biome_facts_in(
-            &self.world,
+            &self.lv.world,
             world_biomes!(self),
             self.res.mob_data(),
             x,
@@ -392,7 +392,7 @@ impl crate::game::CommonGame<'_> {
     }
     pub fn control_mobs_at(&self, radius: f64, center: Vec3) -> serde_json::Value {
         let list: Vec<serde_json::Value> = self
-            .entities.mobs
+            .lv.entities.mobs
             .iter()
             .filter(|m| m.distance_sqr(center) <= radius * radius)
             .map(|m| {
@@ -459,11 +459,11 @@ impl crate::game::CommonGame<'_> {
                 state
             })
             .collect();
-        serde_json::json!({ "count": self.entities.mobs.len(), "near": list, "projectiles": self.entities.projectiles.len() })
+        serde_json::json!({ "count": self.lv.entities.mobs.len(), "near": list, "projectiles": self.lv.entities.projectiles.len() })
     }
     /// Highest motion-blocking (no leaves) block + 1 (Heightmap MOTION_BLOCKING_NO_LEAVES).
     pub fn motion_top(&self, x: i32, z: i32) -> i32 {
-        self.motion_top_in(&self.world, self.dim, x, z)
+        self.motion_top_in(&self.lv.world, self.lv.dim, x, z)
     }
     /// [`Self::motion_top`] in the loaded level `world` of `dim`.
     pub fn motion_top_in(
@@ -484,7 +484,7 @@ impl crate::game::CommonGame<'_> {
     }
     /// `ServerLevel.getCurrentDifficultyAt` in the level in place.
     pub fn local_difficulty(&self, at: [f64; 3]) -> spawning::LocalDifficulty {
-        local_difficulty_in(&self.world, at)
+        local_difficulty_in(&self.lv.world, at)
     }
 
     /// `Entity.igniteForSeconds`: `seconds * 20` ticks of fire, scaled by the
@@ -499,7 +499,7 @@ impl crate::game::CommonGame<'_> {
                 }
             }
             Who::Mob(id) => {
-                if let Some(m) = self.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+                if let Some(m) = self.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
                     m.ignite_for_ticks(seconds * 20);
                 }
             }
@@ -508,7 +508,7 @@ impl crate::game::CommonGame<'_> {
     }
 
     pub fn apply_setup(&mut self, id: u32, setup: &SpawnSetup) {
-        let Some(m) = self.entities.mobs.iter_mut().find(|m| m.core.id == id) else {
+        let Some(m) = self.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) else {
             return;
         };
         if setup.baby {
@@ -549,7 +549,7 @@ impl crate::game::CommonGame<'_> {
         owners: &'s dyn sunrise_sim::entities::arrows::OwnerLookup,
     ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's> {
         sunrise_sim::entities::arrows::ArrowScene {
-            world: &self.world,
+            world: &self.lv.world,
             registry: self.pack.assets.registry,
             facts: self.res.facts(),
             collision: self.collision,
@@ -578,7 +578,7 @@ impl crate::game::CommonGame<'_> {
             .position(|(id, _)| *id == projectile.core.id)
             .map(|k| self.creatures.bounced_followers.swap_remove(k).1)
             .unwrap_or_default();
-        let projectiles = &mut self.entities.projectiles;
+        let projectiles = &mut self.lv.entities.projectiles;
         if let Some(existing) = projectiles.locate(projectile.core.join) {
             projectiles.store_back(existing, projectile);
             return;
@@ -589,7 +589,7 @@ impl crate::game::CommonGame<'_> {
 
     /// Whether `contact` is the attacker's latest affected spear contact applied this tick.
     pub fn latest_stab_contact(&mut self, attacker: u32, contact: usize) -> bool {
-        let now = self.world.game_time;
+        let now = self.lv.world.game_time;
         let (at, latest) = &mut self.creatures.stab_memory;
         if *at != now {
             *at = now;
@@ -664,9 +664,9 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             // by either path, so naming one in a packet must not reach the
             // feed, shear, leash or name paths either.
             Some(t) => {
-                crate::game::item_actions::named_entity(&self.entities.mobs, t.id, |m| m.core.id)
+                crate::game::item_actions::named_entity(&self.lv.entities.mobs, t.id, |m| m.core.id)
                     .filter(|&i| {
-                        let m = &self.entities.mobs[i];
+                        let m = &self.lv.entities.mobs[i];
                         named_mob_pickable(
                             m.alive(),
                             m.core.id,

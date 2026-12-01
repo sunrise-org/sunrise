@@ -8,7 +8,7 @@ use sunrise_sim::{
 
 impl HiveHost for GameHive<'_, '_> {
     fn random(&mut self) -> &mut LegacyRandom {
-        &mut self.game.world.random
+        &mut self.game.lv.world.random
     }
     fn bees_stay_in_hive(&self, _at: [i32; 3]) -> bool {
         if let Some(stay) = self.stay.get() {
@@ -26,7 +26,7 @@ impl HiveHost for GameHive<'_, '_> {
             .is_empty()
     }
     fn set_honey_level(&mut self, at: [i32; 3], level: i32) {
-        let state = self.game.world.block(at[0], at[1], at[2]);
+        let state = self.game.lv.world.block(at[0], at[1], at[2]);
         if let Some(state) = self.game.hive_with_honey(state, level) {
             let _ = self.game.level_set(at, state);
         }
@@ -42,14 +42,15 @@ impl HiveHost for GameHive<'_, '_> {
         let id = self.game.load_mob(tag.clone(), None)?;
         let i = self
             .game
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id)?;
-        Some(self.game.entities.mobs.remove(i))
+        Some(self.game.lv.entities.mobs.remove(i))
     }
     fn add(&mut self, m: Mob) -> bool {
-        self.game.entities.mobs.push(m);
+        self.game.lv.entities.mobs.push(m);
         true
     }
     fn sound(&mut self, name: &'static str, at: [f64; 3]) {
@@ -57,7 +58,7 @@ impl HiveHost for GameHive<'_, '_> {
             .server_play_sound(&format!("minecraft:{name}"), at, 1.0, 1.0);
     }
     fn set_changed(&mut self, at: [i32; 3]) {
-        self.game.world.modified.insert((at[0] >> 4, at[2] >> 4));
+        self.game.lv.world.modified.insert((at[0] >> 4, at[2] >> 4));
     }
 }
 

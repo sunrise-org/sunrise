@@ -78,7 +78,8 @@ pub(crate) fn run_an_armor_stand_ticks_its_living_counters() {
     assert!(!witness.cases.is_empty());
     with_game(|game| {
         game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let water = game
@@ -90,7 +91,7 @@ pub(crate) fn run_an_armor_stand_ticks_its_living_counters() {
         for x in 6..=10 {
             for y in 64..=66 {
                 for z in 6..=10 {
-                    game.world.set(x, y, z, water).unwrap();
+                    game.lv.world.set(x, y, z, water).unwrap();
                 }
             }
         }

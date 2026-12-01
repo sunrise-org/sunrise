@@ -37,7 +37,8 @@ mod tests {
         with_game(|game| {
             game.reset_entity_residency();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(410, kind.clone(), Vec3::ZERO, 0.0));
             assert_eq!(
@@ -54,36 +55,39 @@ mod tests {
                 game.with_resident_slot(&DimensionKey::OVERWORLD, id(999), |_| panic!("missing")),
                 SlotAccess::<()>::Missing
             );
-            let join = game.entities.mobs[0].join_seq();
-            let extracted = game.entities.mobs.extract(join).unwrap();
+            let join = game.lv.entities.mobs[0].join_seq();
+            let extracted = game.lv.entities.mobs.extract(join).unwrap();
             assert_eq!(
                 game.with_resident_slot(&DimensionKey::OVERWORLD, id(410), |_| panic!("extracted")),
                 SlotAccess::<()>::Taken
             );
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(411, kind.clone(), Vec3::ZERO, 0.0));
             assert_eq!(
                 game.with_resident_slot(&DimensionKey::OVERWORLD, id(411), |_| 8),
                 SlotAccess::Done(8)
             );
-            game.entities.mobs.put_back(0, extracted);
-            let lifted = game.entities.mobs.lift();
+            game.lv.entities.mobs.put_back(0, extracted);
+            let lifted = game.lv.entities.mobs.lift();
             assert_eq!(
                 game.with_resident_slot(&DimensionKey::OVERWORLD, id(410), |_| panic!("lifted")),
                 SlotAccess::<()>::Taken
             );
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(412, kind, Vec3::ZERO, 0.0));
             assert_eq!(
                 game.with_resident_slot(&DimensionKey::OVERWORLD, id(412), |_| 9),
                 SlotAccess::Done(9)
             );
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .restore(lifted, RestoreOrder::SurvivorsFirst);
-            game.entities.mobs.update(0, |mob| mob.removed = true);
+            game.lv.entities.mobs.update(0, |mob| mob.removed = true);
             assert_eq!(
                 game.with_resident_slot(&DimensionKey::OVERWORLD, id(410), |_| 10),
                 SlotAccess::Done(10)
@@ -91,7 +95,7 @@ mod tests {
             game.summon_with_nbt("minecraft:tnt", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
             game.lan_assign_ids();
-            let tnt = id(game.entities.tnts[0].core.id);
+            let tnt = id(game.lv.entities.tnts[0].core.id);
             assert_eq!(
                 game.with_resident_slot(&DimensionKey::OVERWORLD, tnt, |slot| slot.is_bound()),
                 SlotAccess::Done(false)
@@ -105,9 +109,9 @@ mod tests {
                 game.with_resident_slot(&DimensionKey::OVERWORLD, id(410), |_| 11),
                 SlotAccess::Done(11)
             );
-            assert_eq!(game.dim, Dim::Nether);
+            assert_eq!(game.lv.dim, Dim::Nether);
             game.enter_level(Dim::Overworld).unwrap();
-            game.entities.mobs.remove(0);
+            game.lv.entities.mobs.remove(0);
             assert_eq!(
                 game.with_resident_slot(&DimensionKey::OVERWORLD, id(410), |_| panic!("removed")),
                 SlotAccess::<()>::Missing
@@ -134,7 +138,7 @@ mod tests {
             game.summon_with_nbt("minecraft:cushion", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
             game.lan_assign_ids();
-            let id = NonZeroU32::new(game.entities.cushions[0].id).unwrap();
+            let id = NonZeroU32::new(game.lv.entities.cushions[0].id).unwrap();
             let holder = game.entity(id.get()).unwrap();
             let index = Arc::new(Mutex::new(AttachmentIndex::default()));
             let mut values = Attachments::default();
@@ -148,7 +152,7 @@ mod tests {
             let SlotAccess::Done(registration) = result else {
                 panic!("resident slot unavailable")
             };
-            game.entities.cushions.update(0, |mob| {
+            game.lv.entities.cushions.update(0, |mob| {
                 assert!(
                     registration
                         .same_registration(&mob.attachment_lifetime().registration().unwrap())
@@ -161,7 +165,7 @@ mod tests {
                 });
             }));
             assert!(panic.is_err());
-            game.entities.cushions.update(0, |mob| {
+            game.lv.entities.cushions.update(0, |mob| {
                 assert!(
                     registration
                         .same_registration(&mob.attachment_lifetime().registration().unwrap())
@@ -183,13 +187,15 @@ mod tests {
         with_game(|game| {
             game.reset_entity_residency();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(410, kind.clone(), Vec3::ZERO, 0.0));
-            let join = game.entities.mobs[0].join_seq();
-            let taken = game.entities.mobs.lift();
+            let join = game.lv.entities.mobs[0].join_seq();
+            let taken = game.lv.entities.mobs.lift();
             assert_eq!(game.server_resident_entity(410), EntityLookup::Taken);
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(411, kind, Vec3::ZERO, 0.0));
             assert!(matches!(
@@ -199,7 +205,8 @@ mod tests {
                     ..
                 }
             ));
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .restore(taken, RestoreOrder::SurvivorsFirst);
             assert!(
@@ -210,7 +217,7 @@ mod tests {
                 game.server_resident_entity(410),
                 EntityLookup::Found { .. }
             ));
-            game.entities.mobs.remove(0);
+            game.lv.entities.mobs.remove(0);
             assert_eq!(game.server_resident_entity(410), EntityLookup::Missing);
             assert!(matches!(
                 game.server_resident_entity(411),
@@ -225,9 +232,10 @@ mod tests {
     fn initial_non_overworld_owner_is_bound_before_level_notification() {
         use sunrise_gameplay_common::game::Dim;
         with_game(|game| {
-            game.dim = Dim::Nether;
+            game.lv.dim = Dim::Nether;
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(410, kind, Vec3::ZERO, 0.0));
             game.native_level_opened(Dim::Nether);
@@ -249,10 +257,11 @@ mod tests {
         use mod_api::EntityReadError;
         use sunrise_gameplay_common::game::Dim;
         with_game(|game| {
-            fixture_resident_column(&mut game.common.world, (0, 0));
+            fixture_resident_column(&mut game.common.lv.world, (0, 0));
             game.reset_entity_residency();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(410, kind.clone(), Vec3::ZERO, 0.0));
             let entity = game.entity(410).unwrap();
@@ -283,7 +292,8 @@ mod tests {
             };
             game.enter_level(Dim::Nether).unwrap();
             assert_refused_visits(game, EntityReadError::Unavailable);
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(411, kind, Vec3::ZERO, 0.0));
             assert!(
@@ -300,10 +310,10 @@ mod tests {
             assert_eq!(game.level_entity(410), None);
             assert_eq!(game.level_entity(411), Some(Target::Mob(411)));
             assert_eq!(
-                game.in_target_level(Target::Mob(410), |game| game.dim),
+                game.in_target_level(Target::Mob(410), |game| game.lv.dim),
                 Some(Dim::Overworld)
             );
-            assert_eq!(game.dim, Dim::Nether);
+            assert_eq!(game.lv.dim, Dim::Nether);
             game.server.levels.0.clear();
             assert_refused_visits(game, EntityReadError::Stale);
             assert_eq!(game.server_resident_entity(410), EntityLookup::Missing);
@@ -321,30 +331,33 @@ mod tests {
         with_game(|game| {
             game.reset_entity_residency();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(410, kind.clone(), Vec3::ZERO, 0.0));
-            let taken = game.entities.mobs.lift();
-            game.entities
+            let taken = game.lv.entities.mobs.lift();
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(411, kind, Vec3::ZERO, 0.0));
-            game.entities.mobs[0].removed = true;
+            game.lv.entities.mobs[0].removed = true;
             assert_eq!(game.server_resident_entity(411), EntityLookup::Missing);
             // Conversion can restore a resident after a pre hook. A read while
             // removed must not destroy its physical residency row.
-            game.entities.mobs[0].removed = false;
+            game.lv.entities.mobs[0].removed = false;
             assert!(matches!(
                 game.server_resident_entity(411),
                 EntityLookup::Found { .. }
             ));
-            game.persist.removals.push(Target::Mob(411));
+            game.lv.persist.removals.push(Target::Mob(411));
             assert_eq!(game.server_resident_entity(411), EntityLookup::Missing);
-            game.persist.removals.clear();
+            game.lv.persist.removals.clear();
             assert!(matches!(
                 game.server_resident_entity(411),
                 EntityLookup::Found { .. }
             ));
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .restore(taken, RestoreOrder::SurvivorsFirst);
             assert_eq!(game.resident_entities.table.get_mut().end_tick(), Ok(()));
@@ -357,20 +370,20 @@ mod tests {
         with_game(|game| {
             game.reset_entity_residency();
             game.add_primed_tnt(BlockPos::new(0, 70, 0), 0.0, 80, None, None);
-            let mut tnt = game.entities.tnts.remove(0);
+            let mut tnt = game.lv.entities.tnts.remove(0);
             let retired = tnt.core.id;
             tnt.core.id = 0;
-            game.entities.tnts.push(tnt);
+            game.lv.entities.tnts.push(tnt);
             assert_eq!(game.server_resident_entity(retired), EntityLookup::Missing);
             assert_eq!(game.server_resident_entity(0), EntityLookup::Missing);
             game.lan_assign_ids();
-            let id = game.entities.tnts[0].core.id;
+            let id = game.lv.entities.tnts[0].core.id;
             assert_ne!(id, 0);
             assert!(
                 matches!(game.server_resident_entity(id), EntityLookup::Found { value: Target::Tnt(found), .. } if found == id)
             );
             game.lan_assign_ids();
-            assert_eq!(game.entities.tnts[0].core.id, id);
+            assert_eq!(game.lv.entities.tnts[0].core.id, id);
             assert_eq!(game.resident_entities.table.get_mut().end_tick(), Ok(()));
         });
     }

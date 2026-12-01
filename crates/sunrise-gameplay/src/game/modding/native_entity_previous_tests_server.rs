@@ -16,10 +16,11 @@ use sunrise_sim::mobs::Mob;
 fn server_level(game: &mut ServerGame<'_>) {
     game.options.dedicated = Some(Vec::new());
     game.native_level_opened(Dim::Overworld);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.server.streaming.forced.insert((0, 0));
+    game.server.lv.streaming.forced.insert((0, 0));
     game.native_joins_skip();
 }
 
@@ -43,7 +44,8 @@ fn floats(values: [f32; 2]) -> Tag {
 
 /// The mob `id` of the game's list.
 fn mob<'a>(game: &'a mut ServerGame<'_>, id: u32) -> &'a mut Mob {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter_mut()
         .find(|m| m.core.id == id)

@@ -31,10 +31,12 @@ fn breaking_player(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> PathBuf
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command("gamemode survival"));
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     scratch
@@ -42,16 +44,17 @@ fn breaking_player(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> PathBuf
 
 fn place(game: &mut sunrise_gameplay::game::ServerGame<'_>, block: &str) -> BlockStateId {
     let state = game.pack.assets.registry.default_state(block).unwrap();
-    game.world.set(POS[0], POS[1], POS[2], state).unwrap();
+    game.lv.world.set(POS[0], POS[1], POS[2], state).unwrap();
     state
 }
 
 fn at(game: &sunrise_gameplay::game::ServerGame<'_>) -> BlockStateId {
-    game.world.block(POS[0], POS[1], POS[2])
+    game.lv.world.block(POS[0], POS[1], POS[2])
 }
 
 fn dropped(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> u32 {
-    game.entities
+    game.lv
+        .entities
         .dropped
         .iter()
         .filter(|dropped| &*dropped.stack.item == item)
@@ -80,8 +83,8 @@ fn a_block_part_decides_whether_a_player_breaking_a_block_destroyed_it() {
 
         // Three layers, broken by a bare hand: each break takes a layer, drops its snowball and
         // leaves the block; the last layer is vanilla's removal.
-        game.world.set(POS[0], POS[1], POS[2], snow(3)).unwrap();
-        game.entities.dropped.clear();
+        game.lv.world.set(POS[0], POS[1], POS[2], snow(3)).unwrap();
+        game.lv.entities.dropped.clear();
         for (layers, snowballs) in [(2, 1), (1, 2)] {
             game.break_block(POS).unwrap();
             assert_eq!(at(game), snow(layers), "{layers} layers are left");
@@ -109,7 +112,7 @@ fn a_block_part_decides_whether_a_player_breaking_a_block_destroyed_it() {
 
         // No part: vanilla's removal and drops.
         place(game, "minecraft:dirt");
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         game.break_block(POS).unwrap();
         assert_eq!(at(game), air);
         assert_eq!(dropped(game, "minecraft:dirt"), 1);
@@ -142,14 +145,15 @@ fn a_part_keeping_the_block_replaces_player_will_destroy_in_creative() {
             let state = place(game, block);
             let mut slots = vec![None; 27];
             slots[0] = Some(ItemStack::new("minecraft:stone", 3));
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(key, BlockEntity::Chest(slots));
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
             game.break_block(POS).unwrap();
             assert_eq!(at(game), if kept { state } else { air }, "{block}");
             assert_eq!(dropped(game, block), 1, "{block}: dropped");
-            game.world.block_entities.remove(&key);
+            game.lv.world.block_entities.remove(&key);
         }
         // TripWireBlock.playerWillDestroy disarms the tripwire before the part keeps it.
         *game.held_mut() = Some(ItemStack::new("minecraft:shears", 1));
@@ -186,7 +190,10 @@ fn the_parts_answer_decides_the_tool_wear_and_the_statistics() {
             ("minecraft:dirt", "minecraft:iron_shovel", true),
         ] {
             if block == "minecraft:snow" {
-                game.world.set(POS[0], POS[1], POS[2], two_layers).unwrap();
+                game.lv
+                    .world
+                    .set(POS[0], POS[1], POS[2], two_layers)
+                    .unwrap();
             } else {
                 place(game, block);
             }
@@ -227,7 +234,7 @@ fn the_mods_harvest_answer_is_read_once_after_the_removal() {
         for (tool, harvests) in [(None, false), (Some("minecraft:iron_pickaxe"), true)] {
             place(game, "minecraft:stone");
             *game.held_mut() = tool.map(|tool| ItemStack::new(tool, 1));
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
             game.break_block(POS).unwrap();
             assert_eq!(at(game), air, "{tool:?}: vanilla's removal");
             assert_eq!(
@@ -282,7 +289,10 @@ fn denied_ice_does_not_melt_above_solid_ground() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(POS[0], POS[1] - 1, POS[2], stone).unwrap();
+        game.lv
+            .world
+            .set(POS[0], POS[1] - 1, POS[2], stone)
+            .unwrap();
         let ice = place(game, "minecraft:ice");
         game.break_block(POS).unwrap();
         assert_eq!(at(game), ice);

@@ -55,11 +55,12 @@ pub(crate) fn with_game<R>(
     game.server.audio_capture_active = true;
     game.build_registries();
     game.set_allow_commands(true);
-    game.world.health_rules.difficulty = Difficulty::Normal;
-    game.world
+    game.lv.world.health_rules.difficulty = Difficulty::Normal;
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.server.streaming.forced.insert((0, 0));
+    game.server.lv.streaming.forced.insert((0, 0));
     assert!(game.run_command("fill 0 63 0 15 63 15 stone"));
     Some(f(&mut game))
 }
@@ -86,6 +87,7 @@ pub(crate) fn boat(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> u32 {
 
 pub(crate) fn boat_speed(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> f64 {
     let v = game
+        .lv
         .entities
         .boats
         .iter()
@@ -137,18 +139,18 @@ fn a_mobs_burst_leaves_vehicles_alone_with_mob_griefing_off() {
         );
         // The rule change re-derives the difficulty from the game's
         // (`Game::sync_rules`), which no level.dat set here.
-        game.world.health_rules.difficulty = Difficulty::Normal;
+        game.lv.world.health_rules.difficulty = Difficulty::Normal;
         // The block the burst's centre sits in is always one of the exploded
         // positions, so this door is one the blast reaches.
         assert!(game.run_command(
             "setblock 4 64 4 oak_door[half=lower,facing=north,hinge=left,open=false,powered=false]"
         ));
-        let door = game.world.block(4, 64, 4);
+        let door = game.lv.world.block(4, 64, 4);
         let boat = boat(game);
         a_wind_charged_zombie_dies(game, false);
         assert_eq!(boat_speed(game, boat), 0.0, "the boat was left alone");
         assert_ne!(
-            game.world.block(4, 64, 4),
+            game.lv.world.block(4, 64, 4),
             door,
             "a mob's burst still opens doors with mob griefing off"
         );

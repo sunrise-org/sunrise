@@ -20,7 +20,7 @@ mod tests {
             .registry
             .default_state("minecraft:campfire")
             .unwrap();
-        game.world.set(pos[0], pos[1], pos[2], campfire).unwrap();
+        game.lv.world.set(pos[0], pos[1], pos[2], campfire).unwrap();
         // The lit campfire the douse looks for.
         let lit = game.lit_campfire(campfire, "minecraft:campfire");
         assert!(lit.is_some(), "the campfire starts lit");
@@ -29,7 +29,7 @@ mod tests {
 
         game.douse_fire(pos, Some(Who::Mob(7)));
 
-        let after = game.world.block(pos[0], pos[1], pos[2]);
+        let after = game.lv.world.block(pos[0], pos[1], pos[2]);
         assert!(
             !game
                 .pack

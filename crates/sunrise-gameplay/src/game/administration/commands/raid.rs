@@ -67,6 +67,7 @@ impl crate::game::ServerGame<'_> {
                     Some(id) => {
                         if let Some(m) = self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter_mut()
@@ -120,7 +121,7 @@ impl crate::game::ServerGame<'_> {
                     _ => "",
                 };
                 if matches!(kind, "local" | "\"local\"" | "'local'") {
-                    let seed = self.common.world.random.next_long();
+                    let seed = self.common.lv.world.random.next_long();
                     let at = [player.x + 5.0, player.y, player.z];
                     self.server_play_sound_seeded("minecraft:event.raid.horn", at, 2.0, 1.0, seed);
                 }

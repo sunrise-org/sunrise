@@ -16,20 +16,21 @@ fn chest(game: &mut sunrise_gameplay::game::ServerGame<'_>, x: i32) {
     let chest = registry.default_state("minecraft:chest").unwrap();
     // The rail holds the cart still; the chest sits in the block the cart
     // pulls from (`getLevelY` is y + 0.5, so the block above is y + 1.5).
-    game.world.set(x, 64, 8, rail).unwrap();
-    game.world.set(x, 65, 8, chest).unwrap();
-    game.world.block_entities.insert(
+    game.lv.world.set(x, 64, 8, rail).unwrap();
+    game.lv.world.set(x, 65, 8, chest).unwrap();
+    game.lv.world.block_entities.insert(
         (x, 65, 8),
         BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:stone", 64)); 27]),
     );
 }
 
 fn counts(game: &sunrise_gameplay::game::ServerGame<'_>, x: i32, id: u32) -> (u32, u32) {
-    let in_chest: u32 = match game.world.block_entities.get(&(x, 65, 8)) {
+    let in_chest: u32 = match game.lv.world.block_entities.get(&(x, 65, 8)) {
         Some(BlockEntity::Chest(s)) => s.iter().flatten().map(|s| s.count).sum(),
         _ => 0,
     };
     let in_cart: u32 = game
+        .lv
         .entities
         .carts
         .iter()
@@ -55,8 +56,8 @@ fn a_ridden_hopper_cart_takes_one_item_a_tick() {
     chest(game, 12);
     let ridden = Minecart::new(1, CartKind::Hopper, Vec3::new(8.5, 64.0625, 8.5));
     let empty = Minecart::new(2, CartKind::Hopper, Vec3::new(12.5, 64.0625, 8.5));
-    game.entities.carts.push(ridden);
-    game.entities.carts.push(empty);
+    game.lv.entities.carts.push(ridden);
+    game.lv.entities.carts.push(empty);
     game.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 64.5, 8.5),

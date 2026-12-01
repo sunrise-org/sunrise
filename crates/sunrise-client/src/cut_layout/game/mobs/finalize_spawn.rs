@@ -72,7 +72,7 @@ mod tests {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             let mut mob = zombie(game);
             let seed = 0xC0FFEE_i64;
-            game.world.random =
+            game.lv.world.random =
                 sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(seed));
             let difficulty = game.local_difficulty([8.0, 65.0, 8.0]);
             game.finalize_plain(&mut mob, &difficulty, Reason::Natural);
@@ -90,7 +90,7 @@ mod tests {
             // finalizeSpawn's later rolls (populate, enchant, the Halloween
             // head) advance the same stream past the shadow's replay.
             let before = shadow.next_int_bound(1000);
-            assert_ne!(game.world.random.next_int_bound(1000), before);
+            assert_ne!(game.lv.world.random.next_int_bound(1000), before);
         });
     }
 
@@ -104,12 +104,12 @@ mod tests {
             let mut with = zombie(game);
             let mut plain = zombie(game);
             let difficulty = game.local_difficulty([8.0, 65.0, 8.0]);
-            game.world.random =
+            game.lv.world.random =
                 sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(42_i64));
             let outcome = game.finalize_with(&mut with, Reason::Natural, None);
             assert!(outcome);
             // The same stream for the plain path: same seed, same draws.
-            game.world.random =
+            game.lv.world.random =
                 sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(42_i64));
             game.finalize_plain(&mut plain, &difficulty, Reason::Natural);
 
@@ -245,7 +245,8 @@ mod tests {
             game.ui.difficulty = 2;
             let difficulty = game.local_difficulty([8.0, 65.0, 8.0]);
             let piglins = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .filter(|m| m.species() == Species::ZombifiedPiglin)

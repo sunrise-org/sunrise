@@ -383,7 +383,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|m| m.links.as_slice())
         {
             for (k, stack) in l.slots().zip(
-                sunrise_sim::lan::menu::read_links(&self.common.world, links, l.count)
+                sunrise_sim::lan::menu::read_links(&self.common.lv.world, links, l.count)
                     .into_iter()
                     .chain(std::iter::repeat(None)),
             ) {
@@ -463,7 +463,7 @@ impl crate::game::ServerGame<'_> {
                 WriteScope::Owned(menu.layout.owned_slots.as_deref().unwrap_or_default())
             }
             SlotChangedBacking::Block { pos, .. } => {
-                WriteScope::Block(self.common.world.container_stack_limit(pos))
+                WriteScope::Block(self.common.lv.world.container_stack_limit(pos))
             }
         };
         match validate_slot_writes(
@@ -523,13 +523,14 @@ impl crate::game::ServerGame<'_> {
                 stored
             }
             SlotChangedBacking::Block { pos, generation } => {
-                if generation != self.common.world.block_entities.generation(&pos) {
+                if generation != self.common.lv.world.block_entities.generation(&pos) {
                     return;
                 }
                 if !writes.is_empty() {
                     self.journal_block_entity(pos);
                 }
-                let Some(BlockEntity::Mod(entity)) = self.common.world.block_entities.get_mut(&pos)
+                let Some(BlockEntity::Mod(entity)) =
+                    self.common.lv.world.block_entities.get_mut(&pos)
                 else {
                     return;
                 };
@@ -580,7 +581,7 @@ impl crate::game::ServerGame<'_> {
                 self.record_owned_slot_changed_seen(menu.conn, generation, seen);
             }
             SlotChangedBacking::Block { pos, .. } => {
-                let Some(BlockEntity::Mod(entity)) = self.common.world.block_entities.get(&pos)
+                let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos)
                 else {
                     return;
                 };
@@ -728,7 +729,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let Some(BlockEntity::Mod(entity)) = self.common.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = self.common.lv.world.block_entities.get(&pos) else {
             return;
         };
         #[cfg(any(test, feature = "test-support"))]
@@ -752,7 +753,7 @@ impl crate::game::ServerGame<'_> {
             layout: rep.layout,
             backing: SlotChangedBacking::Block {
                 pos,
-                generation: self.common.world.block_entities.generation(&pos),
+                generation: self.common.lv.world.block_entities.generation(&pos),
             },
         };
         self.notify_slot_changed(&menu, &before, &after);

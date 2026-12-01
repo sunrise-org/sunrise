@@ -62,7 +62,8 @@ pub fn assert_resident_mobs(
 ) {
     for &identity in expected {
         let found = table.entity_lookup(&owner.dimension, identity.0, |at| {
-            let mob = &game.common.entities.mobs[game.common.entities.mobs.locate(at.join)?];
+            let mob =
+                &game.common.lv.entities.mobs[game.common.lv.entities.mobs.locate(at.join)?];
             Some(SourceEntity {
                 id: mob.core.id,
                 value: (mob.core.id, mob.core.join),

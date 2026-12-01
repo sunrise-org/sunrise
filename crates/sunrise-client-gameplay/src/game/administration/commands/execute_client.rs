@@ -15,6 +15,7 @@ impl crate::game::ClientGame<'_> {
             }
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -24,6 +25,7 @@ impl crate::game::ClientGame<'_> {
             // stand's are BABY_DIMENSIONS, whose eye height is 0.9875F.
             Target::Stand(id) => match self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -50,6 +52,7 @@ impl crate::game::ClientGame<'_> {
             Target::Projectile(id) => {
                 let ty = self
                     .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -60,6 +63,7 @@ impl crate::game::ClientGame<'_> {
             Target::Frame(id) => {
                 let ty = if self
                     .common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -74,6 +78,7 @@ impl crate::game::ClientGame<'_> {
             Target::Boat(id) => {
                 let ty = self
                     .common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -84,6 +89,7 @@ impl crate::game::ClientGame<'_> {
             Target::Cart(id) => {
                 let ty = self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()

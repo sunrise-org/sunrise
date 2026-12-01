@@ -61,9 +61,9 @@ pub(crate) fn summon_target_at(
 ) -> Target {
     let returned = game.summon_with_nbt(kind, pos, nbt).unwrap();
     match kind {
-        "minecraft:evoker_fangs" => Target::Fangs(game.entities.fangs.list.last().unwrap().id),
+        "minecraft:evoker_fangs" => Target::Fangs(game.lv.entities.fangs.list.last().unwrap().id),
         "minecraft:area_effect_cloud" => {
-            Target::Cloud(game.entities.breath_clouds.last().unwrap().id)
+            Target::Cloud(game.lv.entities.breath_clouds.last().unwrap().id)
         }
         _ => returned.unwrap_or_else(|| panic!("missing summon target for {kind}")),
     }
@@ -277,6 +277,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         let live_neg = game.data_of(&DataRef::Entity(neg_bullet)).unwrap();
         assert_eq!(live_neg.get("Fire"), Some(&Tag::Short(0)));
         let idx = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -398,6 +399,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
             unreachable!();
         };
         let sa_idx = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -424,6 +426,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         };
         assert!(
             !game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -492,7 +495,8 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
             unreachable!()
         };
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .fangs
                 .list
                 .iter()
@@ -502,6 +506,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         );
         assert!(
             game.server
+                .lv
                 .others
                 .0
                 .iter()
@@ -512,7 +517,8 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
                 .synced_fire
         );
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .ominous_spawners
                 .iter()
                 .find(|s| s.id == sid)
@@ -520,7 +526,8 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
                 .synced_fire
         );
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .fangs
                 .list
                 .iter()
@@ -532,6 +539,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         tick_fire_entities(game);
         assert!(
             !game
+                .lv
                 .entities
                 .fangs
                 .list
@@ -543,6 +551,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         assert!(
             !game
                 .server
+                .lv
                 .others
                 .0
                 .iter()
@@ -554,6 +563,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         );
         assert!(
             !game
+                .lv
                 .entities
                 .ominous_spawners
                 .iter()
@@ -562,7 +572,8 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
                 .synced_fire
         );
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .fangs
                 .list
                 .iter()

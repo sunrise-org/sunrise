@@ -464,18 +464,18 @@ macro_rules! entity_lists {
     ($($then:ident)::+, $($args:tt)*) => {
         $($then)::+! {
             ($($args)*)
-            Mob(sunrise_sim::mobs::Mob) mobs: entities.mobs,
-            Item(sunrise_sim::entities::ItemEntity) dropped: entities.dropped,
-            Boat($crate::game::boats_common::Boat) boats: entities.boats,
-            Cart($crate::game::minecarts::Minecart) carts: entities.carts,
-            ArmorStand(sunrise_sim::entities::ArmorStand) armor_stands: entities.armor_stands,
-            Tnt($crate::game::tnt_common::PrimedTnt) tnts: entities.tnts,
-            Falling($crate::game::FallingBlock) falling: entities.falling,
-            Orb(sunrise_sim::entities::ExperienceOrb) orbs: entities.orbs,
-            Projectile(sunrise_sim::projectiles::Projectile) projectiles: entities.projectiles,
-            Rocket($crate::game::fireworks::Rocket) rockets: entities.rockets,
-            Trident(sunrise_sim::thrown_trident::ThrownTrident) tridents: entities.tridents,
-            General($crate::game::general::GeneralRow) general: entities.general.rows,
+            Mob(sunrise_sim::mobs::Mob) mobs: lv.entities.mobs,
+            Item(sunrise_sim::entities::ItemEntity) dropped: lv.entities.dropped,
+            Boat($crate::game::boats_common::Boat) boats: lv.entities.boats,
+            Cart($crate::game::minecarts::Minecart) carts: lv.entities.carts,
+            ArmorStand(sunrise_sim::entities::ArmorStand) armor_stands: lv.entities.armor_stands,
+            Tnt($crate::game::tnt_common::PrimedTnt) tnts: lv.entities.tnts,
+            Falling($crate::game::FallingBlock) falling: lv.entities.falling,
+            Orb(sunrise_sim::entities::ExperienceOrb) orbs: lv.entities.orbs,
+            Projectile(sunrise_sim::projectiles::Projectile) projectiles: lv.entities.projectiles,
+            Rocket($crate::game::fireworks::Rocket) rockets: lv.entities.rockets,
+            Trident(sunrise_sim::thrown_trident::ThrownTrident) tridents: lv.entities.tridents,
+            General($crate::game::general::GeneralRow) general: lv.entities.general.rows,
         }
     };
 }

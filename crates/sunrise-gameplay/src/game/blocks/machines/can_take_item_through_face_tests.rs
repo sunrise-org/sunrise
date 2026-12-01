@@ -52,18 +52,21 @@ fn a_hopper_below_pulls_only_what_the_part_lets_through() {
     let mods: Mods = vec![ModEntry::new("take", Box::new(gate.clone()))].into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
             let barrel = registry.default_state("minecraft:barrel").unwrap();
-            game.world
+            game.lv
+                .world
                 .set(TARGET.0, TARGET.1, TARGET.2, barrel)
                 .unwrap();
-            game.world.block_entities.set_mod_containers(
+            game.lv.world.block_entities.set_mod_containers(
                 [(
                     barrel.0,
                     Arc::new(ModContainer {
@@ -82,7 +85,8 @@ fn a_hopper_below_pulls_only_what_the_part_lets_through() {
                 Some(ItemStack::new("minecraft:dirt", 1)),
                 Some(ItemStack::new("minecraft:sand", 1)),
             ];
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(TARGET, BlockEntity::Mod(Box::new(entity)));
             let hopper = registry
@@ -93,13 +97,18 @@ fn a_hopper_below_pulls_only_what_the_part_lets_through() {
                         .collect(),
                 })
                 .unwrap();
-            game.world.set(BELOW.0, BELOW.1, BELOW.2, hopper).unwrap();
-            game.world
+            game.lv
+                .world
+                .set(BELOW.0, BELOW.1, BELOW.2, hopper)
+                .unwrap();
+            game.lv
+                .world
                 .block_entities
                 .insert(BELOW, BlockEntity::Chest(vec![None; HOPPER_SLOTS]));
 
             let held = |game: &ServerGame<'_>| {
-                let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&TARGET) else {
+                let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&TARGET)
+                else {
                     panic!("expected the mod block entity");
                 };
                 entity
@@ -117,10 +126,10 @@ fn a_hopper_below_pulls_only_what_the_part_lets_through() {
                     Some("minecraft:sand".to_owned())
                 ]
             );
-            game.server.hoppers.get_mut(&BELOW).unwrap().cooldown = 0;
+            game.server.lv.hoppers.get_mut(&BELOW).unwrap().cooldown = 0;
             game.tick_hopper(BELOW);
             assert_eq!(held(game), [Some("minecraft:stone".to_owned()), None, None]);
-            game.server.hoppers.get_mut(&BELOW).unwrap().cooldown = 0;
+            game.server.lv.hoppers.get_mut(&BELOW).unwrap().cooldown = 0;
             game.tick_hopper(BELOW);
             assert_eq!(held(game), [Some("minecraft:stone".to_owned()), None, None]);
             let faces = gate.0.lock().unwrap();

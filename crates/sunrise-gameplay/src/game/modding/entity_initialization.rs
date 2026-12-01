@@ -33,7 +33,7 @@ impl ServerGame<'_> {
             .initialized
             .retain(|holder| match holder {
                 Holder::Entity(id) => {
-                    !self.common.persist.uuids.contains_key(id) || retained.contains(id)
+                    !self.common.lv.persist.uuids.contains_key(id) || retained.contains(id)
                 }
                 _ => true,
             });
@@ -125,7 +125,7 @@ impl ServerGame<'_> {
             attachments,
             accepted_hit,
             died,
-            transient: self.common.persist.transient.remove(&id),
+            transient: self.common.lv.persist.transient.remove(&id),
             journaled,
             rollback,
             source: id,
@@ -141,18 +141,18 @@ impl ServerGame<'_> {
     /// so neither construction nor the saved overlay may replace its runtime values.
     pub fn adopt_transferred_entity_state(&mut self, id: u32, state: TransferredEntityState) {
         self.common.journal_arrival(id);
-        let level = self.common.dim;
+        let level = self.common.lv.dim;
         self.common.entity_attachments.move_collider(id, level);
         if let Some(source) = state.journaled {
             self.common.journal_travel(source, id);
         }
-        let now = self.common.world.game_time;
+        let now = self.common.lv.world.game_time;
         self.server.levels.0.note_travel(state.source, id, now);
         if state.died {
             self.server.died.insert(id);
         }
         if state.transient {
-            self.common.persist.transient.insert(id);
+            self.common.lv.persist.transient.insert(id);
         }
         // Even an empty map marks this as runtime state for `remember_uuid`.
         let mut map = state.attachments.unwrap_or_default();

@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
             // a parked level's sections are not read here.
             if let Ok((target, _)) = self.resolve_server_entity_in(entity, dimension)
                 && self.resident_source_target_visible(dimension, target)
-                && (dimension != self.dim.key() || self.entity_target_accessible(target))
+                && (dimension != self.lv.dim.key() || self.entity_target_accessible(target))
             {
                 return Some(entity);
             }
@@ -111,10 +111,11 @@ impl crate::game::ServerGame<'_> {
         .filter(move |id| {
             !self
                 .common
+                .lv
                 .persist
                 .removals
                 .iter()
-                .chain(self.common.persist.destroying_vehicles.iter())
+                .chain(self.common.lv.persist.destroying_vehicles.iter())
                 .any(|target| target_id(*target) == Some(*id))
         })
         .map(move |id| EntityRef::new(level.epoch(), id))
@@ -132,7 +133,7 @@ impl crate::game::ServerGame<'_> {
         if !self.level_handle_current(level) {
             return Err(LevelReadError::Stale);
         }
-        if level.dimension() != self.common.dim.key() {
+        if level.dimension() != self.common.lv.dim.key() {
             return Err(LevelReadError::Unavailable);
         }
 
@@ -175,7 +176,7 @@ impl crate::game::ServerGame<'_> {
         }
         match self.server_resident_entity(entity.id()) {
             EntityLookup::Found { location, .. } => {
-                if location.owner.dimension == self.common.dim.key() {
+                if location.owner.dimension == self.common.lv.dim.key() {
                     EntityResidency::InPlace
                 } else {
                     EntityResidency::OtherLevel
@@ -187,7 +188,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn entity_position_accessible(&self, pos: [f64; 3]) -> bool {
-        entity_section_accessible(&self.common.world.chunks, pos)
+        entity_section_accessible(&self.common.lv.world.chunks, pos)
     }
 
     /// Whether `target` is discoverable through `LevelEntityGetter`
@@ -198,7 +199,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn entity_target_accessible(&self, target: Target) -> bool {
         match target {
             Target::Player | Target::Guest(_) => true,
-            Target::DragonPart(_) => self.common.entities.dragon.as_ref().is_some_and(|d| {
+            Target::DragonPart(_) => self.common.lv.entities.dragon.as_ref().is_some_and(|d| {
                 self.entity_position_accessible([d.position.x, d.position.y, d.position.z])
             }),
             _ => self
@@ -219,7 +220,7 @@ impl crate::game::ServerGame<'_> {
             return Err(LevelReadError::Stale);
         }
         if !min.iter().chain(&max).all(|v| v.is_finite())
-            || level.dimension() != self.common.dim.key()
+            || level.dimension() != self.common.lv.dim.key()
         {
             return Err(LevelReadError::Unavailable);
         }
@@ -325,43 +326,47 @@ impl crate::game::ServerGame<'_> {
                 .map(|guest| guest.bounds()),
             Target::Other(_) if server => self
                 .server
+                .lv
                 .others
                 .0
-                .get(self.server.others.0.locate(join)?)?
+                .get(self.server.lv.others.0.locate(join)?)?
                 .display_marker_or_interaction_bounds(),
             Target::Hook(id) if server => self
                 .fishing_hooks_here()
                 .find_map(|(hook, _)| (hook.id() == id).then(|| hook.bounds())),
             Target::Dragon(_) => self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
                 .map(|d| d.body_bounds()),
             Target::Frame(_) => self
                 .common
+                .lv
                 .entities
                 .item_frames
-                .get(self.common.entities.item_frames.locate(join)?)
+                .get(self.common.lv.entities.item_frames.locate(join)?)
                 .map(|f| aabb_extents(f.bounds())),
             Target::Painting(_) => self
                 .common
+                .lv
                 .entities
                 .paintings
-                .get(self.common.entities.paintings.locate(join)?)
+                .get(self.common.lv.entities.paintings.locate(join)?)
                 .map(|p| aabb_extents(p.bounds())),
-            Target::Mob(_) => list_query_body(&self.common.entities.mobs, join),
-            Target::Item(_) => list_query_body(&self.common.entities.dropped, join),
-            Target::Orb(_) => list_query_body(&self.common.entities.orbs, join),
-            Target::Boat(_) => list_query_body(&self.common.entities.boats, join),
-            Target::Cart(_) => list_query_body(&self.common.entities.carts, join),
-            Target::Stand(_) => list_query_body(&self.common.entities.armor_stands, join),
-            Target::Tnt(_) => list_query_body(&self.common.entities.tnts, join),
-            Target::Falling(_) => list_query_body(&self.common.entities.falling, join),
-            Target::Projectile(_) => list_query_body(&self.common.entities.projectiles, join),
-            Target::Rocket(_) => list_query_body(&self.common.entities.rockets, join),
-            Target::Trident(_) => list_query_body(&self.common.entities.tridents, join),
-            Target::General(_) => list_query_body(&self.common.entities.general.rows, join),
+            Target::Mob(_) => list_query_body(&self.common.lv.entities.mobs, join),
+            Target::Item(_) => list_query_body(&self.common.lv.entities.dropped, join),
+            Target::Orb(_) => list_query_body(&self.common.lv.entities.orbs, join),
+            Target::Boat(_) => list_query_body(&self.common.lv.entities.boats, join),
+            Target::Cart(_) => list_query_body(&self.common.lv.entities.carts, join),
+            Target::Stand(_) => list_query_body(&self.common.lv.entities.armor_stands, join),
+            Target::Tnt(_) => list_query_body(&self.common.lv.entities.tnts, join),
+            Target::Falling(_) => list_query_body(&self.common.lv.entities.falling, join),
+            Target::Projectile(_) => list_query_body(&self.common.lv.entities.projectiles, join),
+            Target::Rocket(_) => list_query_body(&self.common.lv.entities.rockets, join),
+            Target::Trident(_) => list_query_body(&self.common.lv.entities.tridents, join),
+            Target::General(_) => list_query_body(&self.common.lv.entities.general.rows, join),
             _ => None,
         }
     }
@@ -404,14 +409,14 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         if !self.native_level_write_allowed(level, pos)
-            || self.common.dim.key() != level.dimension()
+            || self.common.lv.dim.key() != level.dimension()
         {
             return None;
         }
         if let Some(entity) = entity {
             self.native_entity_target(entity)?;
         }
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
         Some(self.with_level(|_, level, _| {
             crate::game::server_side::spill::block_drops_of(level, at, state, tool, entity)
@@ -433,7 +438,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Vec<ItemStack>> {
         if !self.common.is_logical_server()
             || !self.level_handle_current(level)
-            || self.common.dim.key() != level.dimension()
+            || self.common.lv.dim.key() != level.dimension()
             || !world_items!(self).has_loot_table(table)
         {
             return None;
@@ -524,7 +529,7 @@ impl crate::game::ServerGame<'_> {
                     return Ok(false);
                 }
                 let [x, y, z] = pos;
-                let state = game.world.block(x, y, z);
+                let state = game.lv.world.block(x, y, z);
                 let Some(id) = sunrise_gameplay_common::game::native_hooks::property_change(
                     game.pack.assets.registry,
                     state,
@@ -558,7 +563,7 @@ impl crate::game::ServerGame<'_> {
     /// Remove a block in place (`Level.removeBlock`), preserving its fluid.
     pub fn level_remove_block(&mut self, level: LevelRef, pos: [i32; 3], moved: bool) -> bool {
         if !self.native_level_write_allowed(level, pos)
-            || self.common.dim.key() != level.dimension()
+            || self.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
@@ -674,10 +679,10 @@ impl crate::game::ServerGame<'_> {
                 pos: event_pos,
                 event: "minecraft:block_destroy",
                 state: Some(state),
-            }) = self.common.level_events.last()
+            }) = self.common.lv.level_events.last()
             && event_pos == at
         {
-            self.common.level_events.pop();
+            self.common.lv.level_events.pop();
             Some(state)
         } else {
             None
@@ -711,7 +716,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let [x, y, z] = pos;
-        let state = self.common.world.block(x, y, z);
+        let state = self.common.lv.world.block(x, y, z);
         if self.common.res.behaviours().is_air(state) {
             return None;
         }
@@ -766,7 +771,7 @@ impl crate::game::ServerGame<'_> {
         progress: i32,
     ) -> bool {
         if !self.native_level_write_allowed(level, pos)
-            || self.common.dim.key() != level.dimension()
+            || self.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
@@ -776,7 +781,7 @@ impl crate::game::ServerGame<'_> {
     /// `Level.sendBlockUpdated`: queue the block at `pos` to be sent to the clients again.
     pub fn level_send_block_updated(&mut self, level: LevelRef, pos: [i32; 3]) -> bool {
         if !self.native_level_write_allowed(level, pos)
-            || self.common.dim.key() != level.dimension()
+            || self.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
@@ -789,7 +794,7 @@ impl crate::game::ServerGame<'_> {
     /// grow.
     pub fn level_bone_meal(&mut self, level: LevelRef, pos: [i32; 3]) -> bool {
         if !self.native_level_write_allowed(level, pos)
-            || self.common.dim.key() != level.dimension()
+            || self.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
@@ -803,6 +808,7 @@ impl crate::game::ServerGame<'_> {
         });
         if grown {
             self.common
+                .lv
                 .level_events
                 .push(sunrise_world::level::LevelEvent::LevelEvent {
                     id: 1505,
@@ -818,7 +824,7 @@ impl crate::game::ServerGame<'_> {
     /// refused write, a stale or parked handle, a client, an unknown biome and an unchanged cell.
     pub fn level_set_biome(&mut self, level: LevelRef, pos: [i32; 3], biome: &str) -> bool {
         if !self.native_level_write_allowed(level, pos)
-            || self.common.dim.key() != level.dimension()
+            || self.common.lv.dim.key() != level.dimension()
         {
             return false;
         }
@@ -831,21 +837,21 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelWriteError> {
         let world = self.native_level_world_result(level)?;
-        if self.common.dim.key() != level.dimension() {
+        if self.common.lv.dim.key() != level.dimension() {
             return Err(mod_api::LevelWriteError::Unavailable);
         }
-        Ok(!self.common.world.carrier_fences.locks_cell(&pos)
+        Ok(!self.common.lv.world.carrier_fences.locks_cell(&pos)
             && world.loaded(pos[0], pos[2])
             && world.shape.contains_y(pos[1]))
     }
     pub fn native_level_write_allowed(&self, level: LevelRef, pos: [i32; 3]) -> bool {
         // A carrier transfer fence holds this cell: every mod write
         // through the level gate refuses while the operation runs.
-        !self.common.world.carrier_fences.locks_cell(&pos)
+        !self.common.lv.world.carrier_fences.locks_cell(&pos)
             && self.common.is_logical_server()
             && self.level_handle_current(level)
-            && self.common.world.loaded(pos[0], pos[2])
-            && self.common.world.shape.contains_y(pos[1])
+            && self.common.lv.world.loaded(pos[0], pos[2])
+            && self.common.lv.world.shape.contains_y(pos[1])
     }
 
     /// Server-side `Entity.getType`: `minecraft:zombie`. API 373.

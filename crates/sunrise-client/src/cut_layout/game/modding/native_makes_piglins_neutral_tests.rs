@@ -183,10 +183,12 @@ fn targets_the_wearer(
     game.options.dedicated = Some(Vec::new());
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
@@ -206,6 +208,7 @@ fn targets_the_wearer(
         game.tick_server(false).unwrap();
     }
     let piglin = game
+        .lv
         .entities
         .mobs
         .iter()

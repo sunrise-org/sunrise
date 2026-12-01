@@ -36,12 +36,15 @@ mod tests {
             let id = game
                 .spawn_dragon_spawned([0.0, 80.0, 0.0], SpawnSite::Plain)
                 .unwrap();
-            game.persist.uuids.insert(id, [19, 23, 29, 31]);
+            game.lv.persist.uuids.insert(id, [19, 23, 29, 31]);
             let dragon = game.entity(id).unwrap();
             let part = game.entity(id + 1).unwrap();
             let part_uuid = part.uuid(game).expect("dragon parts have UUIDs");
             // A part can also have saved UUID metadata when it holds attachments.
-            game.persist.uuids.insert(part.id(), uuid_ints(part_uuid));
+            game.lv
+                .persist
+                .uuids
+                .insert(part.id(), uuid_ints(part_uuid));
 
             let level = game.native_current_level().unwrap();
             let host: &dyn ServerHost = game;
@@ -68,7 +71,7 @@ mod tests {
     #[ignore = "daily"]
     fn all_entities_uses_lookup_order_without_bounds_or_parts() {
         with_resident_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert_eq!(
                 level.visit_all_entities(game, &mut |_| panic!("empty level invoked the visitor")),
                 Ok(ControlFlow::Continue(()))
@@ -77,13 +80,17 @@ mod tests {
             let distant_x = 1_000_000;
             prepare_entity_ticking_neighborhood(game, ChunkPos::new(distant_x >> 4, 0));
             let distant_position = Vec3::new(f64::from(distant_x), 64.0, 0.0);
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(90, kind.clone(), distant_position, 0.0));
             let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
             dragon.id = 20;
-            game.entities.dragon.replace(dragon);
-            game.entities.mobs.push(Mob::new(3, kind, Vec3::ZERO, 0.0));
+            game.lv.entities.dragon.replace(dragon);
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(3, kind, Vec3::ZERO, 0.0));
             let ids: Vec<_> = collect_game_all_entities(game, level)
                 .unwrap()
                 .into_iter()
@@ -93,8 +100,8 @@ mod tests {
             assert_eq!(ids, vec![90, 20, 3]);
 
             // Extracting an early member skips it cleanly and visits remaining members in order.
-            let first_join = game.entities.mobs[0].join_seq();
-            let first = game.entities.mobs.extract(first_join).unwrap();
+            let first_join = game.lv.entities.mobs[0].join_seq();
+            let first = game.lv.entities.mobs.extract(first_join).unwrap();
             let remaining: Vec<_> = collect_game_all_entities(game, level)
                 .unwrap()
                 .into_iter()
@@ -102,11 +109,11 @@ mod tests {
                 .filter(|id| [90, 20, 3].contains(id) || (21..=28).contains(id))
                 .collect();
             assert_eq!(remaining, vec![20, 3]);
-            game.entities.mobs.put_back(0, first);
+            game.lv.entities.mobs.put_back(0, first);
 
             // Extracting a later member does not block a lazy Break(()) or the earlier members.
-            let join = game.entities.mobs[1].join_seq();
-            let extracted = game.entities.mobs.extract(join).unwrap();
+            let join = game.lv.entities.mobs[1].join_seq();
+            let extracted = game.lv.entities.mobs.extract(join).unwrap();
             let mut visited = Vec::new();
             assert_eq!(
                 level.visit_all_entities(game, &mut |entity| {
@@ -123,7 +130,7 @@ mod tests {
                 .filter(|id| [90, 20, 3].contains(id) || (21..=28).contains(id))
                 .collect();
             assert_eq!(remaining, vec![90, 20]);
-            game.entities.mobs.put_back(1, extracted);
+            game.lv.entities.mobs.put_back(1, extracted);
 
             let mut visits = 0;
             let host: &dyn mod_api::Host = game;
@@ -170,11 +177,14 @@ mod tests {
     fn ordinary_entities_precede_dragon_parts() {
         with_resident_game(|game| {
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities.mobs.push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
             let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
             dragon.id = 20;
-            game.entities.dragon.replace(dragon);
-            let level = game.level(game.dim.id()).unwrap();
+            game.lv.entities.dragon.replace(dragon);
+            let level = game.level(game.lv.dim.id()).unwrap();
             // Parts start at the origin, away from the dragon's own body.
             let ids =
                 collect_game_entities_in(game, level, [-10.0, -1.0, -10.0], [10.0, 10.0, 10.0])
@@ -195,8 +205,12 @@ mod tests {
     fn spatial_visit_stops_before_later_matches() {
         with_resident_game(|game| {
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities.mobs.push(Mob::new(12, kind, Vec3::ZERO, 0.0));
-            game.entities
+            game.lv
+                .entities
+                .mobs
+                .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+            game.lv
+                .entities
                 .item_frames
                 .push(sunrise_sim::entities::ItemFrame {
                     attachment_lifetime: Default::default(),
@@ -217,9 +231,9 @@ mod tests {
                 });
             let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
             dragon.id = 20;
-            game.entities.dragon.replace(dragon);
+            game.lv.entities.dragon.replace(dragon);
 
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let host: &dyn mod_api::Host = game;
             let min = [-10.0; 3];
             let max = [10.0; 3];
@@ -265,11 +279,14 @@ mod tests {
                 (10, 1.5),
                 (30, 0.0),
             ] {
-                game.entities
-                    .mobs
-                    .push(Mob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.0), 0.0));
+                game.lv.entities.mobs.push(Mob::new(
+                    id,
+                    kind.clone(),
+                    Vec3::new(x, 64.0, 0.0),
+                    0.0,
+                ));
             }
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let exclude = Some(game.entity(10).unwrap());
             let host: &dyn mod_api::Host = game;
             let from = [0.0, 64.5, 0.0];
@@ -381,10 +398,11 @@ mod tests {
     fn entities_in_includes_dragon_and_separate_parts() {
         with_resident_game(|game| {
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .push(Mob::new(12, kind, Vec3::new(5.0, 64.0, 5.0), 0.0));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let query = |game: &sunrise_gameplay::game::ServerGame<'_>, lo, hi| {
                 collect_game_entities_in(game, level, lo, hi)
                     .unwrap()
@@ -398,7 +416,7 @@ mod tests {
             );
             let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
             dragon.id = 20;
-            game.entities.dragon.replace(dragon);
+            game.lv.entities.dragon.replace(dragon);
             assert_eq!(
                 query(game, [-10.0, 60.0, -10.0], [10.0, 100.0, 10.0]),
                 vec![12, 20]
@@ -455,7 +473,7 @@ mod tests {
             game.spawn_entity(20, "minecraft:ender_dragon", [0.0, 80.0, 0.0], [0.0; 3]);
             // The dragon's own box moves to y 200 (a move whose part placement has not run
             // yet), so a box near y 80 holds only parts.
-            game.entities.dragon.as_mut().unwrap().position = Vec3::new(0.0, 200.0, 0.0);
+            game.lv.entities.dragon.as_mut().unwrap().position = Vec3::new(0.0, 200.0, 0.0);
             game.pick_section_sync_id(20);
             let level = game.level("minecraft:overworld").unwrap();
             let ids = |host: &dyn Host, min, max| {

@@ -31,7 +31,8 @@ fn data_reads_a_hoppers_live_transfer_cooldown() {
     let game = fixture.game_mut();
     game.build_registries();
     game.set_allow_commands(true);
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
         .unwrap();
     assert!(game.run_command(
@@ -47,9 +48,9 @@ fn data_reads_a_hoppers_live_transfer_cooldown() {
     assert!(!game.run_command("data merge block 4 200 4 {TransferCooldown:-1}"));
 
     // HopperBlockEntity.pushItemsTick: a move sets the cooldown to 8.
-    game.world.game_time += 1;
+    game.lv.world.game_time += 1;
     game.tick_hopper((4, 200, 4));
-    let BlockEntity::Chest(chest) = &game.world.block_entities[&(5, 200, 4)] else {
+    let BlockEntity::Chest(chest) = &game.lv.world.block_entities[&(5, 200, 4)] else {
         panic!("chest")
     };
     assert_eq!(chest.iter().flatten().map(|s| s.count).sum::<u32>(), 1);
@@ -57,7 +58,7 @@ fn data_reads_a_hoppers_live_transfer_cooldown() {
     // The saved tag is an Int, as `putInt` writes it.
     let moved = game.data_of(&DataRef::Block([4, 200, 4])).unwrap();
     assert_eq!(moved.get("TransferCooldown"), Some(&Tag::Int(8)));
-    game.world.game_time += 1;
+    game.lv.world.game_time += 1;
     game.tick_hopper((4, 200, 4));
     assert_eq!(cooldown_shown(game), Some(7));
     // BlockDataAccessor.setData loads the merged tag: the cooldown it read

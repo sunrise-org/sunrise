@@ -103,28 +103,28 @@ impl ServerGame<'_> {
     }
 
     fn level_streaming_and_world(&self, dim: Dim) -> Option<(&ChunkStreamer, &World)> {
-        if dim == self.common.dim {
-            Some((&self.server.streaming, &self.common.world))
+        if dim == self.common.lv.dim {
+            Some((&self.server.lv.streaming, &self.common.lv.world))
         } else {
             self.server
                 .levels
                 .0
                 .parked
                 .get(&dim)
-                .map(|p| (&p.streaming, &p.world))
+                .map(|p| (&p.server.streaming, &p.lv.world))
         }
     }
 
     fn level_streaming_mut(&mut self, dim: Dim) -> Option<&mut ChunkStreamer> {
-        if dim == self.common.dim {
-            Some(&mut self.server.streaming)
+        if dim == self.common.lv.dim {
+            Some(&mut self.server.lv.streaming)
         } else {
             self.server
                 .levels
                 .0
                 .parked
                 .get_mut(&dim)
-                .map(|p| &mut p.streaming)
+                .map(|p| &mut p.server.streaming)
         }
     }
 
@@ -244,7 +244,7 @@ impl ServerGame<'_> {
                 if let Some(streaming) = self.level_streaming_mut(dim) {
                     streaming.remove_async_request(pos);
                 }
-                if dim == self.common.dim {
+                if dim == self.common.lv.dim {
                     self.rebuild_chunk_tickets(false);
                 }
             }
@@ -363,9 +363,9 @@ impl ServerGame<'_> {
         self.server.async_chunk_requests.active_counts.clear();
         self.server.async_chunk_requests.holders.clear();
         self.server.async_chunk_requests.completed.clear();
-        self.server.streaming.clear_async_requests();
+        self.server.lv.streaming.clear_async_requests();
         for parked in self.server.levels.0.parked.values_mut() {
-            parked.streaming.clear_async_requests();
+            parked.server.streaming.clear_async_requests();
         }
     }
 
@@ -374,7 +374,7 @@ impl ServerGame<'_> {
     /// captured so the chunks unload and save through vanilla's ordinary path.
     pub(in crate::game) fn process_async_chunk_requests(&mut self) {
         self.prune_disabled_async_chunk_requests();
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         if !self.server.async_chunk_requests.has_pending_in(dim) {
             return;
         }
@@ -388,7 +388,7 @@ impl ServerGame<'_> {
         let Some(mut queue) = self.server.async_chunk_requests.pending.remove(&dim) else {
             return;
         };
-        if self.server.streaming.is_aborted() {
+        if self.server.lv.streaming.is_aborted() {
             let mut released_any = false;
             while let Some(req) = queue.pop_front() {
                 let handle = mod_api::__private::game::chunk_request_ref(req.level, req.id);
@@ -407,7 +407,7 @@ impl ServerGame<'_> {
                     .async_chunk_requests
                     .release_holder(dim, req.pos)
                 {
-                    self.server.streaming.remove_async_request(req.pos);
+                    self.server.lv.streaming.remove_async_request(req.pos);
                     released_any = true;
                 }
                 self.server
@@ -446,7 +446,7 @@ impl ServerGame<'_> {
                 // Cancelled lazily via `chunk_request_cancel`.
                 continue;
             }
-            if self.server.streaming.full_column_failed(req.pos) {
+            if self.server.lv.streaming.full_column_failed(req.pos) {
                 self.server
                     .async_chunk_requests
                     .pending_by_handle
@@ -467,8 +467,8 @@ impl ServerGame<'_> {
                 if !self.server_has_time() {
                     break;
                 }
-            } else if full_column_ready(&self.common.world, req.pos)
-                && let Some(column) = self.common.world.chunks.get(&req.pos)
+            } else if full_column_ready(&self.common.lv.world, req.pos)
+                && let Some(column) = self.common.lv.world.chunks.get(&req.pos)
             {
                 self.server
                     .async_chunk_requests
@@ -478,7 +478,7 @@ impl ServerGame<'_> {
                 let has_light = column.lit || column.light_loaded;
                 let snapshot = EngineChunkSnapshot::from_chunk(
                     column,
-                    self.common.world.shape,
+                    self.common.lv.world.shape,
                     states.clone(),
                     biomes.clone(),
                     properties.clone(),
@@ -513,7 +513,7 @@ impl ServerGame<'_> {
         let mut released_any = false;
         for pos in released_chunks {
             if self.server.async_chunk_requests.release_holder(dim, pos) {
-                self.server.streaming.remove_async_request(pos);
+                self.server.lv.streaming.remove_async_request(pos);
                 released_any = true;
             }
         }
@@ -543,14 +543,14 @@ mod tests {
         let mut column = Chunk::empty(pos.0, pos.1);
         column.lit = true;
         Arc::make_mut(&mut column.sections[4]).set(0, stone_id);
-        game.common.world.chunks.insert(pos, Arc::new(column));
+        game.common.lv.world.chunks.insert(pos, Arc::new(column));
     }
 
     #[test]
     #[ignore = "daily"]
     fn request_chunk_is_non_blocking_level_33_and_respects_spare_time_budget() {
         with_game(|game| {
-            game.server.streaming.paused = false;
+            game.server.lv.streaming.paused = false;
             let level = game.level("minecraft:overworld").unwrap();
             let stone_key = mod_api::__private::block_key("minecraft:stone").unwrap();
 
@@ -561,9 +561,9 @@ mod tests {
                     .request_chunk(game, [12, -8])
                     .expect("request admitted")
             };
-            assert!(game.server.streaming.has_async_requests());
+            assert!(game.server.lv.streaming.has_async_requests());
             game.rebuild_chunk_tickets(false);
-            let levels = game.server.chunk_ticking.tickets.levels();
+            let levels = game.server.lv.chunk_ticking.tickets.levels();
             assert!(levels.loaded_full(12, -8), "level-33 FULL ticket active");
             assert!(!levels.entity_ticking(12, -8));
             assert!(!levels.block_ticking(12, -8));
@@ -579,7 +579,7 @@ mod tests {
             // 3. Once resident & lit, process captures ChunkSnapshot and releases the ticket.
             insert_lit_stone_chunk(game, (12, -8));
             game.process_async_chunk_requests();
-            assert!(!game.server.streaming.has_async_requests());
+            assert!(!game.server.lv.streaming.has_async_requests());
             {
                 let _g = mod_api::__private::enter("mod_a", "test");
                 let done = level.drain_chunk_requests(game).unwrap();
@@ -618,7 +618,7 @@ mod tests {
                 let _g = mod_api::__private::enter("mod_a", "test");
                 assert_eq!(level.drain_chunk_requests(game).unwrap().len(), 3);
             }
-            assert!(!game.server.streaming.has_async_requests());
+            assert!(!game.server.lv.streaming.has_async_requests());
 
             // 5. Out-of-bounds chunk position refused cleanly.
             {
@@ -635,7 +635,7 @@ mod tests {
     #[ignore = "daily"]
     fn cancel_isolation_mod_disable_and_level_close_release_tickets() {
         with_game(|game| {
-            game.server.streaming.paused = false;
+            game.server.lv.streaming.paused = false;
             let level = game.level("minecraft:overworld").unwrap();
 
             // Per-mod isolation & overlapping chunk refcount: both mod_a and mod_b request [5, 5].
@@ -658,12 +658,12 @@ mod tests {
                 assert!(req_a.cancel(game));
                 assert!(!req_a.cancel(game));
             }
-            assert!(game.server.streaming.has_async_requests());
+            assert!(game.server.lv.streaming.has_async_requests());
 
             // Complete [5, 5]: only mod_b receives it, not mod_a.
             insert_lit_stone_chunk(game, (5, 5));
             game.process_async_chunk_requests();
-            assert!(!game.server.streaming.has_async_requests());
+            assert!(!game.server.lv.streaming.has_async_requests());
             {
                 let _g = mod_api::__private::enter("mod_a", "test");
                 assert!(level.drain_chunk_requests(game).unwrap().is_empty());
@@ -694,13 +694,13 @@ mod tests {
                 let _g = mod_api::__private::enter("mod_a", "test");
                 assert!(level.drain_chunk_requests(game).unwrap().is_empty());
             }
-            let remaining: Vec<_> = game.server.streaming.async_requests().collect();
+            let remaining: Vec<_> = game.server.lv.streaming.async_requests().collect();
             assert_eq!(remaining, vec![(10, 10)]);
 
             // Level close drops pending requests and releases tickets.
-            let dim = game.common.dim;
+            let dim = game.common.lv.dim;
             game.clear_async_chunk_requests_for_dim(dim);
-            assert!(!game.server.streaming.has_async_requests());
+            assert!(!game.server.lv.streaming.has_async_requests());
             assert!(!game.has_async_chunk_requests(Dim::Overworld));
         });
     }
@@ -720,14 +720,15 @@ mod tests {
         }
         with_game(|game| {
             game.common.options.headless = true;
-            game.server.streaming.paused = false;
-            game.server.streaming.radius = 0;
+            game.server.lv.streaming.paused = false;
+            game.server.lv.streaming.radius = 0;
 
             let overworld = game.level("minecraft:overworld").unwrap();
             let target = [28, -19];
             assert!(
                 !game
                     .common
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(target[0], target[1]))
@@ -762,17 +763,18 @@ mod tests {
                 Some(15),
                 "open sky light"
             );
-            assert!(!game.server.streaming.has_async_requests());
+            assert!(!game.server.lv.streaming.has_async_requests());
 
             // Once the transient level-33 ticket is released, an area change triggers the unload
             // sweep and the chunk unloads cleanly.
-            game.server.streaming.radius = 1;
+            game.server.lv.streaming.radius = 1;
             game.tick_server(false).unwrap();
-            game.server.streaming.radius = 0;
+            game.server.lv.streaming.radius = 0;
             game.tick_server(false).unwrap();
             assert!(
                 !game
                     .common
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(target[0], target[1])),
@@ -781,10 +783,10 @@ mod tests {
 
             // 2. Open and park the Nether, then request a chunk on the parked dimension without
             // switching active levels.
-            let back = game.common.dim;
+            let back = game.common.lv.dim;
             game.enter_level(Dim::Nether).unwrap();
-            game.server.streaming.paused = false;
-            game.server.streaming.radius = 0;
+            game.server.lv.streaming.paused = false;
+            game.server.lv.streaming.radius = 0;
             game.enter_level(back).unwrap();
 
             let nether = game.level("minecraft:the_nether").unwrap();
@@ -818,12 +820,13 @@ mod tests {
             // stuck in `tickets` when parked.
             assert!(!game.has_async_chunk_requests(Dim::Nether));
             if let Some(parked) = game.server.levels.0.parked.get(&Dim::Nether) {
-                assert!(!parked.streaming.has_async_requests());
+                assert!(!parked.server.streaming.has_async_requests());
             }
             game.enter_level(Dim::Nether).unwrap();
             assert!(
                 !game
                     .server
+                    .lv
                     .chunk_ticking
                     .tickets
                     .levels()
@@ -835,7 +838,7 @@ mod tests {
             // 3. Paused level refuses even an already-resident lit chunk; aborted workers fail any
             // in-flight pending request with `ChunkLoadError::Unloaded` and release its ticket.
             insert_lit_stone_chunk(game, (9, 9));
-            game.server.streaming.paused = true;
+            game.server.lv.streaming.paused = true;
             {
                 let _g = mod_api::__private::enter("mod_a", "test");
                 assert_eq!(
@@ -844,10 +847,10 @@ mod tests {
                     "paused level refuses admission even if resident"
                 );
             }
-            game.server.streaming.paused = false;
+            game.server.lv.streaming.paused = false;
 
             // Client-side (`streaming.remote = true`) refuses admission.
-            game.server.streaming.remote = true;
+            game.server.lv.streaming.remote = true;
             {
                 let _g = mod_api::__private::enter("mod_a", "test");
                 assert_eq!(
@@ -856,7 +859,7 @@ mod tests {
                     "remote/client streamer refuses admission"
                 );
             }
-            game.server.streaming.remote = false;
+            game.server.lv.streaming.remote = false;
 
             // Aborting generation while a request is pending completes it with `Unloaded` and
             // releases its ticket so nothing stays stuck.
@@ -866,9 +869,9 @@ mod tests {
                     .request_chunk(game, [60, 60])
                     .expect("pending request admitted")
             };
-            game.server.streaming.abort_generation();
+            game.server.lv.streaming.abort_generation();
             game.process_async_chunk_requests();
-            assert!(!game.server.streaming.has_async_requests());
+            assert!(!game.server.lv.streaming.has_async_requests());
             {
                 let _g = mod_api::__private::enter("mod_a", "test");
                 let done = overworld.drain_chunk_requests(game).unwrap();
@@ -943,8 +946,8 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 game.common.options.headless = true;
-                game.server.streaming.paused = false;
-                game.server.streaming.radius = 0;
+                game.server.lv.streaming.paused = false;
+                game.server.lv.streaming.radius = 0;
                 let home = game.level("minecraft:overworld").unwrap();
                 game.native_level_tick_post(home);
                 game.apply_runtime_levels();

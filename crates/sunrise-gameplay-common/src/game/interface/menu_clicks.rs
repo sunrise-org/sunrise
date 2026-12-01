@@ -10,7 +10,7 @@ pub trait MenuClicksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(key) = self.container else {
             return;
         };
-        let Some(BlockEntity::Crafter(c)) = self.world.block_entities.get_mut(&key) else {
+        let Some(BlockEntity::Crafter(c)) = self.lv.world.block_entities.get_mut(&key) else {
             return;
         };
         let mut changed = false;

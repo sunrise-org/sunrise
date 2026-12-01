@@ -22,7 +22,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
         let overworld = place_subject(game, KIND);
         game.enter_level(Dim::Nether).unwrap();
         let nether = place_subject(game, KIND);
-        let original = game.world.block(POS.0, POS.1, POS.2);
+        let original = game.lv.world.block(POS.0, POS.1, POS.2);
         let replacement = game
             .pack
             .assets
@@ -33,7 +33,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
         // Keep distinct edited rows and stacks at exactly the same coordinates.
         for dim in [Dim::Nether, Dim::Overworld] {
             game.enter_level(dim).unwrap();
-            game.world.block_entities.set_mod_containers(
+            game.lv.world.block_entities.set_mod_containers(
                 [(
                     original.0,
                     Arc::new(ModContainer {
@@ -44,7 +44,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
                 .into_iter()
                 .collect(),
             );
-            let BlockEntity::Mod(row) = game.world.block_entities.get_mut(&POS).unwrap() else {
+            let BlockEntity::Mod(row) = game.lv.world.block_entities.get_mut(&POS).unwrap() else {
                 panic!("expected a mod container");
             };
             let item = if dim == Dim::Nether {
@@ -60,7 +60,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
         }
         let replace = |game: &mut sunrise_gameplay::game::ServerGame<'_>, subject| {
             let item = game
-                .item_entity(game.entity(game.entities.dropped[0].core.id).unwrap())
+                .item_entity(game.entity(game.lv.entities.dropped[0].core.id).unwrap())
                 .unwrap();
             let mut access = access(game, subject);
             let mut tick = BlockEntityScope::new(&mut access);
@@ -91,9 +91,9 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
             });
             let level = game.level("minecraft:the_nether").unwrap();
             assert_eq!(game.block_entity(level, AT), Some(nether));
-            assert_eq!(game.world.block(POS.0, POS.1, POS.2), original);
-            assert_eq!(game.entities.dropped[0].stack.count, 8);
-            assert_eq!(game.entities.dropped.len(), 1);
+            assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), original);
+            assert_eq!(game.lv.entities.dropped[0].stack.count, 8);
+            assert_eq!(game.lv.entities.dropped.len(), 1);
             game.storage_scope(|game, _| {
                 replace(game, nether);
                 ((), true)
@@ -103,21 +103,21 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
         });
         let level = game.level("minecraft:overworld").unwrap();
         assert_eq!(game.block_entity(level, AT), Some(overworld));
-        assert_eq!(game.world.block(POS.0, POS.1, POS.2), original);
-        assert_eq!(game.entities.dropped[0].stack.count, 8);
-        assert_eq!(game.entities.dropped.len(), 1);
+        assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), original);
+        assert_eq!(game.lv.entities.dropped[0].stack.count, 8);
+        assert_eq!(game.lv.entities.dropped.len(), 1);
         game.enter_level(Dim::Nether).unwrap();
-        assert_eq!(game.world.block(POS.0, POS.1, POS.2), replacement);
+        assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), replacement);
         assert_eq!(
             game.block_entity(game.level("minecraft:the_nether").unwrap(), AT),
             None
         );
-        assert_eq!(game.entities.dropped[0].stack.count, 7);
+        assert_eq!(game.lv.entities.dropped[0].stack.count, 7);
         assert_eq!(
-            game.entities.dropped[1].stack,
+            game.lv.entities.dropped[1].stack,
             ItemStack::new("minecraft:gold_ingot", 1)
         );
-        assert_eq!(game.entities.dropped.len(), 2);
+        assert_eq!(game.lv.entities.dropped.len(), 2);
         game.enter_level(Dim::Overworld).unwrap();
     });
 }

@@ -30,7 +30,8 @@ fn a_withers_nether_star_lives_12000_ticks() {
         // A chunk only ticks its entities once the 5x5 columns around it are in.
         for x in -2..=2 {
             for z in -2..=2 {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((x, z), Arc::new(Chunk::empty(x, z)));
             }
@@ -43,7 +44,7 @@ fn a_withers_nether_star_lives_12000_ticks() {
             .unwrap();
         for x in 0..16 {
             for z in 0..16 {
-                game.world.set(x, 199, z, stone).unwrap();
+                game.lv.world.set(x, 199, z, stone).unwrap();
             }
         }
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
@@ -62,6 +63,7 @@ fn a_withers_nether_star_lives_12000_ticks() {
         )
         .unwrap();
         let wither_at = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -71,7 +73,8 @@ fn a_withers_nether_star_lives_12000_ticks() {
         // `Entity.kill` through `/kill`: the hit runs LivingEntity.die now.
         game.kill_target(wither);
         let star = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .find(|i| &*i.stack.item == "minecraft:nether_star")
@@ -85,7 +88,8 @@ fn a_withers_nether_star_lives_12000_ticks() {
             "spawnAtLocation at the death drop's position"
         );
         let ordinary = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .any(|i| &*i.stack.item == "minecraft:stone")
@@ -231,6 +235,7 @@ fn loot_stack_edits_leave_custom_drop_age_attached() {
                 "LivingDrops sees complete records after table edits"
             );
             let spawned: Vec<_> = game
+                .lv
                 .entities
                 .dropped
                 .iter()

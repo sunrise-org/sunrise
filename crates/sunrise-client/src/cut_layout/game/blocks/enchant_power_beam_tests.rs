@@ -113,7 +113,8 @@ fn with_query_probe(
     mod_platform::testing::with_mods(mods.clone(), || {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         with_game_role(fixture_root(), role, |game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             test(game, &calls);
@@ -139,7 +140,8 @@ fn with_query_probe_client(
     mod_platform::testing::with_mods(mods.clone(), || {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         with_game_role_client(fixture_root(), role, |game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             test(game, &calls);
@@ -182,7 +184,8 @@ fn enchant_power_query_reads_the_named_server_level_and_refuses_cycles() {
             place(game, [2, 0, 0], "minecraft:stone");
             let overworld = game.level("minecraft:overworld").unwrap();
             assert_eq!(game.enter_command_level(Dim::Nether), Some(Dim::Overworld));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             place(game, [4, 0, 0], "minecraft:gold_block");
@@ -241,7 +244,8 @@ fn enchant_power_query_reads_the_logged_in_client_level() {
         |game, calls| {
             let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
             game.native_lifecycle.begin_open(None);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             place(game, [4, 0, 0], "minecraft:stone");
@@ -264,7 +268,7 @@ pub(crate) fn place<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
 ) {
     let state = game.pack.assets.registry.default_state(block).unwrap();
     let [x, y, z] = [0, 1, 2].map(|i| TABLE[i] + offset[i]);
-    game.world.set(x, y, z, state).unwrap();
+    game.lv.world.set(x, y, z, state).unwrap();
 }
 
 #[test]
@@ -281,7 +285,8 @@ fn block_parts_answer_the_enchanting_power_and_the_beam_colour() {
     // bookshelf is worth nothing.
     mod_platform::__private::part_tests::enchant_power_and_beam_game_thread();
     with_game(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         // A bookshelf whose part answers 0 is not counted.
@@ -324,7 +329,7 @@ pub(crate) fn enchant_particles(game: &sunrise_client_gameplay::game::ClientGame
     engine.created_requests = Some(Vec::new());
     let ctx = AnimateContext {
         enchant_power: &game.client.ambience.enchant_power,
-        world: &game.world,
+        world: &game.lv.world,
         facts: game.res.facts(),
         collision: game.res.collision(),
         biomes: game.res.biomes(),
@@ -436,7 +441,8 @@ fn enchant_particles_share_native_power_and_rebuild_only_on_parts_reload() {
             let _server = logged_client(game);
             game.native_lifecycle.begin_open(None);
             game.resolve_parts().unwrap();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             place(game, [0, 0, 0], "minecraft:enchanting_table");
@@ -522,7 +528,8 @@ fn mods_add_scanned_offsets_and_decide_which_shelves_count() {
     mod_platform::testing::with_mods(mods.clone(), || {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             // Beyond vanilla's ring; the block halfway, (1, 0, 0), is air.

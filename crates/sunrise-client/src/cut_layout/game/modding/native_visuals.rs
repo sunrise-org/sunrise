@@ -32,8 +32,11 @@ mod tests {
                     .unwrap();
                 let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
                 chunk.lit = true;
-                game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
-                game.world.set(1, 64, 1, stone).unwrap();
+                game.lv
+                    .world
+                    .chunks
+                    .insert((0, 0), std::sync::Arc::new(chunk));
+                game.lv.world.set(1, 64, 1, stone).unwrap();
                 let mut player = sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::ZERO,

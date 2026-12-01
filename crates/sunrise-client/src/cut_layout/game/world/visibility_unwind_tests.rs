@@ -24,7 +24,7 @@ pub(crate) fn with_save_game(
 ) {
     native_guest_turn_tests::with_guests(|game| {
         game.server.world_root = root.to_path_buf();
-        game.server.save.0 = Arc::new(SaveDir::new(
+        game.server.lv.save.0 = Arc::new(SaveDir::new(
             root.to_path_buf(),
             LevelShape::OVERWORLD,
             Some(Default::default()),
@@ -47,10 +47,11 @@ pub(crate) fn with_save_game(
         game.ui.dispatcher = chat_common::SessionDispatcher(Arc::new(
             sunrise_command::vanilla::build_for(false, true),
         ));
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.world.modified.insert((0, 0));
+        game.lv.world.modified.insert((0, 0));
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.0, 64.0, 2.0)));
         game.level.player_uuid = Some([0, 0, 0, 99]);
         test(game);
@@ -95,7 +96,7 @@ fn visibility_unwind_save() {
     let visibility = sunrise_sim::join_seq::visibility::Visibility::default();
     let calls = Arc::new(AtomicUsize::new(0));
     with_save_game(&root, |game| {
-        game.entities.dropped.bind_visibility(&visibility);
+        game.lv.entities.dropped.bind_visibility(&visibility);
         game.spawn_item(
             ItemStack::new("minecraft:diamond", 7),
             [2.0, 64.0, 2.0],
@@ -139,7 +140,7 @@ fn visibility_unwind_save() {
             );
             assert!(mod_api::__private::take_hook_panics().is_empty());
             assert!(visibility.settled());
-            assert!(game.entities.dropped.is_empty(), "both pickups complete");
+            assert!(game.lv.entities.dropped.is_empty(), "both pickups complete");
         });
         assert!(
             !root.join("level.dat").exists(),

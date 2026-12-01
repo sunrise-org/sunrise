@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> Result<AnchorUse> {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if !self.common.is_anchor(state) {
             return Ok(AnchorUse::Other);
         }
@@ -198,7 +198,7 @@ impl crate::game::ServerGame<'_> {
     /// unless a mod cancels the change (the answer is false then). A point
     /// replaces the fallback spawn, which the world spawn then stands for.
     pub(in crate::game) fn set_respawn_point(&mut self, config: Option<RespawnConfig>) -> bool {
-        let (dim, pos, forced) = config.map_or((self.common.dim, None, false), |c| {
+        let (dim, pos, forced) = config.map_or((self.common.lv.dim, None, false), |c| {
             (c.dim, Some(c.pos), c.forced)
         });
         if self.spawn_point_change(dim, pos, forced) {
@@ -216,12 +216,12 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         pos: [i32; 3],
     ) -> Result<()> {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if !self.anchor_works() {
             return self.explode_anchor(pos, state);
         }
         let config = RespawnConfig {
-            dim: self.common.dim,
+            dim: self.common.lv.dim,
             pos,
             yaw: 0.0,
             pitch: 0.0,
@@ -233,7 +233,7 @@ impl crate::game::ServerGame<'_> {
             .respawn_config
             .is_some_and(|c| c.dim == config.dim && c.pos == config.pos);
         if !same {
-            if self.spawn_point_change(self.common.dim, Some(pos), false) {
+            if self.spawn_point_change(self.common.lv.dim, Some(pos), false) {
                 return Ok(());
             }
             // setRespawnPosition(config, true): the message, the point; the
@@ -262,7 +262,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(p[0], p[1], p[2]));
+            .get(self.common.lv.world.block(p[0], p[1], p[2]));
         if f.fluid != Fluid::Water {
             return false;
         }
@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
         self.common
             .res
             .facts()
-            .get(self.common.world.block(p[0], p[1] - 1, p[2]))
+            .get(self.common.lv.world.block(p[0], p[1] - 1, p[2]))
             .fluid
             != Fluid::Water
     }
@@ -287,7 +287,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         _state: BlockStateId,
     ) -> Result<()> {
-        self.level_set(pos, self.common.world.air)?;
+        self.level_set(pos, self.common.lv.world.air)?;
         let horizontal = [[0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
             .into_iter()
             .any(|d| self.water_would_flow([pos[0] + d[0], pos[1], pos[2] + d[2]]));
@@ -295,7 +295,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(pos[0], pos[1] + 1, pos[2]))
+            .get(self.common.lv.world.block(pos[0], pos[1] + 1, pos[2]))
             .fluid
             == Fluid::Water;
         let in_water = horizontal || above;
@@ -318,7 +318,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         head: [i32; 3],
     ) -> Result<()> {
-        let state = self.common.world.block(head[0], head[1], head[2]);
+        let state = self.common.lv.world.block(head[0], head[1], head[2]);
         let name = self.common.res.facts().get(state).name.clone();
         let center = [
             f64::from(head[0]) + 0.5,
@@ -343,17 +343,17 @@ impl crate::game::ServerGame<'_> {
             "west" => [1, 0, 0],
             _ => [-1, 0, 0],
         };
-        self.level_set(head, self.common.world.air)?;
+        self.level_set(head, self.common.lv.world.air)?;
         let foot = [head[0] + back[0], head[1], head[2] + back[2]];
         if self
             .common
             .res
             .facts()
-            .get(self.common.world.block(foot[0], foot[1], foot[2]))
+            .get(self.common.lv.world.block(foot[0], foot[1], foot[2]))
             .name
             == name
         {
-            self.level_set(foot, self.common.world.air)?;
+            self.level_set(foot, self.common.lv.world.air)?;
         }
         self.block_explosion(center, None)
     }
@@ -382,12 +382,12 @@ impl crate::game::ServerGame<'_> {
     /// This level as the stand-up search reads it (`crate::stand_up`).
     pub(in crate::game::server_side) fn stand_up_level(&self) -> StandUpLevel<'_, '_> {
         StandUpLevel {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             registry: self.common.pack.assets.registry,
             facts: self.common.res.facts(),
             collision: self.common.collision,
             block_tags: &self.common.res.items().block_tags,
-            border: Some(self.common.border.geometry()),
+            border: Some(self.common.lv.border.geometry()),
         }
     }
     /// `BlockState.getCollisionShape(level, pos)`: the shape under the empty
@@ -395,8 +395,8 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn block_collision_shape(&self, p: [i32; 3]) -> VoxelShape {
         sunrise_gameplay_common::game::native_state_shapes::collision_shape(
             self.common.collision,
-            &self.common.world,
-            self.common.world.block(p[0], p[1], p[2]),
+            &self.common.lv.world,
+            self.common.lv.world.block(p[0], p[1], p[2]),
             p,
         )
     }
@@ -404,7 +404,7 @@ impl crate::game::ServerGame<'_> {
     /// with the box and it is inside the world border.
     pub(in crate::game::server_side) fn can_dismount_to(&self, bounds: Aabb) -> bool {
         let mut scene = SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -414,7 +414,7 @@ impl crate::game::ServerGame<'_> {
         // WorldBorder.isWithinBounds(box).
         let (lo, hi) = (bounds.min(Axis::X), bounds.max(Axis::X) - 1.0e-5);
         let (lz, hz) = (bounds.min(Axis::Z), bounds.max(Axis::Z) - 1.0e-5);
-        self.common.border.contains(lo, lz) && self.common.border.contains(hi, hz)
+        self.common.lv.border.contains(lo, lz) && self.common.lv.border.contains(hi, hz)
     }
     /// `DismountHelper.findSafeDismountLocation` for a standing player.
     pub(in crate::game::server_side) fn safe_dismount_location(
@@ -470,7 +470,7 @@ impl crate::game::ServerGame<'_> {
     /// block over the head), turned toward the bed's bottom centre with a
     /// level pitch.
     pub(in crate::game) fn bed_wake_pose(&self, head: [i32; 3], yaw: f32) -> Option<(Vec3, f32)> {
-        let state = self.common.world.block(head[0], head[1], head[2]);
+        let state = self.common.lv.world.block(head[0], head[1], head[2]);
         if !self.common.is_bed(state) {
             return None;
         }
@@ -514,7 +514,7 @@ impl crate::game::ServerGame<'_> {
         c: RespawnConfig,
         consume: bool,
     ) -> Result<Option<(Vec3, f32, f32)>> {
-        let state = self.common.world.block(c.pos[0], c.pos[1], c.pos[2]);
+        let state = self.common.lv.world.block(c.pos[0], c.pos[1], c.pos[2]);
         if !(self.common.is_anchor(state)
             && (c.forced || self.common.anchor_charges(state) > 0)
             && self.anchor_works())
@@ -529,7 +529,7 @@ impl crate::game::ServerGame<'_> {
             let [x, y, z] = c.pos;
             let free = if c.forced {
                 let bottom = self.possible_to_respawn_in(state);
-                let top = self.possible_to_respawn_in(self.common.world.block(x, y + 1, z));
+                let top = self.possible_to_respawn_in(self.common.lv.world.block(x, y + 1, z));
                 bottom && top
             } else {
                 false
@@ -643,7 +643,7 @@ impl crate::game::ServerGame<'_> {
             f64::from(head[2]) + 0.5,
         ];
         self.server_play_sound("minecraft:block.straw_bed.break_leave", center, 1.0, 1.0);
-        self.level_set(head, self.common.world.air)
+        self.level_set(head, self.common.lv.world.air)
     }
 }
 

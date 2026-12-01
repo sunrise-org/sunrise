@@ -14,6 +14,7 @@ impl crate::game::ServerGame<'_> {
             let parent_view = self.mob_entity(parent);
             let partner_view = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -33,6 +34,7 @@ impl crate::game::ServerGame<'_> {
         if reset_parent
             && let Some(p) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -43,6 +45,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(q) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()

@@ -20,6 +20,7 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<BlockStateId> {
         let block = self
             .common()
+            .lv
             .world
             .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         if !mod_api::__private::listened(mod_api::HookId::BlockToolModification)
@@ -59,6 +60,7 @@ pub trait ToolModificationGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> sunrise_game_data::Result<Option<BlockStateId>> {
         let clicked = self
             .common()
+            .lv
             .world
             .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let name = self.common().res.facts().get(clicked).name.clone();

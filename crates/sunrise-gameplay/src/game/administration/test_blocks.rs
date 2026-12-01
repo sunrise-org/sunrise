@@ -15,14 +15,14 @@ pub(in crate::game) use sunrise_gameplay::test_blocks::own_signal;
 
 impl ServerGame<'_> {
     fn test_block_mut(&mut self, pos: Pos) -> Option<&mut TestBlock> {
-        match self.common.world.block_entities.get_mut(&pos)? {
+        match self.common.lv.world.block_entities.get_mut(&pos)? {
             BlockEntity::TestBlock(b) => Some(b),
             _ => None,
         }
     }
 
     fn test_block_at(&self, pos: Pos) -> Option<&TestBlock> {
-        match self.common.world.block_entities.get(&pos)? {
+        match self.common.lv.world.block_entities.get(&pos)? {
             BlockEntity::TestBlock(b) => Some(b),
             _ => None,
         }
@@ -44,7 +44,7 @@ impl ServerGame<'_> {
     fn apply_test_block_effects(&mut self, pos: Pos, effects: Effects) {
         if effects.update_neighbors {
             let at = BlockPos::new(pos.0, pos.1, pos.2);
-            let state = self.common.world.block(pos.0, pos.1, pos.2);
+            let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
             self.with_level(|b, level, ticks| {
                 let block = b.block(state);
                 b.update_neighbors_at(level, ticks, at, block);

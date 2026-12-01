@@ -59,7 +59,9 @@ impl crate::game::ClientGame<'_> {
                 light,
                 eye.map(|c| c.floor() as i32),
                 to_world,
-                sunrise_client::block_entity_render::diffuse_lights(self.common.dim == Dim::Nether),
+                sunrise_client::block_entity_render::diffuse_lights(
+                    self.common.lv.dim == Dim::Nether,
+                ),
                 std::mem::take(out),
             )
             .track_normal_pose()

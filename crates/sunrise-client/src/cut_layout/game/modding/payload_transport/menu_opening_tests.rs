@@ -121,7 +121,7 @@ fn wait_for_edit(
         "{case}: unexpected edit resolution",
     );
     assert_eq!(
-        pair.call(|server| server.world.block_names.get(&POS).cloned()),
+        pair.call(|server| server.lv.world.block_names.get(&POS).cloned()),
         Some(Tag::String(name.into())),
         "{case}: unexpected block entity name",
     );
@@ -151,7 +151,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                     Ok(true)
                 );
                 assert!(matches!(
-                    server.world.block_entities.get(&POS),
+                    server.lv.world.block_entities.get(&POS),
                     Some(BlockEntity::Chest(_))
                 ));
                 let host = server.server.lan.as_ref().unwrap();
@@ -284,6 +284,7 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
                 assert_eq!(menu.opening(server), Some(reopened));
                 assert_eq!(menu.still_valid(server), Some(true));
                 server
+                    .lv
                     .world
                     .block_entities
                     .replace(POS, BlockEntity::Chest(vec![None; 27]))

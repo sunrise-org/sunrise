@@ -11,7 +11,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let ticks = host.hub.ticks;
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let progress = if self.common.res.facts().is_air(state) {
             None
         } else {
@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .is_air(self.common.world.block(pos[0], pos[1], pos[2]))
+                .is_air(self.common.lv.world.block(pos[0], pos[1], pos[2]))
         {
             play.last_progress = -1;
             self.guest_crack_gone(conn, pos);
@@ -108,7 +108,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .is_air(self.common.world.block(pos[0], pos[1], pos[2]));
+            .is_air(self.common.lv.world.block(pos[0], pos[1], pos[2]));
         let per_tick = if !air
             && host
                 .play

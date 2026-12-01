@@ -62,7 +62,8 @@ fn game_with_guest<'a>(
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
     let game = fixture.game_mut();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     game.build_registries();

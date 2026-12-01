@@ -125,8 +125,8 @@ pub(crate) mod tests {
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
         let game = fixture.game_mut();
-        game.dim = Dim::End;
-        game.world.shape = LevelShape::END;
+        game.lv.dim = Dim::End;
+        game.lv.world.shape = LevelShape::END;
         let end = world_biomes!(game).id("minecraft:the_end");
         // The column runs -64..320: quart rows 16..80 are the level's 0..256. The zoom
         // reaches into the neighbours.
@@ -139,7 +139,7 @@ pub(crate) mod tests {
                     }
                 }
             }
-            game.world.chunks.insert((cx, cz), Arc::new(chunk));
+            game.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
         }
         let level = game.natural_level();
         for x in 0..16 {
@@ -162,15 +162,15 @@ pub(crate) mod tests {
         use sunrise_world::level::LevelAccess;
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.border.set_center([8.0, 8.0]).unwrap();
-            game.border.set_size(16.0).unwrap();
+            game.lv.border.set_center([8.0, 8.0]).unwrap();
+            game.lv.border.set_size(16.0).unwrap();
             assert!(game.natural_level().can_spawn_in_chunk(0, 0));
             assert!(!game.natural_level().can_spawn_in_chunk(1, 0)); // unloaded
-            game.border.set_size(15.5).unwrap();
+            game.lv.border.set_size(15.5).unwrap();
             assert!(!game.natural_level().can_spawn_in_chunk(0, 0)); // partial
             assert!(game.natural_level().within_world_border(1, 1));
             assert!(!game.natural_level().within_world_border(0, 0));
@@ -178,7 +178,7 @@ pub(crate) mod tests {
                 assert!(level.within_world_border(BlockPos::new(1, 64, 1)));
                 assert!(!level.within_world_border(BlockPos::new(0, 64, 0)));
             });
-            game.border.set_size(16.5).unwrap();
+            game.lv.border.set_size(16.5).unwrap();
             assert!(game.natural_level().can_spawn_in_chunk(0, 0));
             assert!(game.mob_world_base(&[]).within_world_border(0, 0));
             assert!(!game.mob_world_base(&[]).within_world_border(17, 0));
@@ -192,7 +192,7 @@ pub(crate) mod tests {
         use sunrise_sim::motion::PlayerMotion;
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -202,13 +202,13 @@ pub(crate) mod tests {
                 for z in -1..=1 {
                     let mut chunk = Chunk::empty(x, z);
                     chunk.lit = x == 0 && z == 0;
-                    game.world.chunks.insert((x, z), Arc::new(chunk));
+                    game.lv.world.chunks.insert((x, z), Arc::new(chunk));
                 }
             }
-            game.server.chunk_ticking.tickets.update(None);
+            game.server.lv.chunk_ticking.tickets.update(None);
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
-            game.border.set_center([8.0, 8.0]).unwrap();
-            game.border.set_size(2.0).unwrap();
+            game.lv.border.set_center([8.0, 8.0]).unwrap();
+            game.lv.border.set_size(2.0).unwrap();
             let mut scratch = SpawnScratch::default();
             game.spawning_chunks(&game.level_players(), &mut scratch);
             assert_eq!(scratch.candidates, vec![(0, 0)]);
@@ -219,22 +219,22 @@ pub(crate) mod tests {
             );
             // A contained chunk must actually reach the spawning pass, so an
             // empty category list cannot satisfy the rejected-chunk assertion.
-            game.border.set_size(64.0).unwrap();
-            game.world.random.set_seed(12345);
+            game.lv.border.set_size(64.0).unwrap();
+            game.lv.world.random.set_seed(12345);
             game.spawn_natural();
             assert_ne!(
-                game.world.random.next_long(),
+                game.lv.world.random.next_long(),
                 LegacyRandom::new(12345).next_long()
             );
-            game.world.inhabited.clear();
-            game.border.set_size(2.0).unwrap();
-            game.world.random.set_seed(12345);
+            game.lv.world.inhabited.clear();
+            game.lv.border.set_size(2.0).unwrap();
+            game.lv.world.random.set_seed(12345);
             game.spawn_natural();
             // No shuffle draw for one candidate, and no attempt draws for a
             // rejected chunk. Inhabited time still advances before the gate.
-            assert_eq!(game.world.inhabited.get(&(0, 0)), Some(&1));
+            assert_eq!(game.lv.world.inhabited.get(&(0, 0)), Some(&1));
             assert_eq!(
-                game.world.random.next_long(),
+                game.lv.world.random.next_long(),
                 LegacyRandom::new(12345).next_long()
             );
         });

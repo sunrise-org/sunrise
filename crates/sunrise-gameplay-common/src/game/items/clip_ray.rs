@@ -45,7 +45,7 @@ pub trait ClipRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let mut face = [0; 3];
         let mut t = 0.0;
         while t <= reach {
-            let state = self.world.block(pos[0], pos[1], pos[2]);
+            let state = self.lv.world.block(pos[0], pos[1], pos[2]);
             let f = self.res.facts().get(state);
             if self.collision.cached_shapes().has_context_shapes(state) {
                 if let Some(hit) = self.clip_declared_outline(state, pos, origin, dir, reach) {

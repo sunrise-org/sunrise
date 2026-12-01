@@ -172,7 +172,7 @@ impl crate::game::ClientGame<'_> {
         state: BlockStateId,
         pos: [i32; 3],
     ) -> Option<u32> {
-        let chunks = &self.common.world.chunks;
+        let chunks = &self.common.lv.world.chunks;
         let (cx, cz) = (pos[0] >> 4, pos[2] >> 4);
         let region: [[Option<&sunrise_level::chunk::Chunk>; 3]; 3] = std::array::from_fn(|dz| {
             std::array::from_fn(|dx| {

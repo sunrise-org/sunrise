@@ -28,15 +28,15 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
     with_game(|game| {
         setup_live_damage_world(game);
         assert!(game.run_command("summon warden 4.5 64 4.5 {UUID:[I;84,0,0,1],NoGravity:1b}"));
-        let warden_id = game.entities.mobs.last().unwrap().core.id;
+        let warden_id = game.lv.entities.mobs.last().unwrap().core.id;
         assert!(
             game.run_command("summon pig 14.5 64 4.5 {UUID:[I;84,0,0,2],NoAI:1b,NoGravity:1b}")
         );
-        let pig_id = game.entities.mobs.last().unwrap().core.id;
+        let pig_id = game.lv.entities.mobs.last().unwrap().core.id;
         assert!(
             game.run_command("summon armor_stand 14.5 64 4.5 {UUID:[I;84,0,0,3],NoGravity:1b}")
         );
-        let stand_id = game.entities.armor_stands.last().unwrap().core.id;
+        let stand_id = game.lv.entities.armor_stands.last().unwrap().core.id;
         let _arrow_id = spawn_test_projectile(
             game,
             ProjectileKind::Arrow {
@@ -51,6 +51,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
 
         let reset_warden = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
             let w = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -64,6 +65,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         };
         let warden_state = |game: &sunrise_gameplay::game::ServerGame<'_>| {
             let st = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -119,7 +121,8 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         assert_eq!(warden_state(game), (None, 0));
 
         // Moving Pig within 5 blocks lets the same indirect hit set attack_target.
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter_mut()
             .find(|m| m.core.id == pig_id)
@@ -140,6 +143,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
             game.run_command("damage 00000054-0000-0000-0000-000000000001 5 minecraft:generic")
         );
         let health_after_first = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -150,7 +154,8 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
             "damage 00000054-0000-0000-0000-000000000001 1 minecraft:generic by 00000054-0000-0000-0000-000000000002"
         ));
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == warden_id)
@@ -168,19 +173,21 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
             game.run_command("damage 00000054-0000-0000-0000-000000000001 5 minecraft:generic")
         );
         let index = game
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == warden_id)
             .unwrap();
-        let health_after_first = game.entities.mobs[index].health;
+        let health_after_first = game.lv.entities.mobs[index].health;
         let from = game.target_position(Target::Player).unwrap();
         assert!(!game.hurt_by_player(index, 1.0, Damage::player(from)).0);
-        assert_eq!(game.entities.mobs[index].health, health_after_first);
+        assert_eq!(game.lv.entities.mobs[index].health, health_after_first);
         assert_eq!(warden_state(game), (Some(Who::Player), 100));
 
         // Live blasts: direct mob blast at 10 blocks targets the mob; unowned TNT stays sourceless.
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter_mut()
             .find(|m| m.core.id == pig_id)
@@ -203,7 +210,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
 
         reset_warden(game);
         game.add_primed_tnt(BlockPos::new(4, 64, 4), 0.0, 80, None, None);
-        let tnt_id = game.entities.tnts.last().unwrap().core.id;
+        let tnt_id = game.lv.entities.tnts.last().unwrap().core.id;
         game.native_explode(
             Some((tnt_id, Target::Tnt(tnt_id))),
             [4.5, 64.0, 4.5],
@@ -311,7 +318,8 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         let pig = game.living(game.entity(pig_id).unwrap()).unwrap();
         reset_warden(game);
         assert!(hurt(game, 1.0, Some(Target::Mob(pig_id))));
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter_mut()
             .find(|mob| mob.core.id == pig_id)
@@ -346,10 +354,12 @@ pub(crate) fn setup_live_damage_world(game: &mut sunrise_gameplay::game::ServerG
     game.build_registries();
     game.set_allow_commands(true);
     game.options.dedicated = Some(Vec::new());
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(14.5, 64.0, 14.5)));
@@ -371,8 +381,8 @@ pub(crate) fn spawn_test_projectile(
     let mut shot = Projectile::new(kind, at, owner);
     shot.core.id = id;
     shot.previous = at;
-    game.entities.projectiles.push(shot);
-    game.persist.uuids.insert(id, uuid);
+    game.lv.entities.projectiles.push(shot);
+    game.lv.persist.uuids.insert(id, uuid);
     id
 }
 

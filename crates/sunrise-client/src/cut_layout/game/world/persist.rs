@@ -78,20 +78,22 @@ mod interaction_saved_defaults_tests {
                 chunk.set(x, 199, z, stone.0);
             }
         }
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.block_ticks
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
-        let time = game.world.game_time;
+        let time = game.lv.world.game_time;
         assert!(game.run_command("summon marker 10.5 200 7.5 {UUID:[I;109,0,0,4],data:{audit:7}}"));
         assert!(game.run_command("summon pig 10.5 200 8.5 {UUID:[I;109,0,0,5],NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Health:10f}"));
         let marker_id = game
             .server
+            .lv
             .others
             .0
             .iter()
-            .find(|o| game.persist.uuids.get(&o.id) == Some(&[109, 0, 0, 4]))
+            .find(|o| game.lv.persist.uuids.get(&o.id) == Some(&[109, 0, 0, 4]))
             .unwrap()
             .id;
         let marker_before = game.command_target_nbt(Target::Other(marker_id)).unwrap();
@@ -107,10 +109,11 @@ mod interaction_saved_defaults_tests {
             assert!(game.run_command(&format!("summon interaction {} 200 4.5 {{UUID:[I;109,0,0,{n}],Rotation:[15f,-30f],CustomName:\"audit\",Tags:[\"audit\"]{fields}}}", 1.5+3.0*f64::from(n-1))));
             let o = game
                 .server
+                .lv
                 .others
                 .0
                 .iter()
-                .find(|o| game.persist.uuids.get(&o.id) == Some(&[109, 0, 0, n]))
+                .find(|o| game.lv.persist.uuids.get(&o.id) == Some(&[109, 0, 0, n]))
                 .unwrap();
             assert_eq!(o.kind, "minecraft:interaction");
             ids.push(o.id);
@@ -123,10 +126,11 @@ mod interaction_saved_defaults_tests {
             assert!(marker_before.get(key).is_none());
         }
         let pig_id = game
+            .lv
             .entities
             .mobs
             .iter()
-            .find(|m| game.persist.uuids.get(&m.core.id) == Some(&[109, 0, 0, 5]))
+            .find(|m| game.lv.persist.uuids.get(&m.core.id) == Some(&[109, 0, 0, 5]))
             .unwrap()
             .core
             .id;
@@ -181,13 +185,13 @@ mod interaction_saved_defaults_tests {
             }
         }
         // The actual registered identity/position still supplies a fresh save without raw input.
-        game.persist.raw.remove(&ids[0]);
+        game.lv.persist.raw.remove(&ids[0]);
         let fresh = game.command_target_nbt(Target::Other(ids[0])).unwrap();
         assert_eq!(fresh.get("UUID"), Some(&Tag::IntArray(vec![109, 0, 0, 1])));
         assert_eq!(fresh.get("width"), Some(&Tag::Float(1.0f32.to_bits())));
         assert_eq!(fresh.get("height"), Some(&Tag::Float(1.0f32.to_bits())));
         assert_eq!(fresh.get("response"), Some(&Tag::Byte(0)));
-        assert_eq!(game.world.game_time, time);
+        assert_eq!(game.lv.world.game_time, time);
     }
 }
 
@@ -288,23 +292,25 @@ mod loaded_tag_tests {
         .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
         assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
         assert_eq!(
-            game.world.block(4, 199, 4),
+            game.lv.world.block(4, 199, 4),
             game.pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap()
         );
-        let start = game.world.game_time;
+        let start = game.lv.world.game_time;
         let unique: Vec<String> = (0..1025).map(|i| format!("h252_{i:04}")).collect();
         let mut duplicates = vec!["h252_repeat".to_string(); 1024];
         duplicates.push("h252_late".into());
@@ -348,7 +354,13 @@ mod loaded_tag_tests {
             let Target::Mob(id) = target else {
                 panic!("actual pig target");
             };
-            let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+            let mob = game
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .unwrap();
             assert_eq!(mob.species(), Species::Pig);
             assert_eq!(mob.core.position, Vec3::new(x, 200.0, 4.5));
             assert_eq!(mob.health, 10.0);
@@ -431,7 +443,8 @@ mod loaded_tag_tests {
                 );
             }
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .find(|m| m.core.id == id)
@@ -441,7 +454,7 @@ mod loaded_tag_tests {
                 Vec3::new(x, 200.0, 4.5)
             );
             assert_eq!(game.uuid_for(id), [252, 0, 0, n as i32]);
-            assert_eq!(game.world.game_time, start);
+            assert_eq!(game.lv.world.game_time, start);
         }
         assert!(
             failures.is_empty(),
@@ -499,19 +512,23 @@ mod item_display_saved_transform_tests {
         game.build_registries();
         game.set_allow_commands(true);
 
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("difficulty normal"));
         assert!(game.run_command("forceload add 0 0"));
         for (x, z) in [(0, 1), (1, 0), (1, 1)] {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(x, z))
                 .unwrap();
         }
@@ -521,7 +538,7 @@ mod item_display_saved_transform_tests {
         assert!(
             game.run_command("summon pig 13.5 200 2.5 {UUID:[I;132,0,0,99],NoAI:1b,NoGravity:1b}")
         );
-        game.world.random.set_seed(132);
+        game.lv.world.random.set_seed(132);
         test(&mut game);
     }
     const IDENTITY: &str = "{translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f],right_rotation:[0f,0f,0f,1f]}";
@@ -556,10 +573,11 @@ mod item_display_saved_transform_tests {
         assert!(game.run_command(&format!("summon item_display 6.5 200 6.5 {{UUID:[I;132,0,0,{n}],Rotation:[12.5f,-20f],NoGravity:1b,CustomName:\"display\",Tags:[\"h132\"],item:{{id:\"minecraft:diamond\",count:2,components:{{\"minecraft:custom_data\":{{h132:7}}}}}}{suffix}}}")));
         let o = game
             .server
+            .lv
             .others
             .0
             .iter()
-            .find(|o| game.persist.uuid_of(o.id) == Some([132, 0, 0, n]))
+            .find(|o| game.lv.persist.uuid_of(o.id) == Some([132, 0, 0, n]))
             .unwrap();
         assert_eq!(o.kind, "minecraft:item_display");
         assert_eq!(o.position, Vec3::new(6.5, 200.0, 6.5));
@@ -586,12 +604,12 @@ mod item_display_saved_transform_tests {
     #[ignore = "daily"]
     fn omitted_item_display_transformation_is_saved_as_typed_identity() {
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let id = summon(game, 1, None);
             let identity = expected([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
             let tag = game.command_target_nbt(Target::Other(id)).unwrap();
             assert_eq!(tag.get("transformation"), Some(&identity));
-            let raw = game.persist.raw.remove(&id).unwrap();
+            let raw = game.lv.persist.raw.remove(&id).unwrap();
             let fresh = game.command_target_nbt(Target::Other(id)).unwrap();
             assert_eq!(fresh.get("transformation"), Some(&identity));
             assert_eq!(fresh.get("UUID"), tag.get("UUID"));
@@ -599,15 +617,15 @@ mod item_display_saved_transform_tests {
             assert_eq!(fresh.get("interpolation_duration"), Some(&Tag::Int(0)));
             assert_eq!(fresh.get("teleport_duration"), Some(&Tag::Int(0)));
             assert!(fresh.get("start_interpolation").is_none());
-            game.persist.raw.insert(id, raw);
-            assert_eq!(game.world.game_time, clock);
+            game.lv.persist.raw.insert(id, raw);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
     #[test]
     #[ignore = "daily"]
     fn admitted_compound_item_transforms_are_actual_saved_state() {
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             for (n, text, want) in [
                 (
                     2,
@@ -623,16 +641,16 @@ mod item_display_saved_transform_tests {
                 let id = summon(game, n, Some(text));
                 let before = game.command_target_nbt(Target::Other(id)).unwrap();
                 assert_eq!(before.get("transformation"), Some(&want));
-                let raw = game.persist.raw.remove(&id).unwrap();
+                let raw = game.lv.persist.raw.remove(&id).unwrap();
                 let fresh = game.command_target_nbt(Target::Other(id)).unwrap();
                 assert_eq!(
                     fresh.get("transformation"),
                     Some(&want),
                     "real loaded state survives without raw"
                 );
-                game.persist.raw.insert(id, raw);
+                game.lv.persist.raw.insert(id, raw);
             }
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
     #[test]
@@ -643,8 +661,8 @@ mod item_display_saved_transform_tests {
             // Same actual server-context setup as existing native machine/contact fixtures.
             game.options.dedicated = Some(Vec::new());
             let id = summon(game, 4, None);
-            let uuid = game.persist.uuid_of(id);
-            let clock = game.world.game_time;
+            let uuid = game.lv.persist.uuid_of(id);
+            let clock = game.lv.world.game_time;
             let update = Transformation {
                 translation: [9.0, 8.0, 7.0],
                 left_rotation: [0.0; 4],
@@ -657,7 +675,7 @@ mod item_display_saved_transform_tests {
             assert!(display.set_teleport_duration(game, 5));
             assert!(display.set_start_interpolation(game, 7));
             assert!(display.set_shadow_radius(game, 1.25));
-            let raw = game.persist.raw.remove(&id).unwrap();
+            let raw = game.lv.persist.raw.remove(&id).unwrap();
             for field in [
                 "transformation",
                 "interpolation_duration",
@@ -690,8 +708,8 @@ mod item_display_saved_transform_tests {
             assert_eq!(fresh.get("interpolation_duration"), Some(&Tag::Int(13)));
             assert_eq!(fresh.get("teleport_duration"), Some(&Tag::Int(5)));
             assert!(fresh.get("start_interpolation").is_none());
-            assert_eq!(game.persist.uuid_of(id), uuid);
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.persist.uuid_of(id), uuid);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
     #[test]
@@ -706,19 +724,20 @@ mod item_display_saved_transform_tests {
                 assert!(game.run_command(&format!("summon item_display 6.5 200 6.5 {{UUID:[I;132,0,0,{n}],transformation:{form},item:{{id:\"minecraft:diamond\",count:1}}}}")));
                 let id = game
                     .server
+                    .lv
                     .others
                     .0
                     .iter()
-                    .find(|o| game.persist.uuid_of(o.id) == Some([132, 0, 0, n]))
+                    .find(|o| game.lv.persist.uuid_of(o.id) == Some([132, 0, 0, n]))
                     .unwrap()
                     .id;
                 let identity = expected([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
                 let saved = game.command_target_nbt(Target::Other(id)).unwrap();
                 assert_eq!(saved.get("transformation"), Some(&identity), "{form}");
-                let raw = game.persist.raw.remove(&id).unwrap();
+                let raw = game.lv.persist.raw.remove(&id).unwrap();
                 let fresh = game.command_target_nbt(Target::Other(id)).unwrap();
                 assert_eq!(fresh.get("transformation"), Some(&identity), "{form}");
-                game.persist.raw.insert(id, raw);
+                game.lv.persist.raw.insert(id, raw);
             }
             for (n, kind, extra) in [(8, "marker", ",data:{audit:7}"), (9, "leash_knot", "")] {
                 assert!(game.run_command(&format!(
@@ -726,10 +745,11 @@ mod item_display_saved_transform_tests {
                 )));
                 let id = game
                     .server
+                    .lv
                     .others
                     .0
                     .iter()
-                    .find(|o| game.persist.uuid_of(o.id) == Some([132, 0, 0, n]))
+                    .find(|o| game.lv.persist.uuid_of(o.id) == Some([132, 0, 0, n]))
                     .unwrap()
                     .id;
                 assert!(
@@ -740,10 +760,11 @@ mod item_display_saved_transform_tests {
                 );
             }
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
-                    .find(|m| game.persist.uuid_of(m.core.id) == Some([132, 0, 0, 99]))
+                    .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([132, 0, 0, 99]))
                     .unwrap()
                     .health,
                 10.0
@@ -766,10 +787,12 @@ mod baby_modifier_mutation_tests {
             );
             game.build_registries();
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
@@ -781,9 +804,9 @@ mod baby_modifier_mutation_tests {
         });
     }
     fn zombie(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> usize {
-        let i: Vec<usize> = (0..game.entities.mobs.len())
+        let i: Vec<usize> = (0..game.lv.entities.mobs.len())
             .filter(|&i| {
-                game.persist.uuid_of(game.entities.mobs[i].core.id) == Some([235, 0, 0, n])
+                game.lv.persist.uuid_of(game.lv.entities.mobs[i].core.id) == Some([235, 0, 0, n])
             })
             .collect();
         assert_eq!(i.len(), 1, "one live zombie with UUID {n}");
@@ -795,7 +818,7 @@ mod baby_modifier_mutation_tests {
         game: &sunrise_gameplay::game::ServerGame<'_>,
         n: i32,
     ) -> (f64, Option<f64>, Option<f64>) {
-        let m = &game.entities.mobs[zombie(game, n)];
+        let m = &game.lv.entities.mobs[zombie(game, n)];
         assert!(
             close(m.movement_speed(), finalize::value(m, Attr::MovementSpeed)),
             "gameplay speed must follow the effective movement attribute"
@@ -910,7 +933,7 @@ mod baby_modifier_mutation_tests {
                 "summon minecraft:zombie 4.5 200 8.5 {UUID:[I;235,0,0,9],NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Silent:1b,Health:20f}"
             ));
             let i = zombie(game, 9);
-            let m = &mut game.entities.mobs[i];
+            let m = &mut game.lv.entities.mobs[i];
             finalize::add_modifier(
                 m,
                 Attr::MovementSpeed,
@@ -999,12 +1022,12 @@ mod baby_modifier_mutation_tests {
                     failures.push("the removal did not last across reads".to_string());
                 }
             }
-            let copy = game.entities.mobs[zombie(game, 11)].clone();
+            let copy = game.lv.entities.mobs[zombie(game, 11)].clone();
             if finalize::transient(&copy, Attr::MovementSpeed).is_some() {
                 failures.push("a copy lost the removal".into());
             }
             let i = zombie(game, 11);
-            finalize::set_baby(&mut game.entities.mobs[i], true);
+            finalize::set_baby(&mut game.lv.entities.mobs[i], true);
             if removed(game, 11) {
                 failures.push("in-place setBaby(true) did not bring it back".into());
             }
@@ -1028,7 +1051,7 @@ mod baby_modifier_mutation_tests {
                 failures.push("adult: a removal succeeded".into());
             }
             let i = zombie(game, 12);
-            finalize::set_baby(&mut game.entities.mobs[i], true);
+            finalize::set_baby(&mut game.lv.entities.mobs[i], true);
             if state(game, 12).2 != Some(0.5) {
                 failures.push("adult made a baby: no transient one".into());
             }
@@ -1054,10 +1077,12 @@ mod attribute_instance_save_tests {
             );
             game.build_registries();
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
@@ -1068,9 +1093,9 @@ mod attribute_instance_save_tests {
         });
     }
     fn mob(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> usize {
-        let i: Vec<usize> = (0..game.entities.mobs.len())
+        let i: Vec<usize> = (0..game.lv.entities.mobs.len())
             .filter(|&i| {
-                game.persist.uuid_of(game.entities.mobs[i].core.id) == Some([105, 0, 0, n])
+                game.lv.persist.uuid_of(game.lv.entities.mobs[i].core.id) == Some([105, 0, 0, n])
             })
             .collect();
         assert_eq!(i.len(), 1, "one live mob with UUID {n}");
@@ -1079,7 +1104,7 @@ mod attribute_instance_save_tests {
     /// The ids of the attribute instances the mob's save holds, in order.
     fn saved_ids(game: &mut sunrise_gameplay::game::ServerGame<'_>, i: usize) -> Vec<String> {
         let tag = game
-            .command_target_nbt(Target::Mob(game.entities.mobs[i].core.id))
+            .command_target_nbt(Target::Mob(game.lv.entities.mobs[i].core.id))
             .expect("saved mob");
         match tag.get("attributes") {
             Some(Tag::List(l)) => l.iter().filter_map(|t| text(t.get("id"))).collect(),
@@ -1107,9 +1132,10 @@ mod attribute_instance_save_tests {
             for (kind, n) in [("pig", 1), ("allay", 2)] {
                 let i = mob(game, n);
                 game.common
+                    .lv
                     .persist
                     .raw
-                    .remove(&game.common.entities.mobs[i].core.id);
+                    .remove(&game.common.lv.entities.mobs[i].core.id);
                 if !saved_ids(game, i).is_empty() {
                     failures.push(format!("{kind} before a tick: {:?}", saved_ids(game, i)));
                 }
@@ -1118,9 +1144,10 @@ mod attribute_instance_save_tests {
             for (kind, n) in [("pig", 1), ("allay", 2)] {
                 let i = mob(game, n);
                 game.common
+                    .lv
                     .persist
                     .raw
-                    .remove(&game.common.entities.mobs[i].core.id);
+                    .remove(&game.common.lv.entities.mobs[i].core.id);
                 if saved_ids(game, i) != speed() {
                     failures.push(format!("{kind} after a tick: {:?}", saved_ids(game, i)));
                 }
@@ -1129,7 +1156,7 @@ mod attribute_instance_save_tests {
             // before the new pig's first tick.
             let i = mob(game, 1);
             let mut saved = game
-                .command_target_nbt(Target::Mob(game.entities.mobs[i].core.id))
+                .command_target_nbt(Target::Mob(game.lv.entities.mobs[i].core.id))
                 .unwrap();
             if let Tag::Compound(c) = &mut saved {
                 c.insert("UUID".into(), Tag::IntArray(vec![105, 0, 0, 3]));
@@ -1215,7 +1242,7 @@ mod attribute_instance_save_tests {
             }
             let i = mob(game, 11);
             let tag = game
-                .command_target_nbt(Target::Mob(game.entities.mobs[i].core.id))
+                .command_target_nbt(Target::Mob(game.lv.entities.mobs[i].core.id))
                 .unwrap();
             if tag.get("attributes") != Some(&Tag::List(Vec::new())) {
                 failures.push(format!(
@@ -1250,10 +1277,12 @@ mod mob_inventory_merge_tests {
             );
             game.build_registries();
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
@@ -1264,9 +1293,9 @@ mod mob_inventory_merge_tests {
         });
     }
     fn mob(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> usize {
-        let i: Vec<usize> = (0..game.entities.mobs.len())
+        let i: Vec<usize> = (0..game.lv.entities.mobs.len())
             .filter(|&i| {
-                game.persist.uuid_of(game.entities.mobs[i].core.id) == Some([138, 0, 0, n])
+                game.lv.persist.uuid_of(game.lv.entities.mobs[i].core.id) == Some([138, 0, 0, n])
             })
             .collect();
         assert_eq!(i.len(), 1, "one live mob with UUID {n}");
@@ -1277,7 +1306,7 @@ mod mob_inventory_merge_tests {
         game: &sunrise_gameplay::game::ServerGame<'_>,
         i: usize,
     ) -> Vec<(String, u32, Option<i32>)> {
-        let m = &game.entities.mobs[i];
+        let m = &game.lv.entities.mobs[i];
         let stacks = if m.species() == sunrise_sim::mobs::Species::Villager {
             sunrise_sim::mobs::villager::ext(m)
                 .map(|e| e.inventory.clone())
@@ -1307,7 +1336,7 @@ mod mob_inventory_merge_tests {
         i: usize,
     ) -> Vec<(String, u32, Option<i32>)> {
         let tag = game
-            .command_target_nbt(Target::Mob(game.entities.mobs[i].core.id))
+            .command_target_nbt(Target::Mob(game.lv.entities.mobs[i].core.id))
             .expect("saved mob");
         let Some(Tag::List(list)) = tag.get("Inventory") else {
             return Vec::new();
@@ -1407,9 +1436,10 @@ mod mob_inventory_merge_tests {
                     let i = mob(game, n);
                     // No raw echo: the load's compound is gone, only the model is left.
                     game.common
+                        .lv
                         .persist
                         .raw
-                        .remove(&game.common.entities.mobs[i].core.id);
+                        .remove(&game.common.lv.entities.mobs[i].core.id);
                     if &live(game, i) != want {
                         failures.push(format!("{kind} {name}: live {:?}", live(game, i)));
                     }
@@ -1420,7 +1450,7 @@ mod mob_inventory_merge_tests {
             }
             // The model is what saves: a change to it shows in the next save.
             let i = mob(game, 1);
-            game.entities.mobs[i].extra.inventory[0].count = 7;
+            game.lv.entities.mobs[i].extra.inventory[0].count = 7;
             if saved(game, i) != vec![s("stone", 7, None)] {
                 failures.push(format!("piglin mutation: saved {:?}", saved(game, i)));
             }
@@ -1456,17 +1486,19 @@ mod invalid_passenger_tests {
     /// The mob in the level with UUID `n`.
     fn mob(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> u32 {
         let ids: Vec<u32> = game
+            .lv
             .entities
             .mobs
             .iter()
-            .filter(|m| game.persist.uuid_of(m.core.id) == Some([161, 0, 0, n]))
+            .filter(|m| game.lv.persist.uuid_of(m.core.id) == Some([161, 0, 0, n]))
             .map(|m| m.core.id)
             .collect();
         assert_eq!(ids.len(), 1, "one live mob with UUID {n}");
         ids[0]
     }
     fn mount(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> Option<u32> {
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter()
             .find(|m| m.core.id == id)
@@ -1516,19 +1548,21 @@ mod invalid_passenger_tests {
             );
             game.build_registries();
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
             game.load_ticking_neighbourhood(0, 0);
             game.creative = true;
-            let time = game.world.game_time;
+            let time = game.lv.world.game_time;
             test(game);
-            assert_eq!(game.world.game_time, time);
+            assert_eq!(game.lv.world.game_time, time);
         });
     }
 
@@ -1551,10 +1585,10 @@ mod invalid_passenger_tests {
                     failures.push(format!("{name}: saved Passengers {got:?}"));
                 }
             }
-            if game.entities.mobs.len() != 3 {
+            if game.lv.entities.mobs.len() != 3 {
                 failures.push(format!(
                     "invalid entries: {} mobs, expected 3",
-                    game.entities.mobs.len()
+                    game.lv.entities.mobs.len()
                 ));
             }
 
@@ -1603,12 +1637,12 @@ mod invalid_passenger_tests {
 
             // Without a kept compound the tree writer has only the live riders.
             let root = mob(game, 105);
-            let kept = game.persist.raw.remove(&root);
+            let kept = game.lv.persist.raw.remove(&root);
             if saved(game, root) != Some(want.clone()) {
                 failures.push(format!("mixed, no raw: saved {:?}", saved(game, root)));
             }
             if let Some(kept) = kept {
-                game.persist.raw.insert(root, kept);
+                game.lv.persist.raw.insert(root, kept);
             }
 
             // Entity.load does not read Passengers: a merge leaves the riders.
@@ -1628,12 +1662,12 @@ mod invalid_passenger_tests {
                 ("{CustomName:\"merged2\"}", true),
                 ("{CustomName:\"merged2\"}", false),
             ] {
-                let raw = game.persist.raw.get(&root).cloned();
+                let raw = game.lv.persist.raw.get(&root).cloned();
                 let ok = merged(game, merge);
                 if ok != expected {
                     failures.push(format!("merged {merge}: result {ok}, expected {expected}"));
                 }
-                if !expected && game.persist.raw.get(&root) != raw.as_ref() {
+                if !expected && game.lv.persist.raw.get(&root) != raw.as_ref() {
                     failures.push(format!("merged {merge}: a refused merge changed the raw"));
                 }
                 if saved(game, root) != rider {
@@ -1735,7 +1769,7 @@ mod h262_enderman_absolute_anger_tests {
         assert!(
             game.run_command("summon pig 13.5 200 2.5 {UUID:[I;262,0,0,99],NoAI:1b,NoGravity:1b}")
         );
-        game.world.random.set_seed(262);
+        game.lv.world.random.set_seed(262);
         game.load_ticking_neighbourhood(0, 0);
         test(&mut game);
     }
@@ -1752,28 +1786,30 @@ mod h262_enderman_absolute_anger_tests {
         );
         assert!(game.run_command(&cmd));
         let id = game
+            .lv
             .persist
             .uuids
             .iter()
             .find_map(|(id, u)| (*u == [262, 1, 0, n]).then_some(*id))
             .unwrap();
         let i = game
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id)
             .unwrap();
         assert_eq!(
-            game.entities.mobs[i].species(),
+            game.lv.entities.mobs[i].species(),
             sunrise_sim::mobs::Species::Enderman
         );
-        assert!(game.entities.mobs[i].no_ai);
-        assert_eq!(game.entities.mobs[i].health, 40.0);
+        assert!(game.lv.entities.mobs[i].no_ai);
+        assert_eq!(game.lv.entities.mobs[i].health, 40.0);
         assert_eq!(
-            game.entities.mobs[i].core.position,
+            game.lv.entities.mobs[i].core.position,
             Vec3::new(6.5, 200.0, 4.5)
         );
-        assert_eq!(game.entities.mobs[i].extra.anger_end, end.unwrap_or(-1));
+        assert_eq!(game.lv.entities.mobs[i].extra.anger_end, end.unwrap_or(-1));
         (id, i)
     }
     fn check(
@@ -1793,15 +1829,16 @@ mod h262_enderman_absolute_anger_tests {
         assert_eq!(
             saved.get("UUID"),
             Some(&Tag::IntArray(
-                game.persist.uuids[&game.entities.mobs[i].core.id].to_vec()
+                game.lv.persist.uuids[&game.lv.entities.mobs[i].core.id].to_vec()
             ))
         );
         // Tags follow the existing raw-field policy; a deliberately no-raw
         // subject has no synthetic source of Tags. Preserve them when present.
         if let Some(tags) = game
+            .lv
             .persist
             .raw
-            .get(&game.entities.mobs[i].core.id)
+            .get(&game.lv.entities.mobs[i].core.id)
             .and_then(|raw| raw.get("Tags"))
         {
             assert_eq!(saved.get("Tags"), Some(tags));
@@ -1812,40 +1849,40 @@ mod h262_enderman_absolute_anger_tests {
     #[ignore = "daily"]
     fn h262_loaded_noai_enderman_actual_ticks_and_model_projection() {
         with_game(|game| {
-            game.world.game_time = 100;
+            game.lv.world.game_time = 100;
             assert!(game.run_command("gamerule spawn_mobs false"));
             let (id, i) = load(game, 1, Some(999999));
-            let age = game.entities.mobs[i].age;
+            let age = game.lv.entities.mobs[i].age;
             let mut failures = Vec::new();
             for tick in 0..=2 {
                 if tick > 0 {
-                    game.world.game_time += 1;
+                    game.lv.world.game_time += 1;
                     game.update_chunk_tickets();
                     assert!(game.entity_ticking_area()(6, 4));
                     game.tick_creature_entities().unwrap();
                 }
-                assert_eq!(game.entities.mobs[i].core.id, id);
-                assert_eq!(game.entities.mobs[i].age, age + tick);
-                assert_eq!(game.world.game_time, 100 + i64::from(tick));
+                assert_eq!(game.lv.entities.mobs[i].core.id, id);
+                assert_eq!(game.lv.entities.mobs[i].age, age + tick);
+                assert_eq!(game.lv.world.game_time, 100 + i64::from(tick));
                 assert_eq!(
-                    game.entities.mobs[i].core.position,
+                    game.lv.entities.mobs[i].core.position,
                     Vec3::new(6.5, 200.0, 4.5)
                 );
-                assert_eq!(game.entities.mobs[i].core.velocity, Vec3::ZERO);
+                assert_eq!(game.lv.entities.mobs[i].core.velocity, Vec3::ZERO);
                 check(game, i, 999999, "loaded/ticked", &mut failures);
                 check(game, i, 999999, "repeated", &mut failures);
             }
-            game.persist.raw.remove(&id);
-            game.entities.mobs[i].extra.anger_end = 777777;
+            game.lv.persist.raw.remove(&id);
+            game.lv.entities.mobs[i].extra.anger_end = 777777;
             check(game, i, 777777, "no raw/model mutation", &mut failures);
-            game.persist.raw.insert(
+            game.lv.persist.raw.insert(
                 id,
                 Tag::compound([
                     ("anger_end_time", Tag::Long(123)),
                     ("retained", Tag::Int(17)),
                 ]),
             );
-            game.entities.mobs[i].extra.anger_end = 888888;
+            game.lv.entities.mobs[i].extra.anger_end = 888888;
             check(
                 game,
                 i,
@@ -1861,7 +1898,7 @@ mod h262_enderman_absolute_anger_tests {
     #[ignore = "daily"]
     fn h262_noai_enderman_absent_zero_past_and_future_are_actual_longs() {
         with_game(|game| {
-            game.world.game_time = 100;
+            game.lv.world.game_time = 100;
             let mut failures = Vec::new();
             for (n, end) in [None, Some(0), Some(-5), Some(1), Some(999999)]
                 .into_iter()
@@ -1883,18 +1920,18 @@ mod h262_enderman_absolute_anger_tests {
     #[ignore = "daily"]
     fn h262_live_enderman_write_uses_actual_decoded_timestamp() {
         with_game(|game| {
-            game.world.game_time = 100;
+            game.lv.world.game_time = 100;
             let (id, i) = load(game, 9, Some(999999));
-            let age = game.entities.mobs[i].age;
+            let age = game.lv.entities.mobs[i].age;
             assert!(game.run_command("data modify entity 00000106-0000-0001-0000-000000000009 anger_end_time set value 777777L"));
             assert_eq!(
-                game.entities.mobs[i].extra.anger_end, 777777,
+                game.lv.entities.mobs[i].extra.anger_end, 777777,
                 "actual adoption, before saved read"
             );
-            assert_eq!(game.entities.mobs[i].core.id, id);
-            assert_eq!(game.entities.mobs[i].age, age);
-            assert_eq!(game.world.game_time, 100);
-            assert!(game.entities.mobs[i].ai.target.is_none());
+            assert_eq!(game.lv.entities.mobs[i].core.id, id);
+            assert_eq!(game.lv.entities.mobs[i].age, age);
+            assert_eq!(game.lv.world.game_time, 100);
+            assert!(game.lv.entities.mobs[i].ai.target.is_none());
             let mut failures = Vec::new();
             check(game, i, 777777, "live write", &mut failures);
             assert!(failures.is_empty(), "{failures:#?}");
@@ -1904,10 +1941,10 @@ mod h262_enderman_absolute_anger_tests {
     #[ignore = "daily"]
     fn h262_existing_ai_and_other_neutral_counter_projection_is_unchanged() {
         with_game(|game| {
-            game.world.game_time = 100;
+            game.lv.world.game_time = 100;
             let (_, i) = load(game, 20, Some(999999));
-            game.entities.mobs[i].no_ai = false;
-            game.entities.mobs[i].extra.anger = 50;
+            game.lv.entities.mobs[i].no_ai = false;
+            game.lv.entities.mobs[i].extra.anger = 50;
             assert_eq!(
                 game.mob_tree_nbt(i).get("anger_end_time"),
                 Some(&Tag::Long(150))
@@ -1918,17 +1955,18 @@ mod h262_enderman_absolute_anger_tests {
                 )
             );
             let i = game
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.species() == sunrise_sim::mobs::Species::Wolf)
                 .unwrap();
-            game.entities.mobs[i].extra.anger = 50;
+            game.lv.entities.mobs[i].extra.anger = 50;
             assert_eq!(
                 game.mob_tree_nbt(i).get("anger_end_time"),
                 Some(&Tag::Long(150))
             );
-            game.world.game_time += 1;
+            game.lv.world.game_time += 1;
             assert_eq!(
                 game.mob_tree_nbt(i).get("anger_end_time"),
                 Some(&Tag::Long(150)) // an absolute end (#13076)
@@ -1981,10 +2019,12 @@ mod sulfur_body_attribute_tests {
         .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
@@ -2069,10 +2109,11 @@ mod sulfur_body_attribute_tests {
             let sel = "@e[type=minecraft:sulfur_cube,nbt={UUID:[I;192,0,0,9]},limit=1]";
             let cached = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 let m = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
-                    .find(|m| game.persist.uuid_of(m.core.id) == Some([192, 0, 0, 9]))
+                    .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([192, 0, 0, 9]))
                     .unwrap();
                 (m.attrs.knockback_resistance, m.knockback_resistance())
             };
@@ -2134,6 +2175,7 @@ mod sulfur_body_attribute_tests {
                 "attribute {sel} minecraft:knockback_resistance modifier add {id} 0.2 add_value"
             )));
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -2153,6 +2195,7 @@ mod sulfur_body_attribute_tests {
             ));
             assert_eq!(read(game, 19, "knockback_resistance"), 600);
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -2180,10 +2223,11 @@ mod sulfur_body_attribute_tests {
             }
             game.tick_world(true).unwrap();
             let cached = |game: &sunrise_gameplay::game::ServerGame<'_>, n: i32| {
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
-                    .find(|m| game.persist.uuid_of(m.core.id) == Some([192, 0, 0, n]))
+                    .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([192, 0, 0, n]))
                     .unwrap()
                     .attrs
                     .knockback_resistance
@@ -2274,19 +2318,23 @@ mod summoned_knot_tests {
         game.build_registries();
         game.set_allow_commands(true);
 
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("difficulty normal"));
         assert!(game.run_command("forceload add 0 0"));
         for (x, z) in [(0, 1), (1, 0), (1, 1)] {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(x, z))
                 .unwrap();
         }
@@ -2296,16 +2344,17 @@ mod summoned_knot_tests {
         assert!(
             game.run_command("summon pig 13.5 200 2.5 {UUID:[I;129,0,0,99],NoAI:1b,NoGravity:1b}")
         );
-        game.world.random.set_seed(129);
+        game.lv.world.random.set_seed(129);
         game.load_ticking_neighbourhood(0, 0);
         test(&mut game);
     }
     fn knot_id(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> u32 {
         game.server
+            .lv
             .others
             .0
             .iter()
-            .find(|o| game.persist.uuid_of(o.id) == Some([129, 0, 0, n]))
+            .find(|o| game.lv.persist.uuid_of(o.id) == Some([129, 0, 0, n]))
             .unwrap()
             .id
     }
@@ -2322,12 +2371,12 @@ mod summoned_knot_tests {
     #[ignore = "daily"]
     fn summoned_knots_adopt_normalized_position_and_save_common_defaults() {
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let ids = summon_knots(game);
             for (i, id) in ids.into_iter().enumerate() {
-                let o = game.server.others.0.iter().find(|o| o.id == id).unwrap();
+                let o = game.server.lv.others.0.iter().find(|o| o.id == id).unwrap();
                 assert_eq!(o.kind, "minecraft:leash_knot");
-                assert_eq!(game.persist.uuid_of(id), Some([129, 0, 0, i as i32 + 1]));
+                assert_eq!(game.lv.persist.uuid_of(id), Some([129, 0, 0, i as i32 + 1]));
                 let expected = Vec3::new(6.5 + 4.0 * i as f64, 200.375, 6.5);
                 assert_eq!(
                     o.position, expected,
@@ -2357,20 +2406,20 @@ mod summoned_knot_tests {
                     Some(&Tag::List(vec![Tag::String("h129".into())]))
                 );
                 // The same real model, with no raw source, must still save defaults.
-                let raw = game.persist.raw.remove(&id).unwrap();
+                let raw = game.lv.persist.raw.remove(&id).unwrap();
                 let fresh = game.command_target_nbt(Target::Other(id)).unwrap();
                 assert_eq!(fresh.get("Air"), Some(&Tag::Short(300)));
                 assert_eq!(fresh.get("Pos"), tag.get("Pos"));
-                game.persist.raw.insert(id, raw);
+                game.lv.persist.raw.insert(id, raw);
             }
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
     #[test]
     #[ignore = "daily"]
     fn summoned_knots_check_actual_fence_support_on_tick_101() {
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let ids = summon_knots(game);
             assert!(
                 game.run_command(
@@ -2379,6 +2428,7 @@ mod summoned_knot_tests {
             );
             let marker = game
                 .server
+                .lv
                 .others
                 .0
                 .iter()
@@ -2388,28 +2438,28 @@ mod summoned_knot_tests {
             let marker_before = game.command_target_nbt(Target::Other(marker)).unwrap();
             for tick in 1..=101 {
                 game.tick().unwrap();
-                assert_eq!(game.world.game_time, clock + tick);
+                assert_eq!(game.lv.world.game_time, clock + tick);
                 if tick == 1 {
                     assert!(game.run_command("setblock 14 200 6 air strict"));
                 }
                 if tick <= 100 {
                     assert!(
                         ids.iter()
-                            .all(|id| game.server.others.0.iter().any(|o| o.id == *id)),
+                            .all(|id| game.server.lv.others.0.iter().any(|o| o.id == *id)),
                         "alive through tick{tick}"
                     );
                 }
             }
             assert!(
-                game.server.others.0.iter().any(|o| o.id == ids[0]),
+                game.server.lv.others.0.iter().any(|o| o.id == ids[0]),
                 "actual fence survives"
             );
             assert!(
-                !game.server.others.0.iter().any(|o| o.id == ids[1]),
+                !game.server.lv.others.0.iter().any(|o| o.id == ids[1]),
                 "unsupported actual entity gone at101"
             );
             assert!(
-                !game.server.others.0.iter().any(|o| o.id == ids[2]),
+                !game.server.lv.others.0.iter().any(|o| o.id == ids[2]),
                 "removed support actual entity gone at101"
             );
             assert_eq!(
@@ -2417,10 +2467,11 @@ mod summoned_knot_tests {
                 marker_before
             );
             assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
-                    .find(|m| game.persist.uuid_of(m.core.id) == Some([129, 0, 0, 99]))
+                    .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([129, 0, 0, 99]))
                     .unwrap()
                     .health,
                 10.0
@@ -2430,6 +2481,7 @@ mod summoned_knot_tests {
             assert!(
                 !game
                     .server
+                    .lv
                     .others
                     .0
                     .iter()
@@ -2442,13 +2494,14 @@ mod summoned_knot_tests {
     fn negative_fractional_knot_position_uses_floor_before_centering() {
         with_game(|game| {
             // Chunk (-1, -1) is already loaded by the fixture's neighbourhood.
-            assert!(game.world.chunks.contains_key(&(-1, -1)));
+            assert!(game.lv.world.chunks.contains_key(&(-1, -1)));
             assert!(game.run_command("setblock -2 199 -3 stone strict"));
             assert!(game.run_command("setblock -2 200 -3 oak_fence strict"));
             assert!(game.run_command("summon leash_knot -1.2 200.8 -2.1 {UUID:[I;129,0,0,5]}"));
             let id = knot_id(game, 5);
             assert_eq!(
                 game.server
+                    .lv
                     .others
                     .0
                     .iter()
@@ -2464,22 +2517,22 @@ mod summoned_knot_tests {
     fn explicit_knot_check_counts_only_running_entity_ticking_turns() {
         with_game(|game| {
             let ids = summon_knots(game);
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             for _ in 0..100 {
                 game.tick().unwrap();
             }
             assert!(
                 ids.iter()
-                    .all(|id| game.server.others.0.iter().any(|o| o.id == *id))
+                    .all(|id| game.server.lv.others.0.iter().any(|o| o.id == *id))
             );
             assert!(game.run_command("tick freeze"));
             for _ in 0..3 {
                 game.tick().unwrap();
             }
-            assert_eq!(game.world.game_time, clock + 100);
+            assert_eq!(game.lv.world.game_time, clock + 100);
             assert!(
                 ids.iter()
-                    .all(|id| game.server.others.0.iter().any(|o| o.id == *id))
+                    .all(|id| game.server.lv.others.0.iter().any(|o| o.id == *id))
             );
             assert!(game.run_command("gamerule spectators_generate_chunks false"));
             assert!(game.run_command("gamemode spectator @s"));
@@ -2489,18 +2542,18 @@ mod summoned_knot_tests {
                 game.tick().unwrap();
                 assert!(!game.entity_ticking_area()(10, 6));
             }
-            assert_eq!(game.world.game_time, clock + 103);
+            assert_eq!(game.lv.world.game_time, clock + 103);
             assert!(
                 ids.iter()
-                    .all(|id| game.server.others.0.iter().any(|o| o.id == *id))
+                    .all(|id| game.server.lv.others.0.iter().any(|o| o.id == *id))
             );
             assert!(game.run_command("gamemode creative @s"));
             assert!(game.run_command("forceload add 0 0"));
             game.tick().unwrap();
             assert!(game.entity_ticking_area()(10, 6));
-            assert!(game.server.others.0.iter().any(|o| o.id == ids[0]));
+            assert!(game.server.lv.others.0.iter().any(|o| o.id == ids[0]));
             assert!(
-                !game.server.others.0.iter().any(|o| o.id == ids[1]),
+                !game.server.lv.others.0.iter().any(|o| o.id == ids[1]),
                 "101 eligible ticks, not elapsed world time"
             );
         });
@@ -2514,33 +2567,35 @@ mod summoned_knot_tests {
             assert!(game.run_command("item replace entity @s weapon.mainhand with lead"));
             assert!(game.run_command("setblock 14 200 2 oak_fence strict"));
             let pig = game
+                .lv
                 .entities
                 .mobs
                 .iter()
-                .position(|m| game.persist.uuid_of(m.core.id) == Some([129, 0, 0, 99]))
+                .position(|m| game.lv.persist.uuid_of(m.core.id) == Some([129, 0, 0, 99]))
                 .unwrap();
             assert!(game.interact_leash(pig, "minecraft:lead"));
             assert!(game.use_knot([14, 200, 2], false));
             assert_eq!(
-                game.entities.mobs[pig].extra.leash,
+                game.lv.entities.mobs[pig].extra.leash,
                 Some(Holder::Knot([14, 200, 2]))
             );
             game.lan_assign_ids();
-            let natural = game.server.knot_state.knot_ids[&[14, 200, 2]];
+            let natural = game.server.lv.knot_state.knot_ids[&[14, 200, 2]];
             let ids = summon_knots(game);
             for _ in 0..101 {
                 game.tick().unwrap();
             }
             game.lan_assign_ids();
-            assert_eq!(game.server.knot_state.knot_ids[&[14, 200, 2]], natural);
+            assert_eq!(game.server.lv.knot_state.knot_ids[&[14, 200, 2]], natural);
             let pig = game
+                .lv
                 .entities
                 .mobs
                 .iter()
-                .find(|m| game.persist.uuid_of(m.core.id) == Some([129, 0, 0, 99]))
+                .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([129, 0, 0, 99]))
                 .unwrap();
             assert_eq!(pig.extra.leash, Some(Holder::Knot([14, 200, 2])));
-            assert!(!game.server.others.0.iter().any(|o| o.id == ids[1]));
+            assert!(!game.server.lv.others.0.iter().any(|o| o.id == ids[1]));
         });
     }
 }
@@ -2599,18 +2654,21 @@ mod camel_pose_saved_tests {
                 chunk.set(x, 199, z, stone.0);
             }
         }
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.block_ticks
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         // A mob only ticks with its whole 5x5 chunk neighbourhood loaded.
         for x in -2..=2 {
             for z in -2..=2 {
                 if (x, z) != (0, 0) {
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((x, z), Arc::new(Chunk::empty(x, z)));
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(ChunkPos::new(x, z))
                         .unwrap();
                 }
@@ -2618,12 +2676,12 @@ mod camel_pose_saved_tests {
         }
         assert!(game.run_command("forceload add -32 -32 32 32"));
         assert!(game.run_command("tick freeze"));
-        let initial = game.world.game_time;
+        let initial = game.lv.world.game_time;
         assert!(game.run_command("tick step 128"));
         for _ in 0..128 {
             game.tick_server(false).unwrap();
         }
-        let now = game.world.game_time;
+        let now = game.lv.world.game_time;
         assert_eq!(now, initial + 128);
         let cases = [
             None,
@@ -2640,25 +2698,27 @@ mod camel_pose_saved_tests {
                 .unwrap_or_default();
             assert!(game.run_command(&format!("summon camel {} 200 4.5 {{UUID:[I;94,0,0,{number}],NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Health:32f,Temper:17,Tags:[\"h094\"]{field}}}", 2.5 + n as f64 * 2.5)));
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter()
-                .find(|m| game.persist.uuids.get(&m.core.id) == Some(&[94, 0, 0, number]))
+                .find(|m| game.lv.persist.uuids.get(&m.core.id) == Some(&[94, 0, 0, number]))
                 .unwrap();
             // Prove the real decoder adopted the value before reading saved NBT.
             assert_eq!(mob.extra.pose_change_tick, value.unwrap_or(0));
             actors.push((mob.core.id, value.unwrap_or(0)));
         }
         for elapsed in 0..=1 {
-            assert_eq!(game.world.game_time, now + elapsed);
+            assert_eq!(game.lv.world.game_time, now + elapsed);
             for &(id, value) in &actors {
                 let index = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|m| m.core.id == id)
                     .unwrap();
-                let mob = &game.entities.mobs[index];
+                let mob = &game.lv.entities.mobs[index];
                 assert!(mob.no_ai && mob.alive());
                 assert_eq!(mob.age, elapsed as u32, "actual entity tick admission");
                 assert_eq!(mob.health, 32.0);
@@ -2678,13 +2738,13 @@ mod camel_pose_saved_tests {
                     Some(&Tag::List(vec![Tag::String("h094".into())]))
                 );
                 // The authoritative Game save must also work without source NBT.
-                let raw = game.persist.raw.remove(&id);
+                let raw = game.lv.persist.raw.remove(&id);
                 assert_eq!(
                     game.mob_tree_nbt(index).get("LastPoseTick"),
                     Some(&Tag::Long(value))
                 );
                 if let Some(raw) = raw {
-                    game.persist.raw.insert(id, raw);
+                    game.lv.persist.raw.insert(id, raw);
                 }
             }
             if elapsed == 0 {
@@ -2699,17 +2759,21 @@ mod camel_pose_saved_tests {
             .into_iter()
             .flat_map(|(_, tags)| tags)
             .collect();
-        game.world
+        game.lv
+            .world
             .loaded_entities
             .push(((0, 0), written.into_iter().map(Into::into).collect()));
         game.spawn_loaded_entities();
         for step in 0..8 {
             for number in 1..=cases.len() as i32 {
                 let index = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
-                    .position(|m| game.persist.uuids.get(&m.core.id) == Some(&[94, 0, 0, number]))
+                    .position(|m| {
+                        game.lv.persist.uuids.get(&m.core.id) == Some(&[94, 0, 0, number])
+                    })
                     .unwrap();
                 let value = actors[number as usize - 1].1;
                 assert_eq!(
@@ -2736,10 +2800,12 @@ mod mob_hurt_cooldown_tests {
             );
             game.build_registries();
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
@@ -2754,10 +2820,11 @@ mod mob_hurt_cooldown_tests {
     /// (`invulnerableTime`, `lastHurt`).
     fn pig(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> (f32, i32, f32) {
         let m = game
+            .lv
             .entities
             .mobs
             .iter()
-            .find(|m| game.persist.uuid_of(m.core.id) == Some([0, 248, 0, n]))
+            .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([0, 248, 0, n]))
             .unwrap();
         (m.health, m.invulnerable, m.last_hurt)
     }
@@ -2885,6 +2952,7 @@ mod restored_vehicle_transfer_tests {
                 saved.set(&mut map, Holder::Level, 51).unwrap();
                 game.entity_attachments.insert(source, map);
                 let index = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -2893,7 +2961,8 @@ mod restored_vehicle_transfer_tests {
                 let incoming = game.mob_tree_nbt(index);
                 let tree = (!generic).then(|| game.capture_vehicle_tree_state(source).unwrap());
                 let state = generic.then(|| game.take_transferred_entity_state(source));
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .retain(|m| m.core.id != source && Some(m.core.id) != source_child);
                 game.detach_entity(source);
@@ -2931,10 +3000,13 @@ mod restored_vehicle_transfer_tests {
 
                 let arrived = if generic {
                     game.spawn_loaded_entity((0, 0), incoming, state);
-                    game.persist
+                    game.lv
+                        .persist
                         .off_level
                         .iter()
-                        .find_map(|(&id, _)| (game.persist.uuid_of(id) == Some(uuid)).then_some(id))
+                        .find_map(|(&id, _)| {
+                            (game.lv.persist.uuid_of(id) == Some(uuid)).then_some(id)
+                        })
                         .unwrap()
                 } else {
                     let restored = game
@@ -3027,10 +3099,12 @@ mod trader_llama_discard_tests {
         .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         game.load_ticking_neighbourhood(0, 0);
@@ -3061,8 +3135,8 @@ mod trader_llama_discard_tests {
             }
             let present = |game: &sunrise_gameplay::game::ServerGame<'_>| -> [bool; 4] {
                 [1, 2, 3, 4].map(|n| {
-                    game.entities.mobs.iter().any(|m| {
-                        game.persist.uuid_of(m.core.id) == Some([0, 182, 0, n])
+                    game.lv.entities.mobs.iter().any(|m| {
+                        game.lv.persist.uuid_of(m.core.id) == Some([0, 182, 0, n])
                             && &*m.kind.id == "minecraft:trader_llama"
                     })
                 })

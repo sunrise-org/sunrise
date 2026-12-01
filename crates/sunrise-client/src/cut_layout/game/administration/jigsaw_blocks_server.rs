@@ -18,11 +18,12 @@ pub(crate) mod tests {
             .registry
             .default_state("minecraft:jigsaw")
             .unwrap();
-        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-        game.world
+        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+        game.lv
+            .world
             .block_entities
             .insert(pos, BlockEntity::JigsawBlock(Box::default()));
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
         let edit = sunrise_protocol::packets::play::SetJigsawBlock {
             pos: [2, 4, 3],
             name: "minecraft:test".into(),
@@ -36,13 +37,13 @@ pub(crate) mod tests {
 
         game.apply_set_jigsaw_block(&edit);
 
-        let Some(BlockEntity::JigsawBlock(b)) = game.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::JigsawBlock(b)) = game.lv.world.block_entities.get(&pos) else {
             panic!("no jigsaw");
         };
         assert_eq!(&*b.name, "minecraft:test", "the edit landed");
         assert_eq!((b.selection_priority, b.placement_priority), (1, 2));
         assert!(
-            game.world.modified.contains(&(0, 0)),
+            game.lv.world.modified.contains(&(0, 0)),
             "the edit left the chunk unmarked"
         );
     }

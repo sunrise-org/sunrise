@@ -86,7 +86,8 @@ fn a_hopper_layout_mod_menu_opens_its_screen_from_block_packets() {
                         game.server.lan.as_mut().unwrap().hub.guests.push(player);
                         register_test_menu(game, MENU);
                         rx.try_iter().for_each(drop);
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                         let state = game
@@ -95,10 +96,10 @@ fn a_hopper_layout_mod_menu_opens_its_screen_from_block_packets() {
                             .registry
                             .default_state("hopper_fixture:machine")
                             .unwrap();
-                        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
                         let containers = game.native_containers();
-                        game.world.block_entities.set_mod_containers(containers);
-                        game.world.block_entities.insert(
+                        game.lv.world.block_entities.set_mod_containers(containers);
+                        game.lv.world.block_entities.insert(
                             pos,
                             BlockEntity::Mod(Box::new(ModBlockEntity::new(
                                 "hopper_fixture:machine".into(),
@@ -149,10 +150,11 @@ fn a_hopper_layout_mod_menu_opens_its_screen_from_block_packets() {
                         remote.builtin = Arc::new(builtin);
                         Arc::make_mut(&mut remote.registries).menu_extra_revision =
                             menu_extra::LIVE_DATA_REVISION;
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
                         assert_eq!(packets.len(), 2);
                         for packet in packets {
                             game.handle_packet(packet).unwrap();
@@ -227,7 +229,8 @@ fn a_mod_blocks_custom_menu_gets_its_registered_screen() {
                             sunrise_core::geometry::Vec3::new(17.5, 64.0, -8.5),
                         ));
                         let pos = (17, 63, -9);
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((1, -1), Arc::new(sunrise_level::chunk::Chunk::empty(1, -1)));
                         let state = game
@@ -236,7 +239,7 @@ fn a_mod_blocks_custom_menu_gets_its_registered_screen() {
                             .registry
                             .default_state("test:crate")
                             .unwrap();
-                        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
                         assert!(game.open_native_screen(pos, Some(pos), 27, None));
                         let open = game
                             .client
@@ -252,7 +255,8 @@ fn a_mod_blocks_custom_menu_gets_its_registered_screen() {
                         game.client.chat_ui.hide_gui = true;
                         game.client.settings.gui_scale = 2;
                         game.level.recipe_book.open = [false; 4];
-                        game.world
+                        game.lv
+                            .world
                             .block_entities
                             .insert(pos, BlockEntity::Chest(vec![None; 27]));
                         game.set_screen(Screen::Inventory);
@@ -438,7 +442,8 @@ fn custom_menu_screens_route_by_menu_type_and_allow_cross_mod_slot_controls() {
                         use sunrise_protocol::packets::play::Serverbound;
                         let (mut peer, _writer) =
                             crate::game::remote::tests::connect_menu_test(game);
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                         for (x, block, menu_name, hidden, screen_owner) in [
@@ -447,7 +452,7 @@ fn custom_menu_screens_route_by_menu_type_and_allow_cross_mod_slot_controls() {
                         ] {
                             let pos = (x, 64, 0);
                             let state = game.pack.assets.registry.default_state(block).unwrap();
-                            game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                            game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
                             heard.lock().unwrap().clear();
                             seed_native_menu(game, x, menu_name);
                             assert!(game.open_native_screen(pos, Some(pos), 5, None));
@@ -524,7 +529,7 @@ fn custom_menu_screens_route_by_menu_type_and_allow_cross_mod_slot_controls() {
                             .registry
                             .default_state("minecraft:hopper")
                             .unwrap();
-                        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
                         heard.lock().unwrap().clear();
                         seed_native_menu(game, 3, "minecraft:hopper");
                         assert!(game.open_native_screen(pos, Some(pos), 5, None));
@@ -727,7 +732,8 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                 const MENU: &str = "minecraft:generic_9x3";
                 let generation = seed_native_menu(game, 1, MENU);
                 let pos = (17, 63, -9);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((1, -1), Arc::new(sunrise_level::chunk::Chunk::empty(1, -1)));
                 let state = game
@@ -736,7 +742,7 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                     .registry
                     .default_state("test:crate")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
                 assert!(game.open_native_screen(pos, Some(pos), 27, None));
                 assert!(
                     game.client.mod_screen.0.is_none(),

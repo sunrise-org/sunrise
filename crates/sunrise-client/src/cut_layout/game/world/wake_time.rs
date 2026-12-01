@@ -73,7 +73,7 @@ pub(crate) mod tests {
             game.ui
                 .markers
                 .insert((OVERWORLD_CLOCK.into(), "minecraft:noon".into()), noon);
-            let clock = game.level_clock_name(game.dim);
+            let clock = game.level_clock_name(game.lv.dim);
             assert_eq!(clock, OVERWORLD_CLOCK);
             game.set_command_clock_time(&clock, NOW);
             let seen = Arc::new(Mutex::new(None));

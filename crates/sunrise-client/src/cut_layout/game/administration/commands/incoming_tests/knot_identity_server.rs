@@ -20,7 +20,7 @@ fn a_server_that_starts_tracking_later_shows_the_same_knot() {
         panic!("{:?}", knots(&game));
     };
     let uuid = knot_uuid(&mut game);
-    assert_eq!(game.persist.uuids.get(&id), Some(&uuid));
+    assert_eq!(game.lv.persist.uuids.get(&id), Some(&uuid));
     // A later save prunes the memory of dead entities, not of this knot.
     game.prune_entity_memory();
     assert_eq!(knot_uuid(&mut game), uuid);
@@ -31,7 +31,7 @@ fn a_server_that_starts_tracking_later_shows_the_same_knot() {
     assert!(game.server.lan.is_some());
     game.lan_assign_ids();
     assert_eq!(
-        game.server.knot_state.knot_ids.get(&[8, 201, 0]),
+        game.server.lv.knot_state.knot_ids.get(&[8, 201, 0]),
         Some(&id),
         "the tracker's id"
     );

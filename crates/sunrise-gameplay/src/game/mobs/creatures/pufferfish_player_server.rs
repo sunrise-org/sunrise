@@ -22,6 +22,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut fish = self
             .common
+            .lv
             .entities
             .mobs
             .iter()

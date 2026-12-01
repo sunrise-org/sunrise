@@ -32,12 +32,12 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                         game.common.inventory[game.common.selected] =
                             Some(ItemStack::new("minecraft:paper", 1));
                         let target_state = if path >= 3 { air } else { stone };
-                        game.world.set(0, 64, 0, target_state).unwrap();
+                        game.lv.world.set(0, 64, 0, target_state).unwrap();
                         game.offhand = Some(ItemStack::new("minecraft:torch", 2));
-                        game.world.set(0, 65, 0, air).unwrap();
+                        game.lv.world.set(0, 65, 0, air).unwrap();
                         game.set_test_forced_hit((path == 1).then(hit));
                         game.side_release_tick_targets();
-                        game.entities.mobs.clear();
+                        game.lv.entities.mobs.clear();
                         game.clear_device_keys();
                         game.yaw = 0.0;
                         game.pitch = 0.0;
@@ -75,7 +75,7 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                             "path={path} answer={answer} server_only={server_only}"
                         );
                         let placed = path == 1 && !stops;
-                        assert_eq!(game.world.block(0, 65, 0) != air, placed);
+                        assert_eq!(game.lv.world.block(0, 65, 0) != air, placed);
                         if placed {
                             assert_eq!(&*game.block_name([0, 65, 0]), "minecraft:torch");
                         }
@@ -90,9 +90,10 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                                 .count,
                             1
                         );
-                        assert_eq!(game.world.block(0, 64, 0), target_state);
+                        assert_eq!(game.lv.world.block(0, 64, 0), target_state);
                         assert!(
-                            game.entities
+                            game.lv
+                                .entities
                                 .mobs
                                 .iter()
                                 .all(|mob| !mob.removed && mob.alive())

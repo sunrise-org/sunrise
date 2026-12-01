@@ -107,6 +107,7 @@ impl crate::game::ClientGame<'_> {
         if !self.minecart_improvements()
             || !self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -212,7 +213,7 @@ mod tests {
                     weight: 1.0,
                 });
                 assert!(lerp.tick(&mut cart));
-                game.common.entities.carts.push(cart);
+                game.common.lv.entities.carts.push(cart);
                 game.client
                     .remote
                     .as_mut()

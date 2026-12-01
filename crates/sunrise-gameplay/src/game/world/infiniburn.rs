@@ -4,8 +4,9 @@ use super::*;
 impl crate::game::ServerGame<'_> {
     pub fn refresh_infiniburn(&mut self) {
         let golem_heads = self.resolve_golem_heads();
-        self.common.world.golem_heads = Some(golem_heads.clone());
-        self.common.world.infiniburn = Some(self.resolve_level_infiniburn(self.dimension_type()));
+        self.common.lv.world.golem_heads = Some(golem_heads.clone());
+        self.common.lv.world.infiniburn =
+            Some(self.resolve_level_infiniburn(self.dimension_type()));
         let parked: Vec<_> = self
             .server
             .levels
@@ -21,7 +22,7 @@ impl crate::game::ServerGame<'_> {
             })
             .collect();
         for (dim, set) in parked {
-            let world = &mut self.server.levels.0.parked.get_mut(&dim).unwrap().world;
+            let world = &mut self.server.levels.0.parked.get_mut(&dim).unwrap().lv.world;
             world.infiniburn = Some(set);
             world.golem_heads = Some(golem_heads.clone());
         }
@@ -30,7 +31,7 @@ impl crate::game::ServerGame<'_> {
     /// An opened world's level becomes current: its `World` was installed after the tables
     /// were built, so its fire sources resolve now, against the tags just installed.
     pub(in crate::game::server_side) fn enter_opened_dim(&mut self, dim: Dim) {
-        self.common.dim = dim;
+        self.common.lv.dim = dim;
         self.refresh_infiniburn();
     }
 }

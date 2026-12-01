@@ -146,7 +146,7 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
             .fold(0, |uuid, w| (uuid << 32) | u128::from(*w as u32))
     };
     assert_eq!(
-        game.persist.uuids.get(&20).copied().map(uuid_from_words),
+        game.lv.persist.uuids.get(&20).copied().map(uuid_from_words),
         Some(uuid)
     );
     assert_eq!(
@@ -157,6 +157,7 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
     // player is exposed as a LivingRef.
     assert_eq!(game.living(stand), None);
     let head = &game
+        .lv
         .entities
         .armor_stands
         .iter()
@@ -181,7 +182,7 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
     );
     assert_eq!(game.entity_position(display), Some([4.0, 70.0, -3.0]));
     assert_eq!(
-        game.persist.uuids.get(&21).copied().map(uuid_from_words),
+        game.lv.persist.uuids.get(&21).copied().map(uuid_from_words),
         Some(5)
     );
     assert_eq!(game.entity(99), None);
@@ -276,7 +277,8 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
             .get("minecraft:entity.enderman.stare"),
         Some(&1)
     );
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter_mut()
         .find(|mob| mob.core.id == 31)

@@ -22,7 +22,7 @@ mod tests {
         let display = game
             .read_display_nbt(kind, &Tag::Compound(Default::default()))
             .map(Arc::new);
-        game.server.others.0.push(OtherEntity {
+        game.server.lv.others.0.push(OtherEntity {
             size_answer: None,
             attachment_lifetime: Default::default(),
             knot_check: None,
@@ -44,7 +44,7 @@ mod tests {
     #[ignore = "daily"]
     fn displays_narrow_by_kind_and_share_the_display_state() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let text = push(game, 21, "minecraft:text_display");
             let block = push(game, 22, "minecraft:block_display");
             let item = push(game, 23, "minecraft:item_display");
@@ -52,7 +52,7 @@ mod tests {
             assert_eq!(block.kind(game), Some(DisplayKind::Block));
             assert_eq!(item.kind(game), Some(DisplayKind::Item));
             assert_eq!(text.entity(), game.entity(21).unwrap());
-            game.server.others.0.push(OtherEntity {
+            game.server.lv.others.0.push(OtherEntity {
                 size_answer: None,
                 attachment_lifetime: Default::default(),
                 knot_check: None,
@@ -126,7 +126,7 @@ mod tests {
     #[ignore = "daily"]
     fn display_kinds_keep_their_own_state_and_refuse_the_others() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let text = push(game, 21, "minecraft:text_display");
             let block = push(game, 22, "minecraft:block_display");
             let item = push(game, 23, "minecraft:item_display");
@@ -246,10 +246,11 @@ mod tests {
         use sunrise_protocol::entity_data::{Value, serializer};
 
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let text = push(game, 21, "minecraft:text_display");
             // No display fields in the raw record. An unrelated key still survives a save.
-            game.persist
+            game.lv
+                .persist
                 .raw
                 .insert(21, Tag::compound([("keep", Tag::Int(7))]));
             assert!(
@@ -264,8 +265,8 @@ mod tests {
                 Some(mod_api::Text::literal("saved"))
             );
             assert_eq!(text.view_range(game), Some(2.5));
-            assert!(game.persist.raw[&21].get("text").is_none());
-            let o = game.server.others.0.iter().find(|o| o.id == 21).unwrap();
+            assert!(game.lv.persist.raw[&21].get("text").is_none());
+            let o = game.server.lv.others.0.iter().find(|o| o.id == 21).unwrap();
             let mut metadata = Vec::new();
             o.display
                 .as_ref()
@@ -297,23 +298,26 @@ mod tests {
     #[ignore = "daily"]
     fn each_start_delay_write_forces_a_send_even_when_equal() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let text = push(game, 21, "minecraft:text_display");
             let other = push(game, 22, "minecraft:item_display");
-            assert!(game.persist.forced_meta.is_empty());
+            assert!(game.lv.persist.forced_meta.is_empty());
             for _ in 0..2 {
                 assert!(text.set_start_interpolation(game, 0));
                 assert_eq!(text.start_interpolation(game), Some(0));
-                assert_eq!(game.persist.forced_meta.get(&21), Some(&[1 << 8, 0, 0, 0]));
+                assert_eq!(
+                    game.lv.persist.forced_meta.get(&21),
+                    Some(&[1 << 8, 0, 0, 0])
+                );
                 // The tracking pass spends the force; the next write sets it again.
                 game.spend_forced_meta();
             }
             // Other writes, and writes that fail, force nothing.
             assert!(other.set_view_range(game, 3.0));
-            assert!(game.persist.forced_meta.is_empty());
+            assert!(game.lv.persist.forced_meta.is_empty());
             assert!(text.entity().discard(game));
             assert!(!text.set_start_interpolation(game, 0));
-            assert!(game.persist.forced_meta.is_empty());
+            assert!(game.lv.persist.forced_meta.is_empty());
         });
     }
 
@@ -321,7 +325,7 @@ mod tests {
     #[ignore = "daily"]
     fn stale_removed_and_client_displays_do_nothing() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let text = push(game, 21, "minecraft:text_display");
             let stale = DisplayRef::new(EntityRef::new(
                 WorldEpoch::new(text.entity().epoch().get() + 1),
@@ -423,7 +427,7 @@ mod tests {
                 ("Rotation", Tag::List(vec![Tag::Float(0.0f32.to_bits()); 2])),
                 ("text", keybind.clone()),
             ]);
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let id = game
                 .load_other_transferred(tag, "minecraft:text_display", None)
                 .unwrap();
@@ -435,7 +439,7 @@ mod tests {
                 Some(TextHover::Item { id, .. }) if id == "minecraft:diamond"
             ));
 
-            let entity = game.server.others.0.iter().find(|o| o.id == id).unwrap();
+            let entity = game.server.lv.others.0.iter().find(|o| o.id == id).unwrap();
             let saved = game.other_to_nbt(entity, [1, 2, 3, 4]);
             assert_eq!(saved.get("text"), Some(&keybind));
 
@@ -476,7 +480,7 @@ mod tests {
             let sprint = mod_api::Text::new(TextContent::Keybind("key.sprint".into()));
             assert!(display.set_text(game, sprint.clone()).unwrap());
             assert_eq!(display.text(game).unwrap(), Some(sprint));
-            let entity = game.server.others.0.iter().find(|o| o.id == id).unwrap();
+            let entity = game.server.lv.others.0.iter().find(|o| o.id == id).unwrap();
             let saved = game.other_to_nbt(entity, [1, 2, 3, 4]);
             assert_eq!(
                 saved.get("text"),

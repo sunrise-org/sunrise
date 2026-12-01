@@ -10,7 +10,7 @@ pub const PLAYER: u64 = u64::MAX;
 impl crate::game::CommonGame<'_> {
     /// End gateway at `pos`: live `Age`, saved update tag, or a fresh gateway.
     pub fn gateway_loaded(&self, pos: [i32; 3]) -> EndGateway {
-        let live = match self.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
+        let live = match self.lv.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
             Some(BlockEntity::EndGateway(g)) => Some(g.age),
             _ => None,
         };
@@ -23,7 +23,8 @@ impl crate::game::CommonGame<'_> {
 
     /// Saved block entity NBT tag at `pos`, if present on the loaded chunk.
     pub fn saved_tag(&self, pos: [i32; 3]) -> Option<&Tag> {
-        self.world
+        self.lv
+            .world
             .chunks
             .get(&(pos[0] >> 4, pos[2] >> 4))
             .and_then(|c| c.saved.as_deref())
@@ -38,8 +39,8 @@ impl crate::game::CommonGame<'_> {
 
     /// `PotentSulfurBlock.triggerEvent`: stamp the eruption tick on a potent sulfur block entity.
     pub fn potent_sulfur_eruption_event(&mut self, pos: Pos) -> bool {
-        let time = self.world.game_time;
-        match self.world.block_entities.get_mut(&pos) {
+        let time = self.lv.world.game_time;
+        match self.lv.world.block_entities.get_mut(&pos) {
             Some(BlockEntity::PotentSulfur(sulfur)) => {
                 sulfur.eruption_tick = time;
                 true

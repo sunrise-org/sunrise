@@ -50,10 +50,12 @@ fn game<'a>(
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     for command in [
@@ -67,7 +69,8 @@ fn game<'a>(
 }
 
 fn yaw_of(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> f32 {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter()
         .find(|m| m.core.id == id)
@@ -80,9 +83,9 @@ fn yaw_of(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> f32 {
 fn a_summoned_mob_without_nbt_faces_south() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    let before = game.entities.mobs.len();
+    let before = game.lv.entities.mobs.len();
     assert!(game.run_command("summon pig 4.5 100 8.5"));
-    let pig = &game.entities.mobs[before];
+    let pig = &game.lv.entities.mobs[before];
     assert_eq!(pig.yaw, 0.0);
 }
 
@@ -94,7 +97,7 @@ fn a_spawn_eggs_yaw_is_the_wrapped_level_draw() {
     // Draws until one lands in [180, 360), where wrapping changes the value.
     let mut checked = false;
     for _ in 0..32 {
-        let mut level = game.world.random.clone();
+        let mut level = game.lv.world.random.clone();
         let draw = level.next_float() * 360.0;
         let id = game
             .spawn_mob_spawned(
@@ -119,7 +122,7 @@ fn a_spawn_eggs_yaw_is_the_wrapped_level_draw() {
 fn a_dispensed_mob_takes_the_wrapped_draw_too() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    let mut level = game.world.random.clone();
+    let mut level = game.lv.world.random.clone();
     let draw = level.next_float() * 360.0;
     let id = game.spawn_mob_at("pig", (4, 100, 8), false).expect("pig");
     assert_eq!(

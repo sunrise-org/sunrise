@@ -54,25 +54,25 @@ fn saved_orb_uuid_comes_from_registered_identity_without_or_despite_raw() {
         ("NoGravity", Tag::Byte(1)),
     ]);
     game.load_orb(tag, Some(uuid));
-    assert_eq!(game.entities.orbs.len(), 1);
-    let id = game.entities.orbs[0].core.id;
-    assert_eq!(game.persist.uuids.get(&id), Some(&uuid));
-    let time = game.world.game_time;
+    assert_eq!(game.lv.entities.orbs.len(), 1);
+    let id = game.lv.entities.orbs[0].core.id;
+    assert_eq!(game.lv.persist.uuids.get(&id), Some(&uuid));
+    let time = game.lv.world.game_time;
     for raw in [
         None,
         Some(Tag::compound([("UUID", Tag::IntArray(vec![9, 9, 9, 9]))])),
     ] {
         if let Some(raw) = &raw {
-            game.persist.raw.insert(id, raw.clone());
+            game.lv.persist.raw.insert(id, raw.clone());
         } else {
-            game.persist.raw.remove(&id);
+            game.lv.persist.raw.remove(&id);
         }
         for _ in 0..3 {
             let saved = game.entity_nbt_in_level(Target::Orb(id)).unwrap();
             assert_eq!(saved.get("UUID"), Some(&Tag::IntArray(uuid.to_vec())));
-            assert_eq!(game.persist.uuids.get(&id), Some(&uuid));
-            assert_eq!(game.persist.raw.get(&id), raw.as_ref());
-            assert_eq!(game.world.game_time, time);
+            assert_eq!(game.lv.persist.uuids.get(&id), Some(&uuid));
+            assert_eq!(game.lv.persist.raw.get(&id), raw.as_ref());
+            assert_eq!(game.lv.world.game_time, time);
         }
     }
 }

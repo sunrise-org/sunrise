@@ -15,6 +15,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Frame(id)) => {
                 let Some(frame) = self
                     .common
+                    .lv
                     .entities
                     .item_frames
                     .iter_mut()
@@ -31,6 +32,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let Some(painting) = self
                     .common
+                    .lv
                     .entities
                     .paintings
                     .iter_mut()
@@ -44,6 +46,7 @@ impl crate::game::ServerGame<'_> {
             _ => return false,
         };
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -57,6 +60,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(frame) = self
             .common
+            .lv
             .entities
             .item_frames
             .iter_mut()
@@ -67,6 +71,7 @@ impl crate::game::ServerGame<'_> {
         frame.rotation = (rotation % 8) as i8;
         let pos = frame.pos;
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));

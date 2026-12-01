@@ -22,10 +22,12 @@ fn rail_world(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> std::path::P
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 12.5)));
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("fill 0 63 0 15 63 15 minecraft:stone"));
@@ -33,7 +35,7 @@ fn rail_world(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> std::path::P
 }
 
 fn shape(game: &sunrise_gameplay::game::ServerGame<'_>, [x, y, z]: [i32; 3]) -> String {
-    let state = game.world.block(x, y, z);
+    let state = game.lv.world.block(x, y, z);
     let state = game.pack.assets.registry.state(state).unwrap();
     state.properties["shape"].clone()
 }

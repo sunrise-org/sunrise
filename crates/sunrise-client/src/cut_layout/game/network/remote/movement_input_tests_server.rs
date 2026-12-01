@@ -76,7 +76,7 @@ fn native_movement_input_keys_axes_and_sprint() {
                     side: &side,
                     entities: &[],
                     player: &mut replayed,
-                    scene: &mut game.common.world,
+                    scene: &mut game.common.lv.world,
                     assets: &game.common.pack.assets,
                     collision_binding: game.common.collision,
                     resources: game.common.motion,

@@ -84,14 +84,14 @@ pub(crate) mod tests {
         super::super::native_guest_turn_tests::with_guests(|game| {
             let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
             chunk.lit = true;
-            game.world.chunks.insert((0, 0), Arc::new(chunk));
+            game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
             let portal = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:nether_portal")
                 .unwrap();
-            game.world.set(3, 64, 5, portal).unwrap();
+            game.lv.world.set(3, 64, 5, portal).unwrap();
             // handlePortal decays the wait first; only a player that may use
             // the portal is then marked inside it, for the next tick.
             for (body, dead, sleeping, riding, expected) in [
@@ -176,14 +176,14 @@ pub(crate) mod tests {
                 game.common.options.dedicated = Some(Vec::new());
                 let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
                 chunk.lit = true;
-                game.world.chunks.insert((0, 0), Arc::new(chunk));
+                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 let portal = game
                     .pack
                     .assets
                     .registry
                     .default_state("minecraft:nether_portal")
                     .unwrap();
-                game.world.set(3, 64, 5, portal).unwrap();
+                game.lv.world.set(3, 64, 5, portal).unwrap();
                 game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
                     g.position = [3.5, 64.0, 5.5];
                     g.motion = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
@@ -236,10 +236,10 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_game(|game| {
                 game.native_joins_skip();
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 let base = game.server.next_entity;
                 game.server.next_entity += 2;
-                game.entities.carts.push(minecarts::Minecart::new(
+                game.lv.entities.carts.push(minecarts::Minecart::new(
                     base + 1,
                     minecarts::CartKind::Rideable,
                     Vec3::ZERO,
@@ -247,7 +247,8 @@ pub(crate) mod tests {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let mut child = Mob::new(base + 10, kind, Vec3::ZERO, 0.0);
                 child.extra.mount = Some(base + 1);
-                game.persist
+                game.lv
+                    .persist
                     .off_level
                     .insert(base + 10, OffLevel::Mob(child));
                 // It left with 7; the source level has run it down to 3 since.
@@ -259,9 +260,9 @@ pub(crate) mod tests {
                     .or_default()
                     .cooldown = 3;
                 game.server.portals.carried_cooldown.insert(base + 1, 7);
-                let source = game.dim;
+                let source = game.lv.dim;
                 game.enter_level(Dim::Nether).unwrap();
-                game.entities.carts.push(minecarts::Minecart::new(
+                game.lv.entities.carts.push(minecarts::Minecart::new(
                     base + 2,
                     minecarts::CartKind::Rideable,
                     Vec3::ZERO,
@@ -354,10 +355,10 @@ pub(crate) mod tests {
                     let (held, sibling) = (children[0], children[1]);
                     let leaf = game.mob_passenger_ids(held)[0];
                     let ids = [root, held, leaf, sibling];
-                    assert!(game.persist.off_level.contains_key(&held));
-                    assert!(game.persist.off_level.contains_key(&sibling));
+                    assert!(game.lv.persist.off_level.contains_key(&held));
+                    assert!(game.lv.persist.off_level.contains_key(&sibling));
                     state.set(game, Holder::Entity(leaf), 77).unwrap();
-                    game.persist.forced_meta.insert(leaf, [5, 6, 7, 8]);
+                    game.lv.persist.forced_meta.insert(leaf, [5, 6, 7, 8]);
                     game.server
                         .portals
                         .level
@@ -365,10 +366,10 @@ pub(crate) mod tests {
                         .entry(leaf)
                         .or_default()
                         .cooldown = 19;
-                    let source = game.dim;
+                    let source = game.lv.dim;
                     game.enter_level(Dim::Nether).unwrap();
-                    fixture_resident_column(&mut game.world, (0, 0));
-                    fixture_resident_column(&mut game.world, (2, 3));
+                    fixture_resident_column(&mut game.lv.world, (0, 0));
+                    fixture_resident_column(&mut game.lv.world, (2, 3));
                     let owner = conflict.then(|| {
                     let tag = sunrise_core::nbt::parse_snbt(r#"{id:"minecraft:zombie",UUID:[I;703,0,0,1],Pos:[0.0d,70.0d,0.0d],NoAI:1b}"#).unwrap().0;
                     game.load_mob(tag, None).unwrap()
@@ -379,9 +380,9 @@ pub(crate) mod tests {
                     let destination = Vec3::new(32.0, 90.0, 48.0);
                     game.adapter_installed_arrive_vehicle(source, leaf, destination, 90.0);
                     assert!(ids.iter().all(|id| game.mob_object(*id).is_some()));
-                    assert!(game.persist.off_level.contains_key(&root));
-                    assert!(game.persist.off_level.contains_key(&sibling));
-                    assert_eq!(game.persist.off_level.contains_key(&held), conflict);
+                    assert!(game.lv.persist.off_level.contains_key(&root));
+                    assert!(game.lv.persist.off_level.contains_key(&sibling));
+                    assert_eq!(game.lv.persist.off_level.contains_key(&held), conflict);
                     assert!(game.entity(root).is_none());
                     assert!(game.entity(sibling).is_none());
                     assert!(game.entity(leaf).is_some());
@@ -405,7 +406,7 @@ pub(crate) mod tests {
                         game.mob_object(sibling).unwrap().core.position,
                         Vec3::new(32.0, 91.0, 48.0)
                     );
-                    assert_eq!(game.persist.forced_meta.get(&leaf), Some(&[5, 6, 7, 8]));
+                    assert_eq!(game.lv.persist.forced_meta.get(&leaf), Some(&[5, 6, 7, 8]));
                     assert_eq!(game.server.portals.level.entities[&leaf].cooldown, 19);
                     assert_eq!(state.get(game, Holder::Entity(leaf), Clone::clone), Ok(77));
                     if !conflict {
@@ -429,9 +430,9 @@ pub(crate) mod tests {
                     game.enter_level(source).unwrap();
                     for id in ids {
                         assert!(game.mob_object(id).is_none());
-                        assert!(!game.persist.uuids.contains_key(&id));
-                        assert!(!game.persist.raw.contains_key(&id));
-                        assert!(!game.persist.forced_meta.contains_key(&id));
+                        assert!(!game.lv.persist.uuids.contains_key(&id));
+                        assert!(!game.lv.persist.raw.contains_key(&id));
+                        assert!(!game.lv.persist.forced_meta.contains_key(&id));
                     }
                     game.enter_level(Dim::Nether).unwrap();
                     assert_eq!(state.get(game, Holder::Entity(leaf), Clone::clone), Ok(77));
@@ -465,10 +466,10 @@ pub(crate) mod tests {
                 .unwrap();
                 let pig = game.mob_passenger_ids(root)[0];
                 let chicken = game.mob_passenger_ids(pig)[0];
-                assert!(game.persist.off_level.contains_key(&pig));
-                let source = game.dim;
+                assert!(game.lv.persist.off_level.contains_key(&pig));
+                let source = game.lv.dim;
                 game.enter_level(Dim::Nether).unwrap();
-                fixture_resident_column(&mut game.world, (2, 3));
+                fixture_resident_column(&mut game.lv.world, (2, 3));
                 game.adapter_installed_arrive_vehicle(
                     source,
                     chicken,
@@ -478,8 +479,8 @@ pub(crate) mod tests {
                 assert!(game.entity(pig).is_some());
                 assert!(game.entity(chicken).is_some());
                 assert!(game.entity(root).is_none());
-                assert!(game.entities.boats.iter().all(|b| b.core.id != root));
-                assert!(game.entities.carts.iter().all(|c| c.core.id != root));
+                assert!(game.lv.entities.boats.iter().all(|b| b.core.id != root));
+                assert!(game.lv.entities.carts.iter().all(|c| c.core.id != root));
                 assert!(game.boat_object(root).is_some() || game.cart_object(root).is_some());
                 assert_eq!(game.mob_object(pig).unwrap().extra.mount, Some(root));
                 assert_eq!(game.mob_object(chicken).unwrap().extra.mount, Some(pig));
@@ -487,11 +488,11 @@ pub(crate) mod tests {
                 assert!(game.mobs_below_off_level().contains(&chicken));
                 game.enter_level(source).unwrap();
                 for id in [root, pig, chicken] {
-                    assert!(!game.persist.off_level.contains_key(&id));
+                    assert!(!game.lv.persist.off_level.contains_key(&id));
                     assert!(game.mob_object(id).is_none());
                 }
-                assert!(game.entities.boats.iter().all(|b| b.core.id != root));
-                assert!(game.entities.carts.iter().all(|c| c.core.id != root));
+                assert!(game.lv.entities.boats.iter().all(|b| b.core.id != root));
+                assert!(game.lv.entities.carts.iter().all(|c| c.core.id != root));
             });
         }
     }
@@ -501,7 +502,7 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
             sunrise_gameplay::game::native_player_death::tests::add_guest(game);
-            let source = game.dim;
+            let source = game.lv.dim;
             let tag = sunrise_core::nbt::parse_snbt(
                 r#"{
                 id:"minecraft:pig",UUID:[I;704,0,0,1],Pos:[1.0d,80.0d,2.0d],NoAI:1b,
@@ -512,7 +513,7 @@ pub(crate) mod tests {
             .0;
             let root = game.load_mob(tag, None).unwrap();
             let held = game.mob_passenger_ids(root)[0];
-            assert!(game.persist.off_level.contains_key(&held));
+            assert!(game.lv.persist.off_level.contains_key(&held));
             game.server
                 .lan
                 .as_mut()
@@ -526,7 +527,7 @@ pub(crate) mod tests {
                 game,
                 sunrise_core::position::ChunkPos::new(0, 0),
             );
-            game.server.chunk_ticking.tickets.add_portal((0, 0));
+            game.server.lv.chunk_ticking.tickets.add_portal((0, 0));
             game.update_chunk_tickets();
             assert!(game.entity_ticking_area()(1, 2));
             // Supply the block's real inside notification, then exercise the actual
@@ -554,7 +555,7 @@ pub(crate) mod tests {
                 Some(held),
                 "keep the direct mount in the ticket"
             );
-            assert_eq!(game.dim, source);
+            assert_eq!(game.lv.dim, source);
             game.enter_level(Dim::Nether).unwrap();
             game.adapter_installed_arrive_vehicle(source, held, Vec3::new(32.0, 90.0, 48.0), 0.0);
             assert!(game.mob_object(root).is_some());
@@ -588,7 +589,7 @@ pub(crate) mod transfer_lifetime_tests {
             for bound in [true, false] {
                 super::super::native_entity_refs::tests::with_game(|game| {
                     sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(
-                        &mut game.world,
+                        &mut game.lv.world,
                         (0, 0),
                     );
                     let target = game
@@ -602,13 +603,13 @@ pub(crate) mod transfer_lifetime_tests {
                         _ => panic!("unexpected vehicle target"),
                     };
                     let old_join = match kind {
-                        "minecraft:minecart" => game.entities.carts[0].join_seq(),
-                        "minecraft:oak_boat" => game.entities.boats[0].join_seq(),
-                        _ => game.entities.mobs[0].join_seq(),
+                        "minecraft:minecart" => game.lv.entities.carts[0].join_seq(),
+                        "minecraft:oak_boat" => game.lv.entities.boats[0].join_seq(),
+                        _ => game.lv.entities.mobs[0].join_seq(),
                     };
                     assert!(old_join.is_joined());
                     let uuid = game.uuid_for(id);
-                    let source = game.dim;
+                    let source = game.lv.dim;
                     let source_ref = game.entity(id).unwrap();
                     let source_index = game.attachment_indexes.entry(source).or_default().clone();
                     let mut map = Attachments::default();
@@ -623,7 +624,7 @@ pub(crate) mod transfer_lifetime_tests {
                     };
                     macro_rules! slot {
                         ($list:ident) => {
-                            game.entities.$list.update(0, |entity| {
+                            game.lv.entities.$list.update(0, |entity| {
                                 if let Some(old) = &old {
                                     *entity.attachment_lifetime() =
                                         AttachmentLifetime::new(old.clone());
@@ -642,11 +643,11 @@ pub(crate) mod transfer_lifetime_tests {
                     game.entity_attachments.insert(id, map);
                     game.enter_level(Dim::Nether).unwrap();
                     sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(
-                        &mut game.world,
+                        &mut game.lv.world,
                         (0, 0),
                     );
                     let destination_ref =
-                        mod_api::EntityRef::new(game.level(game.dim.id()).unwrap().epoch(), id);
+                        mod_api::EntityRef::new(game.level(game.lv.dim.id()).unwrap().epoch(), id);
                     assert_eq!(source_ref, destination_ref);
                     game.adapter_installed_arrive_vehicle(source, id, Vec3::ZERO, 0.0);
                     macro_rules! transferred {
@@ -654,12 +655,14 @@ pub(crate) mod transfer_lifetime_tests {
                             let parked = game.server.levels.0.parked_mut(source).unwrap();
                             assert!(
                                 !parked
+                                    .lv
                                     .entities
                                     .$list
                                     .iter()
                                     .any(|e| e.core.id == id || e.join_seq() == old_join)
                             );
                             let arrived = game
+                                .lv
                                 .entities
                                 .$list
                                 .iter()
@@ -667,7 +670,14 @@ pub(crate) mod transfer_lifetime_tests {
                                 .unwrap();
                             assert!(arrived.join_seq().is_joined());
                             assert_ne!(arrived.join_seq(), old_join);
-                            assert!(!game.entities.$list.iter().any(|e| e.join_seq() == old_join));
+                            assert!(
+                                !game
+                                    .lv
+                                    .entities
+                                    .$list
+                                    .iter()
+                                    .any(|e| e.join_seq() == old_join)
+                            );
                         }};
                     }
                     match kind {
@@ -676,21 +686,23 @@ pub(crate) mod transfer_lifetime_tests {
                         _ => transferred!(mobs),
                     }
                     assert!(source_index.lock().unwrap().snapshot(&key).is_empty());
-                    let dim = game.dim;
+                    let dim = game.lv.dim;
                     let destination_index = game.attachment_indexes.entry(dim).or_default().clone();
                     let rows = destination_index.lock().unwrap().snapshot(&key);
                     assert_eq!(rows.len(), usize::from(bound));
                     if let Some(old) = old {
                         let current = match kind {
                             "minecraft:minecart" => game
+                                .lv
                                 .entities
                                 .carts
                                 .update(0, |e| e.attachment_lifetime().registration().unwrap()),
                             "minecraft:oak_boat" => game
+                                .lv
                                 .entities
                                 .boats
                                 .update(0, |e| e.attachment_lifetime().registration().unwrap()),
-                            _ => game.entities.mobs[0]
+                            _ => game.lv.entities.mobs[0]
                                 .attachment_lifetime
                                 .registration()
                                 .unwrap(),
@@ -720,7 +732,7 @@ pub(crate) mod transfer_lifetime_tests {
                             Ok(())
                         );
                     }
-                    assert_eq!(game.persist.uuids.get(&id), Some(&uuid));
+                    assert_eq!(game.lv.persist.uuids.get(&id), Some(&uuid));
                 });
             }
         }
@@ -921,7 +933,7 @@ pub(crate) mod credits_respawn_tests {
             "the point stays the player's own"
         );
         assert_eq!(
-            game.world.block(ANCHOR[0], ANCHOR[1], ANCHOR[2]),
+            game.lv.world.block(ANCHOR[0], ANCHOR[1], ANCHOR[2]),
             charged,
             "the anchor keeps its charge"
         );
@@ -944,8 +956,9 @@ pub(crate) mod credits_respawn_tests {
         });
         game.enter_level(Dim::End).unwrap();
         game.server
+            .lv
             .streaming
-            .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+            .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
         let portal = [0, 100, 0];
         assert!(
             game.set_state_named(portal, "minecraft:end_portal", &[])

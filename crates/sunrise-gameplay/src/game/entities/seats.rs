@@ -44,6 +44,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -66,7 +67,7 @@ impl crate::game::ServerGame<'_> {
                 yaw: 0.0,
             });
         }
-        let o = self.server.others.0.iter().find(|o| o.id == id)?;
+        let o = self.server.lv.others.0.iter().find(|o| o.id == id)?;
         if !could_accept_passenger(&o.kind) {
             return None;
         }
@@ -162,7 +163,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             for &j in js {
-                seat.position_mob(&mut self.common.entities.mobs[j]);
+                seat.position_mob(&mut self.common.lv.entities.mobs[j]);
             }
         }
     }

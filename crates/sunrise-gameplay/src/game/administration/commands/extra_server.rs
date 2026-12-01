@@ -519,6 +519,7 @@ impl crate::game::ServerGame<'_> {
         if let Target::Mob(id) = t {
             return self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -586,7 +587,7 @@ impl crate::game::ServerGame<'_> {
         self.server.cmds.0.waypoints = Some(alive.clone());
         alive
             .into_iter()
-            .filter(|t| self.target_level(*t) == self.common.dim)
+            .filter(|t| self.target_level(*t) == self.common.lv.dim)
             .map(|t| match t {
                 Target::Guest(conn) if self.server.lan_acting == Some(conn) => Target::Player,
                 _ => t,

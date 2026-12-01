@@ -22,6 +22,7 @@ impl crate::game::ServerGame<'_> {
         };
         let m = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -39,6 +40,7 @@ impl crate::game::ServerGame<'_> {
         let id = self.ai_pause_target(mob.entity())?;
         let m = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()

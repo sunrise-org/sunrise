@@ -208,7 +208,7 @@ impl crate::game::ServerGame<'_> {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
                 for x in min[0]..=max[0] {
-                    let s = self.common.world.block(x, y, z);
+                    let s = self.common.lv.world.block(x, y, z);
                     if masked && self.common.res.facts().is_air(s) {
                         continue;
                     }
@@ -232,7 +232,7 @@ impl crate::game::ServerGame<'_> {
         }
         if moving {
             for (from, ..) in &copies {
-                self.place_state(*from, self.common.world.air, true, false)?;
+                self.place_state(*from, self.common.lv.world.air, true, false)?;
             }
         }
         self.clone_enter(to_dim)?;
@@ -260,7 +260,7 @@ impl crate::game::ServerGame<'_> {
         // command can fail on an empty count.
         {
             use sunrise_core::position::BlockPos;
-            self.common.block_ticks.blocks.copy_area(
+            self.common.lv.block_ticks.blocks.copy_area(
                 sunrise_core::ticks::TickArea::new(
                     BlockPos::new(min[0], min[1], min[2]),
                     BlockPos::new(max[0], max[1], max[2]),
@@ -274,12 +274,12 @@ impl crate::game::ServerGame<'_> {
         Ok(count)
     }
     pub(in crate::game) fn clone_levels(&mut self, ctx: &Context) -> R<i32> {
-        let here = self.common.dim;
+        let here = self.common.lv.dim;
         let source_level = self
             .server
             .command_source
             .as_ref()
-            .map_or(self.common.dim, |s| s.dimension);
+            .map_or(self.common.lv.dim, |s| s.dimension);
         // The coordinates, from the command's own source, before any level moves.
         let position = |name: &str| -> R<[i32; 3]> {
             let c = self
@@ -360,7 +360,7 @@ impl crate::game::ServerGame<'_> {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
                 for x in min[0]..=max[0] {
-                    let current = self.common.world.block(x, y, z);
+                    let current = self.common.lv.world.block(x, y, z);
                     if keep && !self.common.res.facts().is_air(current) {
                         continue;
                     }
@@ -407,7 +407,7 @@ impl crate::game::ServerGame<'_> {
                             }
                             continue;
                         }
-                        self.common.world.air
+                        self.common.lv.world.air
                     } else {
                         state
                     };
@@ -416,7 +416,7 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         target
                     };
-                    let previous = self.common.world.block(x, y, z);
+                    let previous = self.common.lv.world.block(x, y, z);
                     let placed = self.place_state([x, y, z], target, strict, true)?;
                     // BlockInput.place loads the tag into the block entity now
                     // there; a tag that changed it counts the block as placed.
@@ -740,7 +740,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.world_debug {
             return Err(err("commands.setblock.failed", &[]));
         }
-        let current = self.common.world.block(pos[0], pos[1], pos[2]);
+        let current = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if ctx.has("keep") && !self.common.res.facts().is_air(current) {
             return Err(err("commands.setblock.failed", &[]));
         }
@@ -748,7 +748,7 @@ impl crate::game::ServerGame<'_> {
         // leaves an air state and the requested state is also air.
         let place_needed = if ctx.has("destroy") {
             self.destroy_block_dropping(pos)?;
-            let remaining = self.common.world.block(pos[0], pos[1], pos[2]);
+            let remaining = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             !(self.common.res.facts().is_air(state) && self.common.res.facts().is_air(remaining))
         } else {
             true
@@ -756,7 +756,7 @@ impl crate::game::ServerGame<'_> {
         if place_needed {
             let state = self.block_input_state(pos, &b, state, ctx.has("strict"))?;
             // SetBlockCommand.setBlock reads the old state after a destroy.
-            let old_state = self.common.world.block(pos[0], pos[1], pos[2]);
+            let old_state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             let placed = self.place_state(pos, state, ctx.has("strict"), true)?;
             let loaded = match &b.nbt {
                 Some(nbt) => self.load_block_entity_nbt(pos, nbt),
@@ -772,7 +772,7 @@ impl crate::game::ServerGame<'_> {
             // ServerLevel.updateNeighboursOnBlockSet still runs when placing
             // air was unnecessary. The unchanged air has no analog output or
             // removal side effects, so only its neighbours need notification.
-            let remaining = self.common.world.block(pos[0], pos[1], pos[2]);
+            let remaining = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             self.with_level(|b, level, ticks| {
                 b.update_neighbors_at(
                     level,
@@ -810,7 +810,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .as_ref()
-            .map_or(self.common.dim, |s| s.dimension);
+            .map_or(self.common.lv.dim, |s| s.dimension);
         let [yaw, pitch] = self.set_world_spawn(dimension, pos, rot);
         let args = [
             Text::literal(pos[0].to_string()),
@@ -879,10 +879,10 @@ impl crate::game::ServerGame<'_> {
                     let uuid = sunrise_sim::save::insecure_uuid(
                         &mut sunrise_level::random_source::entity(),
                     );
-                    self.common.persist.uuids.insert(id, uuid);
+                    self.common.lv.persist.uuids.insert(id, uuid);
                     let at = Vec3::new(pos[0], pos[1], pos[2]);
                     let orb = sunrise_sim::entities::ExperienceOrb::new(id, at, Vec3::ZERO, 0);
-                    self.common.entities.orbs.push(orb);
+                    self.common.lv.entities.orbs.push(orb);
                     // tryAddFreshEntityWithPassengers refused: ERROR_DUPLICATE_UUID.
                     if !self.native_joins_flush(false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
@@ -902,7 +902,7 @@ impl crate::game::ServerGame<'_> {
                     let at = Vec3::new(pos[0], pos[1], pos[2]);
                     let (drawn, uuid) =
                         sunrise_gameplay_common::game::dragon_common::Crystal::own_draws();
-                    self.common.persist.uuids.insert(id, uuid);
+                    self.common.lv.persist.uuids.insert(id, uuid);
                     let time = sunrise_gameplay_common::game::dragon_common::Crystal::start_time(
                         at,
                         drawn,
@@ -911,7 +911,7 @@ impl crate::game::ServerGame<'_> {
                     let crystal = sunrise_gameplay_common::game::dragon_common::Crystal::new(
                         id, at, true, time,
                     );
-                    self.common.entities.crystals.push(crystal);
+                    self.common.lv.entities.crystals.push(crystal);
                     // tryAddFreshEntityWithPassengers refused: ERROR_DUPLICATE_UUID.
                     if !self.native_joins_flush(false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
@@ -939,8 +939,8 @@ impl crate::game::ServerGame<'_> {
                     let uuid = sunrise_sim::save::insecure_uuid(
                         &mut sunrise_level::random_source::entity(),
                     );
-                    self.common.persist.uuids.insert(id, uuid);
-                    self.common.entities.carts.push(cart);
+                    self.common.lv.persist.uuids.insert(id, uuid);
+                    self.common.lv.entities.carts.push(cart);
                     if !self.native_joins_flush(false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
                     }
@@ -1076,7 +1076,7 @@ impl crate::game::ServerGame<'_> {
         let source_level = match self.server.command_source.as_ref().and_then(|s| s.level) {
             Some(level) => level,
             None if self.source_entity().is_none() => super::Dim::Overworld,
-            None => self.common.dim,
+            None => self.common.lv.dim,
         };
         let target_name = (targets.len() == 1).then(|| {
             self.in_target_level(targets[0], |game| game.target_name(targets[0]))
@@ -1325,7 +1325,14 @@ impl crate::game::ServerGame<'_> {
         out
     }
     pub(in crate::game) fn can_kill_target_in_level(&self, t: Target) -> bool {
-        if self.target_removed(&t) || self.common.persist.preparing_vehicle_removals.contains(&t) {
+        if self.target_removed(&t)
+            || self
+                .common
+                .lv
+                .persist
+                .preparing_vehicle_removals
+                .contains(&t)
+        {
             return false;
         }
         match t {
@@ -1338,6 +1345,7 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => self.command_guest(conn).is_some_and(|g| !g.dead),
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -1374,6 +1382,7 @@ impl crate::game::ServerGame<'_> {
         if let Target::Item(id) = t {
             context.dampens = self
                 .common
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -1401,7 +1410,7 @@ impl crate::game::ServerGame<'_> {
         ))
         .then(|| {
             sunrise_gameplay_common::game::commands_common::target_id(t)
-                .and_then(|id| self.common.persist.uuid_of(id).map(|uuid| (id, uuid)))
+                .and_then(|id| self.common.lv.persist.uuid_of(id).map(|uuid| (id, uuid)))
         })
         .flatten();
         match t {
@@ -1431,6 +1440,7 @@ impl crate::game::ServerGame<'_> {
                 let mut killed = None;
                 if let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -1458,6 +1468,7 @@ impl crate::game::ServerGame<'_> {
                 self.mob_die(&m);
                 if self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1469,6 +1480,7 @@ impl crate::game::ServerGame<'_> {
             Target::Item(id) => {
                 if let Some(i) = self
                     .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -1484,16 +1496,16 @@ impl crate::game::ServerGame<'_> {
             Target::Orb(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self.common.entities.orbs.iter().any(|o| o.core.id == id)
+                    && self.common.lv.entities.orbs.iter().any(|o| o.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.dim,
+                        self.common.lv.dim,
                         id,
                         "minecraft:experience_orb",
                         Some("killed"),
                     );
                 }
-                self.common.entities.orbs.retain(|o| o.core.id != id);
+                self.common.lv.entities.orbs.retain(|o| o.core.id != id);
             }
             Target::Projectile(id) => self.remove_projectile(id),
             Target::Stand(id) => {
@@ -1505,6 +1517,7 @@ impl crate::game::ServerGame<'_> {
                 // ItemFrame.onKilled.
                 if let Some(frame) = self
                     .common
+                    .lv
                     .entities
                     .item_frames
                     .iter()
@@ -1515,30 +1528,36 @@ impl crate::game::ServerGame<'_> {
                 }
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && let Some(f) = self.common.entities.item_frames.iter().find(|f| f.id == id)
+                    && let Some(f) = self
+                        .common
+                        .lv
+                        .entities
+                        .item_frames
+                        .iter()
+                        .find(|f| f.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.dim,
+                        self.common.lv.dim,
                         id,
                         f.kind(),
                         Some("killed"),
                     );
                 }
-                self.common.entities.item_frames.retain(|f| f.id != id);
+                self.common.lv.entities.item_frames.retain(|f| f.id != id);
             }
             Target::Painting(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self.common.entities.paintings.iter().any(|p| p.id == id)
+                    && self.common.lv.entities.paintings.iter().any(|p| p.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.dim,
+                        self.common.lv.dim,
                         id,
                         "minecraft:painting",
                         Some("killed"),
                     );
                 }
-                self.common.entities.paintings.retain(|p| p.id != id);
+                self.common.lv.entities.paintings.retain(|p| p.id != id);
             }
             Target::Boat(_) | Target::Cart(_) => {
                 if !self.kill_vehicle_object(t) {
@@ -1550,16 +1569,16 @@ impl crate::game::ServerGame<'_> {
                     .with_destroying_vehicle(t, |game| {
                         #[cfg(feature = "state-digest")]
                         if crate::game::state_transcript::is_recording()
-                            && let Some(o) = game.server.others.0.iter().find(|o| o.id == id)
+                            && let Some(o) = game.server.lv.others.0.iter().find(|o| o.id == id)
                         {
                             crate::game::state_transcript::record_departure(
-                                game.common.dim,
+                                game.common.lv.dim,
                                 id,
                                 &o.kind,
                                 Some("killed"),
                             );
                         }
-                        game.server.others.0.retain(|o| o.id != id);
+                        game.server.lv.others.0.retain(|o| o.id != id);
                         game.forget_entity(id);
                     })
                     .is_none()
@@ -1570,16 +1589,23 @@ impl crate::game::ServerGame<'_> {
             Target::Fangs(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self.common.entities.fangs.list.iter().any(|f| f.id == id)
+                    && self
+                        .common
+                        .lv
+                        .entities
+                        .fangs
+                        .list
+                        .iter()
+                        .any(|f| f.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.dim,
+                        self.common.lv.dim,
                         id,
                         "minecraft:evoker_fangs",
                         Some("killed"),
                     );
                 }
-                self.common.entities.fangs.list.retain(|f| f.id != id);
+                self.common.lv.entities.fangs.list.retain(|f| f.id != id);
             }
             Target::Crystal(id) => self.kill_crystal(id),
             Target::Dragon(id) => self.kill_dragon(id),
@@ -1596,49 +1622,62 @@ impl crate::game::ServerGame<'_> {
             Target::Falling(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self.common.entities.falling.iter().any(|f| f.core.id == id)
+                    && self
+                        .common
+                        .lv
+                        .entities
+                        .falling
+                        .iter()
+                        .any(|f| f.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.dim,
+                        self.common.lv.dim,
                         id,
                         "minecraft:falling_block",
                         Some("killed"),
                     );
                 }
-                self.common.entities.falling.retain(|f| f.core.id != id);
+                self.common.lv.entities.falling.retain(|f| f.core.id != id);
             }
             Target::Rocket(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && self.common.entities.rockets.iter().any(|r| r.core.id == id)
+                    && self
+                        .common
+                        .lv
+                        .entities
+                        .rockets
+                        .iter()
+                        .any(|r| r.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.dim,
+                        self.common.lv.dim,
                         id,
                         "minecraft:firework_rocket",
                         Some("killed"),
                     );
                 }
-                self.common.entities.rockets.retain(|r| r.core.id != id);
+                self.common.lv.entities.rockets.retain(|r| r.core.id != id);
             }
             Target::Trident(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
                     && self
                         .common
+                        .lv
                         .entities
                         .tridents
                         .iter()
                         .any(|t| t.core.id == id)
                 {
                     crate::game::state_transcript::record_departure(
-                        self.common.dim,
+                        self.common.lv.dim,
                         id,
                         "minecraft:trident",
                         Some("killed"),
                     );
                 }
-                self.common.entities.tridents.retain(|t| t.core.id != id);
+                self.common.lv.entities.tridents.retain(|t| t.core.id != id);
             }
             Target::Spawner(id) => self.remove_ominous_spawner(id),
             Target::Cloud(id) => self.remove_breath_cloud(id),
@@ -1679,6 +1718,7 @@ impl crate::game::ServerGame<'_> {
         });
         candidates.extend(
             self.common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -1686,6 +1726,7 @@ impl crate::game::ServerGame<'_> {
         );
         candidates.extend(
             self.common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -1693,14 +1734,16 @@ impl crate::game::ServerGame<'_> {
         );
         candidates.extend(
             self.common
+                .lv
                 .entities
                 .cushions
                 .iter()
                 .map(|c| Target::Cushion(c.id)),
         );
-        candidates.extend(self.server.others.0.iter().map(|o| Target::Other(o.id)));
+        candidates.extend(self.server.lv.others.0.iter().map(|o| Target::Other(o.id)));
         candidates.extend(
             self.common
+                .lv
                 .entities
                 .fangs
                 .list
@@ -1711,19 +1754,21 @@ impl crate::game::ServerGame<'_> {
         // are entities of their own).
         candidates.extend(
             self.common
+                .lv
                 .entities
                 .crystals
                 .iter()
                 .map(|c| Target::Crystal(c.id)),
         );
         // EnderDragon.isAlive is its health's, through the dying flight too.
-        if let Some(d) = self.common.entities.dragon.as_ref()
+        if let Some(d) = self.common.lv.entities.dragon.as_ref()
             && (!alive_only || d.health > 0.0)
         {
             candidates.push(Target::Dragon(d.id));
         }
         candidates.extend(
             self.common
+                .lv
                 .entities
                 .ominous_spawners
                 .iter()
@@ -1731,6 +1776,7 @@ impl crate::game::ServerGame<'_> {
         );
         candidates.extend(
             self.common
+                .lv
                 .entities
                 .breath_clouds
                 .iter()
@@ -1739,6 +1785,7 @@ impl crate::game::ServerGame<'_> {
         );
         candidates.extend(
             self.common
+                .lv
                 .entities
                 .bolts
                 .iter()
@@ -1748,7 +1795,7 @@ impl crate::game::ServerGame<'_> {
         // The player in place keeps their hook across level swaps.
         let player_here = self
             .current_player_resident_location()
-            .is_some_and(|location| location.owner.dimension == self.common.dim.key());
+            .is_some_and(|location| location.owner.dimension == self.common.lv.dim.key());
         candidates.extend(
             self.fishing_hooks_here()
                 .filter(|(_, caster)| player_here || *caster != Target::Player)
@@ -1767,7 +1814,7 @@ impl crate::game::ServerGame<'_> {
         };
         match self.server_resident_entity(id) {
             sunrise_sim::join_seq::residency::table::EntityLookup::Found { location, value }
-                if location.owner.dimension == self.common.dim.key() =>
+                if location.owner.dimension == self.common.lv.dim.key() =>
             {
                 value == t
                     || matches!(t, Target::Guest(conn) if self.server.lan_acting == Some(conn) && value == Target::Player)
@@ -2003,7 +2050,7 @@ impl crate::game::ServerGame<'_> {
         };
         let tracks = self.in_origin_level(|g| match origin {
             Ok(pos) => g.command_block(pos).is_some_and(|c| c.track_output),
-            Err(id) => g.entities.carts.iter().any(|c| {
+            Err(id) => g.lv.entities.carts.iter().any(|c| {
                 c.core.id == id
                     && c.kind == super::minecarts::CartKind::CommandBlock
                     && c.command.track_output
@@ -2037,11 +2084,11 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn spawned_mark(&self) -> (u32, usize) {
         (
             self.server.next_entity,
-            self.common.entities.tnts.len()
-                + self.common.entities.falling.len()
-                + self.common.entities.projectiles.len()
-                + self.common.entities.rockets.len()
-                + self.common.entities.tridents.len(),
+            self.common.lv.entities.tnts.len()
+                + self.common.lv.entities.falling.len()
+                + self.common.lv.entities.projectiles.len()
+                + self.common.lv.entities.rockets.len()
+                + self.common.lv.entities.tridents.len(),
         )
     }
     /// The entries of a data pack tag of `registry`, nested tags expanded.
@@ -2161,7 +2208,7 @@ impl crate::game::ServerGame<'_> {
             target_entity_mut!(g, t, e => *e.velocity_mut() = Vec3::ZERO);
             // The dragon's flight builds on the motion it carries.
             if let Target::Dragon(id) = t
-                && let Some(d) = g.entities.dragon.as_mut().filter(|d| d.id == id)
+                && let Some(d) = g.lv.entities.dragon.as_mut().filter(|d| d.id == id)
             {
                 d.teleport_motion([false; 3]);
             }
@@ -2192,7 +2239,7 @@ impl crate::game::ServerGame<'_> {
         }
         let _ = self.in_target_level(t, |g| {
             if let Target::Mob(id) = t
-                && let Some(m) = g.entities.mobs.iter_mut().find(|m| m.core.id == id)
+                && let Some(m) = g.lv.entities.mobs.iter_mut().find(|m| m.core.id == id)
             {
                 m.nav_stop();
                 if m.extra.fall_flying {
@@ -2208,7 +2255,7 @@ impl crate::game::ServerGame<'_> {
                     (None, Some(tables)) => &tables.items,
                     (None, None) => common.res.items(),
                 };
-                if matches!(e.update_retained_ground(&common.world, common.collision, &items.entity_type_tags, true, None), Ok(false)) {
+                if matches!(e.update_retained_ground(&common.lv.world, common.collision, &items.entity_type_tags, true, None), Ok(false)) {
                     e.set_on_ground(true);
                 }
             });
@@ -2262,7 +2309,8 @@ pub(in crate::game) mod forced_respawn_tests {
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(5.5, 64.0, 5.5)));
             game.build_registries();
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.server.chat_capture = Some(Vec::new());

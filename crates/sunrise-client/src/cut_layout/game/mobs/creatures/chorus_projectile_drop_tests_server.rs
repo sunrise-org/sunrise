@@ -49,14 +49,14 @@ fn default_drop_rng_continues_identically_with_table_sequence_or_level_fallback(
             );
             source(game, 4, 4, "gravel");
             game.level.seed = 116;
-            game.world.random.set_seed(116);
+            game.lv.world.random.set_seed(116);
             game.server.rand_sequences = Default::default();
             game.with_level(|b, level, ticks| {
                 level.items = items;
                 assert!(b.destroy_block(level, ticks, BlockPos::new(4, 200, 4), true));
             });
             game.server_process_level_events().unwrap();
-            assert_eq!(game.entities.dropped.len(), 1);
+            assert_eq!(game.lv.entities.dropped.len(), 1);
             let pool = game.server.rand_sequences.to_nbt();
             let sequence_words = match pool
                 .get("sequences")
@@ -71,9 +71,10 @@ fn default_drop_rng_continues_identically_with_table_sequence_or_level_fallback(
                 named,
                 "actual selected random source"
             );
-            let mut random = game.world.random.clone();
+            let mut random = game.lv.world.random.clone();
             let continuation: Vec<i64> = (0..4).map(|_| random.next_long()).collect();
             let drops: Vec<_> = game
+                .lv
                 .entities
                 .dropped
                 .iter()

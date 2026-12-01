@@ -17,9 +17,9 @@ pub(crate) fn put_portal(game: &mut sunrise_gameplay::game::ServerGame<'_>, x: i
     let registry = game.pack.assets.registry;
     let stone = registry.default_state("minecraft:stone").unwrap();
     let portal = registry.default_state("minecraft:nether_portal").unwrap();
-    game.world.set(x, 63, z, stone).unwrap();
-    game.world.set(x, 64, z, portal).unwrap();
-    game.world.set(x, 65, z, portal).unwrap();
+    game.lv.world.set(x, 63, z, stone).unwrap();
+    game.lv.world.set(x, 64, z, portal).unwrap();
+    game.lv.world.set(x, 65, z, portal).unwrap();
 }
 
 #[test]
@@ -37,15 +37,16 @@ fn armor_stands_in_a_nether_portal_go_through_and_cool_down() {
     put_portal(game, 4, 4);
     put_portal(game, 8, 8);
     put_portal(game, 12, 12);
-    game.entities
+    game.lv
+        .entities
         .armor_stands
         .push(ArmorStand::new(1, Vec3::new(4.5, 64.0, 4.5), 0.0));
     let mut marker = ArmorStand::new(2, Vec3::new(8.5, 64.0, 8.5), 0.0);
     marker.marker = true;
-    game.entities.armor_stands.push(marker);
+    game.lv.entities.armor_stands.push(marker);
     let mut floating = ArmorStand::new(3, Vec3::new(12.5, 64.0, 12.5), 0.0);
     floating.no_gravity = true;
-    game.entities.armor_stands.push(floating);
+    game.lv.entities.armor_stands.push(floating);
     game.update_chunk_tickets();
     assert!(
         game.entity_ticking_area()(4, 4),
@@ -58,7 +59,8 @@ fn armor_stands_in_a_nether_portal_go_through_and_cool_down() {
         game.find_entity_portals();
     }
     assert_eq!(
-        game.entities
+        game.lv
+            .entities
             .armor_stands
             .iter()
             .map(|a| a.core.id)

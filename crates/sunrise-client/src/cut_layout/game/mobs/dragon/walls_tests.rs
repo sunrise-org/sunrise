@@ -60,10 +60,11 @@ fn block_parts_answer_what_the_dragon_and_the_wither_may_destroy() {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         super::super::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.entities.dragon.discard();
+            game.lv.entities.dragon.discard();
             game.native_joins_skip();
             let id = game
                 .spawn_mob_spawned(
@@ -90,18 +91,18 @@ fn block_parts_answer_what_the_dragon_and_the_wither_may_destroy() {
                 for x in 0..16 {
                     for y in 60..82 {
                         for z in 0..16 {
-                            game.world.set(x, y, z, state).unwrap();
+                            game.lv.world.set(x, y, z, state).unwrap();
                         }
                     }
                 }
                 game.dragon_check_walls();
                 let left = (0..16)
                     .flat_map(|x| (60..82).flat_map(move |y| (0..16).map(move |z| (x, y, z))))
-                    .filter(|&(x, y, z)| game.world.block(x, y, z) == state)
+                    .filter(|&(x, y, z)| game.lv.world.block(x, y, z) == state)
                     .count();
                 (
                     16 * 22 * 16 - left,
-                    game.entities.dragon.as_ref().unwrap().in_wall,
+                    game.lv.entities.dragon.as_ref().unwrap().in_wall,
                 )
             };
             let griefing = |game: &mut sunrise_gameplay::game::ServerGame<'_>, on: bool| {
@@ -128,9 +129,9 @@ fn block_parts_answer_what_the_dragon_and_the_wither_may_destroy() {
             griefing(game, true);
             // The wither asks through its mob world: stone answering no is kept, and bedrock
             // (#wither_immune) answering yes breaks; an unanswered block keeps vanilla's rule.
-            game.world.set(1, 64, 1, stone).unwrap();
-            game.world.set(2, 64, 1, bedrock).unwrap();
-            game.world.set(4, 64, 1, dirt).unwrap();
+            game.lv.world.set(1, 64, 1, stone).unwrap();
+            game.lv.world.set(2, 64, 1, bedrock).unwrap();
+            game.lv.world.set(4, 64, 1, dirt).unwrap();
             let world = game.mob_world_base(&[]);
             assert!(!world.can_entity_destroy(id, [1, 64, 1], true));
             assert!(world.can_entity_destroy(id, [2, 64, 1], false));

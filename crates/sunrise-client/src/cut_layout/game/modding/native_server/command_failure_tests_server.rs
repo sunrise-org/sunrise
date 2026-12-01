@@ -27,30 +27,31 @@ fn tracked_executor_failure_survives_saved_depth_boundary() {
                         ("rejectsavedover", fallback.as_str()),
                     ] {
                         let Some(BlockEntity::CommandBlock(block)) =
-                            game.world.block_entities.get_mut(&pos)
+                            game.lv.world.block_entities.get_mut(&pos)
                         else {
                             panic!("expected a command block");
                         };
                         block.set_command(command);
-                        game.entities
+                        game.lv
+                            .entities
                             .carts
                             .update(0, |cart| cart.command.set_command(command));
-                        game.world.game_time += 1;
+                        game.lv.world.game_time += 1;
                         game.command_block_tick(BlockPos::new(pos.0, pos.1, pos.2));
                         assert!(game.perform_cart_command(99));
 
                         let Some(BlockEntity::CommandBlock(block)) =
-                            game.world.block_entities.get(&pos)
+                            game.lv.world.block_entities.get(&pos)
                         else {
                             panic!("expected a command block");
                         };
-                        for command_block in [&**block, &game.entities.carts[0].command] {
+                        for command_block in [&**block, &game.lv.entities.carts[0].command] {
                             assert_eq!(&command_block.last_output_string()[11..], expected);
                         }
-                        game.world.modified.insert((0, 0));
+                        game.lv.world.modified.insert((0, 0));
                         game.save_level(true).unwrap();
                         let reopened = SaveDir::new(
-                            game.server.save.0.root.clone(),
+                            game.server.lv.save.0.root.clone(),
                             LevelShape::OVERWORLD,
                             Some(Default::default()),
                         );
@@ -69,7 +70,7 @@ fn tracked_executor_failure_survives_saved_depth_boundary() {
                             .unwrap();
                         for command_block in [&**block, &cart.command] {
                             assert_eq!(command_block.command, command);
-                            assert_eq!(command_block.last_execution, game.world.game_time);
+                            assert_eq!(command_block.last_execution, game.lv.world.game_time);
                             assert_eq!(command_block.success_count, 0);
                             assert_eq!(&command_block.last_output_string()[11..], expected);
                         }

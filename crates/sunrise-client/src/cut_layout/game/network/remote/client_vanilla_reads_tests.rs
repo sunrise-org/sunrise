@@ -434,6 +434,7 @@ fn the_contextual_bar_facts_read_the_jumpable_mount_and_the_tracked_waypoints() 
                 ] {
                     add(game, id, kind);
                     let mount = game
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -462,7 +463,8 @@ fn the_contextual_bar_facts_read_the_jumpable_mount_and_the_tracked_waypoints() 
                 let camel = game.entity(32);
                 assert!(camel.is_some());
                 assert_eq!(facts(game), (camel, false));
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter_mut()
                     .find(|m| m.core.id == 32)
@@ -540,7 +542,8 @@ fn a_dying_mount_stays_the_jumpable_vehicle() {
             with_client_game(|game| {
                 let _connection = join(game);
                 add(game, 30, "minecraft:horse");
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter_mut()
                     .find(|m| m.core.id == 30)
@@ -554,7 +557,8 @@ fn a_dying_mount_stays_the_jumpable_vehicle() {
                 .unwrap();
                 let horse = game.entity(30);
                 assert!(horse.is_some());
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter_mut()
                     .find(|m| m.core.id == 30)
@@ -584,12 +588,13 @@ fn the_jump_riding_scale_follows_the_charge_on_a_jumpable_mount() {
                 assert_eq!(scale(game), 0.0);
                 add(game, 30, "minecraft:horse");
                 let horse = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|m| m.core.id == 30)
                     .unwrap();
-                game.entities.mobs[horse].extra.set_saddled(true);
+                game.lv.entities.mobs[horse].extra.set_saddled(true);
                 game.handle_packet(C::SetPassengers(play::SetPassengers {
                     vehicle: 30,
                     passengers: vec![PLAYER as i32],

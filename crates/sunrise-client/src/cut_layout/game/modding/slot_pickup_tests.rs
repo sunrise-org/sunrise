@@ -276,7 +276,8 @@ fn with_pot_mod(
                 (id == POT_TYPE).then_some(())
             })
             .unwrap();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -285,22 +286,23 @@ fn with_pot_mod(
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(POS.0, POS.1, POS.2, stone).unwrap();
+            game.lv.world.set(POS.0, POS.1, POS.2, stone).unwrap();
             // The block's container shows its slots to the menu.
             let container = Arc::new(ModContainer {
                 slots: SLOTS,
                 inputs: vec![0],
                 ..Default::default()
             });
-            let state = game.world.block(POS.0, POS.1, POS.2).0;
+            let state = game.lv.world.block(POS.0, POS.1, POS.2).0;
             let containers = [(state, container)].into_iter().collect();
-            game.world.block_entities.set_mod_containers(containers);
+            game.lv.world.block_entities.set_mod_containers(containers);
             let fields = ModBlockEntityFields {
                 items: vec![None; SLOTS],
                 ..Default::default()
             };
             let entity = ModBlockEntity::new(POT_TYPE.into(), fields);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(POS, BlockEntity::Mod(Box::new(entity)));
             let (tx, rx) = mpsc::channel();
@@ -308,7 +310,7 @@ fn with_pot_mod(
             let title = sunrise_core::nbt::Tag::String("pot".into());
             let items = vec![None; SLOTS];
             host.hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 12,
                 MENU,
                 title,
@@ -354,7 +356,7 @@ fn predicted(menu: &Menu) -> Shown {
 }
 fn served(game: &sunrise_gameplay::game::ServerGame<'_>) -> Shown {
     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-    let pot = game.world.block_entities.get(&POS).unwrap().slots();
+    let pot = game.lv.world.block_entities.get(&POS).unwrap().slots();
     pot.iter()
         .map(Option::as_ref)
         .chain(guest.inventory[..36].iter().map(Option::as_ref))
@@ -364,7 +366,13 @@ fn served(game: &sunrise_gameplay::game::ServerGame<'_>) -> Shown {
 }
 /// Starts both sides with the same pot, inventory and cursor state.
 fn serve(game: &mut sunrise_gameplay::game::ServerGame<'_>, menu: &Menu) {
-    let pot = game.world.block_entities.get_mut(&POS).unwrap().slots_mut();
+    let pot = game
+        .lv
+        .world
+        .block_entities
+        .get_mut(&POS)
+        .unwrap()
+        .slots_mut();
     for (s, slot) in pot.iter_mut().enumerate() {
         *slot = menu.slot(s).cloned();
     }
@@ -376,7 +384,7 @@ fn serve(game: &mut sunrise_gameplay::game::ServerGame<'_>, menu: &Menu) {
         }
         guest.carried = menu.carried.clone();
     });
-    hub.resend_menu(12, window, &game.common.world);
+    hub.resend_menu(12, window, &game.common.lv.world);
 }
 
 /// A client's claim that a slot or the cursor holds `count` stone.
@@ -640,9 +648,9 @@ fn a_refused_quick_move_moves_nothing_and_asks_before_menu_quick_move() {
 }
 
 fn link_pot(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    let state = game.world.block(POS.0, POS.1, POS.2);
-    game.world.set(LINK.0, LINK.1, LINK.2, state).unwrap();
-    game.world.block_entities.insert(
+    let state = game.lv.world.block(POS.0, POS.1, POS.2);
+    game.lv.world.set(LINK.0, LINK.1, LINK.2, state).unwrap();
+    game.lv.world.block_entities.insert(
         LINK,
         BlockEntity::Mod(Box::new(ModBlockEntity::new(
             POT_TYPE.into(),
@@ -685,11 +693,11 @@ fn an_unhandled_quick_move_uses_the_live_linked_neighbor_for_its_only_pickup_che
         assert_eq!(MOVED.with(|moved| moved.borrow().clone()), [0]);
         assert_eq!(times(&asked(), (0, "minecraft:stone", 5)), 1);
         assert_eq!(
-            game.world.block_entities.get(&POS).unwrap().slots()[0],
+            game.lv.world.block_entities.get(&POS).unwrap().slots()[0],
             None
         );
         assert_eq!(
-            game.world.block_entities.get(&LINK).unwrap().slots()[0],
+            game.lv.world.block_entities.get(&LINK).unwrap().slots()[0],
             stone(7)
         );
         assert_eq!(
@@ -715,11 +723,11 @@ fn a_handled_quick_move_writes_its_remainder_to_the_link_not_the_owner() {
         );
         assert_eq!(QUICK_MOVE_SOURCE.take(), Some(7));
         assert_eq!(
-            game.world.block_entities.get(&LINK).unwrap().slots()[0],
+            game.lv.world.block_entities.get(&LINK).unwrap().slots()[0],
             stone(3)
         );
         assert_eq!(
-            game.world.block_entities.get(&POS).unwrap().slots()[LINKED_SLOT],
+            game.lv.world.block_entities.get(&POS).unwrap().slots()[LINKED_SLOT],
             stone(2)
         );
     });
@@ -730,8 +738,8 @@ fn a_handled_quick_move_writes_its_remainder_to_the_link_not_the_owner() {
 fn a_quick_move_rolls_back_both_ends_if_its_linked_source_changes() {
     with_pot(|game, rx| {
         link_pot(game);
-        let generation = game.world.block_entities.generation(&LINK).unwrap();
-        let block = game.world.block(LINK.0, LINK.1, LINK.2);
+        let generation = game.lv.world.block_entities.generation(&LINK).unwrap();
+        let block = game.lv.world.block(LINK.0, LINK.1, LINK.2);
         for change in [LinkChange::Insert, LinkChange::Remove] {
             QUICK_MOVE_LEFT.set(Some(3));
             LINK_CHANGE.set(Some(change));
@@ -747,17 +755,17 @@ fn a_quick_move_rolls_back_both_ends_if_its_linked_source_changes() {
                 "the callback reached the source: {change:?}"
             );
             assert_eq!(QUICK_MOVE_SOURCE.take(), Some(7));
-            assert_eq!(game.world.block(LINK.0, LINK.1, LINK.2), block);
+            assert_eq!(game.lv.world.block(LINK.0, LINK.1, LINK.2), block);
             assert_eq!(
-                game.world.block_entities.generation(&LINK),
+                game.lv.world.block_entities.generation(&LINK),
                 Some(generation)
             );
             assert_eq!(
-                game.world.block_entities.get(&LINK).unwrap().slots()[0],
+                game.lv.world.block_entities.get(&LINK).unwrap().slots()[0],
                 stone(7)
             );
             assert_eq!(
-                game.world.block_entities.get(&POS).unwrap().slots()[0],
+                game.lv.world.block_entities.get(&POS).unwrap().slots()[0],
                 None
             );
             assert!(
@@ -776,11 +784,11 @@ fn a_cached_machine_menu_reopens_a_linked_slot_when_its_backing_appears() {
     with_pot(|game, rx| {
         serve(game, &prediction(&[(0, stone(5))], stone(2)));
         link_pot(game);
-        let backing = game.world.block_entities.remove(&LINK).unwrap();
+        let backing = game.lv.world.block_entities.remove(&LINK).unwrap();
         MOVED.with(|moved| moved.borrow_mut().clear());
         // Cache the machine menu during a drag while the link has no backing.
         click(game, rx, (-999, 0, Input::QuickCraft), Vec::new(), None);
-        game.world.block_entities.insert(LINK, backing);
+        game.lv.world.block_entities.insert(LINK, backing);
         // The first shift-click ends the drag. The link becoming available must not reset it.
         click(
             game,
@@ -791,7 +799,7 @@ fn a_cached_machine_menu_reopens_a_linked_slot_when_its_backing_appears() {
         );
         assert!(MOVED.with(|moved| moved.borrow().is_empty()));
         assert_eq!(
-            game.world.block_entities.get(&LINK).unwrap().slots()[0],
+            game.lv.world.block_entities.get(&LINK).unwrap().slots()[0],
             stone(7)
         );
         click(
@@ -803,7 +811,7 @@ fn a_cached_machine_menu_reopens_a_linked_slot_when_its_backing_appears() {
         );
         assert_eq!(MOVED.with(|moved| moved.borrow().clone()), [LINKED_SLOT]);
         assert_eq!(
-            game.world.block_entities.get(&LINK).unwrap().slots()[0],
+            game.lv.world.block_entities.get(&LINK).unwrap().slots()[0],
             None
         );
         assert_eq!(
@@ -851,13 +859,13 @@ fn a_handled_quick_move_reads_and_leaves_the_shown_crafting_result() {
             None,
         );
         assert_eq!(QUICK_MOVE_SOURCE.take(), Some(5));
-        let block = game.world.block_entities.get(&POS).unwrap();
+        let block = game.lv.world.block_entities.get(&POS).unwrap();
         assert_eq!(block.slots()[craft.grid], None);
         assert_eq!(block.slots()[RESULT], None);
 
         game.lan_mod_crafting_tick();
         let host = game.server.lan.as_ref().unwrap();
-        assert_eq!(host.hub.view_slot(0, &game.world, RESULT), stone(3));
+        assert_eq!(host.hub.view_slot(0, &game.lv.world, RESULT), stone(3));
         // The next shift-click is given what the player still sees, not a recipe lookup on an
         // empty grid. The handler can empty the result without re-consuming an input.
         QUICK_MOVE_LEFT.set(Some(0));
@@ -870,12 +878,16 @@ fn a_handled_quick_move_reads_and_leaves_the_shown_crafting_result() {
         );
         assert_eq!(QUICK_MOVE_SOURCE.take(), Some(3));
         let host = game.server.lan.as_ref().unwrap();
-        assert_eq!(host.hub.view_slot(0, &game.world, RESULT), None);
+        assert_eq!(host.hub.view_slot(0, &game.lv.world, RESULT), None);
 
         // A subsequent input change invalidates the published result. Even before the next
         // tick, a click reads the newly prepared result (one oak log makes four planks).
-        game.world.block_entities.get_mut(&POS).unwrap().slots_mut()[craft.grid] =
-            Some(ItemStack::new("minecraft:oak_log", 1));
+        game.lv
+            .world
+            .block_entities
+            .get_mut(&POS)
+            .unwrap()
+            .slots_mut()[craft.grid] = Some(ItemStack::new("minecraft:oak_log", 1));
         QUICK_MOVE_LEFT.set(Some(2));
         click(
             game,
@@ -887,7 +899,7 @@ fn a_handled_quick_move_reads_and_leaves_the_shown_crafting_result() {
         assert_eq!(QUICK_MOVE_SOURCE.take(), Some(4));
         let host = game.server.lan.as_ref().unwrap();
         assert_eq!(
-            host.hub.view_slot(0, &game.world, RESULT),
+            host.hub.view_slot(0, &game.lv.world, RESULT),
             Some(ItemStack::new("minecraft:oak_planks", 2))
         );
     });
@@ -927,7 +939,8 @@ fn quick_move_projection_failures_report_every_time_and_refuse_the_move() {
         MOVED.with(|moved| moved.borrow_mut().clear());
         // The clicked stack comes from the link, not the pot. If it cannot cross the
         // API boundary, neither the listener nor ordinary quick-move routing runs.
-        game.world
+        game.lv
+            .world
             .block_entities
             .get_mut(&LINK)
             .unwrap()
@@ -941,7 +954,7 @@ fn quick_move_projection_failures_report_every_time_and_refuse_the_move() {
                 None,
             );
             assert_eq!(
-                game.world.block_entities.get(&LINK).unwrap().slots()[0],
+                game.lv.world.block_entities.get(&LINK).unwrap().slots()[0],
                 unknown
             );
         }
@@ -954,18 +967,24 @@ fn quick_move_projection_failures_report_every_time_and_refuse_the_move() {
         );
 
         // With a valid clicked stack, an unread row no longer vetoes a live subject loan.
-        game.world
+        game.lv
+            .world
             .block_entities
             .get_mut(&LINK)
             .unwrap()
             .slots_mut()[0] = stone(7);
         serve(game, &prediction(&[(0, stone(5)), (KEEPS, stone(1))], None));
-        game.world.block_entities.get_mut(&POS).unwrap().slots_mut()[SHOWN] = unknown.clone();
+        game.lv
+            .world
+            .block_entities
+            .get_mut(&POS)
+            .unwrap()
+            .slots_mut()[SHOWN] = unknown.clone();
         QUICK_MOVE_LEFT.set(Some(2));
         QUICK_MOVE_CONSUME.set(Some(KEEPS));
         click(game, rx, (0, 0, Input::QuickMove), Vec::new(), None);
         assert_eq!(QUICK_MOVE_SOURCE.take(), Some(5));
-        let slots = game.world.block_entities.get(&POS).unwrap().slots();
+        let slots = game.lv.world.block_entities.get(&POS).unwrap().slots();
         assert_eq!(slots[0], stone(2));
         assert_eq!(slots[SHOWN], unknown);
         assert_eq!(slots[KEEPS], None);
@@ -1216,7 +1235,7 @@ fn a_refused_throw_drops_nothing() {
         let held = [(SHOWN, stone(5))];
         // One item, and the whole stack (the control variant repeats while it takes).
         for button in [0, 1] {
-            let dropped = game.entities.dropped.len();
+            let dropped = game.lv.entities.dropped.len();
             let (before, after, sent) = refused(
                 game,
                 rx,
@@ -1225,7 +1244,11 @@ fn a_refused_throw_drops_nothing() {
             );
             assert_eq!(after, before, "{button}");
             assert!(sent.contains(&(SHOWN as i16, 5)), "{sent:?}");
-            assert_eq!(game.entities.dropped.len(), dropped, "nothing was thrown");
+            assert_eq!(
+                game.lv.entities.dropped.len(),
+                dropped,
+                "nothing was thrown"
+            );
         }
     });
 }
@@ -1426,7 +1449,7 @@ fn quick_move_and_live_rules_see_the_same_prepared_result_until_the_grid_changes
             result: RESULT,
         };
         let input = stone(1);
-        let entity = game.world.block_entities.get_mut(&POS).unwrap();
+        let entity = game.lv.world.block_entities.get_mut(&POS).unwrap();
         entity.slots_mut()[0] = stone(8);
         entity.slots_mut()[craft.grid] = input.clone();
         game.server
@@ -1460,8 +1483,12 @@ fn quick_move_and_live_rules_see_the_same_prepared_result_until_the_grid_changes
         assert_eq!(served(game)[0], Some(("minecraft:stone".to_owned(), 8)));
 
         // Before the next sync, the live grid crafts oak planks, not the old preview.
-        game.world.block_entities.get_mut(&POS).unwrap().slots_mut()[5] =
-            Some(ItemStack::new("minecraft:oak_log", 1));
+        game.lv
+            .world
+            .block_entities
+            .get_mut(&POS)
+            .unwrap()
+            .slots_mut()[5] = Some(ItemStack::new("minecraft:oak_log", 1));
         assert_eq!(menu.slot_gives(game, 0), Some(true));
         click(game, rx, (0, 0, Input::QuickMove), vec![], None);
         assert!(MOVED.with(|moved| moved.borrow().as_slice() == [0]));

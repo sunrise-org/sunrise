@@ -100,7 +100,7 @@ impl crate::game::ServerGame<'_> {
         // BlockPos.containing. `as` saturates, and a value past `i32` is out of bounds.
         let block = pos.map(|v| v.floor() as i32);
         if self.level_in_spawnable_bounds(level, block) != Some(true)
-            || !self.common.world.loaded(block[0], block[2])
+            || !self.common.lv.world.loaded(block[0], block[2])
         {
             return None;
         }
@@ -315,7 +315,7 @@ impl crate::game::ServerGame<'_> {
         if !self.level_handle_current(level) {
             return Err(LevelReadError::Stale);
         }
-        if self.dim.key() != level.dimension() {
+        if self.lv.dim.key() != level.dimension() {
             return Err(LevelReadError::Unavailable);
         }
         let lights: Vec<Option<i32>> = match light {
@@ -331,7 +331,7 @@ impl crate::game::ServerGame<'_> {
         let Some(_checking) = CheckingSpawnRules::enter() else {
             return Err(LevelReadError::Unavailable);
         };
-        if !self.world.is_loaded_at(pos[0], pos[1], pos[2]) {
+        if !self.lv.world.is_loaded_at(pos[0], pos[1], pos[2]) {
             return Ok(false);
         }
         Ok(self

@@ -45,31 +45,33 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
     game.set_allow_commands(true);
     assert!(game.run_command("reload"));
     assert!(game.adv.tree.get("leash_context:interaction").is_some());
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
         .unwrap();
     assert!(game.run_command("forceload add 0 0"));
     assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
-    assert!(game.world.loaded(4, 6));
+    assert!(game.lv.world.loaded(4, 6));
     assert!(game.run_command(
         "summon frog 4.5 100 6.5 {UUID:[I;9,9,9,8],NoAI:1b,variant:\"minecraft:temperate\"}"
     ));
     let id = game.mob_by_uuid([9, 9, 9, 8]).unwrap();
     let index = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id)
         .unwrap();
     assert!(game.run_command("item replace entity @s hotbar.0 with lead 4"));
-    game.persist.raw.remove(&id);
+    game.lv.persist.raw.remove(&id);
     let target = || {
         Some(InteractTarget {
             id: id as i32,
             location: [0.0; 3],
         })
     };
-    let clock = game.world.game_time;
+    let clock = game.lv.world.game_time;
     assert!(game.interact_mob(target()).unwrap());
     assert!(game.adv.progress.has("leash_context:interaction", "used"));
     assert!(game.adv.progress.has(
@@ -77,7 +79,7 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
         "minecraft:temperate"
     ));
     assert_eq!(
-        game.entities.mobs[index].extra.leash_player,
+        game.lv.entities.mobs[index].extra.leash_player,
         Some([413, 0, 0, 2])
     );
     assert!(game.run_command("advancement revoke @s only leash_context:interaction used"));
@@ -93,10 +95,10 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
         "minecraft:husbandry/leash_all_frog_variants",
         "minecraft:temperate"
     ));
-    assert!(game.entities.mobs[index].extra.leash.is_none());
+    assert!(game.lv.entities.mobs[index].extra.leash.is_none());
     assert_eq!(game.held().unwrap().count, 3);
     assert_eq!(game.level.player_uuid, Some([413, 0, 0, 2]));
-    assert_eq!(game.world.game_time, clock);
+    assert_eq!(game.lv.world.game_time, clock);
     let _ = std::fs::remove_dir_all(&game.server.world_root);
 }
 

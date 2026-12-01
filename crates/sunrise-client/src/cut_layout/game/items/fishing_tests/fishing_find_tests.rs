@@ -21,7 +21,8 @@ use sunrise_sim::motion::PlayerMotion;
 fn a_cast_bobber_is_found_by_selectors_and_entities_in() {
     mod_platform::testing::with_mods(Default::default(), || {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
@@ -41,7 +42,7 @@ fn a_cast_bobber_is_found_by_selectors_and_entities_in() {
                 "a selector's candidates"
             );
             assert!(game.run_command("execute if entity @e[type=minecraft:fishing_bobber]"));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let found = collect_game_entities_in(
                 game,
                 level,
@@ -69,8 +70,9 @@ fn a_bobber_is_a_candidate_of_its_casters_level_only() {
         || {
             mod_platform::testing::with_mods(Default::default(), || {
                 with_guests(|game| {
-                    assert_eq!(game.dim, Dim::Overworld);
-                    game.world
+                    assert_eq!(game.lv.dim, Dim::Overworld);
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     game.build_registries();

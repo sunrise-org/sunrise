@@ -92,6 +92,7 @@ fn a_client_receives_a_mannequins_main_hand() {
                         game.apply_packet(packet).unwrap();
                     }
                     let seen = game
+                        .lv
                         .entities
                         .mobs
                         .iter()

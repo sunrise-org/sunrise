@@ -54,7 +54,7 @@ mod tests {
             random: sunrise_core::random::LegacyRandom::new(0),
         };
         let step = item.tick_move(
-            &game.world,
+            &game.lv.world,
             game.res.facts(),
             game.collision,
             false,
@@ -66,7 +66,7 @@ mod tests {
         );
         assert!(item.ground.on_ground);
         assert!(item.tick_settle(
-            &game.world,
+            &game.lv.world,
             game.pack.assets.registry,
             game.res.facts(),
             step,
@@ -76,7 +76,7 @@ mod tests {
         let mut orb = ExperienceOrb::new(9, at, Vec3::new(0.2, 0.0, 0.0), 1);
         orb.ground.on_ground = true;
         let (alive, _) = orb.tick_among(
-            &game.world,
+            &game.lv.world,
             game.res.facts(),
             game.collision,
             None,
@@ -111,7 +111,7 @@ mod tests {
         // The client library asks the mods through the executable's callbacks.
         crate::entry::install_client_hooks();
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -133,7 +133,7 @@ mod tests {
                     side: &side,
                     entities: &[],
                     player: &mut player,
-                    scene: &mut game.common.world,
+                    scene: &mut game.common.lv.world,
                     assets: &game.common.pack.assets,
                     collision_binding: game.common.collision,
                     resources: game.common.motion,
@@ -163,7 +163,7 @@ mod tests {
             let travel_stand = |game: &sunrise_gameplay::game::ServerGame<'_>,
                                 stand: &mut ArmorStand| {
                 let scene = sunrise_level::collisions::SceneCollisions {
-                    world: &game.world,
+                    world: &game.lv.world,
                     binding: game.collision,
                     subject: None,
                 };
@@ -191,10 +191,11 @@ mod tests {
             };
             let registry = game.pack.assets.registry;
             let material = registry.default_state("minecraft:white_wool").unwrap();
-            game.world
+            game.lv
+                .world
                 .set(floor.x, floor.y, floor.z + 1, material)
                 .unwrap();
-            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.dim.key());
+            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.lv.dim.key());
             // The player's ground travel moves 0.2 along x with input (1, 0, 0) and a walking speed
             // of 0.1F. Travel clamps the coefficient to 0..=1 (`computeModifiedFriction`) before
             // it uses it, so the speed is scaled by 0.21600002F / friction³ above 0.6 of that
@@ -272,7 +273,7 @@ mod tests {
                 ),
             ] {
                 let state = registry.default_state(block).unwrap();
-                game.world.set(floor.x, floor.y, floor.z, state).unwrap();
+                game.lv.world.set(floor.x, floor.y, floor.z, state).unwrap();
                 let (coefficient, distance, velocity, reads) = player(game);
                 assert_eq!(coefficient, player_friction, "{block}");
                 assert_eq!(distance.to_bits(), expected_distance.to_bits(), "{block}");
@@ -339,7 +340,7 @@ mod tests {
                 ),
             ] {
                 let state = registry.default_state(block).unwrap();
-                game.world.set(floor.x, floor.y, floor.z, state).unwrap();
+                game.lv.world.set(floor.x, floor.y, floor.z, state).unwrap();
                 assert_eq!(stand(game).to_bits(), stand_x.to_bits(), "{block}");
                 let (item_got, orb_got) = item_and_orb(game);
                 assert_eq!(item_got.to_bits(), item_x.to_bits(), "item {block}");
@@ -349,8 +350,14 @@ mod tests {
             // Its feet are over the lower path but the edge of its box lands on wool.
             // The next travel reads the wool's Part rather than the path's own friction.
             let path = registry.default_state("minecraft:dirt_path").unwrap();
-            game.world.set(floor.x, floor.y, floor.z, material).unwrap();
-            game.world.set(floor.x + 1, floor.y, floor.z, path).unwrap();
+            game.lv
+                .world
+                .set(floor.x, floor.y, floor.z, material)
+                .unwrap();
+            game.lv
+                .world
+                .set(floor.x + 1, floor.y, floor.z, path)
+                .unwrap();
             let mut edge = ArmorStand::new(7, Vec3::new(6.125, 65.0, 5.5), 0.0);
             edge.core.velocity = Vec3::new(0.0, -0.08, 0.0);
             travel_stand(game, &mut edge);
@@ -368,13 +375,13 @@ mod tests {
         let calls = mod_platform::__private::part_tests::friction_game_thread();
         crate::entry::install_client_hooks();
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             let registry = game.pack.assets.registry;
             let lime = registry.default_state("minecraft:lime_wool").unwrap();
-            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.dim.key());
+            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.lv.dim.key());
             game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             super::super::native_entity_refs::tests::bind_local_player(game, 100, 100);
             let player = game.entity(100).unwrap();
@@ -504,10 +511,11 @@ mod tests {
                 .unwrap();
         with_game_at(root.prepared().to_path_buf(), |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let registry = game.pack.assets.registry;
             let state = registry.default_state(PANEL).unwrap();
             assert_eq!(
@@ -517,7 +525,7 @@ mod tests {
             let facts = game.res.facts();
             let side = game_side!(game, game.side_game_side_meta());
             let view = FrictionLevel {
-                world: &game.world,
+                world: &game.lv.world,
                 registry,
                 context: &game.loop_context,
                 side: &side,
@@ -549,7 +557,7 @@ mod tests {
         };
         let _parts = mod_platform::__private::part_tests::friction_game_thread();
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -557,8 +565,8 @@ mod tests {
             game.test_acquire_session_lock(dir.path());
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(3, 64, 3, chest).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(3, 64, 3, chest).unwrap();
+            game.lv.world.block_entities.insert(
                 (3, 64, 3),
                 sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
             );
@@ -566,7 +574,7 @@ mod tests {
             let coefficient = |_: sunrise_world::registry::BlockStateId| None;
             let view = FrictionView(
                 FrictionLevel {
-                    world: &game.world,
+                    world: &game.lv.world,
                     registry: game.pack.assets.registry,
                     context: &game.loop_context,
                     side: &side,
@@ -610,7 +618,7 @@ mod tests {
                 Some("minecraft:item.bucket.fill")
             );
             // A resident block entity has the handle of this side's level; an empty position none.
-            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.dim.key());
+            let level = game.level_ref(game.native_lifecycle.epoch().unwrap(), game.lv.dim.key());
             let found = view.block_entity([3, 64, 3]).unwrap();
             assert_eq!(Some(found), game.block_entity(level, [3, 64, 3]));
             let saved = view.block_entity_data(found).unwrap();
@@ -637,22 +645,23 @@ mod tests {
         let calls = mod_platform::__private::part_tests::friction_game_thread();
         crate::entry::install_client_hooks();
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             let at = Vec3::new(5.5, 65.0, 5.5);
             let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
             let ghast = game.res.mob_types().get("minecraft:ghast").unwrap().clone();
-            game.entities.mobs.push(Mob::new(99, ghast, at, 0.0));
+            game.lv.entities.mobs.push(Mob::new(99, ghast, at, 0.0));
             let mut damage = sunrise_sim::health::TestLevel::new(0);
             for (block, drag, spin, listens) in [
                 ("minecraft:stone", 0.10920001, 1.0920001, 0),
                 ("minecraft:white_wool", 0.17836001, 1.7836001, 1),
             ] {
                 let state = game.pack.assets.registry.default_state(block).unwrap();
-                game.world.set(5, 64, 5, state).unwrap();
+                game.lv.world.set(5, 64, 5, state).unwrap();
                 let snapshot: Vec<_> = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -706,8 +715,8 @@ mod tests {
             let registry = game.pack.assets.registry;
             let wool = registry.default_state("minecraft:white_wool").unwrap();
             let path = registry.default_state("minecraft:dirt_path").unwrap();
-            game.world.set(5, 64, 5, wool).unwrap();
-            game.world.set(6, 64, 5, path).unwrap();
+            game.lv.world.set(5, 64, 5, wool).unwrap();
+            game.lv.world.set(6, 64, 5, path).unwrap();
             let world = game.mob_world_base(&[]);
             let mut edge = Mob::new(12, horse, Vec3::new(6.25, 65.0, 5.5), 0.0);
             edge.core.velocity = Vec3::new(0.0, -0.08, 0.0);

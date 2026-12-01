@@ -43,7 +43,8 @@ fn crown_is_prepared_once_for_three_and_eight_dispenser_candidates() {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let kind = game
@@ -56,7 +57,7 @@ fn crown_is_prepared_once_for_three_and_eight_dispenser_candidates() {
                 for id in &ids {
                     let mut mob = sunrise_sim::mobs::Mob::new(*id, kind.clone(), at, 0.0);
                     mob.extra.pick_up_loot = true;
-                    game.entities.mobs.push(mob);
+                    game.lv.entities.mobs.push(mob);
                 }
                 let mut helmet = ItemStack::new("minecraft:iron_helmet", 3);
                 helmet.set_crafting_enchantments(vec![("minecraft:protection".into(), 4)]);
@@ -71,6 +72,7 @@ fn crown_is_prepared_once_for_three_and_eight_dispenser_candidates() {
                     1
                 );
                 for mob in game
+                    .lv
                     .entities
                     .mobs
                     .iter()

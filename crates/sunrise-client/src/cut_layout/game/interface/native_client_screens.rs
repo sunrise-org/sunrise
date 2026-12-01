@@ -439,7 +439,7 @@ pub(crate) mod client_screen_tests {
             let mut reader = logged_in(game);
             // The player's keys act once the client told the server it loaded.
             game.client.streaming.insert_remote(
-                &mut game.common.world,
+                &mut game.common.lv.world,
                 sunrise_level::chunk::Chunk::empty(0, 0),
             );
             game.poll_stationary_client().unwrap();
@@ -447,12 +447,13 @@ pub(crate) mod client_screen_tests {
             let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
             let mut horse = Mob::new(42, kind, Vec3::new(0.5, 65.0, 0.5), 0.0);
             horse.extra.tame = true;
-            game.entities.mobs.push(horse);
+            game.lv.entities.mobs.push(horse);
             game.riding = Some(42);
             // An overlay counts as an open screen even when a mount would otherwise
             // make open_inventory report that its command was queued.
             let at = (3, 64, -2);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(at, BlockEntity::Sign(SignData::default()));
             game.remote_open_sign_editor(play::OpenSignEditor {
@@ -501,7 +502,8 @@ pub(crate) mod client_screen_tests {
                 },
                 ..SignData::default()
             };
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(at, BlockEntity::Sign(sign));
             game.remote_open_sign_editor(play::OpenSignEditor {

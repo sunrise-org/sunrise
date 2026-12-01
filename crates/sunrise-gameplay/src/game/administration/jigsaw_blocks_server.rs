@@ -9,7 +9,7 @@ use {sunrise_core::nbt::Tag, sunrise_world::worldgen::generator::JigsawQuery};
 
 impl ServerGame<'_> {
     pub(in crate::game) fn jigsaw_block_mut(&mut self, pos: Pos) -> Option<&mut JigsawBlock> {
-        match self.common.world.block_entities.get_mut(&pos)? {
+        match self.common.lv.world.block_entities.get_mut(&pos)? {
             BlockEntity::JigsawBlock(b) => Some(b),
             _ => None,
         }
@@ -27,7 +27,7 @@ impl ServerGame<'_> {
         let (key, mut entity) = sunrise_sim::save::decode_block_entity_replacing(
             tag,
             &self.common.data_block_name([pos.0, pos.1, pos.2]),
-            self.common.world.block_entities.get(&pos),
+            self.common.lv.world.block_entities.get(&pos),
         )?;
         if let BlockEntity::JigsawBlock(b) = &mut entity
             && tag.get("joint").is_none()
@@ -99,7 +99,8 @@ impl ServerGame<'_> {
     /// front neighbour, `levels` deep.
     pub(in crate::game) fn generate_jigsaw_block(&mut self, p: &play::JigsawGenerate) {
         let pos = (p.pos[0], p.pos[1], p.pos[2]);
-        let Some(BlockEntity::JigsawBlock(b)) = self.common.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::JigsawBlock(b)) = self.common.lv.world.block_entities.get(&pos)
+        else {
             return;
         };
         let (pool, target) = (b.pool.clone(), b.target.clone());

@@ -6,7 +6,7 @@ impl crate::game::ClientGame<'_> {
         progress: u8,
         publish: impl FnOnce(&mut Self, Vec<[i32; 3]>),
     ) {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if !self.common.native_window()
             || !block_listens(mod_api::HookId::BreakProgressPositions, state)
         {

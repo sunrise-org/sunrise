@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
             Direction::West => Direction::North,
             _ => return Vec::new(),
         };
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let behaviours = self.common.res.behaviours();
         if !behaviours
             .tag("minecraft:wooden_shelves")
@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
             let normal = dir.normal();
             for step in 1..3 {
                 let p = [pos[0] + normal[0] * step, pos[1], pos[2] + normal[2] * step];
-                let state = self.common.world.block(p[0], p[1], p[2]);
+                let state = self.common.lv.world.block(p[0], p[1], p[2]);
                 let Some(info) = self.common.pack.assets.registry.state(state) else {
                     break;
                 };
@@ -71,16 +71,16 @@ impl crate::game::ServerGame<'_> {
         }
         let (slot, facing, powered) = self.common.shelf_hit(hit)?;
         let pos = hit.pos;
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if powered {
             let chain = self.shelf_chain(pos, facing);
             let mut swapped = false;
             let count = chain.len();
             for (i, p) in chain.into_iter().enumerate() {
                 let key = (p[0], p[1], p[2]);
-                let limit = self.common.world.container_stack_limit(key);
+                let limit = self.common.lv.world.container_stack_limit(key);
                 let Some(BlockEntity::Shelf(shelf)) =
-                    self.common.world.block_entities.get_mut(&key)
+                    self.common.lv.world.block_entities.get_mut(&key)
                 else {
                     continue;
                 };
@@ -97,7 +97,7 @@ impl crate::game::ServerGame<'_> {
                     std::mem::swap(&mut self.common.inventory[index], &mut shelf.items[n]);
                 }
                 self.container_changed(key);
-                let s = self.common.world.block(p[0], p[1], p[2]);
+                let s = self.common.lv.world.block(p[0], p[1], p[2]);
                 self.post_block_game_event("minecraft:entity_interact", p, None, Some(s));
             }
             if !swapped {
@@ -113,10 +113,13 @@ impl crate::game::ServerGame<'_> {
         } else {
             let held = self.common.inventory[self.common.selected].clone();
             let key = (pos[0], pos[1], pos[2]);
-            if !accepts(self.common.world.container_stack_limit(key), held.as_ref()) {
+            if !accepts(
+                self.common.lv.world.container_stack_limit(key),
+                held.as_ref(),
+            ) {
                 return Some(false);
             }
-            let Some(BlockEntity::Shelf(shelf)) = self.common.world.block_entities.get_mut(&key)
+            let Some(BlockEntity::Shelf(shelf)) = self.common.lv.world.block_entities.get_mut(&key)
             else {
                 return None;
             };

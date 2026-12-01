@@ -66,14 +66,15 @@ fn fixture(
                 for x in -4..=4 {
                     for z in -4..=4 {
                         let chunk = (x >> 4, z >> 4);
-                        if !game.world.chunks.contains_key(&chunk) {
-                            game.world.chunks.insert(
+                        if !game.lv.world.chunks.contains_key(&chunk) {
+                            game.lv.world.chunks.insert(
                                 chunk,
                                 Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
                             );
                         }
                         for y in 62..=66 {
-                            game.world
+                            game.lv
+                                .world
                                 .set(x, y, z, registry.default_state("minecraft:air").unwrap())
                                 .unwrap();
                         }
@@ -83,7 +84,8 @@ fn fixture(
                     ([1, 63, 0], "minecraft:farmland"),
                     ([0, 63, 1], "minecraft:soul_sand"),
                 ] {
-                    game.world
+                    game.lv
+                        .world
                         .set(p[0], p[1], p[2], registry.default_state(id).unwrap())
                         .unwrap();
                 }

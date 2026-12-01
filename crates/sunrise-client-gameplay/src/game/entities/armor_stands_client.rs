@@ -325,7 +325,7 @@ impl ClientGame<'_> {
     ) {
         // The stands' models posed on the GPU path (`mobs::skin`), when it runs this frame.
         let skinning = self.skinning();
-        for a in self.common.entities.armor_stands[run]
+        for a in self.common.lv.entities.armor_stands[run]
             .iter()
             .filter(|a| !self.hides_as_camera(a.core.id))
         {
@@ -392,7 +392,7 @@ impl ClientGame<'_> {
                 )
             });
             // setupRotations: 180 - body yaw, plus the wobble for 5 ticks after a hit.
-            let wiggle = (self.common.world.game_time - a.last_hit) as f32 + alpha as f32;
+            let wiggle = (self.common.lv.world.game_time - a.last_hit) as f32 + alpha as f32;
             let wobble = if wiggle < 5.0 {
                 (wiggle / 1.5 * std::f32::consts::PI).sin() * 3.0
             } else {
@@ -408,8 +408,8 @@ impl ClientGame<'_> {
             // `ArmorStand.getLightProbePosition` gives - the brightest cell of a
             // marker's own box, else the stand's eye - at 15 block light while
             // it burns.
-            let probe = a.light_probe(alpha, |x, y, z| self.common.world.light(x, y, z));
-            let light = self.common.world.light(probe[0], probe[1], probe[2]);
+            let probe = a.light_probe(alpha, |x, y, z| self.common.lv.world.light(x, y, z));
+            let light = self.common.lv.world.light(probe[0], probe[1], probe[2]);
             let packed = a.render_light(light, self.tracked_entity_on_fire(a.core.id));
             let (skinned, pending_layers) = if skinning {
                 let mut models = self.client.skin_models.0.borrow_mut();
@@ -823,7 +823,7 @@ impl ClientGame<'_> {
                 at,
                 body_rot,
                 partial,
-                self.common.world.game_time,
+                self.common.lv.world.game_time,
                 camera,
             );
             self.apply_render_state_modifiers(
@@ -1016,7 +1016,7 @@ impl ClientGame<'_> {
         let state = anim::State {
             pos: 0.0,
             speed: 0.0,
-            age: self.common.world.game_time as f32 + partial,
+            age: self.common.lv.world.game_time as f32 + partial,
             y_rot: 0.0,
             x_rot: a.pitch,
             swing: 0.0,
@@ -1204,13 +1204,13 @@ impl ClientGame<'_> {
             .iter()
             .map(|s| s.as_ref().map(EquipmentRead::resident))
             .zip(layers.into_iter().cycle())
-            .chain(self.common.entities.mobs.iter().flat_map(|m| {
+            .chain(self.common.lv.entities.mobs.iter().flat_map(|m| {
                 [Head, Chest, Legs, Feet]
                     .map(|slot| finalize::equipment_slot(m, slot))
                     .into_iter()
                     .zip(layers)
             }))
-            .chain(self.common.entities.armor_stands.iter().flat_map(|a| {
+            .chain(self.common.lv.entities.armor_stands.iter().flat_map(|a| {
                 [5usize, 4, 3, 2]
                     .map(|slot| a.equipment[slot].as_ref().map(EquipmentRead::resident))
                     .into_iter()

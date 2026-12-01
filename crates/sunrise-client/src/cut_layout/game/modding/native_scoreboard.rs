@@ -24,7 +24,7 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn objectives_are_written_synced_saved_and_stale_once_removed() {
         with_game(|game| {
-            game.server.world_root = game.server.save.0.root.clone();
+            game.server.world_root = game.server.lv.save.0.root.clone();
             let saved_board = open_lan(game);
             game.server
                 .lan

@@ -13,7 +13,7 @@ impl ServerGame<'_> {
         key: (i32, i32, i32),
     ) -> bool {
         matches!(
-            self.world.block_entities.get(&key),
+            self.lv.world.block_entities.get(&key),
             Some(BlockEntity::Lectern(l)) if l.book.is_some()
         ) && self.live_guest_view(g).within_interaction_range(
             &self.loop_context,
@@ -42,7 +42,7 @@ impl ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(x, y, z))
+            .get(self.common.lv.world.block(x, y, z))
             .name;
         StationKind::from_block(name) == Some(gs.kind)
             && self.live_guest_view(g).within_interaction_range(

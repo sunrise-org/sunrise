@@ -24,7 +24,7 @@ const BLOCK: &str = "fixture:machine";
 const ENTITY: &str = "fixture:machine_entity";
 
 fn entity<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>) -> &'a ModBlockEntity {
-    let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&KEY) else {
+    let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&KEY) else {
         panic!("fixture mod block entity missing");
     };
     entity
@@ -41,16 +41,19 @@ fn changed(game: &sunrise_gameplay::game::ServerGame<'_>, before: ModRevision) {
         [71, -3, 907],
         "runtime menu data survives loading"
     );
-    assert!(game.world.modified.contains(&(0, 0)), "chunk must be dirty");
     assert!(
-        game.world.block_log.as_ref().unwrap().contains(&KEY),
+        game.lv.world.modified.contains(&(0, 0)),
+        "chunk must be dirty"
+    );
+    assert!(
+        game.lv.world.block_log.as_ref().unwrap().contains(&KEY),
         "normal update must be queued"
     );
 }
 fn run(game: &mut sunrise_gameplay::game::ServerGame<'_>, command: &str) -> ModRevision {
     let before = entity(game).revision();
-    game.world.modified.clear();
-    game.world.block_log.as_mut().unwrap().clear();
+    game.lv.world.modified.clear();
+    game.lv.world.block_log.as_mut().unwrap().clear();
     assert!(game.run_command(command), "{command}");
     before
 }
@@ -158,25 +161,26 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world = World::new(game.res.facts().air, 1);
+        game.lv.world = World::new(game.res.facts().air, 1);
         let containers = game.native_containers();
-        game.world.block_entities.set_mod_containers(containers);
-        game.world
+        game.lv.world.block_entities.set_mod_containers(containers);
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let state = game.pack.assets.registry.default_state(BLOCK).unwrap();
-        game.world.set(POS[0], POS[1], POS[2], state).unwrap();
+        game.lv.world.set(POS[0], POS[1], POS[2], state).unwrap();
         let initial = parse_snbt(
         r#"{id:"fixture:machine_entity",x:2,y:64,z:2,fuel:4,Opaque:{typed:[L;7L,-9L]},Items:[{Slot:0b,id:"minecraft:coal",count:2}]}"#,
     ).unwrap().0;
         let (_, initial) = save::decode_block_entity(&initial).unwrap();
-        game.world.block_entities.insert(KEY, initial);
-        let Some(BlockEntity::Mod(initial)) = game.world.block_entities.get_mut(&KEY) else {
+        game.lv.world.block_entities.insert(KEY, initial);
+        let Some(BlockEntity::Mod(initial)) = game.lv.world.block_entities.get_mut(&KEY) else {
             panic!()
         };
         initial.data = vec![71, -3, 907];
         let transient_allocation = initial.data.as_ptr();
-        game.world.block_log = Some(Vec::new());
+        game.lv.world.block_log = Some(Vec::new());
         game.build_registries();
         game.set_allow_commands(true);
 
@@ -271,14 +275,17 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
         assert!(entity(&game).data.is_empty());
         assert_eq!(entity(&game).id(), "fixture:replacement");
         assert_eq!(entity(&game).nbt.get(&"fuel".into()), Some(&Tag::Int(12)));
-        assert_eq!(game.world.block(POS[0], POS[1], POS[2]), state);
+        assert_eq!(game.lv.world.block(POS[0], POS[1], POS[2]), state);
 
         // Persistence/chunk loading still constructs a fresh live entity; neither
         // the identity nor runtime menu data is encoded in the normal saved tag.
         let saved = game.data_of(&DataRef::Block(POS)).unwrap();
         let before = entity(&game).revision();
         let (_, decoded) = save::decode_block_entity(&saved).unwrap();
-        game.world.block_entities.load_chunk(vec![(KEY, decoded)]);
+        game.lv
+            .world
+            .block_entities
+            .load_chunk(vec![(KEY, decoded)]);
         assert_ne!(entity(&game).revision(), before);
         assert!(entity(&game).data.is_empty());
         assert_eq!(game.data_of(&DataRef::Block(POS)).unwrap(), saved);

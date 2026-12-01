@@ -153,7 +153,7 @@ fn block_entity_data_received_after_merge() {
                 .registry
                 .default_state("minecraft:dirt")
                 .unwrap();
-            game.world.set(1, 64, 1, dirt).unwrap();
+            game.lv.world.set(1, 64, 1, dirt).unwrap();
             game.remote_block_entity_data([1, 64, 1], 0, UpdatePacket, &tag(9));
             assert_eq!(seen.lock().unwrap().len(), 0, "invalid holder");
             // Packet order is deliberately different from position order.
@@ -200,7 +200,7 @@ fn block_entity_data_received_after_merge() {
             }
             drop(records);
             seen.lock().unwrap().clear();
-            game.world.set(2, 64, 2, dirt).unwrap();
+            game.lv.world.set(2, 64, 2, dirt).unwrap();
             game.sync_block_entity((2, 64, 2), None, dirt);
             game.remote_block_entity_data([2, 64, 2], 1, UpdatePacket, &tag(7));
             game.remote_block_entity_data([4, 64, 4], 0, UpdatePacket, &tag(9));
@@ -215,7 +215,7 @@ fn block_entity_data_received_after_merge() {
                 .into(),
             );
             let (_, chest) = sunrise_sim::save::decode_block_entity(&vanilla).unwrap();
-            game.world.block_entities.insert((4, 64, 4), chest);
+            game.lv.world.block_entities.insert((4, 64, 4), chest);
             game.remote_block_entity_data([4, 64, 4], 2, UpdatePacket, &tag(13));
             assert_eq!(
                 seen.lock().unwrap().len(),

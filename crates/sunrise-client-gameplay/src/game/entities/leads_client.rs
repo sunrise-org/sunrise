@@ -83,7 +83,7 @@ impl ClientGame<'_> {
                 .to_radians()
         };
         let mut ropes: Vec<Rope> = Vec::new();
-        for m in &self.common.entities.mobs {
+        for m in &self.common.lv.entities.mobs {
             if let Some(holder) = m.extra.leash {
                 // A mob a mod's pre hook canceled draws no lead (it is part of the mob's own
                 // render), but the fence knot it hangs from is an entity of its own.
@@ -105,7 +105,7 @@ impl ClientGame<'_> {
                 });
             }
         }
-        for b in &self.common.entities.boats {
+        for b in &self.common.lv.entities.boats {
             if let Some(holder) = b.leash {
                 if self.hides_as_camera(b.core.id) {
                     if let Holder::Knot(p) = holder
@@ -141,6 +141,7 @@ impl ClientGame<'_> {
             let quad = match (holder, quad) {
                 (Holder::Mob(id), Some(offsets)) => self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -171,7 +172,13 @@ impl ClientGame<'_> {
                         )
                     }
                     Holder::Mob(id) => {
-                        let Some(o) = self.common.entities.mobs.iter().find(|o| o.core.id == id)
+                        let Some(o) = self
+                            .common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|o| o.core.id == id)
                         else {
                             continue;
                         };
@@ -179,7 +186,13 @@ impl ClientGame<'_> {
                             + glam::DVec3::new(0.0, o.eye_height() * 0.7, 0.0)
                     }
                     Holder::Boat(id) => {
-                        let Some(o) = self.common.entities.boats.iter().find(|o| o.core.id == id)
+                        let Some(o) = self
+                            .common
+                            .lv
+                            .entities
+                            .boats
+                            .iter()
+                            .find(|o| o.core.id == id)
                         else {
                             continue;
                         };
@@ -195,9 +208,11 @@ impl ClientGame<'_> {
                 ends.push((start, end, true));
             }
             let light = |p: glam::DVec3| {
-                self.common
-                    .world
-                    .light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)
+                self.common.lv.world.light(
+                    p.x.floor() as i32,
+                    p.y.floor() as i32,
+                    p.z.floor() as i32,
+                )
             };
             // Block and sky light averaged between the two ends.
             let (a, b) = (light(ends[0].0), light(ends[0].1));
@@ -285,7 +300,7 @@ impl ClientGame<'_> {
             let base = glam::Mat4::from_translation(at.as_vec3())
                 * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
             let poses = sunrise_sim::mobs::anim::Poses::new(model);
-            let light = pack_light(self.common.world.light(p[0], p[1], p[2]));
+            let light = pack_light(self.common.lv.world.light(p[0], p[1], p[2]));
             sunrise_client::mobs::render::draw(
                 model,
                 base,

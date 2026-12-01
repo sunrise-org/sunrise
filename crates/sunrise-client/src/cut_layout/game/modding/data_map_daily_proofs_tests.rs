@@ -234,17 +234,18 @@ fn with_joined_data_map_pair(
                         for z in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
                             for x in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
                                 let key = (x, z);
-                                fixture_resident_column(&mut server.world, key);
-                                Arc::make_mut(server.world.chunks.get_mut(&key).unwrap()).lit =
+                                fixture_resident_column(&mut server.lv.world, key);
+                                Arc::make_mut(server.lv.world.chunks.get_mut(&key).unwrap()).lit =
                                     true;
                             }
                         }
                         let mut saved = server.level.clone();
                         saved.position = Some([0.5, 64.0, 0.5]);
-                        saved.dimension = server.dim.id().to_owned();
+                        saved.dimension = server.lv.dim.id().to_owned();
                         saved.player_extra = Some(saved.player_tag(server.res.items()));
                         server
                             .server
+                            .lv
                             .chunk_ticking
                             .tickets
                             .add_spawn((0, 0), SpawnTicketKind::Player);

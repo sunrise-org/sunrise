@@ -259,8 +259,9 @@ fn guest_equipment_changes_powder_snow_support_on_the_same_move() {
                     let (common, server) =
                         sunrise_gameplay_common::game::SideGame::common_and_state_mut(&mut *game);
                     server
+                        .lv
                         .streaming
-                        .insert_remote(&mut common.world, Chunk::empty(0, 0));
+                        .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
                 }
                 let snow = game
                     .pack
@@ -268,7 +269,7 @@ fn guest_equipment_changes_powder_snow_support_on_the_same_move() {
                     .registry
                     .default_state("minecraft:powder_snow")
                     .unwrap();
-                game.world.set(1, 63, 1, snow).unwrap();
+                game.lv.world.set(1, 63, 1, snow).unwrap();
                 let mut guest = online_guest(1);
                 guest.loaded = true;
                 guest.position = [1.5, 64.0, 1.5];
@@ -404,8 +405,9 @@ pub(crate) fn breathing_guest_tick(meddle: bool) -> (Option<String>, i32, i32) {
                     let (common, server) =
                         sunrise_gameplay_common::game::SideGame::common_and_state_mut(&mut *game);
                     server
+                        .lv
                         .streaming
-                        .insert_remote(&mut common.world, Chunk::empty(0, 0));
+                        .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
                 }
                 let mut guest = online_guest(1);
                 guest.loaded = true;

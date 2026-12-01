@@ -139,7 +139,8 @@ fn with_watches(
     with_game_at(root, |game| {
         game.options.dedicated = Some(Vec::new());
         for x in [0, 1] {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
         }
@@ -384,18 +385,29 @@ fn observer_unload_reload_requires_explicit_reregistration_and_replacement_retir
             assert_eq!(take(&watcher).len(), 2);
             // Source unload does not retire the observer's positional watch.
             let source_key = (0, 64, 0);
-            let source_saved = game.world.block_entities.get(&source_key).unwrap().clone();
-            game.world.block_entities.unload(|pos| *pos == source_key);
-            game.world
+            let source_saved = game
+                .lv
+                .world
+                .block_entities
+                .get(&source_key)
+                .unwrap()
+                .clone();
+            game.lv
+                .world
+                .block_entities
+                .unload(|pos| *pos == source_key);
+            game.lv
+                .world
                 .block_entities
                 .load_chunk(vec![(source_key, source_saved)]);
             notify(game, level, SOURCE);
             assert_eq!(take(&watcher).len(), 2);
             let key = (OBSERVER[0], OBSERVER[1], OBSERVER[2]);
-            let saved = game.world.block_entities.get(&key).unwrap().clone();
-            game.world.block_entities.unload(|pos| pos.0 >> 4 == 1);
+            let saved = game.lv.world.block_entities.get(&key).unwrap().clone();
+            game.lv.world.block_entities.unload(|pos| pos.0 >> 4 == 1);
             assert!(
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .contents_watches
                     .observers((0, 64, 0))
@@ -407,7 +419,8 @@ fn observer_unload_reload_requires_explicit_reregistration_and_replacement_retir
                 observer.watch_contents(game, source_pos(), true),
                 Err(ContentsWatchError::Stale)
             );
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .load_chunk(vec![(key, saved.clone())]);
             let reloaded = game.block_entity(level, OBSERVER).unwrap();
@@ -421,12 +434,12 @@ fn observer_unload_reload_requires_explicit_reregistration_and_replacement_retir
             notify(game, level, SOURCE);
             assert_eq!(take(&watcher).len(), 2);
             // A temporary tick take/put preserves watches, unlike unload.
-            let (lease, entity) = game.world.block_entities.take(&key).unwrap();
+            let (lease, entity) = game.lv.world.block_entities.take(&key).unwrap();
             reloaded.watch_contents(game, source_pos(), true).unwrap();
             notify(game, level, SOURCE);
             assert_eq!(take(&watcher).len(), 2);
-            assert!(game.world.block_entities.put(lease, entity));
-            game.world.block_entities.replace(key, saved);
+            assert!(game.lv.world.block_entities.put(lease, entity));
+            game.lv.world.block_entities.replace(key, saved);
             notify(game, level, SOURCE);
             assert!(take(&watcher).is_empty());
             assert_eq!(

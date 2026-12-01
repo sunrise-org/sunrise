@@ -12,7 +12,8 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         assert!(game.run_command("forceload add 0 0"));
@@ -99,6 +100,7 @@ fn modifier_value_get_finds_a_mods_transient_modifier() {
             r#"summon minecraft:zombie 2.5 64 2.5 {NoAI:1b,Tags:["t"],UUID:[I;1988,0,0,5]}"#
         ));
         let m = game
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -132,7 +134,8 @@ fn attribute_reports_and_removes_a_reloaded_mobs_saved_effect_modifier() {
             r#"summon minecraft:zombie 2.5 64 2.5 {NoAI:1b,Tags:["r"],UUID:[I;4473,0,0,1],attributes:[{id:"minecraft:scale",base:1d,modifiers:[{id:"testfx:effect/stun_scale",amount:0.5d,operation:"add_multiplied_base"}]}]}"#
         ));
         let scale = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.kind.id == "minecraft:zombie")

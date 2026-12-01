@@ -22,7 +22,7 @@ fn fresh(name: &str) -> bool {
 const SUNK: [f64; 6] = [0.0, -0.5, 0.0, 1.0, 0.0, 1.0];
 
 fn set(game: &mut sunrise_gameplay::game::ServerGame<'_>, block: &str, pos: [i32; 3]) {
-    let level = game.level(game.dim.id()).unwrap();
+    let level = game.level(game.lv.dim.id()).unwrap();
     let state = game.pack.assets.registry.default_state(block).unwrap();
     assert!(
         game.level_set_block(level, pos, state, BlockUpdateFlags::NONE)

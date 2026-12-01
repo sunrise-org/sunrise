@@ -851,7 +851,7 @@ impl ClientGame<'_> {
                             } else {
                                 None
                             }),
-                            &self.common.entities.mobs,
+                            &self.common.lv.entities.mobs,
                             alpha as f32,
                         ),
                     }

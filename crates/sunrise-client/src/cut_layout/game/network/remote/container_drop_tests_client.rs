@@ -384,14 +384,14 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
                     "server must remove exactly one item from the slot"
                 );
                 assert_eq!(
-                    server.entities.dropped.len(),
+                    server.lv.entities.dropped.len(),
                     1,
                     "server must spawn exactly one dropped stack"
                 );
                 assert_eq!(
                     (
-                        &*server.entities.dropped[0].stack.item,
-                        server.entities.dropped[0].stack.count
+                        &*server.lv.entities.dropped[0].stack.item,
+                        server.lv.entities.dropped[0].stack.count
                     ),
                     ("minecraft:stone", 1)
                 );

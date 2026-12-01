@@ -33,6 +33,7 @@ impl crate::game::ServerGame<'_> {
         let h = self.common.hook.extract()?;
         if self
             .common
+            .lv
             .persist
             .removals
             .contains(&super::super::commands::Target::Hook(id))

@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
             // Their body is already in place, but a nested call can reach here in another
             // level than theirs: run in theirs, with no second body swap.
             Target::Guest(conn) if self.server.lan_acting == Some(conn) => {
-                let back = self.common.dim;
+                let back = self.common.lv.dim;
                 let theirs = super::super::Dim::from_id(
                     &self.server.lan.as_ref()?.hub.guest(conn)?.dimension,
                 );
@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 }
                 let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
-                if self.common.dim != back
+                if self.common.lv.dim != back
                     && let Err(e) = self.enter_level(back)
                 {
                     log::error!("could not reopen {}: {e}", back.id());
@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => conn,
             _ => return None,
         };
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         let theirs =
             super::super::Dim::from_id(&self.server.lan.as_ref()?.hub.guest(conn)?.dimension);
         // Opening a level or leaving the guest can itself fire hooks. Put the outer level
@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
             })
         }));
         self.send_guest_messages(conn, messages);
-        if self.common.dim != back
+        if self.common.lv.dim != back
             && let Err(e) = self.enter_level(back)
         {
             log::error!("could not reopen {}: {e}", back.id());
@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
         let limited = s.distance.is_some()
             || s.pos.iter().any(Option::is_some)
             || s.delta.iter().any(Option::is_some);
-        let here = self.common.dim.id();
+        let here = self.common.lv.dim.id();
         let in_place = self
             .server
             .lan_acting
@@ -142,7 +142,7 @@ impl crate::game::ServerGame<'_> {
                 Some(target) => self.target_name(target),
                 None => source
                     .block
-                    .and_then(|pos| match self.common.world.block_entities.get(&pos) {
+                    .and_then(|pos| match self.common.lv.world.block_entities.get(&pos) {
                         Some(sunrise_level::containers::BlockEntity::CommandBlock(block)) => {
                             Some(block.name())
                         }
@@ -151,6 +151,7 @@ impl crate::game::ServerGame<'_> {
                     .or_else(|| {
                         source.cart.and_then(|id| {
                             self.common
+                                .lv
                                 .entities
                                 .carts
                                 .iter()

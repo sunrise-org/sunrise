@@ -64,13 +64,13 @@ pub(in crate::game) struct PlayerEntityState<'a> {
 pub struct View<'a, 'g>(pub &'a crate::game::ServerGame<'g>);
 impl adv::World for View<'_, '_> {
     fn is_loaded(&self, [x, y, z]: [i32; 3]) -> bool {
-        self.0.world.is_loaded_at(x, y, z)
+        self.0.lv.world.is_loaded_at(x, y, z)
     }
     fn predicate(&self, id: &str) -> Option<&Value> {
         self.0.server.fns.0.store.predicates.get(id)
     }
     fn dimension(&self) -> &str {
-        self.0.dim.id()
+        self.0.lv.dim.id()
     }
     /// `WeatherCheck.test`'s level queries, using dimension-aware effective levels.
     fn weather(&self) -> (bool, bool) {
@@ -79,6 +79,7 @@ impl adv::World for View<'_, '_> {
     }
     fn biome(&self, p: [i32; 3]) -> String {
         self.0
+            .lv
             .world
             .chunks
             .get(&(p[0] >> 4, p[2] >> 4))
@@ -100,10 +101,10 @@ impl adv::World for View<'_, '_> {
             .pack
             .assets
             .registry
-            .state(self.0.world.block(p[0], p[1], p[2]))
+            .state(self.0.lv.world.block(p[0], p[1], p[2]))
     }
     fn block(&self, p: [i32; 3]) -> (String, BTreeMap<String, String>) {
-        let state = self.0.world.block(p[0], p[1], p[2]);
+        let state = self.0.lv.world.block(p[0], p[1], p[2]);
         let name = self.0.res.facts().get(state).name.to_string();
         let props = self
             .0
@@ -129,7 +130,7 @@ impl adv::World for View<'_, '_> {
             .0
             .res
             .facts()
-            .get(self.0.world.block(p[0], p[1], p[2]))
+            .get(self.0.lv.world.block(p[0], p[1], p[2]))
             .fluid
         {
             sunrise_items::blocks::Fluid::Water => Some("minecraft:water".into()),
@@ -143,7 +144,7 @@ impl adv::World for View<'_, '_> {
         self.0.mob_world_base(&[]).can_see_sky(p[0], p[1], p[2])
     }
     fn light(&self, p: [i32; 3]) -> i32 {
-        let l = self.0.world.light(p[0], p[1], p[2]);
+        let l = self.0.lv.world.light(p[0], p[1], p[2]);
         i32::from((l >> 4).max(l & 15))
     }
     /// `CampfireBlock.isSmokeyPos`: share the beehive smoke test.
@@ -154,7 +155,7 @@ impl adv::World for View<'_, '_> {
     /// entity over the NBT it was loaded from, else its saved row.
     fn block_entity_nbt(&self, p: [i32; 3]) -> Option<sunrise_core::nbt::Tag> {
         self.0.block_entity_nbt(p).or_else(|| {
-            sunrise_gameplay_common::game::spill_common::saved_full_metadata(&self.0.world, p)
+            sunrise_gameplay_common::game::spill_common::saved_full_metadata(&self.0.lv.world, p)
         })
     }
     fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
@@ -187,7 +188,7 @@ impl crate::game::ServerGame<'_> {
         spectator: bool,
         hand: Option<&ItemStack>,
     ) -> bool {
-        let Some(lock) = self.common.world.block_lock(key) else {
+        let Some(lock) = self.common.lv.world.block_lock(key) else {
             return false;
         };
         let lock = sunrise_sim::item_models::tag_json(lock);
@@ -330,6 +331,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player => self.player_entity(),
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -414,7 +416,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         adv::conditions_with(v, &ctx, &mut |leaf, ctx| {
-            adv::literal_random_chance(leaf, &mut || self.common.world.random.next_float())
+            adv::literal_random_chance(leaf, &mut || self.common.lv.world.random.next_float())
                 .unwrap_or_else(|| adv::conditions(leaf, ctx, &View(self)))
         })
     }
@@ -531,7 +533,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<EntityView> {
         let record = self.server.lan.as_ref()?.hub.guest(frame.record_conn)?;
         // Vehicle and sight queries below use the installed level's entities.
-        let here = frame.dimension == self.common.dim;
+        let here = frame.dimension == self.common.lv.dim;
         let mut view = self.player_entity_from(PlayerEntityState {
             body,
             name: frame.name.as_deref().unwrap_or(PLAYER_NAME),
@@ -625,6 +627,7 @@ impl crate::game::ServerGame<'_> {
         }
         let vehicle = state.riding.and_then(|id| {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -632,6 +635,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|m| Box::new(self.mob_entity(m)))
                 .or_else(|| {
                     self.common
+                        .lv
                         .entities
                         .boats
                         .iter()
@@ -708,6 +712,7 @@ impl crate::game::ServerGame<'_> {
             on_ground: b.ground.on_ground,
             passengers: self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -765,6 +770,7 @@ impl crate::game::ServerGame<'_> {
 
         let passengers: Vec<EntityView> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -775,19 +781,20 @@ impl crate::game::ServerGame<'_> {
         let nbt = self.common.adv.tree.tests_nbt().then(|| {
             let uuid = self
                 .common
+                .lv
                 .persist
                 .uuids
                 .get(&m.core.id)
                 .copied()
                 .unwrap_or_default();
-            let raw = self.common.persist.raw.get(&m.core.id);
+            let raw = self.common.lv.persist.raw.get(&m.core.id);
             let registry = Some(self.common.pack.assets.registry);
             let mut tag = sunrise_sim::entity_nbt::mob_to_nbt(
                 m,
                 uuid,
                 raw,
                 registry,
-                |other| self.common.persist.uuid_of(other),
+                |other| self.common.lv.persist.uuid_of(other),
                 self.common.res.items(),
             );
             self.put_last_hurt_by_mob(m, &mut tag);
@@ -1611,7 +1618,14 @@ impl crate::game::ServerGame<'_> {
         let lava = self
             .common
             .riding
-            .and_then(|id| self.common.entities.mobs.iter().find(|m| m.core.id == id))
+            .and_then(|id| {
+                self.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+            })
             .is_some_and(|m| m.fluids.in_lava);
         match (falling, self.common.adv.marks.fall) {
             (true, None) => {
@@ -1642,7 +1656,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Back in the Overworld from the Nether: measured from where it was entered.
         if let Some(start) = self.common.adv.marks.nether
-            && self.common.dim == Dim::Overworld
+            && self.common.lv.dim == Dim::Overworld
         {
             self.common.adv.marks.nether = None;
             self.trigger_distance("minecraft:nether_travel", start);
@@ -1892,13 +1906,13 @@ impl crate::game::ServerGame<'_> {
                 Vec3::new(hi[0], hi[1], hi[2]),
             )
         };
-        for f in self.common.entities.item_frames.iter() {
+        for f in self.common.lv.entities.item_frames.iter() {
             offer(Some(Target::Frame(f.id)), aabb(f.bounds()));
         }
-        for p in self.common.entities.paintings.iter() {
+        for p in self.common.lv.entities.paintings.iter() {
             offer(Some(Target::Painting(p.id)), aabb(p.bounds()));
         }
-        for c in self.common.entities.crystals.iter() {
+        for c in self.common.lv.entities.crystals.iter() {
             offer(Some(Target::Crystal(c.id)), c.bounds());
         }
         let (t, _) = best?;
@@ -1913,11 +1927,17 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         Some(match t {
-            Target::Mob(id) => {
-                self.mob_entity(self.common.entities.mobs.iter().find(|m| m.core.id == id)?)
-            }
+            Target::Mob(id) => self.mob_entity(
+                self.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?,
+            ),
             Target::Boat(id) => self.boat_entity(
                 self.common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -2039,7 +2059,14 @@ impl crate::game::ServerGame<'_> {
             self.trigger_item_entity("minecraft:thrown_item_picked_up_by_entity", stack, &me);
             me
         } else if let Some(id) = self.mob_by_uuid(thrower) {
-            let Some(m) = self.common.entities.mobs.iter().find(|m| m.core.id == id) else {
+            let Some(m) = self
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+            else {
                 return;
             };
             self.mob_entity(m)
@@ -2267,13 +2294,14 @@ impl crate::game::ServerGame<'_> {
         // `ChunkPyramid.MAX_CHUNK_COORDINATE_VALUE`: packed X/Z minus the safety margin
         // of (32 + the generation FULL step's 12 dependency distances + 1) * 2 chunks.
         const MAX_CHUNK_COORDINATE: i32 = (33_554_431 >> 4) - (32 + 12 + 1) * 2;
-        let in_bounds = self.common.world.shape.contains_y(y)
+        let in_bounds = self.common.lv.world.shape.contains_y(y)
             && column.0.abs().max(column.1.abs()) <= MAX_CHUNK_COORDINATE;
         let registry = self.common.pack.assets.registry;
         let state = if !in_bounds {
             registry.default_state("minecraft:void_air")
         } else if self.load_full_column(column) {
             self.common
+                .lv
                 .world
                 .chunks
                 .get(&column)
@@ -2284,7 +2312,7 @@ impl crate::game::ServerGame<'_> {
         let Some(state) = state.and_then(|state| registry.state(state)) else {
             log::error!(
                 "{}: {name} could not read the block at {pos:?}",
-                self.common.dim.id()
+                self.common.lv.dim.id()
             );
             return Err(mod_api::TriggerCriterionError::BlockUnavailable);
         };
@@ -2440,6 +2468,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn trigger_started_riding(&mut self, vehicle: u32) {
         let mounts: Vec<(u32, Option<u32>)> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()

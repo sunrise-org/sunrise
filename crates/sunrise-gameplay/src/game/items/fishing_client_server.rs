@@ -12,7 +12,7 @@ impl ServerGame<'_> {
         count: u32,
     ) {
         self.server_send_particles(sunrise_sim::lan::server_effects::ServerQueuedParticle {
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             particle: sunrise_sim::lan::server_effects::ServerParticle::simple(kind),
             at,
             spread,

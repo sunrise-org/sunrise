@@ -814,7 +814,7 @@ impl ClientGame<'_> {
             "open_lectern called on Server role"
         );
         let key = (pos[0], pos[1], pos[2]);
-        let Some(BlockEntity::Lectern(l)) = self.common.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Lectern(l)) = self.common.lv.world.block_entities.get(&key) else {
             return false;
         };
         let Some(book) = &l.book else { return false };

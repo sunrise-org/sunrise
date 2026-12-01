@@ -171,7 +171,7 @@ impl crate::game::ServerGame<'_> {
         match target {
             MoveWho::Entity(handle) => {
                 let (id, no_physics) = with_entity!(self, handle, entity => {
-                    let stored = self.persist.no_physics.get(&entity.id()).copied();
+                    let stored = self.lv.persist.no_physics.get(&entity.id()).copied();
                     (entity.id(), entity.no_physics(stored))
                 });
                 (id, no_physics, self.push_root(target) != Some(id))
@@ -245,11 +245,11 @@ impl crate::game::ServerGame<'_> {
         };
         let mut collisions = EntityCollisions::with_border(
             SceneCollisions {
-                world: &self.common.world,
+                world: &self.common.lv.world,
                 binding: self.common.collision,
                 subject: None,
             },
-            self.common.border.geometry(),
+            self.common.lv.border.geometry(),
             [body.position.x, body.position.z],
         );
         collisions.entities = &entities;

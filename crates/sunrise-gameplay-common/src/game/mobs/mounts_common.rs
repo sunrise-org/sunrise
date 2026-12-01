@@ -49,7 +49,7 @@ pub(in crate::game) fn seat_of(m: &sunrise_sim::mobs::Mob, attachment: [f64; 3])
 impl crate::game::CommonGame<'_> {
     pub fn mount_index(&self) -> Option<usize> {
         let id = self.riding?;
-        self.entities.mobs.iter().position(|m| m.core.id == id)
+        self.lv.entities.mobs.iter().position(|m| m.core.id == id)
     }
 
     /// `PlayerRideableJumping`: horses, camels and nautili (the dash).
@@ -58,8 +58,8 @@ impl crate::game::CommonGame<'_> {
     }
 
     pub fn charge_mount_jump(&mut self, i: usize, keys: Keys) -> f32 {
-        let saddled =
-            self.entities.mobs[i].extra.saddled() && Self::jumps(self.entities.mobs[i].species());
+        let saddled = self.lv.entities.mobs[i].extra.saddled()
+            && Self::jumps(self.lv.entities.mobs[i].species());
         let mut jump = 0.0;
         if saddled {
             let st = &mut self.mount;
@@ -97,7 +97,7 @@ pub trait MountsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return;
         };
         let (mob_id, is_happy_ghast) = {
-            let m = &self.entities.mobs[i];
+            let m = &self.lv.entities.mobs[i];
             (m.core.id, m.species() == Species::HappyGhast)
         };
         let seat_index = if is_happy_ghast {
@@ -105,7 +105,7 @@ pub trait MountsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         } else {
             0
         };
-        let m = &self.entities.mobs[i];
+        let m = &self.lv.entities.mobs[i];
         let mut at = if sunrise_sim::mobs::camel::is_camel(m.species()) {
             seat_of(m, sunrise_sim::mobs::camel::passenger_attachment(m))
         } else {

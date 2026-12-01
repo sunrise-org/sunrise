@@ -46,8 +46,8 @@ impl ServerGame<'_> {
         }
         let world = if !self.is_logical_server() || !self.level_handle_current(level) {
             None
-        } else if level.dimension() == self.dim.key() {
-            Some(&mut self.common.world)
+        } else if level.dimension() == self.lv.dim.key() {
+            Some(&mut self.common.lv.world)
         } else {
             self.server
                 .levels

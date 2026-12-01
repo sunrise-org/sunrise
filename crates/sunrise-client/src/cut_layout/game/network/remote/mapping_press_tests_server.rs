@@ -123,7 +123,7 @@ pub(crate) fn stone_under_the_crosshair(game: &mut sunrise_client_gameplay::game
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(0, 64, 0, stone).unwrap();
+    game.lv.world.set(0, 64, 0, stone).unwrap();
     game.set_test_forced_hit(Some(hit()));
 }
 

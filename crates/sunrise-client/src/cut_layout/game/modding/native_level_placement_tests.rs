@@ -7,7 +7,7 @@ use mod_api::BlockUpdateFlags;
 fn loaded(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     // The writes are `level_set_block`'s, which an authoritative server only takes.
     game.options.dedicated = Some(Vec::new());
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
     );
@@ -26,14 +26,14 @@ fn state(
 fn a_block_placed_without_a_player_runs_set_placed_by() {
     with_game(|game| {
         loaded(game);
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let bed = state(game, "minecraft:red_bed");
         assert_eq!(
             game.level_place_block(level, [2, 70, 2], bed, true),
             Ok(true)
         );
-        assert_eq!(game.world.block(2, 70, 2), bed);
-        let head = game.world.block(2, 70, 1);
+        assert_eq!(game.lv.world.block(2, 70, 2), bed);
+        let head = game.lv.world.block(2, 70, 1);
         let facts = game.res.facts();
         assert_eq!(
             facts.get(head).name,
@@ -58,7 +58,7 @@ fn a_post_write_placement_reads_the_stack_without_loading_its_data() {
 
     with_game(|game| {
         loaded(game);
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let pos = [2, 70, 2];
         let jukebox = state(game, "minecraft:jukebox");
         assert_eq!(
@@ -66,7 +66,7 @@ fn a_post_write_placement_reads_the_stack_without_loading_its_data() {
             Ok(true)
         );
         assert_eq!(level.set_placed_by(game, pos, None), Ok(true));
-        assert_eq!(game.world.block(pos[0], pos[1], pos[2]), jukebox);
+        assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), jukebox);
 
         let mut stack = ItemStack::new("minecraft:jukebox", 1);
         let data = sunrise_command::snbt::parse_fully(
@@ -92,13 +92,13 @@ fn a_post_write_placement_reads_the_stack_without_loading_its_data() {
                 mod_api::StackWriteError::InvalidEffectPayload
             ))
         );
-        assert_eq!(game.world.block(pos[0], pos[1], pos[2]), jukebox);
+        assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), jukebox);
         assert_eq!(level.set_placed_by(game, pos, Some(&stack)), Ok(true));
         let placed = game
             .pack
             .assets
             .registry
-            .state(game.world.block(pos[0], pos[1], pos[2]))
+            .state(game.lv.world.block(pos[0], pos[1], pos[2]))
             .unwrap();
         assert_eq!(
             placed.properties.get("has_record").map(String::as_str),
@@ -173,7 +173,7 @@ fn a_code_placement_notifies_only_the_blocks_part_with_its_stack() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             loaded(game);
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let wool = state(game, "minecraft:white_wool");
             let stone = state(game, "minecraft:stone");
             game.level_set_block(level, POS, wool, BlockUpdateFlags::NONE)
@@ -217,7 +217,7 @@ fn a_command_block_placement_callback_saves_updated_entity_data() {
 
     with_game(|game| {
         loaded(game);
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let pos = [2, 70, 2];
         let command = state(game, "minecraft:command_block");
         assert_eq!(
@@ -226,7 +226,7 @@ fn a_command_block_placement_callback_saves_updated_entity_data() {
         );
         let key = (pos[0], pos[1], pos[2]);
         let Some(BlockEntity::CommandBlock(entity)) =
-            game.common.world.block_entities.get_mut(&key)
+            game.common.lv.world.block_entities.get_mut(&key)
         else {
             panic!("placement must create a command block entity");
         };
@@ -236,19 +236,19 @@ fn a_command_block_placement_callback_saves_updated_entity_data() {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::SEND_COMMAND_FEEDBACK);
         entity.track_output = !feedback;
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
         assert_eq!(level.set_placed_by(game, pos, None), Ok(true));
-        let Some(BlockEntity::CommandBlock(entity)) = game.world.block_entities.get(&key) else {
+        let Some(BlockEntity::CommandBlock(entity)) = game.lv.world.block_entities.get(&key) else {
             panic!("the command block entity must remain");
         };
         assert_eq!(entity.track_output, feedback);
         assert!(
-            game.world.modified.remove(&(0, 0)),
+            game.lv.world.modified.remove(&(0, 0)),
             "the block entity change must be saved"
         );
         assert_eq!(level.set_placed_by(game, pos, None), Ok(true));
         assert!(
-            !game.world.modified.remove(&(0, 0)),
+            !game.lv.world.modified.remove(&(0, 0)),
             "no change needs no save"
         );
     });
@@ -259,7 +259,7 @@ fn a_command_block_placement_callback_saves_updated_entity_data() {
 fn placement_does_not_write_a_fenced_companion() {
     with_game(|game| {
         loaded(game);
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let foot = [2, 70, 2];
         let head = [2, 70, 1];
         let bed = state(game, "minecraft:red_bed");
@@ -268,16 +268,16 @@ fn placement_does_not_write_a_fenced_companion() {
             game.level_set_block(level, head, stone, BlockUpdateFlags::NONE),
             Ok(true)
         );
-        game.world.carrier_fences.lock_cell(head);
+        game.lv.world.carrier_fences.lock_cell(head);
         assert_eq!(game.level_place_block(level, foot, bed, false), Ok(false));
-        assert_eq!(game.world.block(2, 70, 2), game.world.air);
+        assert_eq!(game.lv.world.block(2, 70, 2), game.lv.world.air);
         assert_eq!(
             game.level_set_block(level, foot, bed, BlockUpdateFlags::NONE),
             Ok(true)
         );
         assert_eq!(level.set_placed_by(game, foot, None), Ok(false));
-        assert_eq!(game.world.block(2, 70, 1), stone);
-        assert_eq!(game.world.block(2, 70, 2), bed);
+        assert_eq!(game.lv.world.block(2, 70, 1), stone);
+        assert_eq!(game.lv.world.block(2, 70, 2), bed);
     });
 }
 
@@ -286,7 +286,7 @@ fn placement_does_not_write_a_fenced_companion() {
 fn a_tripwire_placement_cannot_rewrite_a_fenced_hook_or_wire() {
     with_game(|game| {
         loaded(game);
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let hook = state(game, "minecraft:tripwire_hook");
         let east = game.with_props(hook, &[("facing", "east")]).unwrap();
         let west = game.with_props(hook, &[("facing", "west")]).unwrap();
@@ -305,30 +305,30 @@ fn a_tripwire_placement_cannot_rewrite_a_fenced_hook_or_wire() {
             );
         }
         for fenced in [opposite, between] {
-            game.world.carrier_fences.lock_cell(fenced);
+            game.lv.world.carrier_fences.lock_cell(fenced);
             assert_eq!(
                 game.level_place_block(level, origin, east, false),
                 Ok(false)
             );
             assert_eq!(
-                game.world.block(origin[0], origin[1], origin[2]),
-                game.world.air
+                game.lv.world.block(origin[0], origin[1], origin[2]),
+                game.lv.world.air
             );
-            game.world.carrier_fences.unlock_cell(fenced);
+            game.lv.world.carrier_fences.unlock_cell(fenced);
         }
         assert_eq!(
             game.level_set_block(level, origin, east, BlockUpdateFlags::NONE),
             Ok(true)
         );
-        let saved = [origin, opposite, between].map(|[x, y, z]| game.world.block(x, y, z));
+        let saved = [origin, opposite, between].map(|[x, y, z]| game.lv.world.block(x, y, z));
         for fenced in [opposite, between] {
-            game.world.carrier_fences.lock_cell(fenced);
+            game.lv.world.carrier_fences.lock_cell(fenced);
             assert_eq!(level.set_placed_by(game, origin, None), Ok(false));
             assert_eq!(
-                [origin, opposite, between].map(|[x, y, z]| game.world.block(x, y, z)),
+                [origin, opposite, between].map(|[x, y, z]| game.lv.world.block(x, y, z)),
                 saved
             );
-            game.world.carrier_fences.unlock_cell(fenced);
+            game.lv.world.carrier_fences.unlock_cell(fenced);
         }
         assert_eq!(level.set_placed_by(game, origin, None), Ok(true));
         for [x, y, z] in [origin, opposite, between] {
@@ -336,7 +336,7 @@ fn a_tripwire_placement_cannot_rewrite_a_fenced_hook_or_wire() {
                 game.pack
                     .assets
                     .registry
-                    .state(game.world.block(x, y, z))
+                    .state(game.lv.world.block(x, y, z))
                     .unwrap()
                     .properties
                     .get("attached")
@@ -356,7 +356,7 @@ fn placement_previews_shape_updates_before_the_tripwire_callback() {
 
     with_guests(|game| {
         loaded(game);
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let player = game.player(13).unwrap();
         let hook = state(game, "minecraft:tripwire_hook");
         let east = game
@@ -384,7 +384,7 @@ fn placement_previews_shape_updates_before_the_tripwire_callback() {
         }
         // The nearer hook faces the same way, so it hides the far one until
         // the placement write replaces the nearer hook's support and drops it.
-        game.world.carrier_fences.lock_cell(far);
+        game.lv.world.carrier_fences.lock_cell(far);
         assert_eq!(game.level_place_block(level, origin, east, true), Ok(false));
         assert_eq!(
             player.place_block(
@@ -398,12 +398,12 @@ fn placement_previews_shape_updates_before_the_tripwire_callback() {
             Err(PlayerWorldRefusal::Fenced)
         );
         let read = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            [origin, near, far].map(|[x, y, z]| game.world.block(x, y, z))
+            [origin, near, far].map(|[x, y, z]| game.lv.world.block(x, y, z))
         };
         assert_eq!(read(game), [stone, east, west_attached]);
-        game.world.carrier_fences.unlock_cell(far);
+        game.lv.world.carrier_fences.unlock_cell(far);
         assert_eq!(game.level_place_block(level, origin, east, true), Ok(true));
-        assert_eq!(read(game), [east, game.world.air, west_detached]);
+        assert_eq!(read(game), [east, game.lv.world.air, west_detached]);
     });
 }
 
@@ -417,11 +417,11 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
     with_guests(|game| {
         loaded(game);
         game.ui.difficulty = 2;
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let player = game.player(13).unwrap();
         let skull = state(game, "minecraft:wither_skeleton_skull");
         let soul = state(game, "minecraft:soul_sand");
-        let air = game.world.air;
+        let air = game.lv.world.air;
         let cells = [
             ([4, 72, 4], skull),
             ([5, 72, 4], skull),
@@ -435,7 +435,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
         ];
         let at = [5, 72, 4];
         let alone = [1, 72, 1];
-        let before = game.entities.mobs.len();
+        let before = game.lv.entities.mobs.len();
         (game as &mut dyn ServerHost)
             .transaction(|host, _| -> Result<(), ()> {
                 assert_eq!(
@@ -446,7 +446,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
                 Ok(())
             })
             .unwrap();
-        assert_eq!(game.world.block(alone[0], alone[1], alone[2]), skull);
+        assert_eq!(game.lv.world.block(alone[0], alone[1], alone[2]), skull);
         for (pos, state) in cells
             .into_iter()
             .filter(|(pos, state)| *pos != at && *state != air)
@@ -476,7 +476,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
                 Err(())
             });
         assert_eq!(projected, Err(mod_api::TransactionError::Aborted(())));
-        assert_eq!(game.world.block(at[0], at[1], at[2]), air);
+        assert_eq!(game.lv.world.block(at[0], at[1], at[2]), air);
         assert_eq!(
             game.level_set_block(level, at, skull, BlockUpdateFlags::NONE),
             Ok(true)
@@ -495,13 +495,13 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
             });
         assert_eq!(aborted, Err(mod_api::TransactionError::Aborted(())));
         for ([x, y, z], state) in cells {
-            assert_eq!(game.world.block(x, y, z), state);
+            assert_eq!(game.lv.world.block(x, y, z), state);
         }
-        assert_eq!(game.entities.mobs.len(), before);
+        assert_eq!(game.lv.entities.mobs.len(), before);
         assert_eq!(level.set_placed_by(game, at, None), Ok(true));
-        assert_eq!(game.entities.mobs.len(), before + 1);
+        assert_eq!(game.lv.entities.mobs.len(), before + 1);
         for ([x, y, z], _) in cells {
-            assert_eq!(game.world.block(x, y, z), air);
+            assert_eq!(game.lv.world.block(x, y, z), air);
         }
     });
 }
@@ -512,9 +512,9 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
 fn a_state_is_fitted_to_its_neighbours_without_a_write() {
     with_game(|game| {
         loaded(game);
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let fence = state(game, "minecraft:oak_fence");
-        let air = game.world.block(2, 70, 2);
+        let air = game.lv.world.block(2, 70, 2);
         assert_eq!(
             game.level_set_block(level, [3, 70, 2], fence, BlockUpdateFlags::NONE),
             Ok(true)
@@ -532,7 +532,7 @@ fn a_state_is_fitted_to_its_neighbours_without_a_write() {
         for other in ["north", "south", "west"] {
             assert_eq!(side(other), Some("false"), "nothing stands on its {other}");
         }
-        assert_eq!(game.world.block(2, 70, 2), air, "nothing written");
+        assert_eq!(game.lv.world.block(2, 70, 2), air, "nothing written");
         assert_eq!(
             game.level_update_from_neighbour_shapes(level, [9, 70, 9], fence),
             Ok(fence),
@@ -549,12 +549,13 @@ fn a_break_effect_is_played_for_a_state() {
     with_game(|game| {
         loaded(game);
         game.server.audio_capture_active = true;
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let stone = state(game, "minecraft:stone");
-        game.server.lan_events.clear();
+        game.server.lv.lan_events.clear();
         assert!(game.level_block_break_effect(level, [1, 70, 1], stone));
         assert!(
             game.server
+                .lv
                 .lan_events
                 .iter()
                 .any(|e| e.kind == 2001 && e.pos == [1, 70, 1] && e.data == stone.0 as i32)
@@ -563,9 +564,9 @@ fn a_break_effect_is_played_for_a_state() {
             mod_api::WorldEpoch::new(level.epoch().get() + 1),
             level.dimension(),
         );
-        game.server.lan_events.clear();
+        game.server.lv.lan_events.clear();
         assert!(!game.level_block_break_effect(stale, [1, 70, 1], stone));
-        assert!(game.server.lan_events.is_empty());
+        assert!(game.server.lv.lan_events.is_empty());
     });
 }
 

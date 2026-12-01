@@ -5,7 +5,8 @@ use sunrise_core::position::ChunkPos;
 use sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood;
 
 fn mob_id(game: &sunrise_gameplay::game::ServerGame<'_>, kind: &str) -> u32 {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter()
         .find(|m| &*m.kind.id == kind)
@@ -18,7 +19,7 @@ fn mob_id(game: &sunrise_gameplay::game::ServerGame<'_>, kind: &str) -> u32 {
 fn set_up(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> u32 {
     assert!(game.run_command("summon oak_boat 8.5 100 8.5"));
     assert!(game.run_command("summon pig 8.5 100 8.5 {NoAI:1b,Silent:1b}"));
-    game.entities.boats[0].core.id
+    game.lv.entities.boats[0].core.id
 }
 
 #[test]
@@ -36,9 +37,9 @@ fn a_boat_the_listener_removed_ends_the_contact_pass() {
             gate.arm();
             game.boat_contacts(0);
             assert!(gate.fired());
-            assert!(game.entities.boats.is_empty());
+            assert!(game.lv.entities.boats.is_empty());
             assert_eq!(
-                game.entities.mobs[0].extra.mount, None,
+                game.lv.entities.mobs[0].extra.mount, None,
                 "the pig boarded nothing"
             );
         },

@@ -55,7 +55,8 @@ pub(crate) mod world_spawn_sync_tests {
             let personal = sunrise_core::geometry::Vec3::new(96.5, 145.0, -31.5);
             game.spawn = Some(personal);
             for (x, z) in [(0, 0), (6, -2), (-1, 0)] {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((x, z), Arc::new(sunrise_level::chunk::Chunk::empty(x, z)));
             }
@@ -230,7 +231,7 @@ pub(crate) mod world_spawn_join_tests {
     #[ignore = "daily"]
     fn a_returning_player_from_a_missing_level_joins_in_the_world_spawn_level() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            game.server.world_root = game.server.save.0.root.clone();
+            game.server.world_root = game.server.lv.save.0.root.clone();
             game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             game.enter_level(sunrise_gameplay_common::game::Dim::Overworld)
@@ -348,14 +349,14 @@ pub(crate) mod mob_pickup_sync_tests {
         game.build_registries();
         game.set_allow_commands(true);
         assert!(game.run_command("summon piglin 8.5 80 8.5 {NoAI:1b,PersistenceRequired:1b}"));
-        let mob = game.entities.mobs[0].core.id;
+        let mob = game.lv.entities.mobs[0].core.id;
         game.spawn_item(
             ItemStack::new("minecraft:gold_ingot", 3),
             [8.5, 80.0, 8.5],
             [0.0; 3],
             0,
         );
-        let item = game.entities.dropped[0].clone();
+        let item = game.lv.entities.dropped[0].clone();
         let rx = guest_at(game, [8.5, 80.0, 8.5]);
         game.server_mob_take_item(&item, mob);
         let sent = takes(&rx);
@@ -459,10 +460,13 @@ pub(crate) mod mob_swing_sync_tests {
         let piglin = "{NoAI:1b,PersistenceRequired:1b}";
         assert!(game.run_command(&format!("summon piglin 8.5 80 8.5 {piglin}")));
         assert!(game.run_command(&format!("summon piglin 10.5 80 10.5 {piglin}")));
-        let (off, main) = (game.entities.mobs[0].core.id, game.entities.mobs[1].core.id);
+        let (off, main) = (
+            game.lv.entities.mobs[0].core.id,
+            game.lv.entities.mobs[1].core.id,
+        );
         let rx = guest_at(game, [8.5, 80.0, 8.5]);
-        game.entities.mobs[0].swing_hand_modified(true, SwingAnimation::DEFAULT);
-        game.entities.mobs[1].swing_hand_modified(false, SwingAnimation::DEFAULT);
+        game.lv.entities.mobs[0].swing_hand_modified(true, SwingAnimation::DEFAULT);
+        game.lv.entities.mobs[1].swing_hand_modified(false, SwingAnimation::DEFAULT);
         let host = game.server.lan.take().expect("the hub");
         game.server.lan = Some(host);
         game.lan_flush_effects();

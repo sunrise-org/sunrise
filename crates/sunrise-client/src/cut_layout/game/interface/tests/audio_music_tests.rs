@@ -27,7 +27,8 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                 game.client.remote.as_mut().unwrap().features =
                     Arc::from(["minecraft:minecart_improvements".to_owned()]);
 
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let rail = game
@@ -36,15 +37,15 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                     .registry
                     .default_state("minecraft:rail")
                     .unwrap();
-                game.world.set(1, 63, 1, rail).unwrap();
-                game.world.set(3, 64, 1, rail).unwrap();
+                game.lv.world.set(1, 63, 1, rail).unwrap();
+                game.lv.world.set(3, 64, 1, rail).unwrap();
 
                 // At this height the below probe crosses into y=63 only with the
                 // f32 epsilon, while a rail in y=64 can still match the fallback.
                 let position = |x| Vec3::new(x, 64.100005, 1.5);
                 let mut cart = Minecart::new(42, CartKind::Rideable, position(0.5));
                 cart.core.velocity = Vec3::new(0.4, 0.0, 0.0);
-                game.entities.carts.push(cart);
+                game.lv.entities.carts.push(cart);
                 game.riding = Some(42);
                 let ctx = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
                     let (vehicle, carts) = game.start_cart_sounds();
@@ -82,10 +83,10 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                 }
 
                 game.client.remote.as_mut().unwrap().features = Arc::from([]);
-                game.entities.carts.clear();
+                game.lv.entities.carts.clear();
                 let mut old_cart = Minecart::new(43, CartKind::Rideable, position(2.5));
                 old_cart.core.velocity = Vec3::new(0.4, 0.0, 0.0);
-                game.entities.carts.push(old_cart);
+                game.lv.entities.carts.push(old_cart);
                 game.riding = Some(43);
                 let inputs = ctx(game);
                 let old_cart = &inputs.carts[0];
@@ -144,7 +145,7 @@ fn guardian_and_elder_events_admit_two_independent_loops_each() {
                         0.0,
                     );
                     mob.silent = silent;
-                    game.entities.mobs.push(mob);
+                    game.lv.entities.mobs.push(mob);
                     for _ in 0..2 {
                         game.handle_packet(Clientbound::EntityEvent(EntityEvent { id, event: 21 }))
                             .unwrap();
@@ -185,7 +186,7 @@ fn music_selection_and_gain_follow_the_camera_across_a_biome_boundary() {
         || {
             with_client_game(|game| {
                 game.client.title.0 = None;
-                game.dim = Dim::Overworld;
+                game.lv.dim = Dim::Overworld;
                 game.player = Some(PlayerMotion::new(game.motion, Vec3::new(-20.0, 64.0, 0.0)));
 
                 let biome = |sound, volume, min, max, replace| {
@@ -217,7 +218,7 @@ fn music_selection_and_gain_follow_the_camera_across_a_biome_boundary() {
                         0,
                         biomes.id(name),
                     );
-                    game.world.chunks.insert((x >> 4, 0), Arc::new(chunk));
+                    game.lv.world.chunks.insert((x >> 4, 0), Arc::new(chunk));
                 }
                 game.world_biomes = Some(Arc::new(biomes));
                 game.client.view.position = [-20.0, 64.0, 0.0];

@@ -15,7 +15,7 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let sprites = &self.client.gui.atlas.sprites;
-        for c in &self.common.entities.cushions {
+        for c in &self.common.lv.entities.cushions {
             if self.hides_as_camera(c.id) {
                 continue;
             }
@@ -46,7 +46,7 @@ impl crate::game::ClientGame<'_> {
                 * glam::Mat4::from_rotation_x(std::f32::consts::PI)
                 * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.25, 0.0));
             // `EntityRenderer.getPackedLightCoords` probes at the eye height.
-            let l = self.common.world.light(
+            let l = self.common.lv.world.light(
                 c.position.x.floor() as i32,
                 (c.position.y + 0.2125).floor() as i32,
                 c.position.z.floor() as i32,

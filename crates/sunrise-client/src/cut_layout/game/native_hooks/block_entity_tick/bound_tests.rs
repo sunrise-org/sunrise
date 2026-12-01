@@ -108,8 +108,8 @@ fn row(id: i32) -> BlockEntity {
 /// The mod's block at `pos`, with its block entity whose first data slot is `id`.
 fn place(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: Pos, id: i32) {
     let state = game.pack.assets.registry.default_state(MACHINE).unwrap();
-    game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-    game.world.block_entities.insert(pos, row(id));
+    game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+    game.lv.world.block_entities.insert(pos, row(id));
 }
 
 /// The mod installed, its block entity type's owner published (so a disabled mod's block
@@ -128,7 +128,8 @@ fn with_bound(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &Ti
     };
     with_mods_game(entries, owners, |game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         enable_block_ticks(game);
@@ -158,7 +159,8 @@ fn mod_block_entities_tick_in_ticker_order_only_in_block_ticking_chunks() {
     with_bound(|game, ticker| {
         // Loaded, but far beyond the player's simulation distance.
         let far = (64 * 16 + 1, 64, 1);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((64, 0), Arc::new(Chunk::empty(64, 0)));
         for (pos, id) in [(C, 3), (A, 1), (far, 4), (B, 2)] {
@@ -189,17 +191,17 @@ fn a_removed_or_replaced_mod_block_entity_ticks_no_more_as_the_old_one() {
         let mut remove_b = Before {
             at: A,
             act: Some(|game| {
-                game.world.block_entities.remove(&B);
+                game.lv.world.block_entities.remove(&B);
             }),
         };
         game.tick_block_entities_with(&mut remove_b).unwrap();
         assert_eq!(seen(ticker), [1, 3]);
         // Removed between passes, with the game's own loop.
-        game.world.block_entities.remove(&C);
+        game.lv.world.block_entities.remove(&C);
         game.tick_block_entities_with(&mut ()).unwrap();
         assert_eq!(seen(ticker), [1, 3, 1]);
         // Replaced in place by a new instance of the same type: the slot ticks the new one.
-        game.world.block_entities.replace(A, row(10));
+        game.lv.world.block_entities.replace(A, row(10));
         game.tick_block_entities_with(&mut ()).unwrap();
         assert_eq!(seen(ticker), [1, 3, 1, 10]);
         // Replaced by the slot visiting it, just before its tick: the new instance ticks, as the
@@ -207,7 +209,7 @@ fn a_removed_or_replaced_mod_block_entity_ticks_no_more_as_the_old_one() {
         let mut replace_a = Before {
             at: A,
             act: Some(|game| {
-                game.world.block_entities.replace(A, row(20));
+                game.lv.world.block_entities.replace(A, row(20));
             }),
         };
         game.tick_block_entities_with(&mut replace_a).unwrap();
@@ -224,7 +226,7 @@ fn a_bound_ticker_checks_its_block_state_on_every_visit() {
     }
     with_bound(|game, ticker| {
         place(game, A, 1);
-        let valid = game.world.block(A.0, A.1, A.2);
+        let valid = game.lv.world.block(A.0, A.1, A.2);
         let lit = sunrise_gameplay_common::game::native_hooks::with_property(
             game.pack.assets.registry,
             valid,
@@ -237,7 +239,7 @@ fn a_bound_ticker_checks_its_block_state_on_every_visit() {
         // Raw writes keep the block entity and its ticker: each visit reads the state again.
         let mut ticks = vec![1];
         for (state, ticked) in [(glass, false), (lit, true), (glass, false), (valid, true)] {
-            game.world.set(A.0, A.1, A.2, state).unwrap();
+            game.lv.world.set(A.0, A.1, A.2, state).unwrap();
             game.tick_block_entities_with(&mut ()).unwrap();
             if ticked {
                 ticks.push(1);
@@ -344,10 +346,11 @@ fn each_mod_tick_runs_under_the_mod_block_entity_label() {
                 .default_state("minecraft:daylight_detector")
                 .unwrap(),
         );
-        game.world
+        game.lv
+            .world
             .set(furnace.0, furnace.1, furnace.2, furnace_state)
             .unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             furnace,
             BlockEntity::Furnace(sunrise_level::containers::Furnace {
                 kind: sunrise_level::containers::FurnaceKind::Furnace,
@@ -361,10 +364,12 @@ fn each_mod_tick_runs_under_the_mod_block_entity_label() {
             }),
         );
         place(game, A, 1);
-        game.world
+        game.lv
+            .world
             .set(detector.0, detector.1, detector.2, detector_state)
             .unwrap();
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(detector, BlockEntity::DaylightDetector);
         place(game, B, 2);
@@ -372,6 +377,7 @@ fn each_mod_tick_runs_under_the_mod_block_entity_label() {
         // for a later kind, would show on the mod ticks.
         game.tick_block_entities_with(&mut ()).unwrap();
         let order: Vec<Pos> = game
+            .lv
             .world
             .block_entities
             .ticker_slots()

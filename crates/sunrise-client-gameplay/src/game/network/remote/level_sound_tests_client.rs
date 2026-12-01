@@ -105,7 +105,7 @@ fn game_events_ask_client_level_before_playback() {
                 "a silent curse asks no sound hook"
             );
             let level = sunrise_client::particles::ParticleLevel {
-                world: &game.common.world,
+                world: &game.common.lv.world,
                 facts: game.common.res.facts(),
                 collision: game.common.collision,
                 player: None,
@@ -137,7 +137,7 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.0, 64.0, 1.0)));
             game.client
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
             let old = game
                 .pack
                 .assets
@@ -150,7 +150,7 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
                 .registry
                 .default_state("minecraft:birch_door")
                 .unwrap();
-            game.world.set(1, 64, 1, old).unwrap();
+            game.lv.world.set(1, 64, 1, old).unwrap();
             let at = BlockPos::new(1, 64, 1);
             game.predict_use(
                 &(
@@ -166,7 +166,7 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
                 1,
             );
             assert_eq!(
-                game.world.block(1, 64, 1),
+                game.lv.world.block(1, 64, 1),
                 new,
                 "sound cancellation does not cancel the use"
             );

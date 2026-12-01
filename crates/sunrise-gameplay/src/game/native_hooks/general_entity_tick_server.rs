@@ -45,6 +45,7 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
             || self.game.native_lifecycle.epoch() != Some(self.subject.epoch())
             || self
                 .game
+                .lv
                 .persist
                 .removals
                 .contains(&Target::General(self.subject.id()))
@@ -52,7 +53,7 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
             return;
         }
         let common = &mut self.game.common;
-        let Some(row) = common.entities.general.row_mut(self.subject.id()) else {
+        let Some(row) = common.lv.entities.general.row_mut(self.subject.id()) else {
             return;
         };
         let mut data = ResidentGeneralRow {

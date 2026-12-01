@@ -61,7 +61,7 @@ impl ServerGame<'_> {
         if bound.is_some_and(|opened| opened != generation) {
             return;
         }
-        let key = (self.common.dim.id(), pos);
+        let key = (self.common.lv.dim.id(), pos);
         if self
             .server
             .mod_container_viewers
@@ -78,7 +78,7 @@ impl ServerGame<'_> {
                     .or_insert(ModContainerOpeners {
                         count: 0,
                         generation,
-                        recheck: self.common.world.game_time + 5,
+                        recheck: self.common.lv.world.game_time + 5,
                         range,
                     });
             counter.range = counter.range.max(range);
@@ -100,7 +100,7 @@ impl ServerGame<'_> {
 
     fn mod_container_generation(&self, pos: Pos) -> Option<u64> {
         self.common.mod_menu_at(pos)?;
-        self.common.world.block_entities.generation(&pos)
+        self.common.lv.world.block_entities.generation(&pos)
     }
 
     fn mod_container_opener_notice(
@@ -116,13 +116,13 @@ impl ServerGame<'_> {
         } else if previous > 0 && count == 0 {
             self.post_block_game_event("minecraft:container_close", at, source, None);
         }
-        self.native_mod_container_viewers(self.common.dim.id(), at, count, previous);
+        self.native_mod_container_viewers(self.common.lv.dim.id(), at, count, previous);
     }
 
     /// Scheduled rechecks only: no player or mob walk without an open container.
     pub fn tick_mod_container_viewers(&mut self) {
-        let dim = self.common.dim.id();
-        let time = self.common.world.game_time;
+        let dim = self.common.lv.dim.id();
+        let time = self.common.lv.world.game_time;
         let due: Vec<_> = self
             .server
             .mod_container_viewers
@@ -198,6 +198,7 @@ impl ServerGame<'_> {
             }
             let golems = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()

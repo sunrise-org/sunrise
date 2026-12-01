@@ -139,13 +139,13 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
         let b = game.players().server_players()[1];
         let old = api_item(game, r#"{id:"minecraft:ender_pearl",count:5}"#).unwrap();
         let new = api_item(game, BOOK).unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             (1, 64, 1),
             sunrise_level::containers::BlockEntity::Chest(Vec::new()),
         );
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         hub.open_container(
-            &game.common.world,
+            &game.common.lv.world,
             13,
             "minecraft:generic_9x3",
             sunrise_core::nbt::Tag::String("test".into()),
@@ -159,7 +159,7 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
         assert_eq!(b.set_ender_chest_slot(game, 3, Some(new)), Ok(()));
         let hub = &game.server.lan.as_ref().unwrap().hub;
         let guest = hub.guest(13).unwrap();
-        let shown = Slots::Ender.get(&game.world, guest, 3).unwrap();
+        let shown = Slots::Ender.get(&game.lv.world, guest, 3).unwrap();
         assert_eq!(shown.item.as_ref(), "minecraft:written_book");
         assert_eq!(
             b.with_ender_chest(game, |view| {
@@ -207,7 +207,7 @@ fn a_write_while_the_local_ender_chest_is_open_survives_closing_it() {
             &sunrise_gameplay::game::commands::items::Slot::Ender(3),
             Some(new.clone())
         ));
-        let Some(BlockEntity::Chest(open)) = game.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Chest(open)) = game.lv.world.block_entities.get(&key) else {
             panic!("the open copy")
         };
         assert_eq!(

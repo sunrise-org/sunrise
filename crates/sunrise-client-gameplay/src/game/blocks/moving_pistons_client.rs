@@ -16,7 +16,7 @@ impl ClientGame<'_> {
         at: glam::DVec3,
         out: &mut Vec<Vertex>,
     ) {
-        let chunks = &self.common.world.chunks;
+        let chunks = &self.common.lv.world.chunks;
         let (cx, cz) = (seed.x >> 4, seed.z >> 4);
         let region: [[Option<&sunrise_level::chunk::Chunk>; 3]; 3] = std::array::from_fn(|dz| {
             std::array::from_fn(|dx| {
@@ -37,7 +37,7 @@ impl ClientGame<'_> {
         let tables = &self.client.client_pack.context.mesh.tables;
         let light = |quad: &sunrise_assets::bake::ModelQuad| {
             let coords = tables.flat_light(state, [seed.x, seed.y, seed.z], quad, |p| {
-                self.common.world.light(p[0], p[1], p[2])
+                self.common.lv.world.light(p[0], p[1], p[2])
             });
             // Light coords (block << 4 | sky << 20) as the vertex packs them.
             (coords >> 16 & 0xF0) | ((coords & 0xF0) << 8)
@@ -102,6 +102,7 @@ impl ClientGame<'_> {
         let partial = alpha as f32;
         let live = self
             .common
+            .lv
             .world
             .moving_pistons
             .iter()
@@ -110,6 +111,7 @@ impl ClientGame<'_> {
         // shows the block it placed; drawn over that mesh, it z-fights (#3002).
         let finished = self
             .common
+            .lv
             .world
             .moving_piston_fallback
             .iter()
@@ -160,7 +162,7 @@ impl ClientGame<'_> {
     }
     /// [`Self::section_mesh_pending`] for a section already found.
     pub(in crate::game) fn section_mesh_pending_in(&self, section: (i32, i32, i32)) -> bool {
-        self.common.world.dirty_sections.contains(&section)
+        self.common.lv.world.dirty_sections.contains(&section)
             || self.client.streaming.is_meshing(section)
             || self.section_upload_pending(section)
     }

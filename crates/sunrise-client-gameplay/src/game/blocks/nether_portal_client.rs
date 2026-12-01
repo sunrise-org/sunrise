@@ -46,7 +46,7 @@ impl crate::game::ClientGame<'_> {
             self.capture(true);
         }
         if self.client.screen_fx.portal == 0.0 {
-            let pitch = self.common.world.random.next_float() * 0.4 + 0.8;
+            let pitch = self.common.lv.world.random.next_float() * 0.4 + 0.8;
             self.play_audio("minecraft:block.portal.trigger", None, 0.25, pitch);
         }
         true

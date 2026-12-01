@@ -64,8 +64,9 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::te
                 chunk.set(x, 199, z, stone.0);
             }
         }
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.block_ticks
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
@@ -74,17 +75,18 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::te
         for n in [1, 2] {
             assert!(game.run_command(&format!("summon pig {} 200 4.5 {{UUID:[I;147,0,0,{n}],Health:10f,NoAI:1b,NoGravity:1b,Tags:[\"h147\"]}}", n as f64 + 0.5)));
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .any(
-                        |m| game.persist.uuids.get(&m.core.id) == Some(&[147, 0, 0, n])
+                        |m| game.lv.persist.uuids.get(&m.core.id) == Some(&[147, 0, 0, n])
                             && m.kind.id == "minecraft:pig"
                             && m.health == 10.0
                     )
             );
         }
-        let time = game.world.game_time;
+        let time = game.lv.world.game_time;
         let a = "00000093-0000-0000-0000-000000000001";
         let positive = capture(
             &mut game,
@@ -133,7 +135,7 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::te
             "execute as @e[tag=h147_none] if score zero h147 matches 1",
         );
         assert!(empty.0.is_empty() && empty.1.is_empty());
-        assert_eq!(game.world.game_time, time);
+        assert_eq!(game.lv.world.game_time, time);
     }
 }
 

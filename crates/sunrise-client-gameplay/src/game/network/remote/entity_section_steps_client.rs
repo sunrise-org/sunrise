@@ -61,7 +61,7 @@ impl ClientGame<'_> {
             &mut sunrise_sim::join_seq::JoinList<sunrise_sim::entities::ItemEntity>,
         ) -> R,
     ) -> R {
-        let mut items = self.common.entities.dropped.lift();
+        let mut items = self.common.lv.entities.dropped.lift();
         let result = work(self, &mut items);
         self.put_back_dropped(items);
         result
@@ -78,13 +78,14 @@ impl ClientGame<'_> {
         let pos = if let Some(m) = self
             .common
             .mob_index
-            .get_ref(&self.common.entities.mobs, id as u32)
+            .get_ref(&self.common.lv.entities.mobs, id as u32)
         {
             [m.core.position.x, m.core.position.z]
         } else if let Some(i) = self.client.interactions.get(&id) {
             [i.position.x, i.position.z]
         } else if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -93,6 +94,7 @@ impl ClientGame<'_> {
             [a.core.position.x, a.core.position.z]
         } else if let Some(b) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -101,6 +103,7 @@ impl ClientGame<'_> {
             [b.core.position.x, b.core.position.z]
         } else if let Some(c) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -113,6 +116,7 @@ impl ClientGame<'_> {
             return false;
         };
         self.common
+            .lv
             .world
             .chunks
             .contains_key(&((pos[0].floor() as i32) >> 4, (pos[1].floor() as i32) >> 4))

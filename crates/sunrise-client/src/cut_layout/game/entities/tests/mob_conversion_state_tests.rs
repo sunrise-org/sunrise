@@ -17,10 +17,12 @@ fn game<'a>(
     let game = fixture.game_mut();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
@@ -48,13 +50,14 @@ fn a_struck_pig_leaves_a_zombified_piglin_that_keeps_its_state() {
     ));
     // A baby pig stays a baby through the conversion (#7510).
     let index = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.species() == Species::Pig)
         .expect("the pig was summoned");
-    game.entities.mobs[index].extra.age = -24000;
-    let pig = game.entities.mobs[index].clone();
+    game.lv.entities.mobs[index].extra.age = -24000;
+    let pig = game.lv.entities.mobs[index].clone();
     assert!(pig.is_baby(), "the summoned pig is a baby");
     assert!(!pig.persistent, "a summoned pig is not persistent");
     // `Pig.thunderHit` hands `ZombifiedPiglin.populateDefaultEquipmentSlots`
@@ -71,13 +74,15 @@ fn a_struck_pig_leaves_a_zombified_piglin_that_keeps_its_state() {
     game.server_tick_bolts();
 
     assert!(
-        game.entities
+        game.lv
+            .entities
             .mobs
             .iter()
             .all(|m| m.species() != Species::Pig || m.removed),
         "the pig is gone"
     );
     let zombified = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -121,6 +126,7 @@ fn a_sheared_mooshroom_leaves_a_cow_that_keeps_its_state() {
         "summon minecraft:mooshroom 2.5 64 2.5 {CustomName:{text:\"Bessie\"},NoAI:1b,Silent:1b}"
     ));
     let mooshroom = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -138,6 +144,7 @@ fn a_sheared_mooshroom_leaves_a_cow_that_keeps_its_state() {
         "the shears are used"
     );
     let cow = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -166,6 +173,7 @@ fn a_struck_villager_leaves_a_witch_that_keeps_its_state() {
     game.spawn_bolt([2.5, 64.0, 2.5], false);
     game.server_tick_bolts();
     let witch = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -192,13 +200,14 @@ fn a_zombifying_piglin_leaves_a_nauseous_zombified_piglin() {
     let game = fixture.game_mut();
     assert!(game.run_command("summon minecraft:piglin 2.5 64 2.5 {}"));
     let index = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.species() == Species::Piglin)
         .expect("the piglin was summoned");
-    let from = game.entities.mobs[index].clone();
-    game.entities.mobs[index].removed = true;
+    let from = game.lv.entities.mobs[index].clone();
+    game.lv.entities.mobs[index].removed = true;
     game.handle_mob_events(vec![MobEvent::Convert {
         from: Box::new(from),
         kind: "minecraft:zombified_piglin",
@@ -208,6 +217,7 @@ fn a_zombifying_piglin_leaves_a_nauseous_zombified_piglin() {
     }])
     .unwrap();
     let zombified = game
+        .lv
         .entities
         .mobs
         .iter()

@@ -16,17 +16,18 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
     with_game(|game| {
         game.build_registries();
         game.set_allow_commands(true);
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
             .unwrap();
         // Supply the synthetic chunk before forceload's synchronous load barrier.
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
         assert!(game.run_command("forceload add 0 0"));
         assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-        assert!(game.world.loaded(3, 1));
+        assert!(game.lv.world.loaded(3, 1));
         assert!(
             game.ui
                 .rules
@@ -41,15 +42,17 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
             "summon pig 14.5 200 14.5 {UUID:[I;197,0,0,1],NoAI:1b,NoGravity:1b,Health:10f}"
         ));
         let owner = game
+            .lv
             .entities
             .mobs
             .iter()
-            .find(|m| game.persist.uuid_of(m.core.id) == Some([197, 0, 0, 1]))
+            .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([197, 0, 0, 1]))
             .unwrap()
             .core
             .id;
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == owner)
@@ -57,7 +60,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 .health,
             10.0
         );
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let expected = parse("{blocks:\"minecraft:chorus_flower\"}");
         let stale = parse("{can_break:{blocks:\"minecraft:stone\"},marker:37}");
         let mut missing = Vec::new();
@@ -92,10 +95,11 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
             });
             assert!(game.run_command(&format!("summon arrow {} 200.5 {} {{UUID:[I;197,0,{n},2],NoGravity:1b,HasBeenShot:1b,Motion:[2d,0d,0d],Owner:[I;197,0,0,1],item:{{id:\"minecraft:arrow\",count:1}}{field}}}", f64::from(x)-1.5, f64::from(z)+0.5)));
             let p = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
-                .find(|p| game.persist.uuid_of(p.core.id) == Some([197, 0, n, 2]))
+                .find(|p| game.lv.persist.uuid_of(p.core.id) == Some([197, 0, n, 2]))
                 .unwrap()
                 .clone();
             assert_eq!(p.owner_uuid, Some([197, 0, 0, 1]));
@@ -108,7 +112,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
             assert!(p.no_gravity);
             assert_eq!(p.core.velocity, Vec3::new(2.0, 0.0, 0.0));
             assert!(!p.arrow.as_ref().unwrap().in_ground);
-            game.persist.raw.remove(&p.core.id);
+            game.lv.persist.raw.remove(&p.core.id);
             for (route, raw) in [("no-raw", None), ("stale-raw", Some(&stale))] {
                 let saved = entity_nbt::arrow_to_nbt(
                     &p,
@@ -131,13 +135,14 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 }
             }
             if n == 1 {
-                assert_eq!(game.persist.uuid_of(p.core.id), Some([197, 0, n, 2]));
+                assert_eq!(game.lv.persist.uuid_of(p.core.id), Some([197, 0, n, 2]));
                 // The expected value is the actual admitted input, never an injected model field.
                 assert_eq!(expected, parse("{blocks:\"minecraft:chorus_flower\"}"));
             }
-            let drops_before = game.entities.dropped.len();
+            let drops_before = game.lv.entities.dropped.len();
             game.tick_projectiles().unwrap();
             let after = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -147,7 +152,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 after.arrow.as_ref().unwrap().in_ground,
                 "actual air-to-ground block collision"
             );
-            let block = &*game.res.facts().get(game.world.block(x, 200, z)).name;
+            let block = &*game.res.facts().get(game.lv.world.block(x, 200, z)).name;
             let want = if breaks {
                 "minecraft:air"
             } else {
@@ -157,6 +162,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 missing.push(format!("{n} actual hit block {block} != {want}"));
             }
             let dropped: Vec<_> = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -176,13 +182,13 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
             }
         }
         assert!(game.run_command("setblock 13 200 12 dirt"));
-        let before = game.entities.dropped.len();
+        let before = game.lv.entities.dropped.len();
         game.destroy_block_dropping([13, 200, 12]).unwrap();
         assert_eq!(
-            &*game.res.facts().get(game.world.block(13, 200, 12)).name,
+            &*game.res.facts().get(game.lv.world.block(13, 200, 12)).name,
             "minecraft:air"
         );
-        let direct: Vec<_> = game.entities.dropped.iter().skip(before).collect();
+        let direct: Vec<_> = game.lv.entities.dropped.iter().skip(before).collect();
         assert_eq!(
             direct.len(),
             1,
@@ -191,7 +197,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
         assert_eq!(&*direct[0].stack.item, "minecraft:dirt");
         assert_eq!(direct[0].stack.count, 1);
         assert_eq!(
-            game.world.game_time, clock,
+            game.lv.world.game_time, clock,
             "one projectile step per scene; no fabricated world ticks"
         );
         assert!(

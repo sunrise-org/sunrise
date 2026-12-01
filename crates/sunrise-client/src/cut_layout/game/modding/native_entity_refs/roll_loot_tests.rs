@@ -101,10 +101,12 @@ fn game<'a>(
         .begin_open(Some(Authority::IntegratedServer));
     // The player the command's `@s` is.
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 8.5)));
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("gamemode survival"));
@@ -203,15 +205,15 @@ fn a_roll_is_the_engines_own_roll_for_the_same_seed_and_tool() {
         (ItemStack::new("minecraft:stick", 1), "minecraft:stick"),
     ] {
         for seed in 0..64 {
-            *game.world.random = LegacyRandom::new(seed);
+            *game.lv.world.random = LegacyRandom::new(seed);
             let rolled = game
                 .level_roll_loot(level, "test:sift", ORIGIN, Some(&tool), None)
                 .unwrap();
-            let after = game.world.random.next_long();
-            *game.world.random = LegacyRandom::new(seed);
+            let after = game.lv.world.random.next_long();
+            *game.lv.world.random = LegacyRandom::new(seed);
             let by_command = command_roll(&mut game, "test:sift", command_tool);
             assert_eq!(
-                game.world.random.next_long(),
+                game.lv.world.random.next_long(),
                 after,
                 "seed {seed}: the same draws"
             );
@@ -233,7 +235,7 @@ fn weighted_pools_conditions_and_functions_roll_as_the_table_says() {
     let (mut extra_pool, mut picks, mut flint_picks) = (0, 0, 0);
     let mut gravel_counts = std::collections::BTreeSet::new();
     for seed in 0..400 {
-        *game.world.random = LegacyRandom::new(seed);
+        *game.lv.world.random = LegacyRandom::new(seed);
         let with_shovel = game
             .level_roll_loot(level, "test:sift", ORIGIN, Some(&shovel), None)
             .unwrap();
@@ -287,12 +289,12 @@ fn a_table_with_a_random_sequence_draws_from_it_not_the_level() {
     let mut resources = None;
     let (mut game, level) = game(&mut resources, "sequence");
     let sequences = game.server.rand_sequences.clone();
-    *game.world.random = LegacyRandom::new(7);
+    *game.lv.world.random = LegacyRandom::new(7);
     let rolled = game
         .level_roll_loot(level, "test:sequence", ORIGIN, None, None)
         .unwrap();
     assert_eq!(
-        game.world.random.next_long(),
+        game.lv.world.random.next_long(),
         LegacyRandom::new(7).next_long(),
         "the level's random is untouched"
     );

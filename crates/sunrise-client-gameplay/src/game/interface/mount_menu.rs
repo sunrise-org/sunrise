@@ -52,6 +52,7 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game::client_side) fn mount_mob_index(&self, id: u32) -> Option<usize> {
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -59,7 +60,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `AbstractHorse.openCustomInventoryScreen` for a tamed adult mount.
     pub fn open_mount_menu(&mut self, index: usize) {
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         let species = m.species();
         if !has_mount_menu(species) {
             return;
@@ -117,7 +118,7 @@ impl crate::game::ClientGame<'_> {
         self.common
             .riding
             .and_then(|id| self.mount_mob_index(id))
-            .is_some_and(|i| has_mount_menu(self.common.entities.mobs[i].species()))
+            .is_some_and(|i| has_mount_menu(self.common.lv.entities.mobs[i].species()))
     }
     /// A server closed its window: the screen's copy goes.
     pub(in crate::game::client_side) fn mount_menu_reset(&mut self) {
@@ -128,6 +129,7 @@ impl crate::game::ClientGame<'_> {
         let open = self.client.mount_menu.open.as_ref()?;
         let m = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -155,8 +157,8 @@ impl crate::game::ClientGame<'_> {
         let mob = open.mob;
         let mount = self.mount_mob_index(mob).map(|i| {
             (
-                self.common.entities.mobs[i].alive(),
-                self.common.entities.mobs[i].bounds(),
+                self.common.lv.entities.mobs[i].alive(),
+                self.common.lv.entities.mobs[i].bounds(),
             )
         });
         let valid = match mount {
@@ -391,6 +393,7 @@ impl crate::game::ClientGame<'_> {
         let grey = rgba(64, 64, 64, 255);
         let title = match self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -411,6 +414,7 @@ impl crate::game::ClientGame<'_> {
         batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
         if let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()

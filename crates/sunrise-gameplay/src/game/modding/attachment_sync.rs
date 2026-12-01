@@ -27,6 +27,7 @@ impl ServerGame<'_> {
             // Read in place: a chunk lent to a mod is copied and saved.
             Holder::Chunk([x, z]) => self
                 .common
+                .lv
                 .world
                 .chunks
                 .get(&(x, z))
@@ -51,6 +52,7 @@ impl ServerGame<'_> {
         if let Holder::Chunk([x, z]) = holder {
             holders.extend(
                 self.common
+                    .lv
                     .world
                     .block_entities
                     .chunk_attachments(x, z)
@@ -84,7 +86,7 @@ impl ServerGame<'_> {
     /// entities a piston landed whole to the players who see them, then the
     /// accepted updates since the last pass to the players who see those holders.
     pub(in crate::game) fn flush_attachment_sync(&mut self) {
-        let landings = std::mem::take(&mut self.common.world.attachment_landings);
+        let landings = std::mem::take(&mut self.common.lv.world.attachment_landings);
         let snapshots = self
             .server
             .lan
@@ -179,7 +181,7 @@ impl ServerGame<'_> {
                 self.send_attachment_sync(&senders, &message);
             }
         }
-        let syncs = std::mem::take(&mut self.common.world.attachment_syncs);
+        let syncs = std::mem::take(&mut self.common.lv.world.attachment_syncs);
         if syncs.is_empty() {
             return;
         }

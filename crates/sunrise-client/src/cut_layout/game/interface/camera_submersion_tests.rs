@@ -79,7 +79,8 @@ fn a_panicking_submersion_listener_preserves_the_incoming_fog() {
 }
 
 fn water_at_4_64_4(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let water = game
@@ -88,7 +89,7 @@ fn water_at_4_64_4(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
         .registry
         .default_state("minecraft:water")
         .unwrap();
-    game.world.set(4, 64, 4, water).unwrap();
+    game.lv.world.set(4, 64, 4, water).unwrap();
 }
 
 #[test]

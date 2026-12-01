@@ -907,7 +907,7 @@ impl crate::game::ClientGame<'_> {
                     use sunrise_core::java_number::format_fixed2 as f2;
                     let command = format!(
                         "/execute in {} run tp @s {} {} {} {} {}",
-                        self.dim.id(),
+                        self.lv.dim.id(),
                         f2(p.position.x),
                         f2(p.position.y),
                         f2(p.position.z),
@@ -1066,7 +1066,7 @@ impl crate::game::ClientGame<'_> {
             && let Some((index, _, _)) = self.mob_hit()
         {
             let (kind, position, id) = {
-                let m = &self.common.entities.mobs[index];
+                let m = &self.common.lv.entities.mobs[index];
                 (m.kind.id.clone(), m.core.position, m.core.id)
             };
             if query {
@@ -1097,7 +1097,7 @@ impl crate::game::ClientGame<'_> {
         let pos = hit.pos;
         let state = self
             .common
-            .state_string(self.common.world.block(pos[0], pos[1], pos[2]));
+            .state_string(self.common.lv.world.block(pos[0], pos[1], pos[2]));
         if query {
             // DebugQueryHandler.queryBlockEntityTag: the answer copies it.
             let reply = QueryReply::Block { pos, state };
@@ -1116,6 +1116,7 @@ impl crate::game::ClientGame<'_> {
         }
         let tag = if add_nbt {
             self.common
+                .lv
                 .world
                 .block_entities
                 .get(&(pos[0], pos[1], pos[2]))
@@ -1163,6 +1164,7 @@ impl crate::game::ClientGame<'_> {
                 // else where it was last.
                 let position = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1218,11 +1220,11 @@ impl crate::game::ClientGame<'_> {
                 pos[1].floor() as i32,
                 pos[2].floor() as i32,
             ];
-            let min_y = self.common.world.bottom_y();
+            let min_y = self.common.lv.world.bottom_y();
             g.chunk_borders(
                 block,
                 min_y,
-                min_y + self.common.world.layout().height() - 1,
+                min_y + self.common.lv.world.layout().height() - 1,
             );
         }
         if !self.debug_entry("entity_hitboxes") {
@@ -1243,7 +1245,7 @@ impl crate::game::ClientGame<'_> {
             .flatten();
         let lerp = |a: f64, b: f64| a + f64::from(alpha) * (b - a);
         let lerpf = |a: f32, b: f32| a + alpha * (b - a);
-        for m in self.common.entities.mobs.iter() {
+        for m in self.common.lv.entities.mobs.iter() {
             if m.removed || m.is_invisible() || hide_camera == Some(m.core.id) {
                 continue;
             }
@@ -1270,7 +1272,7 @@ impl crate::game::ClientGame<'_> {
             Some([width, height, eye]) => ((width, height), eye),
             None => (size, eye),
         };
-        for item in &self.common.entities.dropped {
+        for item in &self.common.lv.entities.dropped {
             if hide_camera == Some(item.core.id) {
                 continue;
             }
@@ -1292,7 +1294,7 @@ impl crate::game::ClientGame<'_> {
                 lerp(previous.z, now.z),
             ]
         };
-        for p in &self.common.entities.paintings {
+        for p in &self.common.lv.entities.paintings {
             if hide_camera == Some(p.id) {
                 continue;
             }
@@ -1302,6 +1304,7 @@ impl crate::game::ClientGame<'_> {
         }
         for f in self
             .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -1311,7 +1314,7 @@ impl crate::game::ClientGame<'_> {
             let centre = std::array::from_fn(|i| (min[i] + max[i]) / 2.0);
             g.entity_box(min, max, centre, 0.0, false, step_view(f.step()));
         }
-        for c in &self.common.entities.cushions {
+        for c in &self.common.lv.entities.cushions {
             if hide_camera == Some(c.id) {
                 continue;
             }
@@ -1347,6 +1350,7 @@ impl crate::game::ClientGame<'_> {
         }
         for a in self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1368,7 +1372,7 @@ impl crate::game::ClientGame<'_> {
                 (0.0, a.render_yaw(alpha)),
             );
         }
-        for b in &self.common.entities.boats {
+        for b in &self.common.lv.entities.boats {
             if hide_camera == Some(b.core.id) {
                 continue;
             }
@@ -1386,7 +1390,7 @@ impl crate::game::ClientGame<'_> {
                 (0.0, b.yaw),
             );
         }
-        for c in &self.common.entities.carts {
+        for c in &self.common.lv.entities.carts {
             if hide_camera == Some(c.core.id) {
                 continue;
             }
@@ -1403,7 +1407,7 @@ impl crate::game::ClientGame<'_> {
                 (0.0, c.yaw),
             );
         }
-        for o in &self.common.entities.orbs {
+        for o in &self.common.lv.entities.orbs {
             if hide_camera == Some(o.core.id) {
                 continue;
             }
@@ -1416,7 +1420,7 @@ impl crate::game::ClientGame<'_> {
                 (0.0, 0.0),
             );
         }
-        for f in &self.common.entities.falling {
+        for f in &self.common.lv.entities.falling {
             if hide_camera == Some(f.core.id) {
                 continue;
             }
@@ -1429,7 +1433,7 @@ impl crate::game::ClientGame<'_> {
                 (0.0, 0.0),
             );
         }
-        for t in &self.common.entities.tnts {
+        for t in &self.common.lv.entities.tnts {
             if hide_camera == Some(t.core.id) {
                 continue;
             }
@@ -1442,7 +1446,7 @@ impl crate::game::ClientGame<'_> {
                 (0.0, 0.0),
             );
         }
-        for c in &self.common.entities.crystals {
+        for c in &self.common.lv.entities.crystals {
             if hide_camera == Some(c.id) {
                 continue;
             }
@@ -1450,7 +1454,7 @@ impl crate::game::ClientGame<'_> {
             let (size, eye) = sized(c.id, (2.0, 2.0), 1.7);
             g.hitbox([p.x, p.y, p.z], size, eye, false, (0.0, 0.0));
         }
-        for p in &self.common.entities.projectiles {
+        for p in &self.common.lv.entities.projectiles {
             if hide_camera == Some(p.core.id) {
                 continue;
             }
@@ -1479,7 +1483,7 @@ impl crate::game::ClientGame<'_> {
                 (p.pitch, p.yaw),
             );
         }
-        for t in &self.common.entities.tridents {
+        for t in &self.common.lv.entities.tridents {
             if hide_camera == Some(t.core.id) {
                 continue;
             }
@@ -1503,7 +1507,7 @@ impl crate::game::ClientGame<'_> {
                 (0.0, 0.0),
             );
         }
-        for r in &self.common.entities.rockets {
+        for r in &self.common.lv.entities.rockets {
             if hide_camera == Some(r.core.id) {
                 continue;
             }
@@ -1534,7 +1538,7 @@ impl crate::game::ClientGame<'_> {
         {
             g.hitbox(at(h.0, h.1), (0.25, 0.25), 0.2125, false, (0.0, 0.0));
         }
-        for b in &self.common.entities.bolts {
+        for b in &self.common.lv.entities.bolts {
             g.hitbox(b.at, (0.0, 0.0), 0.0, false, (0.0, 0.0));
         }
         // AreaEffectCloud.getDimensions: diameter follows synced radius,
@@ -1546,6 +1550,7 @@ impl crate::game::ClientGame<'_> {
         // The dragon: 16 by 8, a living entity; its parts follow.
         if let Some(d) = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()

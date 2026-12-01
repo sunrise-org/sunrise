@@ -60,6 +60,7 @@ impl crate::game::ServerGame<'_> {
             .find(|g| g.conn == conn && g.placed)?;
         let id = gm.merchant.mob?;
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -69,7 +70,7 @@ impl crate::game::ServerGame<'_> {
         Some((
             gm.window,
             gm.state,
-            json!({"window":gm.window,"merchant":self.persist.uuids.get(&id)?,
+            json!({"window":gm.window,"merchant":self.lv.persist.uuids.get(&id)?,
             "player":uuid_words(guest.uuid),"slots":gm.slots.iter().map(stack).collect::<Vec<_>>(),
             "carried":stack(&guest.carried),"xp":session.xp,
             "sent_offers":gm.sent.iter().map(|o|json!({"uses":o.uses,
@@ -345,7 +346,14 @@ impl crate::game::ServerGame<'_> {
         let opaque = gm
             .merchant
             .mob
-            .and_then(|id| self.common.entities.mobs.iter().find(|m| m.core.id == id))
+            .and_then(|id| {
+                self.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+            })
             .is_some_and(|m| {
                 opaque_villager(
                     &self.stations().professions,
@@ -396,6 +404,7 @@ impl crate::game::ServerGame<'_> {
         Self::merchant_sync_in(
             &mut session,
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -662,10 +671,14 @@ impl crate::game::ServerGame<'_> {
         }
         let carried = self.close_guest_menu_cursor(gi, gm.window);
         let [a, b, _] = gm.slots;
-        let mob = gm
-            .merchant
-            .mob
-            .and_then(|id| self.common.entities.mobs.iter().find(|m| m.core.id == id));
+        let mob = gm.merchant.mob.and_then(|id| {
+            self.common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+        });
         Self::merchant_sync_in(&mut gm.merchant.session, mob);
         self.merchant_closed(&mut gm.merchant);
         if removal == super::lan_crafting::MenuRemoval::Live {
@@ -690,6 +703,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
     ) -> bool {
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -793,7 +807,7 @@ impl crate::game::ServerGame<'_> {
             .hub
             .holder_guest(
                 sunrise_sim::lan::playerdata::ints_uuid(uuid),
-                self.common.dim.id(),
+                self.common.lv.dim.id(),
             )
             .filter(|guest| host.hub.here(guest))
         else {
@@ -866,6 +880,7 @@ impl crate::game::ServerGame<'_> {
             };
             let mob = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -1072,7 +1087,7 @@ pub mod tests {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.dim.id().to_owned(),
+            dimension: game.lv.dim.id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 2,
@@ -1104,15 +1119,15 @@ pub mod tests {
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
 
         let villager = spawn(game, 40, "minecraft:villager");
-        game.entities.mobs[0].extra.profession =
+        game.lv.entities.mobs[0].extra.profession =
             sunrise_sim::mobs::villager::ProfessionState::from_index(5);
         let profession = "minecraft:farmer".to_owned();
         let first = offer("minecraft:wheat", "minecraft:emerald");
-        game.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+        game.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
             offers: vec![first.clone()],
             ..Trader::default()
         }));
-        game.entities.mobs[0].extra.flag2 = true;
+        game.lv.entities.mobs[0].extra.flag2 = true;
         let mut session = merchant::Session::new(vec![first.clone()], true);
         session.level = level;
         session.profession = profession;

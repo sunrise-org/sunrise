@@ -96,7 +96,7 @@ impl crate::game::ServerGame<'_> {
                 .state(state)
                 .and_then(|block| {
                     world_source(
-                        &self.common.world,
+                        &self.common.lv.world,
                         pos,
                         &block.name,
                         world_items!(self),
@@ -118,7 +118,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // ORIGIN is the block's centre; its location checks read the level, so
                 // the roll draws from copies of the randoms put back after it.
-                let mut random = self.common.world.random.clone();
+                let mut random = self.common.lv.world.random.clone();
                 let mut sequences = std::mem::take(&mut self.server.rand_sequences);
                 let drops = {
                     let level = crate::game::advancements::View(&*self);
@@ -138,7 +138,7 @@ impl crate::game::ServerGame<'_> {
                         Some((&mut sequences, self.common.level.seed)),
                     )
                 };
-                self.common.world.random = random;
+                self.common.lv.world.random = random;
                 self.server.rand_sequences = sequences;
                 drops
             })
@@ -165,7 +165,7 @@ impl crate::game::ServerGame<'_> {
             .state(state)
             .and_then(|block| {
                 world_source(
-                    &self.common.world,
+                    &self.common.lv.world,
                     pos,
                     &block.name,
                     world_items!(self),
@@ -198,7 +198,7 @@ impl crate::game::ServerGame<'_> {
                 interacting_target,
                 held,
                 None,
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
                 &mut self.server.rand_sequences,
                 self.common.level.seed,
             )
@@ -238,7 +238,7 @@ impl crate::game::ServerGame<'_> {
                 target,
                 interacting,
                 held,
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
             ),
         }
     }
@@ -401,7 +401,7 @@ mod tests {
                     .registry
                     .default_state("minecraft:dirt")
                     .unwrap();
-                game.world.random.set_seed(7);
+                game.lv.world.random.set_seed(7);
                 let (dropped, seeds) = record_seeds(|| {
                     game.with_level(|_, level, _| {
                         level.block_dropped(
@@ -419,7 +419,7 @@ mod tests {
                 assert_eq!(dropped.experience, 0);
                 assert!(seeds.complete(), "no entity RNG seed is drawn");
                 // Java Random(7) after three nextDouble calls for the offsets.
-                assert_eq!(game.world.random.next_int(), -441_191_359);
+                assert_eq!(game.lv.world.random.next_int(), -441_191_359);
             });
         });
         assert_eq!(*seen.lock().unwrap(), [0]);

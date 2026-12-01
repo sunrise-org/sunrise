@@ -550,12 +550,12 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
 
         // Establish what the client sees through a full menu sync, not a click prediction.
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
-        hub.resend_menu(1, window, &game.common.world);
+        hub.resend_menu(1, window, &game.common.lv.world);
         assert!(sent(&rx).iter().any(|p| matches!(p,
             C::ContainerSetContent(content) if content.container == window
                 && content.carried.as_ref().map(|item| item.count) == Some(3)
         )));
-        hub.sync_containers(&game.common.world);
+        hub.sync_containers(&game.common.lv.world);
         assert!(
             sent(&rx).is_empty(),
             "the full sync already sent the cursor"
@@ -573,7 +573,7 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
         hub.send_inventory(0);
         assert!(matches!(&sent(&rx)[..], [C::ContainerSetContent(content)]
             if content.container == 0 && content.carried.as_ref().map(|item| item.count) == Some(2)));
-        hub.sync_containers(&game.common.world);
+        hub.sync_containers(&game.common.lv.world);
         let packets = sent(&rx);
         assert!(
             matches!(
@@ -582,7 +582,7 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
             ),
             "{packets:?}"
         );
-        hub.sync_containers(&game.common.world);
+        hub.sync_containers(&game.common.lv.world);
         assert!(sent(&rx).is_empty(), "the empty cursor was already sent");
     });
 }
@@ -835,7 +835,7 @@ fn closing_discards_owned_slots_unless_the_listener_returns_their_contents() {
             );
             if return_contents {
                 // GiveCommand.giveItem: a fully fitting give leaves only the one-tick fake item.
-                let [fake] = game.entities.dropped.as_ref() else {
+                let [fake] = game.lv.entities.dropped.as_ref() else {
                     panic!("expected only the fake pickup, not the contents of the closed menu");
                 };
                 assert_eq!(fake.stack, ItemStack::new("minecraft:stick", 1));
@@ -846,7 +846,7 @@ fn closing_discards_owned_slots_unless_the_listener_returns_their_contents() {
                 game.server.ticked_entities_through = game.server.next_entity;
                 game.tick_items();
             }
-            assert!(game.entities.dropped.is_empty());
+            assert!(game.lv.entities.dropped.is_empty());
             let (_, reopened) = open(game, key);
             assert_eq!(reopened.slot(game, 1), Some(None));
         });
@@ -1218,9 +1218,9 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                         .then(|| stone(2))
                         .flatten();
                 });
-                hub.resend_menu(1, window, &game.common.world);
+                hub.resend_menu(1, window, &game.common.lv.world);
                 sent(&rx);
-                let before = game.entities.dropped.len();
+                let before = game.lv.entities.dropped.len();
                 send_scoped_click(game, flow, window, slot, button, input);
                 let packets = sent(&rx);
                 let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
@@ -1247,7 +1247,7 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                             .then(|| stone(2))
                             .flatten()
                     );
-                    assert_eq!(game.entities.dropped.len(), before);
+                    assert_eq!(game.lv.entities.dropped.len(), before);
                     dirt.clone()
                 } else {
                     match input {
@@ -1259,9 +1259,9 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                         THROW | PICKUP => {
                             assert_eq!(g.native_menu[0], None);
                             assert_eq!(g.carried, None);
-                            assert_eq!(game.entities.dropped.len(), before + 1);
+                            assert_eq!(game.lv.entities.dropped.len(), before + 1);
                             assert_eq!(
-                                game.entities.dropped[before].stack.count,
+                                game.lv.entities.dropped[before].stack.count,
                                 if input == THROW { 1 } else { 2 }
                             );
                         }
@@ -1383,7 +1383,7 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
                 g.native_menu[1] = Some(stored.clone());
                 g.carried = Some(carried.clone());
             });
-            hub.resend_menu(1, window, &game.common.world);
+            hub.resend_menu(1, window, &game.common.lv.world);
             sent(&rx);
             CLOSE_NOTICES.set(0);
             CLOSE_TRACE.with(|trace| trace.borrow_mut().clear());
@@ -1436,7 +1436,7 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
             g.native_menu[0] = Some(stored.clone());
             g.carried = Some(carried.clone());
         });
-        hub.resend_menu(1, window, &game.common.world);
+        hub.resend_menu(1, window, &game.common.lv.world);
         sent(&rx);
         CLOSE_NOTICES.set(0);
         CLICK_ACTION.set(Some(ClickAction::Replace { mod_menu: key }));
@@ -1755,12 +1755,13 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
     use sunrise_sim::lan::menu::Slots;
     with_owned_menu(false, |game, rx, _| {
         let pos = (0, 64, 0);
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             pos,
             BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:apple", 1)); 27]),
         );
         game.enter_level(Dim::Nether).unwrap();
-        game.world
+        game.lv
+            .world
             .block_entities
             .insert(pos, BlockEntity::Chest(vec![None; 27]));
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
@@ -1769,7 +1770,7 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
             guest.position = [0.5, 64.0, 0.5];
         });
         hub.open_container(
-            &game.common.world,
+            &game.common.lv.world,
             1,
             "minecraft:generic_9x3",
             sunrise_core::nbt::Tag::String("Chest".into()),
@@ -1785,14 +1786,14 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
         game.lan_containers_tick();
         assert_eq!(menu.slot(game, 0), Some(None));
         sent(&rx);
-        game.world.block_entities.remove(&pos);
+        game.lv.world.block_entities.remove(&pos);
         let events = game
             .server
             .lan
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&game.common.world);
+            .sync_containers(&game.common.lv.world);
         assert_eq!(events.len(), 1);
         assert!(sent(&rx).is_empty());
         assert_eq!(menu.container_id(game), Some(window));
@@ -1809,7 +1810,7 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
         );
         LAST_CLOSE_DIMENSION
             .with(|dimension| assert_eq!(dimension.borrow().as_deref(), Some(Dim::Nether.id())));
-        assert_eq!(game.dim, Dim::Overworld);
+        assert_eq!(game.lv.dim, Dim::Overworld);
         assert_eq!(menu.container_id(game), None);
         assert_eq!(
             sent(&rx)
@@ -2686,7 +2687,7 @@ fn owned_menu_slot_changed_fires_on_item_place_writes_and_deduplicates_per_trans
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&game.common.world);
+            .sync_containers(&game.common.lv.world);
         assert!(
             sent(&rx)
                 .iter()
@@ -2698,7 +2699,7 @@ fn owned_menu_slot_changed_fires_on_item_place_writes_and_deduplicates_per_trans
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&game.common.world);
+            .sync_containers(&game.common.lv.world);
         assert!(
             !sent(&rx)
                 .iter()
@@ -3026,7 +3027,8 @@ fn with_block_processor(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
                 sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
                     BLOCK_CHANGE_CALLS.set(0);
                     BLOCK_LAST_SLOTS.with(|s| s.borrow_mut().clear());
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     let stone_state = game
@@ -3035,7 +3037,8 @@ fn with_block_processor(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
                         .registry
                         .default_state("minecraft:stone")
                         .unwrap();
-                    game.world
+                    game.lv
+                        .world
                         .set(
                             BLOCK_PROC_POS.0,
                             BLOCK_PROC_POS.1,
@@ -3052,10 +3055,11 @@ fn with_block_processor(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
                         inputs: vec![0, 1],
                         ..Default::default()
                     });
-                    game.world
+                    game.lv
+                        .world
                         .block_entities
                         .set_mod_containers([(stone_state.0, container)].into_iter().collect());
-                    game.world.block_entities.insert(
+                    game.lv.world.block_entities.insert(
                         BLOCK_PROC_POS,
                         BlockEntity::Mod(Box::new(ModBlockEntity::new(
                             "listen:proc".into(),
@@ -3086,15 +3090,16 @@ fn hopper_above(
         .registry
         .default_state("minecraft:hopper")
         .unwrap();
-    game.world
+    game.lv
+        .world
         .set(hopper_pos.0, hopper_pos.1, hopper_pos.2, hopper_state)
         .unwrap();
-    game.world.block_entities.insert(
+    game.lv.world.block_entities.insert(
         hopper_pos,
         sunrise_level::containers::BlockEntity::Chest(vec![Some(stack), None, None, None, None]),
     );
     // A fresh hopper: no transfer cooldown from an earlier move.
-    game.server.hoppers.remove(&hopper_pos);
+    game.server.lv.hoppers.remove(&hopper_pos);
     game.hopper_try_move_items(hopper_pos);
 }
 
@@ -3128,7 +3133,7 @@ fn block_menu_slot_changed_costs_one_index_lookup_at_an_unviewed_block() {
         // With a listening viewer the same writes are reported, through the counted path.
         let host = game.server.lan.as_mut().unwrap();
         host.hub.open_container(
-            &game.common.world,
+            &game.common.lv.world,
             12,
             BLOCK_PROC_MENU,
             sunrise_core::nbt::Tag::String("proc".into()),
@@ -3170,7 +3175,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
         });
         let title = sunrise_core::nbt::Tag::String("proc".into());
         host.hub.open_container(
-            &game.common.world,
+            &game.common.lv.world,
             12,
             BLOCK_PROC_MENU,
             title.clone(),
@@ -3181,7 +3186,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
         );
         let w12 = host.hub.guest(12).unwrap().menu.as_ref().unwrap().window;
         host.hub.open_container(
-            &game.common.world,
+            &game.common.lv.world,
             13,
             BLOCK_PROC_MENU,
             title,
@@ -3221,7 +3226,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&game.common.world);
+            .sync_containers(&game.common.lv.world);
         assert!(
                         sent(&rx12)
                             .iter()
@@ -3237,7 +3242,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&game.common.world);
+            .sync_containers(&game.common.lv.world);
         assert!(
             !sent(&rx12)
                 .iter()
@@ -3266,7 +3271,8 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
         })
         .unwrap();
         assert_eq!(BLOCK_CHANGE_CALLS.get(), 2);
-        let BlockEntity::Mod(be) = game.world.block_entities.get(&BLOCK_PROC_POS).unwrap() else {
+        let BlockEntity::Mod(be) = game.lv.world.block_entities.get(&BLOCK_PROC_POS).unwrap()
+        else {
             panic!("expected mod block entity");
         };
         assert_eq!(be.items[2], Some(ItemStack::new("minecraft:stone", 1)));
@@ -3275,7 +3281,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&game.common.world);
+            .sync_containers(&game.common.lv.world);
         assert!(
                         sent(&rx12)
                             .iter()
@@ -3291,7 +3297,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&game.common.world);
+            .sync_containers(&game.common.lv.world);
         assert!(
             !sent(&rx12)
                 .iter()
@@ -3308,7 +3314,8 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
         // broadcastChanges sends both viewers once.
         hopper_above(game, BLOCK_PROC_POS, ItemStack::new("minecraft:stick", 1));
         assert_eq!(BLOCK_CHANGE_CALLS.get(), 3);
-        let BlockEntity::Mod(be) = game.world.block_entities.get(&BLOCK_PROC_POS).unwrap() else {
+        let BlockEntity::Mod(be) = game.lv.world.block_entities.get(&BLOCK_PROC_POS).unwrap()
+        else {
             panic!("expected mod block entity");
         };
         assert_eq!(be.items[0], Some(ItemStack::new("minecraft:stick", 2)));
@@ -3318,7 +3325,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&game.common.world);
+            .sync_containers(&game.common.lv.world);
         assert!(
                         sent(&rx12)
                             .iter()
@@ -3334,7 +3341,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&game.common.world);
+            .sync_containers(&game.common.lv.world);
         assert!(
             !sent(&rx12)
                 .iter()
@@ -3430,7 +3437,8 @@ fn block_menu_slot_changed_gives_identical_context_for_click_and_hopper_writes()
             || {
                 sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
                     CRAFT_CONTEXT_LOG.with(|log| log.borrow_mut().clear());
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     let stone_state = game
@@ -3439,7 +3447,8 @@ fn block_menu_slot_changed_gives_identical_context_for_click_and_hopper_writes()
                         .registry
                         .default_state("minecraft:stone")
                         .unwrap();
-                    game.world
+                    game.lv
+                        .world
                         .set(
                             BLOCK_CRAFT_POS.0,
                             BLOCK_CRAFT_POS.1,
@@ -3456,10 +3465,11 @@ fn block_menu_slot_changed_gives_identical_context_for_click_and_hopper_writes()
                         inputs: vec![0, 1, 2, 3, 5],
                         ..Default::default()
                     });
-                    game.world
+                    game.lv
+                        .world
                         .block_entities
                         .set_mod_containers([(stone_state.0, container)].into_iter().collect());
-                    game.world.block_entities.insert(
+                    game.lv.world.block_entities.insert(
                         BLOCK_CRAFT_POS,
                         BlockEntity::Mod(Box::new(ModBlockEntity::new(
                             "listen:crafter".into(),
@@ -3471,7 +3481,7 @@ fn block_menu_slot_changed_gives_identical_context_for_click_and_hopper_writes()
                     );
                     let host = game.server.lan.as_mut().unwrap();
                     host.hub.open_container(
-                        &game.common.world,
+                        &game.common.lv.world,
                         12,
                         BLOCK_CRAFT_MENU,
                         sunrise_core::nbt::Tag::String("crafter".into()),
@@ -3555,7 +3565,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             g.carried = None;
             g.native_menu = vec![stick(3), dirt(2), stone(2)];
         });
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         CLOSED_OWNED_LEN.set(None);
         sent(&rx);
         game.lan_guest_packet(
@@ -3582,7 +3592,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             0,
             "result slot must be discarded, never returned"
         );
-        assert!(game.entities.dropped.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
 
         // 2. Live close with full inventory: drops overflow inputs at player and discards results.
         let menu = game
@@ -3603,7 +3613,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             g.carried = None;
             g.native_menu = vec![stick(4), dirt(5), stone(4)];
         });
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         CLOSED_OWNED_LEN.set(None);
         game.lan_guest_packet(
             1,
@@ -3614,7 +3624,8 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
         game.run_native_menu_events();
         assert_eq!(CLOSED_OWNED_LEN.get(), Some(0));
         let dropped_count = |game: &sunrise_gameplay::game::ServerGame<'_>, id: &str| -> u32 {
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .filter(|e| &*e.stack.item == id)
@@ -3641,7 +3652,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             g.carried = None;
             g.native_menu = vec![stick(2), dirt(1), stone(1)];
         });
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         game.guest_disconnected(1);
         game.run_native_menu_events();
         let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
@@ -3670,7 +3681,8 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
                 .sum()
         };
         let dropped_count = |game: &sunrise_gameplay::game::ServerGame<'_>, id: &str| -> u32 {
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .filter(|e| &*e.stack.item == id)
@@ -3697,7 +3709,7 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
             g.dead = true;
             g.native_menu = vec![stick(3), dirt(2), stone(2)];
         });
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         game.tick_level_guests();
         game.run_native_menu_events();
         assert!(
@@ -3739,7 +3751,7 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
             g.dead = true;
             g.native_menu = vec![stick(5), dirt(4), stone(4)];
         });
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         game.server.lan.as_mut().unwrap().hub.close_container(1);
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.dead = false;

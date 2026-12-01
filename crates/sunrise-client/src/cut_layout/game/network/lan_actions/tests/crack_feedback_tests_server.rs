@@ -46,7 +46,8 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         std::env::temp_dir().join(format!("sunrise-crack-feedback-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).unwrap();
     game.server.world_root = scratch.clone();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let pos = [0, 100, 0];
@@ -58,7 +59,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             .position(|f| &*f.name == "minecraft:stone")
             .unwrap() as u32,
     );
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     game.lan_host(
         sunrise_gameplay::game::server_side::lan::LanSettings {
             port: 0,
@@ -141,7 +142,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
     let stop = cracks(&receivers[1]);
     assert_eq!(stop, [(1, pos, 255)], "accepted STOP clears the crack");
     trace.extend(stop);
-    game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     game.server
         .lan
         .as_mut()
@@ -168,7 +169,10 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         g.abilities.update_for_mode(2);
     });
     let other = [1, 100, 0];
-    game.world.set(other[0], other[1], other[2], stone).unwrap();
+    game.lv
+        .world
+        .set(other[0], other[1], other[2], stone)
+        .unwrap();
     game.lan_guest_packet(
         1,
         S::PlayerAction(play::PlayerAction {
@@ -208,7 +212,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             .position(|f| &*f.name == "minecraft:torch")
             .unwrap() as u32,
     );
-    game.world.set(pos[0], pos[1], pos[2], torch).unwrap();
+    game.lv.world.set(pos[0], pos[1], pos[2], torch).unwrap();
     game.lan_guest_packet(1, action(0));
     assert!(cracks(&receivers[1]).is_empty(), "instant START");
     for (index, rx) in receivers.iter().enumerate() {

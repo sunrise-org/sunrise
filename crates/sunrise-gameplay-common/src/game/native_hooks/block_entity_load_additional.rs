@@ -65,12 +65,12 @@ pub trait BlockEntityLoadAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
     fn notify_block_entity_load_additional(&self, pos: Pos) {
         if self.is_logical_server()
             && mod_api::__private::has_part_hook(HookId::BlockEntityLoadAdditional)
-            && let Some(level) = self.level(self.dim.id())
-            && let Some((id, subject, tag)) = loaded_payload(&self.world, level, pos)
+            && let Some(level) = self.level(self.lv.dim.id())
+            && let Some((id, subject, tag)) = loaded_payload(&self.lv.world, level, pos)
         {
-            let host = ReadLevel::new(self, level, &self.world);
+            let host = ReadLevel::new(self, level, &self.lv.world);
             let access = LevelReadBlockEntityAccess {
-                world: &self.world,
+                world: &self.lv.world,
                 host: &host,
                 subject,
             };
@@ -85,11 +85,11 @@ pub trait BlockEntityLoadAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
     /// Chunk workers decode data; only the level thread tells the Parts, after
     /// the instances and their attachments are in the world.
     fn fire_pending_block_entity_data_loads(&mut self) {
-        if !self.world.block_entities.has_pending_data_load() {
+        if !self.lv.world.block_entities.has_pending_data_load() {
             return;
         }
-        while let Some((pos, generation)) = self.world.block_entities.next_data_load() {
-            if self.world.block_entities.generation(&pos) == Some(generation) {
+        while let Some((pos, generation)) = self.lv.world.block_entities.next_data_load() {
+            if self.lv.world.block_entities.generation(&pos) == Some(generation) {
                 self.notify_block_entity_load_additional(pos);
             }
         }

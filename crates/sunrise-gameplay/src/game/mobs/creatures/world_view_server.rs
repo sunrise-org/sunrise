@@ -66,7 +66,7 @@ impl SideLevel for ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     pub fn mob_world_base<'s>(&'s self, others: &'s [Seen]) -> MobWorld<'s> {
-        self.common.world.enable_path_type_cache();
+        self.common.lv.world.enable_path_type_cache();
         self.mob_world_base_with(
             others,
             MobWorldSideParams {
@@ -77,7 +77,7 @@ impl crate::game::ServerGame<'_> {
                 player_identity: self.player_identity(),
                 leash_boats: &self.server.leash_boats,
                 teams: std::sync::Arc::new(self.mob_teams()),
-                lid_openers: &self.server.lid_openers,
+                lid_openers: &self.server.lv.lid_openers,
                 mod_effects: Some(self),
                 mob_hooks: (self.native_authoritative()
                     && ([

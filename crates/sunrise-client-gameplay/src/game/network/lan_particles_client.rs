@@ -70,7 +70,7 @@ impl ClientGame<'_> {
         }
         if let Some(options) = self.received_particle(&p.particle, p.center) {
             let level = ParticleLevel::new(
-                &self.common.world,
+                &self.common.lv.world,
                 self.common.res.facts(),
                 self.common.collision,
             );
@@ -131,7 +131,7 @@ impl ClientGame<'_> {
             return;
         };
         let level = ParticleLevel::new(
-            &self.common.world,
+            &self.common.lv.world,
             self.common.res.facts(),
             self.common.collision,
         );
@@ -224,6 +224,7 @@ impl ClientGame<'_> {
             NetworkPositionSource::Entity { id, y_offset } => {
                 let id = u32::try_from(*id).ok()?;
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter()

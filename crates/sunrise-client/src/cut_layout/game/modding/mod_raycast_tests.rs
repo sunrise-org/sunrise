@@ -69,10 +69,12 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
         .unwrap();
     let stone = game
@@ -83,26 +85,26 @@ fn game<'a>(
         .unwrap();
     for x in 0..=15 {
         for z in 0..=15 {
-            game.world.set(x, 99, z, stone).unwrap();
+            game.lv.world.set(x, 99, z, stone).unwrap();
         }
     }
     (game, server)
 }
 
 fn run_command(client: &mut ClientGame<'_>, server: &mut ServerGame<'_>, command: &str) -> bool {
-    std::mem::swap(&mut client.common.world, &mut server.common.world);
+    std::mem::swap(&mut client.common.lv.world, &mut server.common.lv.world);
     std::mem::swap(
-        &mut client.common.block_ticks,
-        &mut server.common.block_ticks,
+        &mut client.common.lv.block_ticks,
+        &mut server.common.lv.block_ticks,
     );
     server.common.player.clone_from(&client.common.player);
     server.common.yaw = client.common.yaw;
     server.common.pitch = client.common.pitch;
     let succeeded = server.run_command(command);
-    std::mem::swap(&mut client.common.world, &mut server.common.world);
+    std::mem::swap(&mut client.common.lv.world, &mut server.common.lv.world);
     std::mem::swap(
-        &mut client.common.block_ticks,
-        &mut server.common.block_ticks,
+        &mut client.common.lv.block_ticks,
+        &mut server.common.lv.block_ticks,
     );
     succeeded
 }
@@ -132,10 +134,12 @@ fn mod_raycasts_hit_loaded_blocks_only_with_far_terrain_on_or_off() {
 
     // Loaded chunks past 1024 blocks are reachable with no fixed distance ceiling,
     // and nonpositive or non-finite distances miss.
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 100), Arc::new(Chunk::empty(0, 100)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 100))
         .unwrap();
     assert!(run_command(
@@ -160,7 +164,7 @@ fn mod_raycasts_hit_loaded_blocks_only_with_far_terrain_on_or_off() {
     }
 
     // Starting inside a block, neither query's shape clip depends on distant chunks.
-    let distant = game.world.chunks.remove(&(0, 100)).unwrap();
+    let distant = game.lv.world.chunks.remove(&(0, 100)).unwrap();
     assert!(run_command(
         &mut game,
         &mut server,
@@ -193,7 +197,7 @@ fn mod_raycasts_hit_loaded_blocks_only_with_far_terrain_on_or_off() {
         None,
         "sub-1e-7 squared sweep inside a block misses as in VoxelShape.clip"
     );
-    game.world.chunks.insert((0, 100), distant);
+    game.lv.world.chunks.insert((0, 100), distant);
     assert_eq!(game.view_hit(), Some(inside_view));
     assert_eq!(game.raycast(100.0), Some(inside_raycast));
 }

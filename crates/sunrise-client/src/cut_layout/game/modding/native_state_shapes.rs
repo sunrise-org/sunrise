@@ -70,7 +70,7 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:stone_slab")
                 .unwrap();
-            let before = game.world.block(pos[0], pos[1], pos[2]);
+            let before = game.lv.world.block(pos[0], pos[1], pos[2]);
             assert_ne!(before, stone);
             for kind in [BlockShapeKind::Outline, BlockShapeKind::Collision] {
                 for (state, expected) in [
@@ -95,7 +95,7 @@ pub(crate) mod tests {
                     assert_eq!(boxes, expected);
                 }
             }
-            assert_eq!(game.world.block(pos[0], pos[1], pos[2]), before);
+            assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), before);
         });
     }
 
@@ -132,7 +132,8 @@ pub(crate) mod tests {
                 assert_eq!(level.is_unobstructed(game, pos, state), Ok(true));
             }
             // Feet at y 64.6: above the slab's top (64.5), inside the full block.
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(sunrise_sim::entities::ArmorStand::new(
                     9101,
@@ -144,8 +145,9 @@ pub(crate) mod tests {
             assert_eq!(level.is_unobstructed(game, pos, air), Ok(true));
             assert_eq!(level.is_unobstructed(game, [4, 64, 0], stone), Ok(true));
             // Feet at y 64.4: inside the slab's shape too.
-            game.entities.armor_stands.clear();
-            game.entities
+            game.lv.entities.armor_stands.clear();
+            game.lv
+                .entities
                 .armor_stands
                 .push(sunrise_sim::entities::ArmorStand::new(
                     9102,
@@ -154,13 +156,13 @@ pub(crate) mod tests {
                 ));
             assert_eq!(level.is_unobstructed(game, pos, slab), Ok(false));
             // `Entity.blocksBuilding` is false for a marker armor stand.
-            game.entities.armor_stands.clear();
+            game.lv.entities.armor_stands.clear();
             let mut marker =
                 sunrise_sim::entities::ArmorStand::new(9103, Vec3::new(0.5, 64.4, 0.5), 0.0);
             marker.marker = true;
-            game.entities.armor_stands.push(marker);
+            game.lv.entities.armor_stands.push(marker);
             assert_eq!(level.is_unobstructed(game, pos, stone), Ok(true));
-            game.entities.armor_stands.clear();
+            game.lv.entities.armor_stands.clear();
 
             let stale = mod_api::LevelRef::new(
                 mod_api::WorldEpoch::new(level.epoch().get() + 1),
@@ -171,7 +173,8 @@ pub(crate) mod tests {
                 Err(LevelReadError::Stale)
             );
             // The Overworld stays readable while parked, its blockers with it.
-            game.entities
+            game.lv
+                .entities
                 .armor_stands
                 .push(sunrise_sim::entities::ArmorStand::new(
                     9104,

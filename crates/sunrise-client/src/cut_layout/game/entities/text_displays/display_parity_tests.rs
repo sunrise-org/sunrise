@@ -1160,7 +1160,10 @@ fn block_display_backface_culling_translucent_pass_and_light_emission_26_3() {
         game.client.settings.render_distance = 8;
         game.client.settings.entity_distance = 1.0;
         let chunk = sunrise_level::chunk::Chunk::empty(0, 0);
-        game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
+        game.lv
+            .world
+            .chunks
+            .insert((0, 0), std::sync::Arc::new(chunk));
 
         let emit_block = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
                           id: i32,
@@ -1274,7 +1277,10 @@ fn display_name_tags_and_fire_block_light_match_vanilla_26_3() {
         game.client.settings.render_distance = 8;
         game.client.settings.entity_distance = 1.0;
         let chunk = sunrise_level::chunk::Chunk::empty(0, 0);
-        game.world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
+        game.lv
+            .world
+            .chunks
+            .insert((0, 0), std::sync::Arc::new(chunk));
 
         // 1. Display name tags.
         assert!(game.spawn_remote_object(6001, "minecraft:text_display", [0.0; 3], [0.0; 3], 0));
@@ -1455,10 +1461,10 @@ fn section_compiled_and_visible_gates_displays_and_mobs_26_3() {
             .unwrap()
             .show(&[(23, 0, Value::Id(stone.0 as i32))], None);
         game.tick_text_displays(game.clock.runs_normally());
-        let mob_start = game.entities.mobs.len();
+        let mob_start = game.lv.entities.mobs.len();
         game.spawn_entity(7003, "minecraft:zombie", [0.5, 65.5, 3.5], [0.0; 3]);
-        assert_eq!(game.entities.mobs.len(), mob_start + 1);
-        let mob_range = mob_start..game.entities.mobs.len();
+        assert_eq!(game.lv.entities.mobs.len(), mob_start + 1);
+        let mob_range = mob_start..game.lv.entities.mobs.len();
 
         let (mut normal, mut see_through, mut blocks, mut mob_verts) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -1473,7 +1479,7 @@ fn section_compiled_and_visible_gates_displays_and_mobs_26_3() {
         assert!(!mob_drawn, "mob in uncompiled section");
 
         // Compiled empty section while fading (< 0.3 visibility) stays hidden; fade = 0 renders.
-        let sy = game.world.shape.column().section_index(65).unwrap() as i32;
+        let sy = game.lv.world.shape.column().section_index(65).unwrap() as i32;
         game.client.settings.chunk_fade = 10.0;
         game.client
             .renderer
@@ -1787,7 +1793,8 @@ fn set_camera_on_display_and_unbobbed_culling_match_vanilla_26_3() {
 
         for cz in -1..=0 {
             let chunk = sunrise_level::chunk::Chunk::empty(0, cz);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, cz), std::sync::Arc::new(chunk));
         }

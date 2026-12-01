@@ -22,10 +22,10 @@ impl crate::game::ServerGame<'_> {
         player: Option<PlayerRef>,
         shears: &ItemStack,
     ) -> Option<((usize, usize), bool)> {
-        if !self.common.entities.mobs[index].alive() {
+        if !self.common.lv.entities.mobs[index].alive() {
             return None;
         }
-        let kind = std::sync::Arc::clone(&self.common.entities.mobs[index].kind);
+        let kind = std::sync::Arc::clone(&self.common.lv.entities.mobs[index].kind);
         let kind = &kind.id;
         if !mod_api::__private::has_scoped_hook(mod_api::HookId::IsShearable)
             || !mod_api::__private::entity_part_hooked(
@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        let entity = self.entity(self.common.entities.mobs[index].core.id)?;
+        let entity = self.entity(self.common.lv.entities.mobs[index].core.id)?;
         let metadata = stack_read_metadata(shears).ok()?;
         let project = |metadata| project_stack(shears, metadata).ok();
         let shears_view = mod_api::ItemStackView::resident(metadata, &project);
@@ -57,9 +57,9 @@ impl crate::game::ServerGame<'_> {
         shears: &ItemStack,
     ) -> Result<(), ()> {
         let (id, at, kind) = (
-            self.common.entities.mobs[index].core.id,
-            self.common.entities.mobs[index].core.position,
-            std::sync::Arc::clone(&self.common.entities.mobs[index].kind),
+            self.common.lv.entities.mobs[index].core.id,
+            self.common.lv.entities.mobs[index].core.position,
+            std::sync::Arc::clone(&self.common.lv.entities.mobs[index].kind),
         );
         let (Some(entity), Ok(metadata)) = (self.entity(id), stack_read_metadata(shears)) else {
             return Ok(());
@@ -80,20 +80,21 @@ impl crate::game::ServerGame<'_> {
         // The part may have moved or removed the mob: its drops fall where it is now.
         let index = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == id && !m.removed);
-        let at = index.map_or(at, |i| self.common.entities.mobs[i].core.position);
+        let at = index.map_or(at, |i| self.common.lv.entities.mobs[i].core.position);
         for stack in accepted {
             // `IShearable.spawnShearedDrop`: each species' own height; a mooshroom's drop has
             // no pickup delay and the rest fall with `Sheep.shear`'s push, drawn from the mob's
             // random only for an item that actually joined the level.
             let species = index.map(|i| {
                 (
-                    self.common.entities.mobs[i].species(),
-                    self.common.entities.mobs[i].eye_height(),
-                    f64::from(self.common.entities.mobs[i].height()),
+                    self.common.lv.entities.mobs[i].species(),
+                    self.common.lv.entities.mobs[i].eye_height(),
+                    f64::from(self.common.lv.entities.mobs[i].height()),
                 )
             });
             match species {
@@ -112,7 +113,7 @@ impl crate::game::ServerGame<'_> {
                     if self.just_spawned_item().is_none() {
                         continue;
                     }
-                    let r = &mut self.common.entities.mobs[i].random;
+                    let r = &mut self.common.lv.entities.mobs[i].random;
                     let push = [
                         f64::from((r.next_float() - r.next_float()) * 0.1),
                         f64::from(r.next_float() * 0.05),
@@ -140,7 +141,7 @@ impl crate::game::ServerGame<'_> {
         if part.is_some_and(|(_, shearable)| !shearable) {
             return Some(false);
         }
-        let mob = &self.common.entities.mobs[index];
+        let mob = &self.common.lv.entities.mobs[index];
         let (id, at) = (mob.core.id, mob.core.position);
         let shearable = part.is_some()
             || match mob.species() {
@@ -167,13 +168,14 @@ impl crate::game::ServerGame<'_> {
             // sheared.
             match self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == id)
             {
                 Some(now)
-                    if !self.common.entities.mobs[now].removed
+                    if !self.common.lv.entities.mobs[now].removed
                         && Self::same_item_and_count(self.common.held(), Some(&shears)) =>
                 {
                     index = now;
@@ -274,13 +276,13 @@ mod tests {
             // first drop is given id 1 too.
             game.server.next_entity = game.server.next_entity.max(2);
             crate::game::native_entity_refs::tests::fixture_resident_column(
-                &mut game.world,
+                &mut game.lv.world,
                 (0, 0),
             );
             let mut add = |id: u32, kind: &str, x: i32| {
                 let kind = game.res.mob_types().get(kind).unwrap().clone();
                 let at = Vec3::new(f64::from(x) + 0.5, 64.0, 0.5);
-                game.entities.mobs.push(Mob::new(id, kind, at, 0.0));
+                game.lv.entities.mobs.push(Mob::new(id, kind, at, 0.0));
             };
             add(1, "minecraft:cow", 0);
             add(2, "minecraft:sheep", 4);
@@ -292,6 +294,7 @@ mod tests {
                 "the cow is sheared"
             );
             let leather: Vec<_> = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -306,6 +309,7 @@ mod tests {
             );
             assert!(
                 !game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -313,6 +317,7 @@ mod tests {
             );
             assert!(
                 !game
+                    .lv
                     .entities
                     .dropped
                     .iter()

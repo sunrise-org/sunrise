@@ -101,10 +101,11 @@ struct Core { id: u32, position: Vec3, velocity: Vec3 }
 #[derive(Default)]
 struct Rocket { core: Core, attached_to: Option<u32> }
 struct EntityStore { rockets: Vec<Rocket> }
+struct CommonLevel { entities: EntityStore, world: World }
 struct CommonGame {
     clock: Clock, player: Option<Player>,
     hotbar: Option<ItemStack>, offhand: Option<ItemStack>, selected: usize,
-    entities: EntityStore, yaw: f32, pitch: f32, world: World,
+    lv: Box<CommonLevel>, yaw: f32, pitch: f32,
 }
 struct ClientGame {
     common: CommonGame,
@@ -136,13 +137,12 @@ fn game(runs: bool) -> ClientGame {
                 fall_flying: true,
             }),
             hotbar: rocket(), offhand: None, selected: 3,
-            entities: EntityStore { rockets: vec![
+            lv: Box::new(CommonLevel { entities: EntityStore { rockets: vec![
                 Rocket { attached_to: Some(7), ..Rocket::default() },
                 Rocket { attached_to: Some(8), core: Core { position: Vec3::new(1.0, 2.0, 3.0), ..Core::default() } },
                 Rocket { attached_to: None, core: Core { position: Vec3::new(4.0, 5.0, 6.0), ..Core::default() } },
-            ] },
+            ] }, world: World { random: sunrise_core::random::LegacyRandom(vec![3.0, -2.0, 3.0, -2.0]) } }),
             yaw: 90.0, pitch: 0.0,
-            world: World { random: sunrise_core::random::LegacyRandom(vec![3.0, -2.0, 3.0, -2.0]) },
         },
         client: ClientState {
             remote: Some(Remote { entity_id: 7 }),
@@ -160,7 +160,7 @@ fn hand(main_hand_left: bool, main: Option<ItemStack>, offhand: Option<ItemStack
     g.common.hotbar = main;
     g.common.offhand = offhand;
     g.tick_own_rockets();
-    at(g.common.entities.rockets[0].core.position)
+    at(g.common.lv.entities.rockets[0].core.position)
 }
 fn main() {
     let mut g = game(true);
@@ -171,16 +171,16 @@ fn main() {
     assert_eq!(g.common.player.as_ref().unwrap().position, Vec3::new(10.0, 70.0, 20.0));
     // Facing west the right hand is north: half a block out at yaw + 80.
     let right = [10.0 - 0.0868, 70.0, 20.0 - 0.4924];
-    assert!(near(at(g.common.entities.rockets[0].core.position), right), "{:?}", g.common.entities.rockets[0].core.position);
-    assert!(near(at(g.common.entities.rockets[0].core.velocity), boosted));
+    assert!(near(at(g.common.lv.entities.rockets[0].core.position), right), "{:?}", g.common.lv.entities.rockets[0].core.position);
+    assert!(near(at(g.common.lv.entities.rockets[0].core.velocity), boosted));
     // One firework spark at the rocket, drifting against the boosted motion
     // with a gaussian spread of 0.05 across it.
     let sparks = &g.client.particles.0.added;
     assert_eq!(sparks.len(), 1);
     assert!(near(sparks[0].0, right) && near(sparks[0].1, [0.15, 0.05, -0.1]), "{:?}", sparks);
     // Rockets of another entity, or free ones, tick with the other entities.
-    assert_eq!(g.common.entities.rockets[1].core.position, Vec3::new(1.0, 2.0, 3.0));
-    assert_eq!(g.common.entities.rockets[2].core.position, Vec3::new(4.0, 5.0, 6.0));
+    assert_eq!(g.common.lv.entities.rockets[1].core.position, Vec3::new(1.0, 2.0, 3.0));
+    assert_eq!(g.common.lv.entities.rockets[2].core.position, Vec3::new(4.0, 5.0, 6.0));
 
     // The other arm: a left main arm, or a rocket only in the offhand.
     let left = [10.0 - 0.0868, 70.0, 20.0 + 0.4924];
@@ -194,7 +194,7 @@ fn main() {
     g.common.player.as_mut().unwrap().fall_flying = false;
     g.tick_own_rockets();
     assert_eq!(g.common.player.as_ref().unwrap().velocity, Vec3::new(0.0, -0.2, 1.0));
-    assert_eq!(g.common.entities.rockets[0].core.position, Vec3::new(10.0, 70.0, 20.0));
+    assert_eq!(g.common.lv.entities.rockets[0].core.position, Vec3::new(10.0, 70.0, 20.0));
     assert_eq!(g.client.particles.0.added.len(), 1);
 
     // A frozen level ticks no entities.

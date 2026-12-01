@@ -68,6 +68,7 @@ pub(in crate::game) fn run_a_spectated_dying_living_entity_squeezes_the_fov_26_3
             };
             let bits = |s: &str| u32::from_str_radix(s, 16).unwrap();
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

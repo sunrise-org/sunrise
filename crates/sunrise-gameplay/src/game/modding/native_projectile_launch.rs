@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
         let target = self.native_living_target(owner)?;
         if self
             .native_target_guest(target)
-            .is_some_and(|guest| guest.dimension != self.common.dim.id())
+            .is_some_and(|guest| guest.dimension != self.common.lv.dim.id())
         {
             return None;
         }

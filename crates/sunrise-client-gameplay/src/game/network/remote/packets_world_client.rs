@@ -26,7 +26,7 @@ impl crate::game::ClientGame<'_> {
         self.client.moving_pistons_stale = true;
         self.client_process_level_events()?;
         if !triggered {
-            let state = self.common.world.block(p.pos[0], p.pos[1], p.pos[2]);
+            let state = self.common.lv.world.block(p.pos[0], p.pos[1], p.pos[2]);
             let block = &self.common.res.facts().get(state).name;
             let named = self.client.remote.as_ref().and_then(|r| {
                 r.builtin
@@ -86,7 +86,7 @@ impl crate::game::ClientGame<'_> {
             // DEMO_EVENT: a parentless popup or a client-system hint.
             5 => self.apply_demo_event(p.param),
             // START_RAINING, STOP_RAINING, RAIN_LEVEL_CHANGE and THUNDER_LEVEL_CHANGE.
-            event @ (1 | 2 | 7 | 8) => self.common.world.weather.game_event(event, p.param),
+            event @ (1 | 2 | 7 | 8) => self.common.lv.world.weather.game_event(event, p.param),
             3 => {
                 self.set_local_mode(sunrise_gameplay_common::game_modes::mode_from_id(
                     p.rounded_param(),
@@ -153,9 +153,9 @@ impl crate::game::ClientGame<'_> {
         }
         border.warning_distance = p.warning_blocks;
         border.warning_time = p.warning_time;
-        border.damage_per_block = self.common.border.damage_per_block;
-        border.safe_zone = self.common.border.safe_zone;
-        self.common.border = border;
+        border.damage_per_block = self.common.lv.border.damage_per_block;
+        border.safe_zone = self.common.lv.border.safe_zone;
+        self.common.lv.border = border;
         Ok(())
     }
     /// `C::SectionBlocksUpdate`: apply verified states in packet order.
@@ -180,16 +180,18 @@ impl crate::game::ClientGame<'_> {
         if let Some(remote) = &self.client.remote
             && !self
                 .common
+                .lv
                 .border
                 .geometry()
                 .is_within_bounds(f64::from(x), f64::from(z), 0.0)
         {
-            [x, z] = self.common.border.center().map(sunrise_core::mth::floor);
+            [x, z] = self.common.lv.border.center().map(sunrise_core::mth::floor);
             // Level.getHeight: the horizontal range is half-open; outside it use
             // this level's sea level, and for missing chunks use its build minimum.
             const WORLD_RANGE: std::ops::Range<i32> = -30_000_000..30_000_000;
             y = if WORLD_RANGE.contains(&x) && WORLD_RANGE.contains(&z) {
                 self.common
+                    .lv
                     .world
                     .chunks
                     .get(&(x >> 4, z >> 4))
@@ -212,7 +214,7 @@ impl crate::game::ClientGame<'_> {
         // ClientPacketListener.handleSetTime / ClientClockManager.handleUpdates:
         // advance all clocks to the packet's game time before applying its
         // (possibly partial) updates. The sky still uses only the default clock.
-        self.common.world.game_time = p.game_time;
+        self.common.lv.world.game_time = p.game_time;
         self.remote_clock_tick();
         if let Some(r) = self.client.remote.as_mut() {
             for clock in p.clocks {
@@ -223,7 +225,7 @@ impl crate::game::ClientGame<'_> {
                     r.clocks.insert(clock.clock, clock);
                 }
             }
-            self.common.world.day_time = r.clock_time(r.default_clock);
+            self.common.lv.world.day_time = r.clock_time(r.default_clock);
         }
     }
     /// `C::SoundEntity`: its arms of `apply_packet`, guard and order kept.

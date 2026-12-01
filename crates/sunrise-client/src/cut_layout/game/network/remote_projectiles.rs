@@ -152,11 +152,12 @@ pub(crate) mod entity_tick_tests {
         let mut positions = Vec::new();
         mod_platform::testing::with_mods(mods, || {
             crate::game::native_entity_refs::tests::with_client_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                     .unwrap();
                 let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
@@ -165,7 +166,8 @@ pub(crate) mod entity_tick_tests {
                 }
                 game.tick_remote_projectiles(|_, at| at);
                 positions.extend(
-                    game.entities
+                    game.lv
+                        .entities
                         .projectiles
                         .iter()
                         .map(|p| [p.core.position.x, p.core.position.y, p.core.position.z]),
@@ -207,17 +209,23 @@ pub(crate) mod entity_tick_tests {
         let mut after = [0.0; 3];
         mod_platform::testing::with_mods(mods, || {
             crate::game::native_entity_refs::tests::with_client_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                     .unwrap();
                 let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
                 add_arrow(game, 71, [3.5, 80.0, 3.5]);
                 game.tick_remote_projectiles(|_, at| at);
-                let arrow = game.entities.projectiles.iter().find(|p| p.core.id == 71);
+                let arrow = game
+                    .lv
+                    .entities
+                    .projectiles
+                    .iter()
+                    .find(|p| p.core.id == 71);
                 let p = arrow.unwrap().core.position;
                 after = [p.x, p.y, p.z];
                 assert!(after[0] > 3.5, "the arrow flew on");
@@ -287,11 +295,12 @@ pub(crate) mod entity_tick_tests {
             let mut handbacks = 0;
             mod_platform::testing::with_mods(mods, || {
                 crate::game::native_entity_refs::tests::with_client_game(|game| {
-                    game.world.chunks.insert(
+                    game.lv.world.chunks.insert(
                         (0, 0),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                         .unwrap();
                     let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
@@ -301,8 +310,8 @@ pub(crate) mod entity_tick_tests {
                     game.tick_remote_projectiles(|_, at| at);
                     handbacks =
                         sunrise_client_gameplay::game::ClientGame::remote_projectile_handbacks();
-                    arrow_x = game.entities.projectiles[0].core.position.x;
-                    trident_x = game.entities.tridents[0].core.position.x;
+                    arrow_x = game.lv.entities.projectiles[0].core.position.x;
+                    trident_x = game.lv.entities.tridents[0].core.position.x;
                 });
             });
             assert_eq!(

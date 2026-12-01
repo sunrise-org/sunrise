@@ -17,7 +17,8 @@ pub(crate) mod tests {
         use sunrise_level::chunk::Chunk;
 
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.sculk_prepare();
@@ -32,8 +33,8 @@ pub(crate) mod tests {
             ] {
                 let state = game.pack.assets.registry.default_state(block).unwrap();
                 let key = (2, 230, 11);
-                game.world.block_entities.remove(&key);
-                game.world.set(key.0, key.1, key.2, state).unwrap();
+                game.lv.world.block_entities.remove(&key);
+                game.lv.world.set(key.0, key.1, key.2, state).unwrap();
                 let mut stack = ItemStack::new(block, 1);
                 let patch = Tag::compound([(
                     "minecraft:block_entity_data",
@@ -115,10 +116,11 @@ pub(crate) mod tests {
             .to_path_buf();
         with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let state = game.pack.assets.registry.default_state(CRATE).unwrap();
             for x in [1, 2] {
                 assert_eq!(
@@ -126,7 +128,7 @@ pub(crate) mod tests {
                     Ok(true)
                 );
             }
-            let Some(BlockEntity::Mod(first)) = game.world.block_entities.get_mut(&(1, 64, 0))
+            let Some(BlockEntity::Mod(first)) = game.lv.world.block_entities.get_mut(&(1, 64, 0))
             else {
                 panic!("no mod block entity");
             };
@@ -157,7 +159,8 @@ pub(crate) mod tests {
             assert!(!components(&plain).contains_key(&"minecraft:block_entity_data".into()));
 
             game.apply_placed_item([2, 64, 0], &picked, false);
-            let Some(BlockEntity::Mod(second)) = game.world.block_entities.get(&(2, 64, 0)) else {
+            let Some(BlockEntity::Mod(second)) = game.lv.world.block_entities.get(&(2, 64, 0))
+            else {
                 panic!("placing replaced the mod block entity");
             };
             assert_eq!(second.nbt.get(&"Amount".into()), Some(&Tag::Int(2000)));
@@ -240,10 +243,11 @@ pub(crate) mod tests {
             .to_path_buf();
         with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let blocks = [
                 "pick_test:crop",
                 "pick_test:gold",
@@ -286,36 +290,37 @@ pub(crate) mod plain_name_overlay_tests {
             game.set_allow_commands(true);
             // This fixture has no streaming workers; provide the resident chunk
             // as well as the block-tick chunk before forceload asks for it.
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
             assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let mut failures = Vec::new();
             for (x, kind, lock) in [(2, "chest", ""), (5, "barrel", ",lock:{items:diamond}")] {
                 assert!(game.run_command(&format!("setblock {x} 200 4 {kind}{{CustomName:Original,Items:[{{Slot:0b,id:diamond,count:3}}]{lock}}}")));
                 let pos = (x, 200, 4);
-                assert!(game.world.loaded(x, 4));
-                assert!(game.world.block_names.contains_key(&pos));
+                assert!(game.lv.world.loaded(x, 4));
+                assert!(game.lv.world.block_names.contains_key(&pos));
                 assert_eq!(
                     game.block_entity_nbt([x, 200, 4])
                         .unwrap()
                         .get("CustomName"),
                     Some(&Tag::String("Original".into()))
                 );
-                let Some(BlockEntity::Chest(slots)) = game.world.block_entities.get(&pos) else {
+                let Some(BlockEntity::Chest(slots)) = game.lv.world.block_entities.get(&pos) else {
                     panic!("actual container")
                 };
                 assert_eq!(&*slots[0].as_ref().unwrap().item, "minecraft:diamond");
                 assert_eq!(slots[0].as_ref().unwrap().count, 3);
                 if x == 5 {
-                    assert!(game.world.block_lock(pos).is_some());
-                    let chunk = game.world.chunks.get(&(0, 0)).unwrap();
+                    assert!(game.lv.world.block_lock(pos).is_some());
+                    let chunk = game.lv.world.chunks.get(&(0, 0)).unwrap();
                     let source = &chunk
                         .saved
                         .as_ref()
@@ -331,15 +336,15 @@ pub(crate) mod plain_name_overlay_tests {
                     );
                 }
                 assert!(game.run_command(&format!("data remove block {x} 200 4 CustomName")));
-                assert!(!game.world.block_names.contains_key(&pos));
+                assert!(!game.lv.world.block_names.contains_key(&pos));
                 assert!(
                     game.block_entity_nbt([x, 200, 4])
                         .unwrap()
                         .get("CustomName")
                         .is_none()
                 );
-                let names = game.world.block_names.clone();
-                let resident = game.world.chunks.get(&(0, 0)).unwrap();
+                let names = game.lv.world.block_names.clone();
+                let resident = game.lv.world.chunks.get(&(0, 0)).unwrap();
                 if x == 5 {
                     let source = &resident
                         .saved
@@ -386,11 +391,11 @@ pub(crate) mod plain_name_overlay_tests {
                     failures.push((pos, saved.clone()));
                 }
                 assert_eq!(
-                    game.world.block_names, names,
+                    game.lv.world.block_names, names,
                     "save is read-only for the name model"
                 );
             }
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
             assert!(
                 failures.is_empty(),
                 "removed actual plain name reappeared from source: {failures:?}"
@@ -411,7 +416,7 @@ pub(crate) mod styled_name_model_tests {
         tag
     }
     fn chunk_saved(game: &sunrise_gameplay::game::ServerGame<'_>, pos: (i32, i32, i32)) -> Tag {
-        let resident = game.world.chunks.get(&(0, 0)).unwrap();
+        let resident = game.lv.world.chunks.get(&(0, 0)).unwrap();
         let snapshot = game.with_entities([resident]).remove(0);
         let encoded = save::encode(
             &snapshot,
@@ -441,8 +446,8 @@ pub(crate) mod styled_name_model_tests {
         want: Option<&Tag>,
         missing: &mut Vec<String>,
     ) {
-        assert!(game.world.loaded(pos.0, pos.2));
-        let Some(BlockEntity::Chest(slots)) = game.world.block_entities.get(&pos) else {
+        assert!(game.lv.world.loaded(pos.0, pos.2));
+        let Some(BlockEntity::Chest(slots)) = game.lv.world.block_entities.get(&pos) else {
             panic!("actual modeled container")
         };
         assert_eq!(slots[0].as_ref().unwrap().count, 3);
@@ -476,17 +481,18 @@ pub(crate) mod styled_name_model_tests {
             game.build_registries();
             game.set_allow_commands(true);
             // The name round trip needs a resident chunk, not terrain generation.
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
             assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-            assert!(game.world.loaded(4, 4));
-            let clock = game.world.game_time;
+            assert!(game.lv.world.loaded(4, 4));
+            let clock = game.lv.world.game_time;
             let contents = "Items:[{Slot:0b,id:\"minecraft:diamond\",count:3,components:{\"minecraft:custom_data\":{h210:1}}},{Slot:26b,id:\"minecraft:apple\",count:5}]";
             let styled =
                 "{text:\"Styled\",color:\"aqua\",bold:0b,extra:[{text:\"Box\",italic:1b}]}";
@@ -504,7 +510,7 @@ pub(crate) mod styled_name_model_tests {
                     "setblock {x} 200 4 minecraft:{kind}{{{contents}{extra}}}"
                 )));
                 assert_eq!(
-                    &*game.res.facts().get(game.world.block(x, 200, 4)).name,
+                    &*game.res.facts().get(game.lv.world.block(x, 200, 4)).name,
                     format!("minecraft:{kind}")
                 );
                 let want = name.map(parse);
@@ -517,9 +523,10 @@ pub(crate) mod styled_name_model_tests {
                         "plain-name admission"
                     );
                 }
-                game.world.forget_block_entity_source((x, 200, 4));
+                game.lv.world.forget_block_entity_source((x, 200, 4));
                 assert!(
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .get(&(0, 0))
                         .unwrap()
@@ -536,11 +543,12 @@ pub(crate) mod styled_name_model_tests {
             // only the live name. It must not be used as the saved answer.
             assert!(game.run_command(&format!("setblock 5 200 8 barrel{{{contents},CustomName:\"Old\",lock:{{items:\"minecraft:diamond\"}}}}")));
             let stale_pos = (5, 200, 8);
-            assert!(game.world.block_lock(stale_pos).is_some());
+            assert!(game.lv.world.block_lock(stale_pos).is_some());
             assert!(game.run_command(&format!(
                 "data merge block 5 200 8 {{CustomName:{changed}}}"
             )));
             let source = game
+                .lv
                 .world
                 .chunks
                 .get(&(0, 0))
@@ -559,7 +567,7 @@ pub(crate) mod styled_name_model_tests {
             );
             let want = parse(changed);
             views(game, stale_pos, Some(&want), &mut missing);
-            game.world.forget_block_entity_source(stale_pos);
+            game.lv.world.forget_block_entity_source(stale_pos);
             views(game, stale_pos, Some(&want), &mut missing);
             if !game.run_command("data remove block 5 200 8 CustomName") {
                 missing.push("actual styled-name remove had no modeled source".into());
@@ -582,7 +590,7 @@ pub(crate) mod styled_name_model_tests {
             assert_eq!(stack.count, 1, "placement-helper source is unchanged");
             assert!(game.run_command("clone 8 200 4 8 200 4 11 200 8 replace"));
             views(game, (11, 200, 8), Some(&parse(translated)), &mut missing);
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
             assert!(
                 missing.is_empty(),
                 "actual styled-name model/save mismatches: {missing:?}"
@@ -640,14 +648,24 @@ pub(crate) mod styled_name_model_tests {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let registry = game.common.pack.assets.registry;
                 let state = |name| registry.default_state(name).unwrap();
-                game.world.set(0, 64, 0, state("minecraft:wheat")).unwrap();
-                game.world.set(1, 64, 0, state("minecraft:stone")).unwrap();
-                game.world.set(3, 64, 0, state("minecraft:chest")).unwrap();
+                game.lv
+                    .world
+                    .set(0, 64, 0, state("minecraft:wheat"))
+                    .unwrap();
+                game.lv
+                    .world
+                    .set(1, 64, 0, state("minecraft:stone"))
+                    .unwrap();
+                game.lv
+                    .world
+                    .set(3, 64, 0, state("minecraft:chest"))
+                    .unwrap();
                 let player = game.player(12).unwrap();
                 let level = player.level(&*game).unwrap();
                 let pick = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -675,11 +693,12 @@ pub(crate) mod styled_name_model_tests {
                 // addBlockDataToItem comes after getCloneItemStack.
                 let mut items = vec![None; 27];
                 items[0] = Some(sunrise_items::items::ItemStack::new("minecraft:stone", 5));
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     (3, 64, 0),
                     sunrise_level::containers::BlockEntity::Chest(items),
                 );
-                game.world
+                game.lv
+                    .world
                     .block_names
                     .insert((3, 64, 0), sunrise_core::nbt::Tag::String("Loot".into()));
                 let chest = player

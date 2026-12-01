@@ -37,7 +37,7 @@ impl ServerGame<'_> {
         if self.server_acting_sneak() {
             return Ok(None);
         }
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if !is_campfire(&self.common.res.facts().get(state).name) {
             return Ok(None);
         }
@@ -56,7 +56,7 @@ impl ServerGame<'_> {
             return Ok(Some(true));
         }
         let key = (pos[0], pos[1], pos[2]);
-        let placed = match self.common.world.block_entities.get_mut(&key) {
+        let placed = match self.common.lv.world.block_entities.get_mut(&key) {
             Some(BlockEntity::Campfire(c)) => {
                 let mut one = held.clone();
                 c.place_food(&mut one, time)
@@ -90,7 +90,7 @@ impl ServerGame<'_> {
     /// (`Containers.dropItemStack` at its integer position), then the clients
     /// see the slot empty and a `block_change` goes out.
     pub(in crate::game) fn tick_campfire(&mut self, pos: Pos) -> Result<()> {
-        let state = self.common.world.block(pos.0, pos.1, pos.2);
+        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
         let lit = self
             .common
             .pack
@@ -99,7 +99,8 @@ impl ServerGame<'_> {
             .state(state)
             .and_then(|s| s.properties.get("lit"))
             .is_some_and(|v| v == "true");
-        let Some(BlockEntity::Campfire(c)) = self.common.world.block_entities.get_mut(&pos) else {
+        let Some(BlockEntity::Campfire(c)) = self.common.lv.world.block_entities.get_mut(&pos)
+        else {
             return Ok(());
         };
         // BlockEntity.setChanged: a timer that moved is saved with the
@@ -110,13 +111,18 @@ impl ServerGame<'_> {
             c.cooldown_tick()
         };
         if changed {
-            self.common.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
+            self.common
+                .lv
+                .world
+                .modified
+                .insert((pos.0 >> 4, pos.2 >> 4));
         }
         if !lit {
             self.sleep_idle_campfire(pos, false);
             return Ok(());
         }
-        let Some(BlockEntity::Campfire(c)) = self.common.world.block_entities.get_mut(&pos) else {
+        let Some(BlockEntity::Campfire(c)) = self.common.lv.world.block_entities.get_mut(&pos)
+        else {
             return Ok(());
         };
         let done = c.cook_tick();
@@ -140,9 +146,9 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn sleep_idle_campfire(&mut self, pos: Pos, lit: bool) {
-        if matches!(self.world.block_entities.get(&pos), Some(BlockEntity::Campfire(c)) if c.idle(lit))
+        if matches!(self.lv.world.block_entities.get(&pos), Some(BlockEntity::Campfire(c)) if c.idle(lit))
         {
-            self.common.world.block_entities.sleep(pos);
+            self.common.lv.world.block_entities.sleep(pos);
         }
     }
 
@@ -151,7 +157,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn campfire_drop(&mut self, pos: Pos, stack: ItemStack) {
         let at = BlockPos::new(pos.0, pos.1, pos.2);
         for piece in sunrise_world::level::removal::drop_item_stack(
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             at,
             stack.count,
         ) {

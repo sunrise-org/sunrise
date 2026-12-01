@@ -55,10 +55,12 @@ fn game<'a>(
     // (`ChunkMap.prepareEntityTickingChunk`), so the chunk of the mobs has all of them.
     for x in -2..=2 {
         for z in -2..=2 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(x, z))
                 .unwrap();
         }
@@ -140,6 +142,7 @@ use sunrise_core::nbt::Tag;
 fn index(game: &mut sunrise_gameplay::game::ServerGame<'_>, uuid: &str) -> usize {
     match game.target_with_uuid(sunrise_sim::save::uuid_from_text(uuid).unwrap()) {
         Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => game
+            .lv
             .entities
             .mobs
             .iter()
@@ -168,18 +171,18 @@ fn the_saved_hurt_by_mob_follows_the_live_record_only() {
     let mut game = game(&mut resources);
     let victim = index(&mut game, VICTIM);
     let a_index = index(&mut game, A);
-    let a = game.entities.mobs[a_index].core.id;
+    let a = game.lv.entities.mobs[a_index].core.id;
     // No record, no raw copy: nothing.
     assert_eq!(fields(&mut game, victim), (None, None), "no record");
     // A raw copy from a stale compound, no live record and no read-back
     // reference: both keys go.
     let echo = index(&mut game, ECHO);
-    game.entities.mobs[echo].ai.last_hurt_by_ref = None;
+    game.lv.entities.mobs[echo].ai.last_hurt_by_ref = None;
     assert_eq!(fields(&mut game, echo), (None, None), "stale raw copy");
     // A live record of a resident mob: both keys, at 100 ticks still.
-    let age = game.entities.mobs[victim].age as i32;
-    game.entities.mobs[victim].ai.last_hurt_by = Some(Who::Mob(a));
-    game.entities.mobs[victim].ai.last_hurt_by_time = age - 100;
+    let age = game.lv.entities.mobs[victim].age as i32;
+    game.lv.entities.mobs[victim].ai.last_hurt_by = Some(Who::Mob(a));
+    game.lv.entities.mobs[victim].ai.last_hurt_by_time = age - 100;
     assert_eq!(
         fields(&mut game, victim),
         (
@@ -189,24 +192,24 @@ fn the_saved_hurt_by_mob_follows_the_live_record_only() {
         "100 ticks"
     );
     // 101 ticks: gone.
-    game.entities.mobs[victim].ai.last_hurt_by_time = age - 101;
+    game.lv.entities.mobs[victim].ai.last_hurt_by_time = age - 101;
     assert_eq!(fields(&mut game, victim), (None, None), "101 ticks");
     // An attacker that is not in the level: nothing.
-    game.entities.mobs[victim].ai.last_hurt_by_time = age;
-    game.entities.mobs[victim].ai.last_hurt_by = Some(Who::Mob(u32::MAX));
+    game.lv.entities.mobs[victim].ai.last_hurt_by_time = age;
+    game.lv.entities.mobs[victim].ai.last_hurt_by = Some(Who::Mob(u32::MAX));
     assert_eq!(
         fields(&mut game, victim),
         (None, None),
         "unresolved attacker"
     );
     // A player: not written (unsupported here).
-    game.entities.mobs[victim].ai.last_hurt_by = Some(Who::Player);
+    game.lv.entities.mobs[victim].ai.last_hurt_by = Some(Who::Player);
     assert_eq!(fields(&mut game, victim), (None, None), "player attacker");
     // A dead attacker: nothing.
-    game.entities.mobs[victim].ai.last_hurt_by = Some(Who::Mob(a));
+    game.lv.entities.mobs[victim].ai.last_hurt_by = Some(Who::Mob(a));
     let ai = index(&mut game, A);
-    game.entities.mobs[ai].health = 0.0;
-    assert!(!game.entities.mobs[ai].alive());
+    game.lv.entities.mobs[ai].health = 0.0;
+    assert!(!game.lv.entities.mobs[ai].alive());
     assert_eq!(fields(&mut game, victim), (None, None), "dead attacker");
 }
 
@@ -218,7 +221,7 @@ fn a_loaded_hurt_by_mob_is_read_back_and_ends_after_100_ticks() {
     let mut game = game(&mut resources);
     let echo = index(&mut game, ECHO);
     let a_index = index(&mut game, A);
-    let a = game.entities.mobs[a_index].core.id;
+    let a = game.lv.entities.mobs[a_index].core.id;
     // Read back at once (vanilla: `last_hurt_by_mob` A, ticks 0 then 1).
     assert_eq!(
         fields(&mut game, echo),
@@ -227,16 +230,25 @@ fn a_loaded_hurt_by_mob_is_read_back_and_ends_after_100_ticks() {
     );
     step(&mut game, 1);
     let echo = index(&mut game, ECHO);
-    assert_eq!(game.entities.mobs[echo].ai.last_hurt_by, Some(Who::Mob(a)));
+    assert_eq!(
+        game.lv.entities.mobs[echo].ai.last_hurt_by,
+        Some(Who::Mob(a))
+    );
     assert_eq!(fields(&mut game, echo).1, Some(Tag::Int(1)));
     // `tickCount - timestamp > 100` ends it: still there after 100 ticks.
     step(&mut game, 99);
     let echo = index(&mut game, ECHO);
-    assert_eq!(game.entities.mobs[echo].ai.last_hurt_by, Some(Who::Mob(a)));
+    assert_eq!(
+        game.lv.entities.mobs[echo].ai.last_hurt_by,
+        Some(Who::Mob(a))
+    );
     assert_eq!(fields(&mut game, echo).1, Some(Tag::Int(100)));
     step(&mut game, 1);
     let echo = index(&mut game, ECHO);
-    assert_eq!(game.entities.mobs[echo].ai.last_hurt_by, None, "101 ticks");
+    assert_eq!(
+        game.lv.entities.mobs[echo].ai.last_hurt_by, None,
+        "101 ticks"
+    );
     assert_eq!(fields(&mut game, echo), (None, None), "101 ticks");
 }
 
@@ -248,15 +260,15 @@ fn a_loaded_hurt_by_mob_of_a_dead_attacker_ends_at_the_next_tick() {
     step(&mut game, 1);
     let echo = index(&mut game, ECHO);
     assert!(
-        game.entities.mobs[echo].ai.last_hurt_by.is_some(),
+        game.lv.entities.mobs[echo].ai.last_hurt_by.is_some(),
         "resolved"
     );
     let a = index(&mut game, A);
-    game.entities.mobs[a].health = 0.0;
+    game.lv.entities.mobs[a].health = 0.0;
     step(&mut game, 1);
     let echo = index(&mut game, ECHO);
     assert_eq!(
-        game.entities.mobs[echo].ai.last_hurt_by, None,
+        game.lv.entities.mobs[echo].ai.last_hurt_by, None,
         "dead attacker"
     );
 }
@@ -267,11 +279,11 @@ fn a_saved_hurt_timestamp_uses_java_integer_wrapping() {
     let mut resources = None;
     let mut game = game(&mut resources);
     let echo = index(&mut game, ECHO);
-    game.entities.mobs[echo].ai.last_hurt_by_time =
-        (game.entities.mobs[echo].age as i32).wrapping_sub(i32::MIN);
+    game.lv.entities.mobs[echo].ai.last_hurt_by_time =
+        (game.lv.entities.mobs[echo].age as i32).wrapping_sub(i32::MIN);
     step(&mut game, 1);
     let echo = index(&mut game, ECHO);
-    assert!(game.entities.mobs[echo].ai.last_hurt_by.is_some());
+    assert!(game.lv.entities.mobs[echo].ai.last_hurt_by.is_some());
     assert_eq!(fields(&mut game, echo).1, Some(Tag::Int(i32::MIN + 1)));
 }
 
@@ -290,7 +302,7 @@ fn a_loaded_hurt_by_mob_naming_no_entity_stays_until_it_arrives() {
     step(&mut game, 200);
     let ghost = index(&mut game, "00006094-0000-0000-0000-000000000005");
     assert_eq!(
-        game.entities.mobs[ghost].ai.last_hurt_by, None,
+        game.lv.entities.mobs[ghost].ai.last_hurt_by, None,
         "not the AI's yet"
     );
     assert_eq!(fields(&mut game, ghost), (named, Some(Tag::Int(207))));
@@ -321,28 +333,31 @@ fn a_loaded_hurt_by_mob_naming_the_mob_itself_resolves_and_ends_after_100_ticks(
     ));
     let named = Some(Tag::IntArray(vec![24724, 0, 0, 6]));
     let me = index(&mut game, SELF);
-    let id = game.entities.mobs[me].core.id;
+    let id = game.lv.entities.mobs[me].core.id;
     assert_eq!(fields(&mut game, me), (named.clone(), Some(Tag::Int(3))));
     step(&mut game, 1);
     let me = index(&mut game, SELF);
     assert_eq!(
-        game.entities.mobs[me].ai.last_hurt_by,
+        game.lv.entities.mobs[me].ai.last_hurt_by,
         Some(Who::Mob(id)),
         "resolved"
     );
     assert_eq!(
-        game.entities.mobs[me].ai.last_hurt_by_ref, None,
+        game.lv.entities.mobs[me].ai.last_hurt_by_ref, None,
         "no bare reference"
     );
     assert_eq!(fields(&mut game, me), (named.clone(), Some(Tag::Int(4))));
     // Aged 100 ticks: still there; one more and `baseTick` ends it.
     step(&mut game, 96);
     let me = index(&mut game, SELF);
-    assert_eq!(game.entities.mobs[me].ai.last_hurt_by, Some(Who::Mob(id)));
+    assert_eq!(
+        game.lv.entities.mobs[me].ai.last_hurt_by,
+        Some(Who::Mob(id))
+    );
     assert_eq!(fields(&mut game, me), (named, Some(Tag::Int(100))));
     step(&mut game, 1);
     let me = index(&mut game, SELF);
-    assert_eq!(game.entities.mobs[me].ai.last_hurt_by, None, "101 ticks");
+    assert_eq!(game.lv.entities.mobs[me].ai.last_hurt_by, None, "101 ticks");
     assert_eq!(fields(&mut game, me), (None, None), "101 ticks");
 }
 

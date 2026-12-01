@@ -53,9 +53,9 @@ impl crate::game::ClientGame<'_> {
             && let Some(i) = self
                 .common
                 .mob_index
-                .find_ref(&self.common.entities.mobs, eid)
+                .find_ref(&self.common.lv.entities.mobs, eid)
         {
-            return Some(mob_tracking_body(&self.common.entities.mobs[i]));
+            return Some(mob_tracking_body(&self.common.lv.entities.mobs[i]));
         }
         if let Some(entity) = self.client.interactions.get(&id) {
             let Vec3 { x, y, z } = entity.position;
@@ -76,6 +76,7 @@ impl crate::game::ClientGame<'_> {
             "minecraft:ender_dragon" => {
                 let dragon = self
                     .common
+                    .lv
                     .entities
                     .dragon
                     .as_ref()
@@ -86,6 +87,7 @@ impl crate::game::ClientGame<'_> {
             "minecraft:armor_stand" => {
                 let stand = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -158,7 +160,7 @@ impl crate::game::ClientGame<'_> {
             return Some(display.position().to_array());
         }
         let eid = u32::try_from(id).ok()?;
-        if let Some(dragon) = self.common.entities.dragon.as_ref() {
+        if let Some(dragon) = self.common.lv.entities.dragon.as_ref() {
             if dragon.id == eid {
                 return Some([dragon.position.x, dragon.position.y, dragon.position.z]);
             }
@@ -172,18 +174,33 @@ impl crate::game::ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_ref(&self.common.entities.mobs, eid)
+            .get_ref(&self.common.lv.entities.mobs, eid)
         {
             return Some([m.core.position.x, m.core.position.y, m.core.position.z]);
         }
-        if let Some(b) = self.common.entities.boats.iter().find(|b| b.core.id == eid) {
+        if let Some(b) = self
+            .common
+            .lv
+            .entities
+            .boats
+            .iter()
+            .find(|b| b.core.id == eid)
+        {
             return Some([b.core.position.x, b.core.position.y, b.core.position.z]);
         }
-        if let Some(c) = self.common.entities.carts.iter().find(|c| c.core.id == eid) {
+        if let Some(c) = self
+            .common
+            .lv
+            .entities
+            .carts
+            .iter()
+            .find(|c| c.core.id == eid)
+        {
             return Some([c.core.position.x, c.core.position.y, c.core.position.z]);
         }
         if let Some(d) = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -191,11 +208,19 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([d.core.position.x, d.core.position.y, d.core.position.z]);
         }
-        if let Some(o) = self.common.entities.orbs.iter().find(|o| o.core.id == eid) {
+        if let Some(o) = self
+            .common
+            .lv
+            .entities
+            .orbs
+            .iter()
+            .find(|o| o.core.id == eid)
+        {
             return Some([o.core.position.x, o.core.position.y, o.core.position.z]);
         }
         if let Some(p) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -205,6 +230,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(t) = self
             .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -214,6 +240,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(r) = self
             .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -223,6 +250,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -230,11 +258,19 @@ impl crate::game::ClientGame<'_> {
         {
             return Some([a.core.position.x, a.core.position.y, a.core.position.z]);
         }
-        if let Some(c) = self.common.entities.cushions.iter().find(|c| c.id == eid) {
+        if let Some(c) = self
+            .common
+            .lv
+            .entities
+            .cushions
+            .iter()
+            .find(|c| c.id == eid)
+        {
             return Some([c.position.x, c.position.y, c.position.z]);
         }
         if let Some(f) = self
             .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -247,7 +283,14 @@ impl crate::game::ClientGame<'_> {
                 (lo[2] + hi[2]) / 2.0,
             ]);
         }
-        if let Some(p) = self.common.entities.paintings.iter().find(|p| p.id == eid) {
+        if let Some(p) = self
+            .common
+            .lv
+            .entities
+            .paintings
+            .iter()
+            .find(|p| p.id == eid)
+        {
             let (lo, hi) = p.bounds();
             return Some([
                 (lo[0] + hi[0]) / 2.0,
@@ -255,14 +298,29 @@ impl crate::game::ClientGame<'_> {
                 (lo[2] + hi[2]) / 2.0,
             ]);
         }
-        if let Some(c) = self.common.entities.crystals.iter().find(|c| c.id == eid) {
+        if let Some(c) = self
+            .common
+            .lv
+            .entities
+            .crystals
+            .iter()
+            .find(|c| c.id == eid)
+        {
             return Some([c.position.x, c.position.y, c.position.z]);
         }
-        if let Some(t) = self.common.entities.tnts.iter().find(|t| t.core.id == eid) {
+        if let Some(t) = self
+            .common
+            .lv
+            .entities
+            .tnts
+            .iter()
+            .find(|t| t.core.id == eid)
+        {
             return Some([t.core.position.x, t.core.position.y, t.core.position.z]);
         }
         if let Some(f) = self
             .common
+            .lv
             .entities
             .falling
             .iter()
@@ -272,6 +330,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(c) = self
             .common
+            .lv
             .entities
             .breath_clouds
             .iter()
@@ -279,14 +338,23 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(c.at);
         }
-        if let Some(b) = self.common.entities.bolts.iter().find(|b| b.id == eid) {
+        if let Some(b) = self.common.lv.entities.bolts.iter().find(|b| b.id == eid) {
             return Some(b.at);
         }
-        if let Some(f) = self.common.entities.fangs.list.iter().find(|f| f.id == eid) {
+        if let Some(f) = self
+            .common
+            .lv
+            .entities
+            .fangs
+            .list
+            .iter()
+            .find(|f| f.id == eid)
+        {
             return Some(f.pos);
         }
         if let Some(s) = self
             .common
+            .lv
             .entities
             .ominous_spawners
             .iter()
@@ -339,8 +407,13 @@ impl crate::game::ClientGame<'_> {
         }
         if kind == "minecraft:experience_orb" {
             // Its value (ExperienceOrb.DATA_VALUE) follows in SetEntityData.
-            self.common.entities.orbs.retain(|o| o.core.id != id as u32);
             self.common
+                .lv
+                .entities
+                .orbs
+                .retain(|o| o.core.id != id as u32);
+            self.common
+                .lv
                 .entities
                 .orbs
                 .push(ExperienceOrb::new(id as u32, at, Vec3::ZERO, 1));
@@ -357,8 +430,12 @@ impl crate::game::ClientGame<'_> {
             }
             (mob.yaw, mob.previous_yaw) = (yaw, yaw);
             (mob.head_pitch, mob.previous_head_pitch) = (pitch, pitch);
-            self.common.entities.mobs.retain(|m| m.core.id != id as u32);
-            self.common.entities.mobs.push(mob);
+            self.common
+                .lv
+                .entities
+                .mobs
+                .retain(|m| m.core.id != id as u32);
+            self.common.lv.entities.mobs.push(mob);
         }
         if let Some(r) = self.client.remote.as_mut() {
             // A new entity has a new interpolation handler (a mob's or an
@@ -370,6 +447,7 @@ impl crate::game::ClientGame<'_> {
                 .is_some_and(|old| old.kind == "minecraft:item")
             {
                 self.common
+                    .lv
                     .entities
                     .dropped
                     .retain(|item| item.core.id != id as u32);

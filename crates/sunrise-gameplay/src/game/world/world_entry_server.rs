@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
         self.sync_timeline_registries();
         self.share_mob_maps();
         self.share_biome_keys();
-        self.common.world.pois.clear();
+        self.common.lv.world.pois.clear();
         for world in self.server.levels.0.parked_worlds() {
             world.pois.clear();
         }
@@ -397,7 +397,7 @@ impl crate::game::ServerGame<'_> {
     }
     #[inline(always)]
     pub(in crate::game) fn server_clear_random_tick_sections(&mut self) {
-        self.server.chunk_ticking.random_tick_sections.clear();
+        self.server.lv.chunk_ticking.random_tick_sections.clear();
     }
     pub(in crate::game) fn server_resolve_block_paths(&self) {
         use mod_api::{HookId, PathComputationType};

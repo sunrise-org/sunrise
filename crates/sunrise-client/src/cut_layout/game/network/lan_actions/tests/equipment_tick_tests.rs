@@ -17,7 +17,8 @@ use {
 fn a_new_slot_takes_its_items_attributes_at_the_guests_tick() {
     with_game(|game| {
         open_to_lan(game);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let mut g = guest(1);
@@ -50,7 +51,8 @@ fn a_new_slot_takes_its_items_attributes_at_the_guests_tick() {
 fn gear_swapped_and_swapped_back_before_the_tick_keeps_its_modifiers() {
     with_game(|game| {
         open_to_lan(game);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let mut g = guest(1);

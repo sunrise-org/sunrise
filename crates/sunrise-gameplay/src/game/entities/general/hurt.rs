@@ -85,7 +85,7 @@ impl ServerGame<'_> {
                 row.core.position.z,
             ];
             if answer.mark_hurt {
-                self.common.persist.sync_velocity_entities.insert(id);
+                self.common.lv.persist.sync_velocity_entities.insert(id);
             }
             if answer.damage_event {
                 self.sculk_prepare();

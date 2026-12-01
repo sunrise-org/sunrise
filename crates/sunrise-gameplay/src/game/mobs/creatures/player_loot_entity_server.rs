@@ -25,6 +25,7 @@ impl crate::game::ServerGame<'_> {
         use sunrise_world::loot::LootEntity;
         if let Some(mob) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -42,6 +43,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(boat) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -54,6 +56,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         self.common
+            .lv
             .entities
             .carts
             .iter()

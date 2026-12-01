@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
                 // The entity resolver includes players in other levels, but a
                 // body swap does not swap the world a bed write would touch.
                 if self.server.lan.as_ref().unwrap().hub.guests[gi].dimension
-                    != self.common.dim.id()
+                    != self.common.lv.dim.id()
                 {
                     return false;
                 }
@@ -67,6 +67,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -104,6 +105,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -134,6 +136,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -195,6 +198,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Mob(id)) => {
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -284,7 +288,7 @@ impl crate::game::ServerGame<'_> {
         mob: &sunrise_sim::mobs::Mob,
     ) -> bool {
         let mut world = FlagClimbing {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             context: &self.common.loop_context,
             entity: mob.core.id,
             position: BlockPos::containing(mob.core.position),

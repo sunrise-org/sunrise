@@ -8,7 +8,8 @@ pub(crate) mod player_status_tests {
 
     pub(crate) fn stand_player(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
         for chunk in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert(chunk, Arc::new(Chunk::empty(chunk.0, chunk.1)));
         }
@@ -20,17 +21,17 @@ pub(crate) mod player_status_tests {
         raining: bool,
     ) {
         let plains = game.res.biomes().id("minecraft:plains");
-        let bottom = game.world.bottom_y() >> 2;
+        let bottom = game.lv.world.bottom_y() >> 2;
         for x in [-1, 0] {
             for y in [15, 16] {
                 for z in [-1, 0] {
-                    let chunk = game.world.chunks.get_mut(&(x >> 2, z >> 2)).unwrap();
+                    let chunk = game.lv.world.chunks.get_mut(&(x >> 2, z >> 2)).unwrap();
                     Arc::make_mut(chunk).set_biome_cell(x, y - bottom, z, plains);
                 }
             }
         }
-        game.world.weather.raining = raining;
-        game.world.weather.settle_levels();
+        game.lv.world.weather.raining = raining;
+        game.lv.world.weather.settle_levels();
     }
 
     use sunrise_level::{chunk::Chunk, effects::EffectInstance};

@@ -46,7 +46,8 @@ pub(crate) mod tests {
         }
         with_game(|game| {
             const AT: [i32; 3] = [1, 64, 1];
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -157,7 +158,8 @@ pub(crate) mod tests {
         mod_platform::__private::install(mods);
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             let pos = [2, 64, 2];
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let empty = game
@@ -175,7 +177,7 @@ pub(crate) mod tests {
                     properties: [("level".into(), "3".into())].into_iter().collect(),
                 })
                 .unwrap();
-            game.world.set(pos[0], pos[1], pos[2], empty).unwrap();
+            game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
             game.as_guest(12, |game| {
                 game.selected = 0;
                 game.creative = false;
@@ -199,7 +201,7 @@ pub(crate) mod tests {
                         Some("minecraft:bucket".into())
                     )]
                 );
-                game.world.set(pos[0], pos[1], pos[2], empty).unwrap();
+                game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
                 game.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
                 game.open_storage_transaction();
                 assert_eq!(
@@ -234,7 +236,7 @@ pub(crate) mod tests {
                 .unwrap();
             game.as_guest(12, |game| {
                 let setup = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                    game.world.set(pos[0], pos[1], pos[2], full).unwrap();
+                    game.lv.world.set(pos[0], pos[1], pos[2], full).unwrap();
                     game.inventory
                         .iter_mut()
                         .for_each(|s| *s = Some(ItemStack::new("minecraft:stone", 64)));
@@ -395,7 +397,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn chest_items(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<(usize, u32)> {
-        let Some(BlockEntity::Chest(items)) = game.world.block_entities.get(&(0, 64, 0)) else {
+        let Some(BlockEntity::Chest(items)) = game.lv.world.block_entities.get(&(0, 64, 0)) else {
             panic!("chest block entity missing")
         };
         let held = items.iter().enumerate();
@@ -408,7 +410,8 @@ pub(crate) mod tests {
     fn container_limits_preserve_capacity_and_transaction_rollback() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -428,7 +431,7 @@ pub(crate) mod tests {
             let large = ItemResource::of(&large.try_into_api().unwrap());
             let handler = level.capability(game, &ITEMS, [0, 64, 0], None).unwrap();
             assert_eq!(handler.capacity(game, 0, Some(&large)), 99);
-            assert_eq!(game.world.container_stack_limit((0, 64, 0)), None);
+            assert_eq!(game.lv.world.container_stack_limit((0, 64, 0)), None);
             let stick =
                 ItemResource::of(&ItemStack::new("minecraft:stick", 1).try_into_api().unwrap());
             let host: &mut dyn ServerHost = game;
@@ -532,12 +535,14 @@ pub(crate) mod tests {
             let flags = BlockUpdateFlags::NEIGHBORS;
             game.level_set_block(level, [0, 64, 4], hopper, flags)
                 .unwrap();
-            if let Some(BlockEntity::Chest(items)) = game.world.block_entities.get_mut(&(0, 64, 4))
+            if let Some(BlockEntity::Chest(items)) =
+                game.lv.world.block_entities.get_mut(&(0, 64, 4))
             {
                 items[0] = Some(ItemStack::new("minecraft:stick", 2));
             }
             let sticks = |count| ItemStack::new("minecraft:stick", count);
             let slots = |game: &sunrise_gameplay::game::ServerGame<'_>, pos| match game
+                .lv
                 .world
                 .block_entities
                 .get(&pos)
@@ -551,7 +556,8 @@ pub(crate) mod tests {
                 game.level_set_block(level, [1, 64, 4], chest, flags),
                 Ok(true)
             );
-            if let Some(BlockEntity::Chest(items)) = game.world.block_entities.get_mut(&(1, 64, 4))
+            if let Some(BlockEntity::Chest(items)) =
+                game.lv.world.block_entities.get_mut(&(1, 64, 4))
             {
                 items.fill(Some(sticks(10)));
                 items[0] = Some(sticks(9));
@@ -581,7 +587,8 @@ pub(crate) mod tests {
             let dropper = game.pack.assets.registry.resolve(&dropper).unwrap();
             game.level_set_block(level, [0, 64, 4], dropper, flags)
                 .unwrap();
-            if let Some(BlockEntity::Chest(items)) = game.world.block_entities.get_mut(&(0, 64, 4))
+            if let Some(BlockEntity::Chest(items)) =
+                game.lv.world.block_entities.get_mut(&(0, 64, 4))
             {
                 items[0] = Some(sticks(2));
             }
@@ -628,7 +635,8 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.native_lifecycle
@@ -688,7 +696,7 @@ pub(crate) mod tests {
         });
         assert_eq!(refused, Err(TransactionError::Aborted(())));
         assert_eq!(chest_items(&game), []);
-        assert_eq!(game.world.block(2, 64, 0), full);
+        assert_eq!(game.lv.world.block(2, 64, 0), full);
         assert!(game.transactions.is_empty());
 
         // The same, committed: what the children left stands, the cauldron is set for good.
@@ -708,7 +716,7 @@ pub(crate) mod tests {
         });
         assert_eq!(done, Ok(()));
         assert_eq!(chest_items(&game), [(0, 3)]);
-        assert_eq!(game.world.block(2, 64, 0), empty);
+        assert_eq!(game.lv.world.block(2, 64, 0), empty);
 
         // A transaction a mod opened through the helpers and never closed is aborted before
         // the next tick.
@@ -801,33 +809,54 @@ pub(crate) mod tests {
             sync_codec: None,
         };
         // So is the unsaved mark it put on a clean chunk, through a committed child too.
-        assert!(game.world.block_entities.attachments((0, 64, 0)).is_none());
-        game.world.modified.clear();
+        assert!(
+            game.lv
+                .world
+                .block_entities
+                .attachments((0, 64, 0))
+                .is_none()
+        );
+        game.lv.world.modified.clear();
         game.open_storage_transaction();
         game.open_storage_transaction();
         chest_key.set(&mut game, chest_holder, 31).unwrap();
-        assert!(game.world.modified.contains(&(0, 0)));
+        assert!(game.lv.world.modified.contains(&(0, 0)));
         game.close_storage_transaction(true);
-        assert!(game.world.block_entities.attachments((0, 64, 0)).is_some());
+        assert!(
+            game.lv
+                .world
+                .block_entities
+                .attachments((0, 64, 0))
+                .is_some()
+        );
         game.close_storage_transaction(false);
-        assert!(game.world.block_entities.attachments((0, 64, 0)).is_none());
-        assert!(!game.world.modified.contains(&(0, 0)), "clean again");
+        assert!(
+            game.lv
+                .world
+                .block_entities
+                .attachments((0, 64, 0))
+                .is_none()
+        );
+        assert!(!game.lv.world.modified.contains(&(0, 0)), "clean again");
         // A committed one keeps it.
         game.open_storage_transaction();
         chest_key.set(&mut game, chest_holder, 31).unwrap();
         game.close_storage_transaction(true);
-        assert!(game.world.modified.contains(&(0, 0)));
-        game.world.block_entities.set_attachments((0, 64, 0), None);
+        assert!(game.lv.world.modified.contains(&(0, 0)));
+        game.lv
+            .world
+            .block_entities
+            .set_attachments((0, 64, 0), None);
 
         // An aborted cauldron change leaves no write behind in the world's queues.
         assert_eq!(
             game.level_set_block(level, [2, 64, 0], full, flags),
             Ok(true)
         );
-        game.world.block_log = Some(Vec::new());
-        game.world.path_writes = Some(Vec::new());
+        game.lv.world.block_log = Some(Vec::new());
+        game.lv.world.path_writes = Some(Vec::new());
         let queues = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            let world = &game.world;
+            let world = &game.lv.world;
             (
                 world.block_log.as_ref().map(Vec::len),
                 world.path_writes.as_ref().map(Vec::len),
@@ -842,7 +871,7 @@ pub(crate) mod tests {
             extract_fluid(host, on([2, 64, 0], None), 0, 1000, tx);
             Err::<(), ()>(())
         });
-        assert_eq!(game.world.block(2, 64, 0), full);
+        assert_eq!(game.lv.world.block(2, 64, 0), full);
         assert_eq!(queues(&game), before);
 
         // A disc swapped for another in one transaction changes the song: the old one's
@@ -853,7 +882,8 @@ pub(crate) mod tests {
             let cat = disc("minecraft:music_disc_cat");
             Ok::<_, ()>(insert(host, on([4, 64, 0], None), 0, cat, tx))
         });
-        let Some(BlockEntity::Jukebox(j)) = game.world.block_entities.get_mut(&(4, 64, 0)) else {
+        let Some(BlockEntity::Jukebox(j)) = game.lv.world.block_entities.get_mut(&(4, 64, 0))
+        else {
             panic!("jukebox block entity missing")
         };
         assert!(j.playing, "a disc put in through a transfer plays");
@@ -870,7 +900,7 @@ pub(crate) mod tests {
             ))
         });
         assert_eq!(swapped, Ok(None));
-        let Some(BlockEntity::Jukebox(j)) = game.world.block_entities.get(&(4, 64, 0)) else {
+        let Some(BlockEntity::Jukebox(j)) = game.lv.world.block_entities.get(&(4, 64, 0)) else {
             panic!("jukebox block entity missing")
         };
         assert_eq!(
@@ -899,7 +929,7 @@ pub(crate) mod tests {
             game.offhand.clone(),
             game.carried.clone(),
         );
-        let dropped = game.entities.dropped.len();
+        let dropped = game.lv.entities.dropped.len();
         let me = game.native_acting_id();
         let hand = mod_api::ItemPlace::PlayerHand {
             player: me,
@@ -920,7 +950,7 @@ pub(crate) mod tests {
             before
         );
         assert_eq!(
-            game.entities.dropped.len(),
+            game.lv.entities.dropped.len(),
             dropped,
             "a thrown bucket waits for the root commit"
         );
@@ -929,8 +959,8 @@ pub(crate) mod tests {
         let host: &mut dyn ServerHost = &mut game;
         let _ = host.transaction(|host, tx| hand.exchange(host, tx, &water, 1));
         assert_eq!(game.inventory[0], Some(bucket("minecraft:bucket", 2)));
-        assert_eq!(game.entities.dropped.len(), dropped + 1);
-        let thrown = &game.entities.dropped[game.entities.dropped.len() - 1].stack;
+        assert_eq!(game.lv.entities.dropped.len(), dropped + 1);
+        let thrown = &game.lv.entities.dropped[game.lv.entities.dropped.len() - 1].stack;
         assert_eq!(&*thrown.item, "minecraft:water_bucket");
 
         // A chest minecart's, a chest boat's and a chested donkey's slots: an abort puts back
@@ -961,7 +991,8 @@ pub(crate) mod tests {
             .unwrap()
             .id();
         let len = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
@@ -973,6 +1004,7 @@ pub(crate) mod tests {
         // Its list is short (none kept yet): reading it as slots grows it, and the abort puts
         // that back too.
         let mob = game
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -1051,9 +1083,9 @@ pub(crate) mod tests {
         // exchanged in a committed one is dropped beside it at the commit; emptied in a
         // committed one, it's gone.
         game.spawn_item(sticks(4), [0.5, 70.0, 6.5], [0.0; 3], 10);
-        let id = game.entities.dropped.last().unwrap().core.id;
+        let id = game.lv.entities.dropped.last().unwrap().core.id;
         let entity = mod_api::ItemPlace::ItemEntity { id };
-        let count = |game: &sunrise_gameplay::game::ServerGame<'_>| game.entities.dropped.len();
+        let count = |game: &sunrise_gameplay::game::ServerGame<'_>| game.lv.entities.dropped.len();
         let items = count(&game);
         let host: &mut dyn ServerHost = &mut game;
         let _ = host.transaction(|host, tx| {
@@ -1075,7 +1107,7 @@ pub(crate) mod tests {
         assert_eq!(count(&game), items + 1);
         let host: &mut dyn ServerHost = &mut game;
         let _ = host.transaction(|host, tx| entity.extract(host, tx, &stick, 3));
-        assert!(game.entities.dropped.iter().all(|e| e.core.id != id));
+        assert!(game.lv.entities.dropped.iter().all(|e| e.core.id != id));
         assert_eq!(count(&game), items);
 
         // A hopper moving into a mod's part: a truthful part (a pipe into the chest east of
@@ -1103,6 +1135,7 @@ pub(crate) mod tests {
             Ok(true)
         );
         let slots = |game: &sunrise_gameplay::game::ServerGame<'_>, pos| match game
+            .lv
             .world
             .block_entities
             .get(&pos)
@@ -1116,11 +1149,13 @@ pub(crate) mod tests {
                 game.level_set_block(level, [1, 64, 4], state, mod_api::BlockUpdateFlags::NONE),
                 Ok(true)
             );
-            if let Some(BlockEntity::Chest(items)) = game.world.block_entities.get_mut(&(0, 64, 4))
+            if let Some(BlockEntity::Chest(items)) =
+                game.lv.world.block_entities.get_mut(&(0, 64, 4))
             {
                 items[0] = Some(sticks(2));
             }
-            if let Some(BlockEntity::Chest(items)) = game.world.block_entities.get_mut(&(2, 64, 4))
+            if let Some(BlockEntity::Chest(items)) =
+                game.lv.world.block_entities.get_mut(&(2, 64, 4))
             {
                 items.fill(None);
             }
@@ -1164,7 +1199,8 @@ pub(crate) mod mod_capability_tests {
         };
         with_game_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -1177,13 +1213,13 @@ pub(crate) mod mod_capability_tests {
                 (1, "test:chem_vat", Compound::new()),
             ] {
                 let state = game.pack.assets.registry.default_state(id).unwrap();
-                game.world.set(x, 64, 0, state).unwrap();
+                game.lv.world.set(x, 64, 0, state).unwrap();
                 let fields = ModBlockEntityFields {
                     nbt,
                     ..Default::default()
                 };
                 let entity = BlockEntity::Mod(Box::new(ModBlockEntity::new(id.into(), fields)));
-                game.world.block_entities.insert((x, 64, 0), entity);
+                game.lv.world.block_entities.insert((x, 64, 0), entity);
             }
             let host: &mut dyn ServerHost = game;
             let tank = level
@@ -1261,14 +1297,17 @@ pub(crate) mod mod_capability_tests {
                     .clone()
                     .expect("EnergyMod registered");
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 game.common
+                    .lv
                     .entities
                     .armor_stands
                     .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
                 game.common
+                    .lv
                     .entities
                     .armor_stands
                     .push(ArmorStand::new(14, Vec3::ZERO, 0.0));
@@ -1301,7 +1340,7 @@ pub(crate) mod mod_capability_tests {
                     config,
                 )
                 .unwrap();
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let player_ref = game.fake_player(level, guest, "test").unwrap();
                 let conn = game
                     .server
@@ -1393,7 +1432,8 @@ pub(crate) mod mod_capability_tests {
     fn cauldron_effects_wait_for_root_and_abort_with_inventory() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             let pos = [2, 64, 2];
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let empty = game
@@ -1402,7 +1442,7 @@ pub(crate) mod mod_capability_tests {
                 .registry
                 .default_state("minecraft:cauldron")
                 .unwrap();
-            game.world.set(pos[0], pos[1], pos[2], empty).unwrap();
+            game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
             game.player = Some(super::super::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.5, 65.0, 3.5),
@@ -1423,7 +1463,7 @@ pub(crate) mod mod_capability_tests {
             assert_eq!(game.stats.get("custom", "minecraft:fill_cauldron"), before);
             assert!(game.server.pending_sounds.is_empty());
             game.close_storage_transaction(false);
-            assert_eq!(game.world.block(pos[0], pos[1], pos[2]), empty);
+            assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), empty);
             assert_eq!(
                 &*game.inventory[0].as_ref().unwrap().item,
                 "minecraft:water_bucket"
@@ -1437,7 +1477,7 @@ pub(crate) mod mod_capability_tests {
                 sunrise_sim::cauldron::Outcome::Success
             );
             game.close_storage_transaction(false);
-            assert_eq!(game.world.block(pos[0], pos[1], pos[2]), empty);
+            assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), empty);
             assert_eq!(
                 &*game.inventory[0].as_ref().unwrap().item,
                 "minecraft:water_bucket"
@@ -1449,7 +1489,7 @@ pub(crate) mod mod_capability_tests {
                 game.use_on_cauldron(pos).unwrap(),
                 sunrise_sim::cauldron::Outcome::Success
             );
-            assert_ne!(game.world.block(pos[0], pos[1], pos[2]), empty);
+            assert_ne!(game.lv.world.block(pos[0], pos[1], pos[2]), empty);
             assert_eq!(
                 &*game.inventory[0].as_ref().unwrap().item,
                 "minecraft:bucket"

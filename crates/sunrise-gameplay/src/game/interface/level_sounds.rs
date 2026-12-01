@@ -70,7 +70,7 @@ impl ServerGame<'_> {
     /// mods allowed it.
     pub(in crate::game) fn send_level_sound(&mut self, sound: LevelSound<'_>, except: Option<u32>) {
         let at = sound.at;
-        let dimension = self.common.dim.id();
+        let dimension = self.common.lv.dim.id();
         let Some(heard) = self.ask_level_sound(dimension, sound) else {
             return;
         };

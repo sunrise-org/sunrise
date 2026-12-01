@@ -26,7 +26,7 @@ impl ClientGame<'_> {
         }
         // Shared/server riding paths can also set these links without a
         // SetPassengers entry. Preserve their cleanup, scanning once per packet.
-        for m in &self.common.entities.mobs {
+        for m in &self.common.lv.entities.mobs {
             if let Some(id) = m.extra.mount {
                 include(id);
             }
@@ -42,6 +42,7 @@ impl ClientGame<'_> {
             .filter_map(|d| d.vehicle)
             .chain(
                 self.common
+                    .lv
                     .entities
                     .armor_stands
                     .iter()
@@ -50,6 +51,7 @@ impl ClientGame<'_> {
             .chain(self.client.interactions.values().filter_map(|i| i.vehicle))
             .chain(
                 self.common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -77,10 +79,14 @@ impl ClientGame<'_> {
             }
             // Before the crystals go: the dragon's beam index follows them.
             self.remove_remote_dragon(id);
-            self.common.entities.crystals.retain(|c| c.id != id as u32);
+            self.common
+                .lv
+                .entities
+                .crystals
+                .retain(|c| c.id != id as u32);
             self.remove_remote_object(id as u32);
             self.remove_remote_small_projectiles(id as u32);
-            self.common.persist.uuids.remove(&(id as u32));
+            self.common.lv.persist.uuids.remove(&(id as u32));
             if let Some(r) = self.client.remote.as_mut() {
                 Self::forget_remote_general(r, id);
                 if let Some(old_uuid) = r.level_entity_uuids.remove(&id)
@@ -110,11 +116,11 @@ impl ClientGame<'_> {
                 ids.first().is_none_or(|&removed| id != removed as u32)
             }
         };
-        self.common.entities.mobs.retain(|m| keep(m.core.id));
-        self.common.entities.orbs.retain(|o| keep(o.core.id));
-        self.common.entities.dropped.retain(|d| keep(d.core.id));
-        self.common.entities.falling.retain(|f| keep(f.core.id));
-        self.common.entities.tnts.retain(|t| keep(t.core.id));
+        self.common.lv.entities.mobs.retain(|m| keep(m.core.id));
+        self.common.lv.entities.orbs.retain(|o| keep(o.core.id));
+        self.common.lv.entities.dropped.retain(|d| keep(d.core.id));
+        self.common.lv.entities.falling.retain(|f| keep(f.core.id));
+        self.common.lv.entities.tnts.retain(|t| keep(t.core.id));
         if let Some(r) = self.client.remote.as_mut() {
             r.passenger_vehicles.retain(|_, seat| keep(seat.vehicle));
         }

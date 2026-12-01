@@ -46,12 +46,14 @@ fn click_sign(
 ) -> Vec<Posted> {
     let registry = game.pack.assets.registry;
     let sign_state = registry.default_state("minecraft:oak_sign").unwrap();
-    game.world.set(2, 4, 3, sign_state).unwrap();
+    game.lv.world.set(2, 4, 3, sign_state).unwrap();
     game.common
+        .lv
         .world
         .set(2, 4, 4, game.common.res.facts().air)
         .unwrap();
-    game.world
+    game.lv
+        .world
         .block_entities
         .insert((2, 4, 3), BlockEntity::Sign(sign));
     game.set_mode(GameMode::Adventure);
@@ -92,7 +94,11 @@ fn an_adventure_click_on_a_sign_places_a_can_place_on_block() {
         SignData::default(),
         held("minecraft:oak_planks", 2, "minecraft:oak_sign"),
     );
-    assert_eq!(game.world.block(2, 4, 4), planks, "placed against the sign");
+    assert_eq!(
+        game.lv.world.block(2, 4, 4),
+        planks,
+        "placed against the sign"
+    );
     assert_eq!(game.held().map(|s| s.count), Some(1), "one plank is used");
     assert_eq!(
         events,
@@ -105,7 +111,7 @@ fn an_adventure_click_on_a_sign_places_a_can_place_on_block() {
         SignData::default(),
         held("minecraft:oak_planks", 2, "minecraft:stone"),
     );
-    assert_ne!(game.world.block(2, 4, 4), planks, "nothing places");
+    assert_ne!(game.lv.world.block(2, 4, 4), planks, "nothing places");
     assert_eq!(game.held().map(|s| s.count), Some(2), "nothing is used");
     assert!(events.is_empty(), "{events:?}");
 }
@@ -142,7 +148,11 @@ fn a_waxed_sign_or_a_click_command_keeps_the_adventure_click() {
         waxed,
         held("minecraft:oak_planks", 2, "minecraft:oak_sign"),
     );
-    assert_ne!(game.world.block(2, 4, 4), planks, "a waxed sign keeps it");
+    assert_ne!(
+        game.lv.world.block(2, 4, 4),
+        planks,
+        "a waxed sign keeps it"
+    );
     assert_eq!(game.held().map(|s| s.count), Some(2), "nothing is used");
 
     // A `run_command` line runs, and the click ends there.
@@ -162,8 +172,8 @@ fn a_waxed_sign_or_a_click_command_keeps_the_adventure_click() {
         command,
         held("minecraft:oak_planks", 2, "minecraft:oak_sign"),
     );
-    assert_eq!(game.world.block(5, 4, 3), stone, "the click command ran");
-    assert_ne!(game.world.block(2, 4, 4), planks, "the command keeps it");
+    assert_eq!(game.lv.world.block(5, 4, 3), stone, "the click command ran");
+    assert_ne!(game.lv.world.block(2, 4, 4), planks, "the command keeps it");
     assert_eq!(game.held().map(|s| s.count), Some(2), "nothing is used");
     assert!(
         !events.iter().any(|e| e.0 == "minecraft:block_place"),

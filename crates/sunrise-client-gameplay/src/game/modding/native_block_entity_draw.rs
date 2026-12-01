@@ -2060,7 +2060,7 @@ impl crate::game::ClientGame<'_> {
             ),
             view: view.to_cols_array(),
             projection: glam::Mat4::IDENTITY.to_cols_array(),
-            dimension: self.common.dim.id().to_owned(),
+            dimension: self.common.lv.dim.id().to_owned(),
         }
     }
 
@@ -2090,7 +2090,7 @@ impl crate::game::ClientGame<'_> {
                 frame_cam,
                 eye,
                 partial,
-                self.common.world.game_time,
+                self.common.lv.world.game_time,
                 anim,
                 oit,
                 &[],
@@ -2101,7 +2101,7 @@ impl crate::game::ClientGame<'_> {
             &owned,
             eye,
             partial,
-            self.common.world.game_time,
+            self.common.lv.world.game_time,
             anim,
             oit,
             &[],
@@ -2121,10 +2121,11 @@ impl crate::game::ClientGame<'_> {
         }
         let distances = self.view_distances();
         self.common
+            .lv
             .world
             .block_entities
             .mods_near(camera.x, camera.z, distances.furthest)
-            .map(|p| ([p.0, p.1, p.2], self.common.world.block(p.0, p.1, p.2).0))
+            .map(|p| ([p.0, p.1, p.2], self.common.lv.world.block(p.0, p.1, p.2).0))
             .filter(|&(_, state)| {
                 distances.renders(state)
                     && !self
@@ -2235,7 +2236,8 @@ impl crate::game::ClientGame<'_> {
         if blocks.peek().is_none() {
             let mut kept = self.client.kept_block_entities.borrow_mut();
             if !kept.entries.is_empty() {
-                let now = explicit_view.map_or(self.common.world.game_time, |view| view.game_time);
+                let now =
+                    explicit_view.map_or(self.common.lv.world.game_time, |view| view.game_time);
                 kept.sweep(now);
             }
             return Vec::new();
@@ -2281,7 +2283,7 @@ impl crate::game::ClientGame<'_> {
             let cracks = self.crack_stage_map();
             let mut overlay = Vec::new();
             let distances = self.view_distances();
-            let light_at = |b: [i32; 3]| self.common.world.light(b[0], b[1], b[2]);
+            let light_at = |b: [i32; 3]| self.common.lv.world.light(b[0], b[1], b[2]);
             for (&(pos, state), eye_visible) in blocks {
                 let corner = DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
                 // Vec3.closerThan: strictly closer.
@@ -2291,6 +2293,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 let Some(BlockEntity::Mod(entity)) = self
                     .common
+                    .lv
                     .world
                     .block_entities
                     .get(&(pos[0], pos[1], pos[2]))
@@ -2298,9 +2301,9 @@ impl crate::game::ClientGame<'_> {
                     continue;
                 };
                 let origin = (corner - camera).as_vec3();
-                let light = vertex_light(self.common.world.light(pos[0], pos[1], pos[2]));
+                let light = vertex_light(self.common.lv.world.light(pos[0], pos[1], pos[2]));
                 let key = KeptKey {
-                    dim: self.common.dim,
+                    dim: self.common.lv.dim,
                     state,
                     light,
                     glyphs: self.client.gui.atlas.font.epoch(),
@@ -3012,8 +3015,8 @@ impl crate::game::ClientGame<'_> {
             texts: None,
             partial: draw.view.partial_tick,
             game_time: draw.view.game_time,
-            max_y: self.common.world.shape.max_y() - 1,
-            world: &self.common.world,
+            max_y: self.common.lv.world.shape.max_y() - 1,
+            world: &self.common.lv.world,
             sprites: &gui.atlas.sprites,
             emissive: &gui.atlas.emissive,
             translucent_sprites: &gui.atlas.translucent,
@@ -5034,13 +5037,13 @@ pub mod tests {
             game.clock.set_frozen(true);
             frame(game, 25, 50.0, false);
             assert_eq!(game.animation_time(), 1.5);
-            game.world.game_time = 40;
+            game.lv.world.game_time = 40;
             game.handle_packet(play::Clientbound::SetTime(play::SetTime {
                 game_time: 0,
                 clocks: vec![],
             }))
             .unwrap();
-            assert_eq!(game.world.game_time, 0);
+            assert_eq!(game.lv.world.game_time, 0);
             assert_eq!(game.animation_time(), 1.5);
 
             assert!(game.clock.start_step(1));
@@ -6606,7 +6609,7 @@ pub mod tests {
             // 5. Empty and invalid states: both return `UnknownModel` from `block_state_model`;
             // `draw.block` returns `true` with 0 vertices for valid empty `air` and `false` for
             // an invalid out-of-range state.
-            let air = game.common.world.air;
+            let air = game.common.lv.world.air;
             assert_eq!(
                 game.native_block_state_model(air),
                 Err(ModelError::UnknownModel)

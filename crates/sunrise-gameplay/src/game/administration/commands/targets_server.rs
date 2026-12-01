@@ -15,6 +15,7 @@ pub(in crate::game) fn with_server_entity_projection<R>(
         Target::Guest(conn) => game.command_guest(conn).map(|g| visit(g)),
         Target::Other(id) => game
             .server
+            .lv
             .others
             .0
             .iter()
@@ -39,7 +40,7 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         conn.and_then(|c| self.command_guest(c))
-            .map_or(self.common.dim, |g| Dim::from_id(&g.dimension))
+            .map_or(self.common.lv.dim, |g| Dim::from_id(&g.dimension))
     }
     pub fn target_position(&self, t: Target) -> Option<[f64; 3]> {
         match t {

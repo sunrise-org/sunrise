@@ -53,7 +53,8 @@ impl crate::game::CommonGame<'_> {
 
     /// `getHeight(WORLD_SURFACE)`: above the highest non-air block.
     pub fn world_surface(&self, x: i32, z: i32) -> i32 {
-        self.world
+        self.lv
+            .world
             .world_surface(x, z, |id| self.res.facts().is_air(id))
     }
 
@@ -67,12 +68,12 @@ impl crate::game::CommonGame<'_> {
         let mut levels = 0;
         for step in 1..=4 {
             let ly = y - step;
-            if ly < self.world.bottom_y() {
+            if ly < self.lv.world.bottom_y() {
                 break;
             }
             let ok = (x - step..=x + step).all(|lx| {
                 (z - step..=z + step).all(|lz| {
-                    let name = &self.res.facts().get(self.world.block(lx, ly, lz)).name;
+                    let name = &self.res.facts().get(self.lv.world.block(lx, ly, lz)).name;
                     base.is_some_and(|t| t.contains(&**name))
                 })
             });
@@ -90,7 +91,7 @@ impl crate::game::CommonGame<'_> {
             return;
         };
         let pos = s.pos;
-        let (p, sec) = match self.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
+        let (p, sec) = match self.lv.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
             Some(BlockEntity::Beacon(b)) => (b.primary.clone(), b.secondary.clone()),
             _ => (None, None),
         };
@@ -142,7 +143,7 @@ pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let surface = self.world_surface(x, z);
         let mut i = 0;
         while i < 10 && check <= surface {
-            let state = self.world.block(x, check, z);
+            let state = self.lv.world.block(x, check, z);
             let f = self.res.facts().get(state);
             if let Some(color) = self.beacon_color(state, &f.name, [x, check, z], [x, y, z]) {
                 if b.checking.len() <= 1 {
@@ -173,7 +174,7 @@ pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let previous = b.levels;
         let mut ambient_ready = false;
-        if self.world.game_time % 80 == 0 {
+        if self.lv.world.game_time % 80 == 0 {
             if !b.sections.is_empty() {
                 b.levels = self.beacon_base(x, y, z);
             }
@@ -181,7 +182,7 @@ pub trait BeaconCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let reached_surface = b.last_check_y >= surface;
         if reached_surface {
-            b.last_check_y = self.world.bottom_y() - 1;
+            b.last_check_y = self.lv.world.bottom_y() - 1;
             b.sections = std::mem::take(&mut b.checking);
         }
         (previous, ambient_ready, reached_surface)

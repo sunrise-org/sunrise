@@ -21,10 +21,12 @@ fn game<'a>(
     game.set_allow_commands(true);
     for x in -1..=1 {
         for z in -1..=1 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, z), Arc::new(Chunk::empty(x, z)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(x, z))
                 .unwrap();
         }
@@ -69,6 +71,7 @@ fn heart_with_a_creaking(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (
     for _ in 0..300 {
         game.tick_creaking_heart((0, 202, 0)).unwrap();
         if let Some(m) = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -82,7 +85,7 @@ fn heart_with_a_creaking(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (
     }
     panic!(
         "the heart spawned no creaking: {:?}",
-        game.entities.mobs.len()
+        game.lv.entities.mobs.len()
     );
 }
 
@@ -109,6 +112,7 @@ fn a_heart_spawn_posts_entity_place_and_the_poof() {
     );
     let poofs: Vec<_> = game
         .server
+        .lv
         .lan_queues
         .entity_events
         .iter()
@@ -117,6 +121,7 @@ fn a_heart_spawn_posts_entity_place_and_the_poof() {
         // the poof's position from that entity, not a packet coordinate.
         .map(|&(mob, event)| {
             let entity = game
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -137,7 +142,7 @@ fn a_heart_spawn_posts_entity_place_and_the_poof() {
         poofs,
         vec![(id as i32, 60, at)],
         "{:?}",
-        game.server.lan_queues.entity_events
+        game.server.lv.lan_queues.entity_events
     );
 }
 
@@ -148,7 +153,7 @@ fn each_resin_clump_posts_block_place() {
     let mut fixture = game(&mut resources);
     let game = fixture.game_mut();
     let (id, _) = heart_with_a_creaking(game);
-    let heart = game.world.block(0, 202, 0);
+    let heart = game.lv.world.block(0, 202, 0);
     assert_eq!(
         game.pack
             .assets
@@ -177,7 +182,7 @@ fn each_resin_clump_posts_block_place() {
         let name = &*game
             .res
             .facts()
-            .get(game.world.block(p[0], p[1], p[2]))
+            .get(game.lv.world.block(p[0], p[1], p[2]))
             .name;
         assert_eq!(name, "minecraft:resin_clump", "{p:?} holds {name}");
     }
@@ -194,16 +199,17 @@ fn shearing_a_copper_golem_posts_shear_at_the_golem() {
          {NoAI:1b,PersistenceRequired:1b,next_weather_age:-2L}"
     ));
     let index = game
+        .lv
         .entities
         .mobs
         .iter()
         .position(|m| m.species() == Species::CopperGolem)
         .expect("the golem");
     // OfferFlowerGoal.stop: the poppy on the antenna.
-    game.receive_gift(game.entities.mobs[index].core.id, "minecraft:poppy");
+    game.receive_gift(game.lv.entities.mobs[index].core.id, "minecraft:poppy");
     assert!(game.golem_shearable(index), "the antenna holds the poppy");
     let at = {
-        let p = game.entities.mobs[index].core.position;
+        let p = game.lv.entities.mobs[index].core.position;
         [p.x, p.y, p.z]
     };
     game.common.inventory[game.common.selected] =
@@ -221,7 +227,7 @@ fn shearing_a_copper_golem_posts_shear_at_the_golem() {
         "the golem's SHEAR from the player: {events:?}"
     );
     assert!(
-        game.entities.mobs[index].saddle_item().is_none(),
+        game.lv.entities.mobs[index].saddle_item().is_none(),
         "the antenna is empty"
     );
 }

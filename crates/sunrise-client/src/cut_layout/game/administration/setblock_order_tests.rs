@@ -50,10 +50,12 @@ fn game(
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
@@ -61,7 +63,7 @@ fn game(
 }
 
 fn at(game: &sunrise_gameplay::game::ServerGame<'_>, x: i32, y: i32, z: i32) -> String {
-    game.state_string(game.world.block(x, y, z))
+    game.state_string(game.lv.world.block(x, y, z))
 }
 
 fn run(game: &mut sunrise_gameplay::game::ServerGame<'_>, commands: &[&str]) {
@@ -129,8 +131,8 @@ fn editing_a_command_block_marks_its_chunk() {
     let mut resources = None;
     let mut game = game(&mut resources);
     run(&mut game, &["setblock 5 100 2 command_block[facing=up]"]);
-    game.world.modified.clear();
-    if let Some(log) = game.world.block_log.as_mut() {
+    game.lv.world.modified.clear();
+    if let Some(log) = game.lv.world.block_log.as_mut() {
         log.clear();
     }
     game.apply_command_block(&sunrise_gameplay_common::command_blocks::CommandBlockEdit {
@@ -142,7 +144,7 @@ fn editing_a_command_block_marks_its_chunk() {
         auto: false,
     });
     assert!(
-        game.world.modified.contains(&(0, 0)),
+        game.lv.world.modified.contains(&(0, 0)),
         "the edited command block's chunk is dirty"
     );
 }
@@ -158,7 +160,7 @@ fn a_test_block_reads_the_state_mode_for_its_own_signal() {
     run(&mut game, &["setblock 5 100 2 test_block[mode=start]"]);
     assert!(game.run_command("data merge block 5 100 2 {mode:\"fail\",powered:1b}"));
     let pos = BlockPos::new(5, 100, 2);
-    let state = game.world.block(5, 100, 2);
+    let state = game.lv.world.block(5, 100, 2);
     let signal =
         game.with_level(|_, level, _| level.block_entity_signal(pos, state, Direction::North));
     assert_eq!(signal, 15, "the state says start and the entity is powered");

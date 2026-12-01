@@ -53,7 +53,7 @@ fn items_past_the_simulation_distance_enter_no_end_gateway() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
-    game.dim = Dim::End;
+    game.lv.dim = Dim::End;
     game.server.settings.simulation_distance = 4;
     game.server.settings.render_distance = 12;
     let gateway = game
@@ -70,12 +70,14 @@ fn items_past_the_simulation_distance_enter_no_end_gateway() {
         Vec3::new(8.5, 65.0, 8.5),
     ));
     for (id, cx, x) in [(1, 2, 40), (2, 8, 136)] {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((cx, 0), Arc::new(Chunk::empty(cx, 0)));
         game.load_ticking_neighbourhood(cx, 0);
-        game.world.set(x, 64, 8, gateway).unwrap();
-        game.entities
+        game.lv.world.set(x, 64, 8, gateway).unwrap();
+        game.lv
+            .entities
             .dropped
             .push(item(id, Vec3::new(f64::from(x) + 0.5, 64.2, 8.5)));
     }
@@ -97,7 +99,7 @@ fn items_past_the_simulation_distance_enter_no_end_gateway() {
     );
     // It waits there: the gateways' pass leaves it alone.
     game.handle_end_gateway_portals();
-    assert!(game.entities.dropped.iter().any(|d| d.core.id == 2));
+    assert!(game.lv.entities.dropped.iter().any(|d| d.core.id == 2));
 }
 
 /// `TheEndGatewayBlockEntity.portalTick` counts the Age up in the block entity
@@ -112,12 +114,13 @@ fn a_ticking_gateway_counts_its_age_in_its_block_entity() {
     let game = fixture.game_mut();
     game.build_registries();
     game.set_allow_commands(true);
-    game.dim = Dim::End;
+    game.lv.dim = Dim::End;
     game.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 65.0, 8.5),
     ));
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((2, 0), Arc::new(Chunk::empty(2, 0)));
     // A dedicated server with nobody on it: the console runs the command, on
@@ -130,6 +133,7 @@ fn a_ticking_gateway_counts_its_age_in_its_block_entity() {
     assert!(game.block_ticking_area()(40, 8));
     // What `/data get block` and the chunk save encode (`TheEndGatewayBlockEntity.saveAdditional`).
     let age = |game: &sunrise_gameplay::game::ServerGame<'_>| match game
+        .lv
         .world
         .block_entities
         .get(&(40, 64, 8))

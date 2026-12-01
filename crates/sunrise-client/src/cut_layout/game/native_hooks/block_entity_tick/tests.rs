@@ -59,7 +59,8 @@ pub(crate) fn place_subject(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     kind: &str,
 ) -> BlockEntityRef {
-    game.world
+    game.lv
+        .world
         .chunks
         .insert(CHUNK, Arc::new(Chunk::empty(0, 0)));
     let block_id = if kind == UNSUBSCRIBED {
@@ -68,10 +69,10 @@ pub(crate) fn place_subject(
         MACHINE
     };
     let block = game.pack.assets.registry.default_state(block_id).unwrap();
-    game.world.set(POS.0, POS.1, POS.2, block).unwrap();
-    game.world.block_entities.insert(POS, row(kind, 23));
-    game.world.modified.clear();
-    let level = game.level(game.dim.id()).unwrap();
+    game.lv.world.set(POS.0, POS.1, POS.2, block).unwrap();
+    game.lv.world.block_entities.insert(POS, row(kind, 23));
+    game.lv.world.modified.clear();
+    let level = game.level(game.lv.dim.id()).unwrap();
     game.block_entity(level, [POS.0, POS.1, POS.2]).unwrap()
 }
 
@@ -115,7 +116,7 @@ fn retaking_the_view_checks_the_instance_and_state() {
         // Raw writes can also leave the row present on an incompatible block, and
         // replacing it at the same position must not resurrect the original loan.
         let subject = place_subject(game, KIND);
-        let unlit = game.world.block(POS.0, POS.1, POS.2);
+        let unlit = game.lv.world.block(POS.0, POS.1, POS.2);
         let lit = sunrise_gameplay_common::game::native_hooks::with_property(
             game.pack.assets.registry,
             unlit,
@@ -141,7 +142,12 @@ fn retaking_the_view_checks_the_instance_and_state() {
         let host = scope.host();
         let level = subject.level(host).unwrap();
         let pos = subject.position(host).unwrap();
-        access.game.world.set(pos[0], pos[1], pos[2], lit).unwrap();
+        access
+            .game
+            .lv
+            .world
+            .set(pos[0], pos[1], pos[2], lit)
+            .unwrap();
         assert_eq!(
             BlockEntityScope::new(&mut access)
                 .with_view(|view| (view.data_slots()[0], view.state())),
@@ -149,19 +155,30 @@ fn retaking_the_view_checks_the_instance_and_state() {
         );
         access
             .game
+            .lv
             .world
             .set(pos[0], pos[1], pos[2], glass)
             .unwrap();
         assert_eq!(access.game.block_entity(level, pos), Some(subject));
         assert_eq!(BlockEntityScope::new(&mut access).with_view(|_| ()), None);
-        access.game.world.set(pos[0], pos[1], pos[2], lit).unwrap();
+        access
+            .game
+            .lv
+            .world
+            .set(pos[0], pos[1], pos[2], lit)
+            .unwrap();
         assert_eq!(
             BlockEntityScope::new(&mut access).with_view(|view| view.state()),
             Some(lit_api)
         );
-        access.game.world.block_entities.remove(&POS);
+        access.game.lv.world.block_entities.remove(&POS);
         assert_eq!(BlockEntityScope::new(&mut access).with_view(|_| ()), None);
-        access.game.world.block_entities.insert(POS, row(KIND, 99));
+        access
+            .game
+            .lv
+            .world
+            .block_entities
+            .insert(POS, row(KIND, 99));
         assert_eq!(BlockEntityScope::new(&mut access).with_view(|_| ()), None);
     });
 }
@@ -189,7 +206,7 @@ fn read_only_and_noop_loans_do_not_journal_or_dirty() {
             Ok(())
         });
         assert_eq!(result, Ok(()));
-        assert!(game.world.modified.is_empty());
+        assert!(game.lv.world.modified.is_empty());
     });
 }
 
@@ -208,10 +225,10 @@ fn a_scope_transaction_aborts_subject_and_dropped_item_edits_together() {
             [0.0; 3],
             0,
         );
-        let drop_id = game.entities.dropped[0].core.id;
+        let drop_id = game.lv.entities.dropped[0].core.id;
         let item = game.item_entity(game.entity(drop_id).unwrap()).unwrap();
         let count = item.with_stack(game, |stack| stack.count()).unwrap();
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
         let mut access = access(game, subject);
         let mut scope = BlockEntityScope::new(&mut access);
         let result: Result<(), mod_api::TransactionError<()>> = scope.transaction(|scope, _| {
@@ -337,15 +354,16 @@ fn aborted_block_entity_edits_preserve_a_queued_client_update() {
                 .unwrap()
                 .try_into_api()
                 .unwrap();
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             for replace in [false, true] {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert(CHUNK, Arc::new(Chunk::empty(0, 0)));
-                game.world.set(POS.0, POS.1, POS.2, machine).unwrap();
-                game.world.block_entities.insert(POS, row(MACHINE, 23));
+                game.lv.world.set(POS.0, POS.1, POS.2, machine).unwrap();
+                game.lv.world.block_entities.insert(POS, row(MACHINE, 23));
                 // Discard setup changes; the first broadcast must use the sync queued below.
-                game.world.block_log.as_mut().unwrap().clear();
+                game.lv.world.block_log.as_mut().unwrap().clear();
                 let subject = game.block_entity(level, AT).unwrap();
                 let waiting = Compound::from([("effect".into(), Tag::Int(7))]);
                 let mut tick = access(game, subject);
@@ -390,7 +408,7 @@ fn aborted_block_entity_edits_preserve_a_queued_client_update() {
                     .as_mut()
                     .unwrap()
                     .hub
-                    .broadcast_changes(&mut common.world);
+                    .broadcast_changes(&mut common.lv.world);
                 assert_eq!(
                     received_tags(),
                     [Tag::Compound(waiting)],
@@ -406,7 +424,7 @@ fn aborted_block_entity_edits_preserve_a_queued_client_update() {
                     .as_mut()
                     .unwrap()
                     .hub
-                    .broadcast_changes(&mut common.world);
+                    .broadcast_changes(&mut common.lv.world);
                 assert!(received_tags().is_empty(), "replace={replace}");
             }
         });
@@ -416,7 +434,7 @@ fn aborted_block_entity_edits_preserve_a_queued_client_update() {
 pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) {
     with_ticker_mods(observer, |game, _| {
         let subject = place_subject(game, KIND);
-        let original = game.world.block(POS.0, POS.1, POS.2);
+        let original = game.lv.world.block(POS.0, POS.1, POS.2);
         let replacement = game
             .pack
             .assets
@@ -424,7 +442,7 @@ pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) 
             .default_state("minecraft:glass")
             .unwrap();
         let replacement_state = replacement.try_into_api().unwrap();
-        game.world.block_entities.set_mod_containers(
+        game.lv.world.block_entities.set_mod_containers(
             [(
                 original.0,
                 Arc::new(ModContainer {
@@ -437,7 +455,7 @@ pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) 
         );
         let taken = ItemStack::new("minecraft:diamond", 1);
         let left = ItemStack::new("minecraft:iron_ingot", 1);
-        let BlockEntity::Mod(row) = game.world.block_entities.get_mut(&POS).unwrap() else {
+        let BlockEntity::Mod(row) = game.lv.world.block_entities.get_mut(&POS).unwrap() else {
             panic!("expected a mod container");
         };
         row.items = vec![Some(taken.clone()), Some(left.clone())];
@@ -489,21 +507,21 @@ pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) 
         game.flush_spill();
 
         if commit {
-            assert_eq!(game.world.block(POS.0, POS.1, POS.2), replacement);
-            assert!(game.world.block_entities.get(&POS).is_none());
+            assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), replacement);
+            assert!(game.lv.world.block_entities.get(&POS).is_none());
             assert_eq!(game.inventory[0], Some(taken));
-            let [drop] = game.entities.dropped.as_ref() else {
+            let [drop] = game.lv.entities.dropped.as_ref() else {
                 panic!("expected exactly the item left in the replaced container");
             };
             assert_eq!(drop.stack, left);
         } else {
-            assert_eq!(game.world.block(POS.0, POS.1, POS.2), original);
+            assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), original);
             assert_eq!(
-                game.world.block_entities.get(&POS).unwrap().slots(),
+                game.lv.world.block_entities.get(&POS).unwrap().slots(),
                 [Some(taken), Some(left)]
             );
             assert!(game.inventory[0].is_none());
-            assert!(game.entities.dropped.is_empty());
+            assert!(game.lv.entities.dropped.is_empty());
         }
     });
 }
@@ -612,18 +630,19 @@ fn reentrant_removal_does_not_spill_the_same_saved_pot_twice() {
             use sunrise_core::nbt::Tag;
 
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert(CHUNK, Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let pot = registry.default_state("minecraft:decorated_pot").unwrap();
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(POS.0, POS.1, POS.2, pot).unwrap();
-            game.world.set(2, 64, 1, pot).unwrap();
+            game.lv.world.set(POS.0, POS.1, POS.2, pot).unwrap();
+            game.lv.world.set(2, 64, 1, pot).unwrap();
             let stock = ItemStack::new("minecraft:diamond", 64);
             let item = sunrise_sim::save::item_to_nbt(&stock, game.res.items());
             sunrise_gameplay_common::game::spill_common::put_saved_entity(
-                &mut game.world,
+                &mut game.lv.world,
                 AT,
                 Tag::compound([
                     ("id", Tag::String("minecraft:decorated_pot".into())),
@@ -643,16 +662,18 @@ fn reentrant_removal_does_not_spill_the_same_saved_pot_twice() {
             });
             game.flush_spill();
 
-            assert_eq!(game.world.block(POS.0, POS.1, POS.2), game.world.air);
-            assert!(crate::game::spill_common::saved_entity(&game.world, AT).is_none());
-            assert!(game.entities.dropped.len() > 1);
+            assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), game.lv.world.air);
+            assert!(crate::game::spill_common::saved_entity(&game.lv.world, AT).is_none());
+            assert!(game.lv.entities.dropped.len() > 1);
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter()
                     .all(|drop| drop.stack.item == stock.item)
             );
             let spilled: u32 = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -739,17 +760,18 @@ fn spill_join_keeps_the_replacement_furnace_and_its_contents() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert(CHUNK, Arc::new(Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
             let furnace = registry.default_state("minecraft:furnace").unwrap();
-            game.world.set(POS.0, POS.1, POS.2, chest).unwrap();
+            game.lv.world.set(POS.0, POS.1, POS.2, chest).unwrap();
             let spilled = ItemStack::new("minecraft:diamond", 1);
             let mut row = BlockEntity::for_block("minecraft:chest").unwrap();
             row.slots_mut()[0] = Some(spilled.clone());
-            game.world.block_entities.insert(POS, row);
+            game.lv.world.block_entities.insert(POS, row);
             let level = game.level("minecraft:overworld").unwrap();
             let original = game.block_entity(level, AT).unwrap();
             let chest_lock =
@@ -774,8 +796,8 @@ fn spill_join_keeps_the_replacement_furnace_and_its_contents() {
                 .expect("listener installed a furnace");
             assert_ne!(replacement, original);
             assert_eq!(game.block_entity(level, AT), Some(replacement));
-            assert_eq!(game.world.block(POS.0, POS.1, POS.2), furnace);
-            let row = game.world.block_entities.get(&POS).unwrap();
+            assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), furnace);
+            let row = game.lv.world.block_entities.get(&POS).unwrap();
             assert!(matches!(row, BlockEntity::Furnace(_)));
             assert_eq!(
                 row.slots(),
@@ -783,28 +805,28 @@ fn spill_join_keeps_the_replacement_furnace_and_its_contents() {
             );
             assert_eq!(replacement.name(game).as_deref(), Some(LABEL));
             assert_eq!(replacement.lock(game), Some(&lock));
-            let [spilled_drop] = game.entities.dropped.as_ref() else {
+            let [spilled_drop] = game.lv.entities.dropped.as_ref() else {
                 panic!("expected exactly one drop, from the original chest");
             };
             assert_eq!(spilled_drop.stack, spilled);
 
             let scratch = tempfile::tempdir().unwrap();
             let save_root = scratch.path().to_owned();
-            let shape = game.world.shape;
+            let shape = game.lv.world.shape;
             let save = sunrise_sim::save::SaveDir::new(
                 save_root.clone(),
                 shape,
                 Some(game.res.shared_items()),
             );
-            let chunks = game.with_entities([game.world.chunks.get(&CHUNK).unwrap()]);
+            let chunks = game.with_entities([game.lv.world.chunks.get(&CHUNK).unwrap()]);
             save.save(&chunks, registry, game.res.biomes()).unwrap();
             drop(save);
 
             let mut loaded = sunrise_sim::save::SaveDir::new(save_root, shape, None)
                 .load(CHUNK.0, CHUNK.1, registry, game.res.biomes())
                 .unwrap();
-            game.world.install_chunk_block_entities(&mut loaded);
-            game.world.chunks.insert(CHUNK, Arc::new(loaded));
+            game.lv.world.install_chunk_block_entities(&mut loaded);
+            game.lv.world.chunks.insert(CHUNK, Arc::new(loaded));
             let reloaded = game.block_entity(level, AT).unwrap();
             assert_eq!(reloaded.lock(game), Some(&lock));
         });
@@ -821,14 +843,14 @@ fn strict_bulk_replacement_aborts_the_block_handle_and_inventory_together() {
     with_ticker(|game, _| {
         game.options.dedicated = Some(Vec::new());
         let subject = place_subject(game, KIND);
-        let original = game.world.block(POS.0, POS.1, POS.2);
+        let original = game.lv.world.block(POS.0, POS.1, POS.2);
         let chest = game
             .pack
             .assets
             .registry
             .default_state("minecraft:chest")
             .unwrap();
-        game.world.block_entities.set_mod_containers(
+        game.lv.world.block_entities.set_mod_containers(
             [(
                 original.0,
                 Arc::new(ModContainer {
@@ -840,7 +862,7 @@ fn strict_bulk_replacement_aborts_the_block_handle_and_inventory_together() {
             .collect(),
         );
         let stack = ItemStack::new("minecraft:diamond", 7);
-        let BlockEntity::Mod(row) = game.world.block_entities.get_mut(&POS).unwrap() else {
+        let BlockEntity::Mod(row) = game.lv.world.block_entities.get_mut(&POS).unwrap() else {
             panic!("expected a mod container");
         };
         row.items = vec![Some(stack.clone())];
@@ -857,7 +879,7 @@ fn strict_bulk_replacement_aborts_the_block_handle_and_inventory_together() {
                 only: None,
             }],
         };
-        game.world.block_log = Some(Vec::new());
+        game.lv.world.block_log = Some(Vec::new());
         let mut access = access(game, subject);
         let mut scope = BlockEntityScope::new(&mut access);
         let result: Result<(), mod_api::TransactionError<()>> = scope.transaction(|tick, _| {
@@ -872,15 +894,15 @@ fn strict_bulk_replacement_aborts_the_block_handle_and_inventory_together() {
         });
         assert_eq!(result, Err(mod_api::TransactionError::Aborted(())));
         let level = game.level("minecraft:overworld").unwrap();
-        assert_eq!(game.world.block(POS.0, POS.1, POS.2), original);
+        assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), original);
         assert_eq!(game.block_entity(level, AT), Some(subject));
         assert_eq!(
-            game.world.block_entities.get(&POS).unwrap().slots(),
+            game.lv.world.block_entities.get(&POS).unwrap().slots(),
             [Some(stack)]
         );
-        assert!(game.entities.dropped.is_empty());
-        assert!(game.world.bulk_log.is_empty());
-        assert!(game.world.modified.is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
+        assert!(game.lv.world.bulk_log.is_empty());
+        assert!(game.lv.world.modified.is_empty());
     });
 }
 
@@ -913,23 +935,23 @@ fn strict_bulk_commit_publishes_whole_chunks_without_drops() {
                 only: None,
             }],
         };
-        game.world.block_log = Some(Vec::new());
+        game.lv.world.block_log = Some(Vec::new());
         let level = game.level("minecraft:overworld").unwrap();
         game.storage_scope(|game, _| {
             assert_eq!(level.edit_blocks(game, &edit), Ok(1));
-            assert!(game.world.bulk_log.is_empty());
+            assert!(game.lv.world.bulk_log.is_empty());
             ((), true)
         });
-        assert_eq!(game.world.block(POS.0, POS.1, POS.2), chest);
+        assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), chest);
         let resident = game.block_entity(level, AT).unwrap();
         assert_ne!(resident, subject);
         assert!(matches!(
-            game.world.block_entities.get(&POS),
+            game.lv.world.block_entities.get(&POS),
             Some(BlockEntity::Chest(_))
         ));
-        assert!(game.entities.dropped.is_empty());
-        assert!(game.world.bulk_log.contains(&CHUNK));
-        assert!(game.world.block_log.as_ref().unwrap().is_empty());
+        assert!(game.lv.entities.dropped.is_empty());
+        assert!(game.lv.world.bulk_log.contains(&CHUNK));
+        assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
     });
 }
 
@@ -945,7 +967,7 @@ fn ordinary_replacement_between_strict_edits_uses_its_own_resident_row() {
     with_ticker(|game, _| {
         game.options.dedicated = Some(Vec::new());
         let subject = place_subject(game, KIND);
-        let original = game.world.block(POS.0, POS.1, POS.2);
+        let original = game.lv.world.block(POS.0, POS.1, POS.2);
         let registry = game.pack.assets.registry;
         let chest = registry.default_state("minecraft:chest").unwrap();
         let glass = registry.default_state("minecraft:glass").unwrap();
@@ -963,7 +985,7 @@ fn ordinary_replacement_between_strict_edits_uses_its_own_resident_row() {
                 only: None,
             }],
         };
-        game.world.block_entities.set_mod_containers(
+        game.lv.world.block_entities.set_mod_containers(
             [(
                 original.0,
                 Arc::new(ModContainer {
@@ -976,17 +998,21 @@ fn ordinary_replacement_between_strict_edits_uses_its_own_resident_row() {
         );
         let original_stack = ItemStack::new("minecraft:diamond", 1);
         let chest_stack = ItemStack::new("minecraft:iron_ingot", 1);
-        let BlockEntity::Mod(row) = game.world.block_entities.get_mut(&POS).unwrap() else {
+        let BlockEntity::Mod(row) = game.lv.world.block_entities.get_mut(&POS).unwrap() else {
             panic!("expected mod container");
         };
         row.items = vec![Some(original_stack.clone())];
-        game.world.block_log = Some(Vec::new());
+        game.lv.world.block_log = Some(Vec::new());
 
         let last_chest = game.storage_scope(|game, _| {
             if strict_first {
                 assert_eq!(level.edit_blocks(game, &edit), Ok(1));
-                game.world.block_entities.get_mut(&POS).unwrap().slots_mut()[0] =
-                    Some(chest_stack.clone());
+                game.lv
+                    .world
+                    .block_entities
+                    .get_mut(&POS)
+                    .unwrap()
+                    .slots_mut()[0] = Some(chest_stack.clone());
             }
             assert_eq!(
                 game.level_set_block(level, AT, glass, BlockUpdateFlags::KNOWN_SHAPE),
@@ -998,10 +1024,11 @@ fn ordinary_replacement_between_strict_edits_uses_its_own_resident_row() {
             (last_chest, true)
         });
 
-        assert_eq!(game.world.block(POS.0, POS.1, POS.2), chest);
+        assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), chest);
         assert_eq!(game.block_entity(level, AT), Some(last_chest));
         assert!(
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .get(&POS)
                 .unwrap()
@@ -1009,8 +1036,8 @@ fn ordinary_replacement_between_strict_edits_uses_its_own_resident_row() {
                 .iter()
                 .all(Option::is_none)
         );
-        assert!(game.world.bulk_log.contains(&CHUNK));
-        let [drop] = game.entities.dropped.as_ref() else {
+        assert!(game.lv.world.bulk_log.contains(&CHUNK));
+        let [drop] = game.lv.entities.dropped.as_ref() else {
             panic!("one ordinary spill, none from strict")
         };
         assert_eq!(
@@ -1198,10 +1225,11 @@ fn a_client_loaded_pack_ticks_native_block_entities_on_the_integrated_server() {
 
         // The server binds its side at world load, then a player places the machine.
         game.bind_server_ticking_states();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert(CHUNK, Arc::new(Chunk::empty(0, 0)));
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let machine = game.pack.assets.registry.default_state(MACHINE).unwrap();
         assert!(
             game.level_set_block(level, AT, machine, BlockUpdateFlags::NONE)
@@ -1235,6 +1263,7 @@ fn an_invalid_resident_block_entity_is_not_dispatched() {
             self.visited = true;
             // This before-slot's raw write keeps the row and its ticker live.
             tick.game
+                .lv
                 .world
                 .set(POS.0, POS.1, POS.2, self.glass)
                 .unwrap();
@@ -1258,7 +1287,7 @@ fn an_invalid_resident_block_entity_is_not_dispatched() {
     }
     with_ticker(|game, effects| {
         let subject = place_subject(game, KIND);
-        let valid = game.world.block(POS.0, POS.1, POS.2);
+        let valid = game.lv.world.block(POS.0, POS.1, POS.2);
         let glass = game
             .pack
             .assets
@@ -1279,7 +1308,7 @@ fn an_invalid_resident_block_entity_is_not_dispatched() {
         assert_eq!(effects.ticks.load(Ordering::Relaxed), 0);
         assert_eq!(subject.data_slots(game).unwrap(), [23]);
 
-        game.world.set(POS.0, POS.1, POS.2, valid).unwrap();
+        game.lv.world.set(POS.0, POS.1, POS.2, valid).unwrap();
         game.tick_block_entities_with(&mut slots.1).unwrap();
         assert_eq!(slots.1.visited, [POS]);
         assert_eq!(effects.ticks.load(Ordering::Relaxed), 1);
@@ -1365,7 +1394,7 @@ fn invalid_resident_ticker_warns_once_until_a_valid_tick() {
     with_ticker(|game, effects| {
         place_subject(game, KIND);
         enable_block_ticks(game);
-        let valid = game.world.block(POS.0, POS.1, POS.2);
+        let valid = game.lv.world.block(POS.0, POS.1, POS.2);
         let glass = game
             .pack
             .assets
@@ -1381,7 +1410,7 @@ fn invalid_resident_ticker_warns_once_until_a_valid_tick() {
             (glass, 2, 2),
             (glass, 2, 2),
         ] {
-            game.world.set(POS.0, POS.1, POS.2, state).unwrap();
+            game.lv.world.set(POS.0, POS.1, POS.2, state).unwrap();
             game.tick_block_entities_with(&mut ()).unwrap();
             assert_eq!(WARNINGS.load(Ordering::Relaxed), warnings);
             assert_eq!(effects.ticks.load(Ordering::Relaxed), ticks);
@@ -1399,8 +1428,8 @@ fn ticker_and_handle_setters_require_explicit_set_changed() {
     with_ticker(|game, effects| {
         let notices = &effects.notices;
         let subject = place_subject(game, KIND);
-        let machine_state = game.world.block(POS.0, POS.1, POS.2);
-        game.world.block_entities.set_mod_containers(
+        let machine_state = game.lv.world.block(POS.0, POS.1, POS.2);
+        game.lv.world.block_entities.set_mod_containers(
             [(
                 machine_state.0,
                 Arc::new(ModContainer {
@@ -1411,11 +1440,11 @@ fn ticker_and_handle_setters_require_explicit_set_changed() {
             .into_iter()
             .collect(),
         );
-        game.world.block_log = Some(Vec::new());
+        game.lv.world.block_log = Some(Vec::new());
         game.tick_mod_block_entity(POS);
         assert_eq!(subject.data_slots(game).unwrap(), [1]);
-        assert!(!game.world.modified.contains(&CHUNK));
-        assert!(game.world.block_log.as_ref().unwrap().is_empty());
+        assert!(!game.lv.world.modified.contains(&CHUNK));
+        assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
         assert_eq!(notices.load(Ordering::Relaxed), 0);
 
         let stack = sunrise_items::items::ItemStack::new("minecraft:stone", 2)
@@ -1432,19 +1461,19 @@ fn ticker_and_handle_setters_require_explicit_set_changed() {
                 })
                 .unwrap();
         }
-        assert!(!game.world.modified.contains(&CHUNK));
-        assert!(game.world.block_log.as_ref().unwrap().is_empty());
+        assert!(!game.lv.world.modified.contains(&CHUNK));
+        assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
         assert_eq!(notices.load(Ordering::Relaxed), 0);
 
         assert!(subject.set_data_slot(game, 0, 2).unwrap());
         assert_eq!(subject.set_data_slots(game, vec![3, 4]), Ok(true));
         assert_eq!(subject.data_slots(game).unwrap(), [3, 4]);
-        assert!(!game.world.modified.contains(&CHUNK));
-        assert!(game.world.block_log.as_ref().unwrap().is_empty());
+        assert!(!game.lv.world.modified.contains(&CHUNK));
+        assert!(game.lv.world.block_log.as_ref().unwrap().is_empty());
         assert_eq!(notices.load(Ordering::Relaxed), 0);
 
         subject.set_changed(game).unwrap();
-        assert!(game.world.modified.contains(&CHUNK));
+        assert!(game.lv.world.modified.contains(&CHUNK));
         assert_eq!(
             notices.load(Ordering::Relaxed),
             1,
@@ -1462,11 +1491,11 @@ fn a_registered_type_without_a_tick_part_is_not_woken_or_changed() {
     }
     with_ticker(|game, effects| {
         let subject = place_subject(game, UNSUBSCRIBED);
-        game.world.block_entities.sleep(POS);
+        game.lv.world.block_entities.sleep(POS);
         game.tick_mod_block_entity(POS);
         assert_eq!(subject.data_slots(game).unwrap(), [23]);
-        assert!(game.world.block_entities.is_asleep(&POS));
-        assert!(game.world.modified.is_empty());
+        assert!(game.lv.world.block_entities.is_asleep(&POS));
+        assert!(game.lv.world.modified.is_empty());
         assert_eq!(effects.notices.load(Ordering::Relaxed), 0);
         assert_eq!(effects.ticks.load(Ordering::Relaxed), 0);
     });
@@ -1504,7 +1533,7 @@ fn chunk_save_reloads_reordered_slotless_items() {
             subject.set_changed(scope.host()).unwrap();
         };
         let save_reload = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            let snapshots = game.with_entities([game.world.chunks.get(&CHUNK).unwrap()]);
+            let snapshots = game.with_entities([game.lv.world.chunks.get(&CHUNK).unwrap()]);
             let registry = game.pack.assets.registry;
             let biomes = game.res.biomes();
             let encoded = save::encode(&snapshots[0], registry, biomes, game.res.items());
@@ -1519,12 +1548,12 @@ fn chunk_save_reloads_reordered_slotless_items() {
         };
         assert!(entity.items.is_empty());
         assert_eq!(entity.nbt.get(&"Items".into()), Some(&initial));
-        game.world.install_chunk_block_entities(&mut loaded);
-        game.world.chunks.insert(CHUNK, Arc::new(loaded));
-        game.world.modified.clear();
+        game.lv.world.install_chunk_block_entities(&mut loaded);
+        game.lv.world.chunks.insert(CHUNK, Arc::new(loaded));
+        game.lv.world.modified.clear();
         let pos = [POS.0, POS.1, POS.2];
         let subject = game
-            .block_entity(game.level(game.dim.id()).unwrap(), pos)
+            .block_entity(game.level(game.lv.dim.id()).unwrap(), pos)
             .unwrap();
         game.fire_pending_block_entity_loads();
         assert_eq!(
@@ -1559,10 +1588,10 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
     }
     with_ticker(|game, _| {
         let subject = place_subject(game, KIND);
-        let machine_state = game.world.block(POS.0, POS.1, POS.2);
+        let machine_state = game.lv.world.block(POS.0, POS.1, POS.2);
 
         // When the block declares item slots (slot_count > 0), "Items" is engine-owned.
-        game.world.block_entities.set_mod_containers(
+        game.lv.world.block_entities.set_mod_containers(
             [(
                 machine_state.0,
                 Arc::new(ModContainer {
@@ -1585,11 +1614,12 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
 
         // Without declared item slots (slot_count == 0), "Items" is ordinary NBT.
         // Seed disk-decoded `entity.items` to verify equality no-op and stale-slot clearing.
-        game.world
+        game.lv
+            .world
             .block_entities
             .set_mod_containers(Default::default());
         let decoded = sunrise_items::items::ItemStack::new("minecraft:stone", 3);
-        if let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get_mut(&POS) {
+        if let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&POS) {
             entity.items = vec![Some(decoded)];
         } else {
             panic!("mod entity missing");
@@ -1628,7 +1658,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
                 })
                 .unwrap();
         }
-        let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&POS) else {
+        let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&POS) else {
             panic!("mod entity missing");
         };
         assert!(
@@ -1637,7 +1667,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
         );
         let saved = sunrise_sim::save::block_entity_encode::encode(
             POS,
-            game.world.block_entities.get(&POS).unwrap(),
+            game.lv.world.block_entities.get(&POS).unwrap(),
             MACHINE,
             game.res.items(),
         );
@@ -1656,7 +1686,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
         }
         let saved = sunrise_sim::save::block_entity_encode::encode(
             POS,
-            game.world.block_entities.get(&POS).unwrap(),
+            game.lv.world.block_entities.get(&POS).unwrap(),
             MACHINE,
             game.res.items(),
         );
@@ -1676,7 +1706,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
         }
         let saved_canonical = sunrise_sim::save::block_entity_encode::encode(
             POS,
-            game.world.block_entities.get(&POS).unwrap(),
+            game.lv.world.block_entities.get(&POS).unwrap(),
             MACHINE,
             game.res.items(),
         );
@@ -1697,8 +1727,8 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
             reloaded_mod.nbt.get(&"Items".into()),
             Some(&expected_decoded)
         );
-        game.world.block_entities.insert(POS, reloaded);
-        let level = game.level(game.dim.id()).unwrap();
+        game.lv.world.block_entities.insert(POS, reloaded);
+        let level = game.level(game.lv.dim.id()).unwrap();
         let reloaded_subject = game.block_entity(level, [POS.0, POS.1, POS.2]).unwrap();
         {
             let mut access = access(game, reloaded_subject);
@@ -1767,7 +1797,7 @@ fn items_changed_tracks_committed_slot_writes_and_ignores_aborted_nested_transac
         let subject = place_subject(game, KIND);
         let (handle, state) = game.resident_block_entity_target(POS).unwrap();
         assert_eq!(handle, subject);
-        game.world.block_entities.set_mod_containers(
+        game.lv.world.block_entities.set_mod_containers(
             [(
                 state.0,
                 Arc::new(sunrise_level::containers::ModContainer {

@@ -47,7 +47,7 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                 placed.loaded = true;
                 game.server.lan.as_mut().unwrap().hub.guests.push(placed);
             }
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let fake = game.fake_player(level, 999, "fake").unwrap();
             let fake_target = LivingRef::new(fake.entity());
             let epoch = game.native_lifecycle.epoch().unwrap();

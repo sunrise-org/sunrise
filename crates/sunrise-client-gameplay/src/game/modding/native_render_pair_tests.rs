@@ -156,7 +156,7 @@ fn with_pair(heard: &Arc<Mutex<Heard>>, check: impl FnOnce(&mut crate::game::Cli
     .into();
     mod_platform::testing::with_mods(mods, || {
         super::native_entity_refs::tests::with_client_game(|game| {
-            game.entities.mobs.clear();
+            game.lv.entities.mobs.clear();
             check(game);
         });
     });
@@ -193,11 +193,13 @@ fn two_entities_are_asked_in_the_draw_queues_order() {
     with_player_pair(&heard, |game| {
         game.client.pack_ids = Some(Default::default());
         game.common
+            .lv
             .entities
             .mobs
             .push(mob(game, "minecraft:zombie", 91, 0.0));
         admit_own_player(game, false);
         game.common
+            .lv
             .entities
             .mobs
             .push(mob(game, "minecraft:cow", 92, 2.0));
@@ -249,6 +251,7 @@ fn a_spectator_following_an_entity_submits_no_local_body() {
         admit_own_player(game, true);
         game.mode = GameMode::Spectator;
         game.common
+            .lv
             .entities
             .mobs
             .push(mob(game, "minecraft:zombie", 91, 0.0));
@@ -414,12 +417,13 @@ pub(in crate::game::client_side) fn run_entity_draw_order_after_client_packets()
                 ["beams", crystal] => {
                     let id: u32 = crystal.parse().unwrap();
                     let index = game
+                        .lv
                         .entities
                         .crystals
                         .iter()
                         .position(|c| c.id == id)
                         .unwrap();
-                    game.entities.dragon.as_mut().unwrap().nearest_crystal = Some(index);
+                    game.lv.entities.dragon.as_mut().unwrap().nearest_crystal = Some(index);
                     check_beams = true;
                     C::SetEntityData(play::SetEntityData {
                         id: id as i32,
@@ -563,6 +567,7 @@ fn a_canceled_living_pre_skips_the_model_and_the_post_hook() {
     let heard: Arc<Mutex<Heard>> = Arc::default();
     with_pair(&heard, |game| {
         game.common
+            .lv
             .entities
             .mobs
             .push(mob(game, "minecraft:zombie", 91, 0.0));
@@ -593,7 +598,7 @@ fn a_canceled_entity_draws_no_name_tag() {
         let mut named = mob(game, "minecraft:zombie", 91, 0.0);
         named.custom_name = Some("Bob".into());
         named.name_visible = true;
-        game.entities.mobs.push(named);
+        game.lv.entities.mobs.push(named);
         let tag = |game: &mut crate::game::ClientGame<'_>| {
             mob_frame(game);
             let (mut out, mut see_through) = (Vec::new(), Vec::new());
@@ -614,6 +619,7 @@ fn a_canceled_entity_draws_no_name_tag() {
 #[cfg(test)]
 fn place_stone_floor(game: &mut crate::game::ClientGame<'_>) {
     game.common
+        .lv
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -624,7 +630,7 @@ fn place_stone_floor(game: &mut crate::game::ClientGame<'_>) {
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.common.world.set(0, 63, 0, stone).unwrap();
+    game.common.lv.world.set(0, 63, 0, stone).unwrap();
 }
 
 /// Vertices of one whole entity frame (`entity_geometry`).
@@ -640,8 +646,8 @@ fn entity_frame(game: &mut crate::game::ClientGame<'_>) -> usize {
 fn zombie_frame(game: &mut crate::game::ClientGame<'_>, burning: bool, shadows: bool) -> usize {
     let mut zombie = mob(game, "minecraft:zombie", 91, 0.0);
     zombie.fire_ticks = if burning { 100 } else { 0 };
-    game.common.entities.mobs.clear();
-    game.common.entities.mobs.push(zombie);
+    game.common.lv.entities.mobs.clear();
+    game.common.lv.entities.mobs.push(zombie);
     game.client.settings.entity_shadows = shadows;
     entity_frame(game)
 }
@@ -714,6 +720,7 @@ fn a_culled_entity_is_asked_neither_hook() {
     with_pair(&heard, |game| {
         // Far past any render distance.
         game.common
+            .lv
             .entities
             .mobs
             .push(mob(game, "minecraft:zombie", 91, 100_000.0));
@@ -811,7 +818,7 @@ fn a_spectator_draws_no_layers_but_gets_its_post_hooks() {
         // A spectating mannequin in the level's draw.
         let mut mannequin = mob(game, "minecraft:mannequin", 94, 0.0);
         mannequin.extra.spectator = true;
-        game.entities.mobs.push(mannequin);
+        game.lv.entities.mobs.push(mannequin);
         mob_frame(game);
         assert_eq!(events(&heard), ["living_pre 94", "living_post 94"]);
     });

@@ -70,6 +70,7 @@ impl crate::game::ServerGame<'_> {
                 (Target::Mob(id), e) => {
                     match self
                         .common
+                        .lv
                         .entities
                         .mobs
                         .iter_mut()
@@ -185,6 +186,7 @@ impl crate::game::ServerGame<'_> {
             // Include enchantments kept in the mob's gear as well as in the stack.
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -226,6 +228,7 @@ impl crate::game::ServerGame<'_> {
             Target::Mob(id) => {
                 let Some(mob) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -238,6 +241,7 @@ impl crate::game::ServerGame<'_> {
             Target::Stand(id) => {
                 let Some(stand) = self
                     .common
+                    .lv
                     .entities
                     .armor_stands
                     .iter_mut()
@@ -248,7 +252,13 @@ impl crate::game::ServerGame<'_> {
                 stand.equipment[MAINHAND] = Some(stack);
             }
             Target::Dragon(id) => {
-                let Some(dragon) = self.common.entities.dragon.as_mut().filter(|d| d.id == id)
+                let Some(dragon) = self
+                    .common
+                    .lv
+                    .entities
+                    .dragon
+                    .as_mut()
+                    .filter(|d| d.id == id)
                 else {
                     return Ok(false);
                 };

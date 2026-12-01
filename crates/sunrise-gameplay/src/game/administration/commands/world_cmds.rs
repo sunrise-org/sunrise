@@ -229,6 +229,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Projectile(id)) => {
                 if let Some(shot) = self
                     .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -240,6 +241,7 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Trident(id)) => {
                 if let Some(shot) = self
                     .common
+                    .lv
                     .entities
                     .tridents
                     .iter()
@@ -255,7 +257,7 @@ impl crate::game::ServerGame<'_> {
         }
         attack.direct_kind = Some(Self::target_direct_entity(
             direct,
-            &self.common.entities.projectiles,
+            &self.common.lv.entities.projectiles,
         ));
         attack
     }
@@ -317,8 +319,8 @@ impl crate::game::ServerGame<'_> {
         );
         let range = if volume > 1.0 { 16.0 * volume } else { 16.0 };
         // PlaySoundCommand: one seed for every player.
-        let seed = self.common.world.random.next_long();
-        let here = self.common.dim.id();
+        let seed = self.common.lv.world.random.next_long();
+        let here = self.common.lv.dim.id();
         let mut tracker = Tracker::default();
         for t in targets {
             if !matches!(t, Target::Player | Target::Guest(_)) {
@@ -700,6 +702,7 @@ impl crate::game::ServerGame<'_> {
             Target::Mob(mob_id) => {
                 let Some(m) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -755,6 +758,7 @@ impl crate::game::ServerGame<'_> {
                         self.write_attribute(target, attribute, AttributeWrite::ResetBase);
                         let v = self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .iter()
@@ -858,6 +862,7 @@ impl crate::game::ServerGame<'_> {
         sunrise_sim::mobs::sulfur_cube::ARCHETYPE_ATTRIBUTES.contains(&attribute)
             && self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -1024,12 +1029,13 @@ impl crate::game::ServerGame<'_> {
                 Target::Bolt(rider) => {
                     if let Some(i) = self
                         .common
+                        .lv
                         .entities
                         .bolts
                         .iter()
                         .position(|b| b.id == rider)
                     {
-                        self.common.entities.bolts.update(i, |b| b.mount = None);
+                        self.common.lv.entities.bolts.update(i, |b| b.mount = None);
                     }
                 }
                 _ => {}
@@ -1252,19 +1258,22 @@ impl crate::game::ServerGame<'_> {
         }
         let removed_y = self
             .common
+            .lv
             .persist
             .removed_vehicles
             .get(&v)
             .map(|vehicle| vehicle.position().y)
             .or_else(|| {
                 self.common
+                    .lv
                     .persist
                     .removals
                     .iter()
-                    .chain(self.common.persist.destroying_vehicles.iter())
+                    .chain(self.common.lv.persist.destroying_vehicles.iter())
                     .find_map(|target| match *target {
                         Target::Boat(id) if id == v => self
                             .common
+                            .lv
                             .entities
                             .boats
                             .iter()
@@ -1272,6 +1281,7 @@ impl crate::game::ServerGame<'_> {
                             .map(|b| b.core.position.y),
                         Target::Cart(id) if id == v => self
                             .common
+                            .lv
                             .entities
                             .carts
                             .iter()
@@ -1311,7 +1321,7 @@ impl crate::game::ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(x, y, z))
+                .get(self.common.lv.world.block(x, y, z))
                 .name;
             matches!(
                 name,
@@ -1322,7 +1332,7 @@ impl crate::game::ServerGame<'_> {
         let mut air2 = air(y);
         y -= 1;
         let mut air1 = air(y);
-        while y > self.common.world.bottom_y() {
+        while y > self.common.lv.world.bottom_y() {
             y -= 1;
             let current = air(y);
             if !current && air1 && air2 {
@@ -1341,7 +1351,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(x, y, z))
+            .get(self.common.lv.world.block(x, y, z))
             .name
             .clone();
         let liquid = matches!(&*name, "minecraft:water" | "minecraft:lava");

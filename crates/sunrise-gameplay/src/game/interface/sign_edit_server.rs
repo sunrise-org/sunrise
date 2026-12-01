@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
         if !hanging_sign {
             return false;
         }
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let Some(form) = self
             .common
             .res
@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
         let Some(player) = self.common.player.as_ref() else {
             return true;
         };
-        let id = self.common.world.block(pos.0, pos.1, pos.2);
+        let id = self.common.lv.world.block(pos.0, pos.1, pos.2);
         let Some(state) = self.common.pack.assets.registry.state(id) else {
             return true;
         };
@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
     /// `SignBlockEntity.canExecuteClickCommands` for the side the acting player faces.
     pub(in crate::game) fn sign_can_execute_click_commands(&self, pos: (i32, i32, i32)) -> bool {
         // Only a waxed sign can; skip the facing maths for everything else.
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get(&pos) else {
             return false;
         };
         sign.waxed && sign.can_execute_click_commands(self.facing_sign_front(pos))
@@ -123,8 +123,8 @@ impl crate::game::ServerGame<'_> {
             eyes: false,
             silent: true,
             store: None,
-            dimension: self.common.dim,
-            origin_dimension: self.common.dim,
+            dimension: self.common.lv.dim,
+            origin_dimension: self.common.lv.dim,
             origin_player: self.common.player.is_some(),
             native_output: None,
             level: None,
@@ -139,7 +139,7 @@ impl crate::game::ServerGame<'_> {
         front: bool,
     ) -> bool {
         let key = (pos[0], pos[1], pos[2]);
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get(&key) else {
             return false;
         };
         let allow_op_features = sign.allow_op_features;
@@ -180,7 +180,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn use_sign_empty_hand(&mut self, pos: [i32; 3]) {
         let key = (pos[0], pos[1], pos[2]);
         if !matches!(
-            self.world.block_entities.get(&key),
+            self.lv.world.block_entities.get(&key),
             Some(BlockEntity::Sign(_))
         ) {
             return;
@@ -188,7 +188,7 @@ impl crate::game::ServerGame<'_> {
         let front = self.facing_sign_front(key);
         let executed = self.execute_sign_click_commands(pos, front);
         // The commands may have changed the sign, or removed it.
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get(&key) else {
             return;
         };
         if sign.waxed {
@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
     /// Whether `SignBlock.useWithoutItem` on the sign at `pos` consumes the click.
     pub(in crate::game::server_side) fn sign_consumes_click(&self, pos: [i32; 3]) -> bool {
         let key = (pos[0], pos[1], pos[2]);
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get(&key) else {
             return false;
         };
         if sign.waxed || self.may_build() {
@@ -236,7 +236,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let key = (pos[0], pos[1], pos[2]);
-        let waxed = match self.common.world.block_entities.get(&key) {
+        let waxed = match self.common.lv.world.block_entities.get(&key) {
             Some(BlockEntity::Sign(sign)) => sign.waxed,
             _ => return false,
         };
@@ -266,7 +266,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let front = self.facing_sign_front(key);
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get_mut(&key) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get_mut(&key)
+        else {
             return false;
         };
         let centre = pos.map(|v| f64::from(v) + 0.5);
@@ -306,7 +307,7 @@ impl crate::game::ServerGame<'_> {
         self.server_play_sound(sound, centre, 1.0, 1.0);
         self.mark_block_entity_updated(key);
         self.execute_sign_click_commands(pos, front);
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.post_block_game_event(
             "minecraft:block_change",
             pos,
@@ -337,7 +338,8 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return;
         };
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get(&edit.pos) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get(&edit.pos)
+        else {
             return;
         };
         if sign.waxed
@@ -348,12 +350,13 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.common
+            .lv
             .world
             .block_entities
             .set_sign_editor(edit.pos, Some(guest_uuid));
         if let Some(host) = self.server.lan.as_mut() {
             host.hub
-                .send_authoritative_block(conn, &self.common.world, pos);
+                .send_authoritative_block(conn, &self.common.lv.world, pos);
             host.hub.send_to(
                 conn,
                 &C::OpenSignEditor(play::OpenSignEditor {
@@ -380,7 +383,7 @@ impl crate::game::ServerGame<'_> {
         };
         let (uuid, name) = (g.uuid, g.name.clone());
         let key = (p.pos[0], p.pos[1], p.pos[2]);
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get(&key) else {
             return;
         };
         if sign.waxed || sign.allowed_editor != Some(uuid) {
@@ -413,7 +416,11 @@ impl crate::game::ServerGame<'_> {
             if cancel {
                 // The sign keeps its text: the editor closes, and the player's
                 // client, which shows what it sent, gets the sign as it is.
-                self.common.world.block_entities.set_sign_editor(key, None);
+                self.common
+                    .lv
+                    .world
+                    .block_entities
+                    .set_sign_editor(key, None);
                 self.mark_block_entity_updated(key);
                 return;
             }
@@ -432,12 +439,17 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         // A hook may have broken the sign.
-        let Some(BlockEntity::Sign(sign)) = self.common.world.block_entities.get_mut(&key) else {
+        let Some(BlockEntity::Sign(sign)) = self.common.lv.world.block_entities.get_mut(&key)
+        else {
             return;
         };
         // A hook may have broken the sign.
         if sign.waxed {
-            self.common.world.block_entities.set_sign_editor(key, None);
+            self.common
+                .lv
+                .world
+                .block_entities
+                .set_sign_editor(key, None);
             return;
         }
         let side = if p.front {
@@ -448,7 +460,11 @@ impl crate::game::ServerGame<'_> {
         for (line, new) in side.lines.iter_mut().zip(&p.lines) {
             *line = sunrise_game_data::text::strip_formatting(new);
         }
-        self.common.world.block_entities.set_sign_editor(key, None);
+        self.common
+            .lv
+            .world
+            .block_entities
+            .set_sign_editor(key, None);
         self.mark_block_entity_updated(key);
     }
     #[inline(always)]
@@ -466,7 +482,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         key: (i32, i32, i32),
     ) -> bool {
-        match self.common.world.block_entities.sign_editor(&key) {
+        match self.common.lv.world.block_entities.sign_editor(&key) {
             Some(holder) => holder != self.sign_editor_uuid(),
             None => false,
         }
@@ -531,7 +547,7 @@ impl crate::game::ServerGame<'_> {
         key: (i32, i32, i32),
         front: bool,
     ) -> bool {
-        match self.common.world.block_entities.get(&key) {
+        match self.common.lv.world.block_entities.get(&key) {
             Some(BlockEntity::Sign(sign)) => {
                 let side = if front { &sign.front } else { &sign.back };
                 side.has_editable_text()
@@ -545,17 +561,23 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn tick_sign_editors(&mut self) {
         let held: Vec<(i32, i32, i32)> = self
             .common
+            .lv
             .world
             .block_entities
             .sign_editors()
             .copied()
             .collect();
         for pos in held {
-            match self.common.world.block_entities.sign_editor(&pos) {
+            match self.common.lv.world.block_entities.sign_editor(&pos) {
                 Some(who) if self.sign_editor_in_range(who, pos) => {}
-                Some(_) => self.common.world.block_entities.set_sign_editor(pos, None),
+                Some(_) => self
+                    .common
+                    .lv
+                    .world
+                    .block_entities
+                    .set_sign_editor(pos, None),
                 // A sign that is gone, or one no editor holds.
-                None => self.common.world.block_entities.forget_sign_editor(pos),
+                None => self.common.lv.world.block_entities.forget_sign_editor(pos),
             }
         }
     }

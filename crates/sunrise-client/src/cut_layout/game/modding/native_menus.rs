@@ -69,7 +69,7 @@ pub(crate) mod tests {
                             .guests
                             .update(0, |g| g.ender_items[0] = Some(stack.clone()));
                         host.hub.open_container(
-                            &game.common.world,
+                            &game.common.lv.world,
                             1,
                             "minecraft:generic_9x3",
                             sunrise_core::nbt::Tag::String("ender".into()),
@@ -222,7 +222,8 @@ pub(crate) mod tests {
                     .update(0, |guest| {
                         guest.inventory[9] = Some(ItemStack::new("minecraft:iron_ingot", 5));
                     });
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let level = game.level("minecraft:overworld").unwrap();
@@ -243,7 +244,7 @@ pub(crate) mod tests {
                     );
                     if name == "minecraft:furnace" {
                         let Some(sunrise_level::containers::BlockEntity::Furnace(furnace)) =
-                            game.world.block_entities.get_mut(&(0, 64, 0))
+                            game.lv.world.block_entities.get_mut(&(0, 64, 0))
                         else {
                             panic!("furnace block entity")
                         };
@@ -379,17 +380,21 @@ pub(crate) mod tests {
             );
             assert!(events.lock().unwrap().is_empty());
             if case == "mount" {
-                game.common.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    31,
-                    game.common
-                        .res
-                        .mob_types()
-                        .get("minecraft:horse")
-                        .unwrap()
-                        .clone(),
-                    sunrise_core::geometry::Vec3::new(0.0, 0.0, 0.0),
-                    0.0,
-                ));
+                game.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(sunrise_sim::mobs::Mob::new(
+                        31,
+                        game.common
+                            .res
+                            .mob_types()
+                            .get("minecraft:horse")
+                            .unwrap()
+                            .clone(),
+                        sunrise_core::geometry::Vec3::new(0.0, 0.0, 0.0),
+                        0.0,
+                    ));
                 game.lan_open_mount(1, 31);
                 assert_eq!(
                     open_menu_of(game.server.lan.as_ref().unwrap(), 1),
@@ -490,7 +495,7 @@ pub(crate) mod tests {
                 .as_mut()
                 .unwrap()
                 .hub
-                .sync_containers(&game.common.world);
+                .sync_containers(&game.common.lv.world);
             let packets = sent(&rx);
             assert_eq!(packets.len(), 1, "{packets:?}");
             let C::ContainerSetSlot(set) = &packets[0] else {
@@ -504,7 +509,7 @@ pub(crate) mod tests {
                 .as_mut()
                 .unwrap()
                 .hub
-                .sync_containers(&game.common.world);
+                .sync_containers(&game.common.lv.world);
             assert!(sent(&rx).is_empty(), "sent once");
 
             // Closed, the menu answers nothing.
@@ -640,7 +645,8 @@ pub(crate) mod tests {
                 g.carried = Some(opener_cursor.clone());
                 g.inventory[0] = Some(opener_slot.clone());
             });
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -817,16 +823,16 @@ pub(crate) mod tests {
                     g.inventory[0] = Some(ItemStack::new("minecraft:stone", 62));
                     g.carried = Some(ItemStack::new("minecraft:stone", 4));
                 });
-                let dropped = game.entities.dropped.len();
+                let dropped = game.lv.entities.dropped.len();
                 game.as_guest(2, |game| {
                     game.as_guest(1, |game| open(game, 1, "new", MenuReplace::CloseFirst))
                         .unwrap();
                 })
                 .unwrap();
                 assert_eq!(*heard.lock().unwrap(), ["drop", "close", "open"]);
-                assert_eq!(game.entities.dropped.len(), dropped + 1);
+                assert_eq!(game.lv.entities.dropped.len(), dropped + 1);
                 assert_eq!(
-                    game.entities.dropped[dropped].stack,
+                    game.lv.entities.dropped[dropped].stack,
                     ItemStack::new("minecraft:stone", 2)
                 );
                 let guests = &game.server.lan.as_ref().unwrap().hub.guests;
@@ -1162,7 +1168,8 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_mod_menu_game(|game| {
                 let (_rx, key) = mod_menu_guest(game);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let level = game.level("minecraft:overworld").unwrap();
@@ -1176,7 +1183,8 @@ pub(crate) mod tests {
                     game.level_set_block(level, POS, chest, BlockUpdateFlags::NEIGHBORS),
                     Ok(true)
                 );
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .get_mut(&CELL)
                     .unwrap()
@@ -1206,10 +1214,11 @@ pub(crate) mod tests {
                     })
                     .unwrap();
 
-                assert_eq!(game.world.block(CELL.0, CELL.1, CELL.2), chest);
-                let new_chest = game.world.block_entities.get(&CELL).unwrap();
+                assert_eq!(game.lv.world.block(CELL.0, CELL.1, CELL.2), chest);
+                let new_chest = game.lv.world.block_entities.get(&CELL).unwrap();
                 assert!(new_chest.slots().iter().all(Option::is_none));
                 let dropped: u32 = game
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -1527,7 +1536,7 @@ pub(crate) mod tests {
             let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
             assert_eq!(
                 game.server.lan.as_mut().unwrap().hub.open_menu_window(
-                    &game.common.world,
+                    &game.common.lv.world,
                     conn,
                     MOD_MENU,
                     sunrise_core::nbt::Tag::String("oversize".into()),
@@ -1588,7 +1597,7 @@ pub(crate) mod tests {
             // peer keeps stock menus.
             use sunrise_gameplay_common::game::lan_actions::MenuOpen;
             use sunrise_level::containers::{BlockEntity, ModContainer};
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -1599,10 +1608,11 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world
+            game.lv
+                .world
                 .set(mod_pos.0, mod_pos.1, mod_pos.2, stone)
                 .unwrap();
-            game.world.block_entities.set_mod_containers(
+            game.lv.world.block_entities.set_mod_containers(
                 [(
                     stone.0,
                     std::sync::Arc::new(ModContainer {
@@ -1614,7 +1624,8 @@ pub(crate) mod tests {
                 .into_iter()
                 .collect(),
             );
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(mod_pos, BlockEntity::Chest(vec![None; 9]));
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
@@ -1647,10 +1658,12 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:chest")
                 .unwrap();
-            game.world
+            game.lv
+                .world
                 .set(chest_pos.0, chest_pos.1, chest_pos.2, chest)
                 .unwrap();
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(chest_pos, BlockEntity::Chest(vec![None; 27]));
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
@@ -1969,7 +1982,7 @@ pub(crate) mod tests {
                             assert_eq!(g.menu_sent[36], None);
                             g.inventory[0] = Some(ItemStack::new("minecraft:stone", 1));
                         });
-                        hub.resend_menu(1, window, &game.common.world);
+                        hub.resend_menu(1, window, &game.common.lv.world);
                         assert_eq!(hub.guests[0].menu_sent[36], None);
                         let packets = sent(&rx);
                         assert!(matches!(packets.first(), Some(C::ContainerSetContent(p))
@@ -1996,7 +2009,7 @@ pub(crate) mod tests {
                             game.server.lan.as_mut().unwrap().hub.resend_menu(
                                 1,
                                 window,
-                                &game.common.world,
+                                &game.common.lv.world,
                             );
                         };
                         game.storage_scope(|game, _| {
@@ -2283,7 +2296,7 @@ pub(crate) mod tests {
                     let hub = &mut game.server.lan.as_mut().unwrap().hub;
                     let open = hub.guests[0].menu.as_ref().unwrap();
                     assert_eq!(open.blockless_data[OVERFLOW], i32::MIN);
-                    hub.resend_menu(1, window, &game.common.world);
+                    hub.resend_menu(1, window, &game.common.lv.world);
                     assert_snapshot("explicit resend", i32::MAX);
                     let state = hub.guests[0].menu.as_ref().unwrap().state;
                     // The live native click route resends in prepare_click -> answer_click.
@@ -2377,15 +2390,20 @@ pub(crate) mod tests {
                         let cobblestone = registry.default_state("minecraft:cobblestone").unwrap();
                         let gold_block = registry.default_state("minecraft:gold_block").unwrap();
 
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                        game.world.set(POS[0], POS[1], POS[2], stone).unwrap();
+                        game.lv.world.set(POS[0], POS[1], POS[2], stone).unwrap();
                         game.enter_level(Dim::Nether).unwrap();
-                        game.world
+                        game.lv
+                            .world
                             .chunks
                             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                        game.world.set(POS[0], POS[1], POS[2], netherrack).unwrap();
+                        game.lv
+                            .world
+                            .set(POS[0], POS[1], POS[2], netherrack)
+                            .unwrap();
                         game.enter_level(Dim::Overworld).unwrap();
 
                         let player = game.player(123).unwrap();
@@ -2419,9 +2437,9 @@ pub(crate) mod tests {
                                 Err(())
                             });
                         assert_eq!(aborted, Err(mod_api::TransactionError::Aborted(())));
-                        assert_eq!(game.dim, Dim::Overworld);
+                        assert_eq!(game.lv.dim, Dim::Overworld);
                         assert_eq!(calls.load(Relaxed), 0);
-                        assert_eq!(game.world.block(POS[0], POS[1], POS[2]), stone);
+                        assert_eq!(game.lv.world.block(POS[0], POS[1], POS[2]), stone);
                         assert!(
                             game.server
                                 .lan
@@ -2434,7 +2452,7 @@ pub(crate) mod tests {
                                 .is_none()
                         );
                         game.enter_level(Dim::Nether).unwrap();
-                        assert_eq!(game.world.block(POS[0], POS[1], POS[2]), netherrack);
+                        assert_eq!(game.lv.world.block(POS[0], POS[1], POS[2]), netherrack);
                         game.enter_level(Dim::Overworld).unwrap();
 
                         let committed: Result<(), mod_api::TransactionError<()>> =
@@ -2467,9 +2485,9 @@ pub(crate) mod tests {
                                 Ok(())
                             });
                         assert_eq!(committed, Ok(()));
-                        assert_eq!(game.dim, Dim::Overworld);
+                        assert_eq!(game.lv.dim, Dim::Overworld);
                         assert_eq!(calls.load(Relaxed), 1);
-                        assert_eq!(game.world.block(POS[0], POS[1], POS[2]), cobblestone);
+                        assert_eq!(game.lv.world.block(POS[0], POS[1], POS[2]), cobblestone);
                         let live = game
                             .server
                             .lan
@@ -2484,7 +2502,7 @@ pub(crate) mod tests {
                             .window;
                         assert!((1..=100).contains(&live));
                         game.enter_level(Dim::Nether).unwrap();
-                        assert_eq!(game.world.block(POS[0], POS[1], POS[2]), gold_block);
+                        assert_eq!(game.lv.world.block(POS[0], POS[1], POS[2]), gold_block);
                         game.enter_level(Dim::Overworld).unwrap();
                     });
                 },

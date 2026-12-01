@@ -131,11 +131,12 @@ mod still_tests {
                         }
                         match i {
                             300 => {
-                                game.common.world = world_for_mods(game.common.res.facts().air, 9)
+                                game.common.lv.world =
+                                    world_for_mods(game.common.res.facts().air, 9)
                             }
                             600 => {
-                                game.common.world.game_time = 90_000;
-                                game.common.world.day_time = 90_000;
+                                game.common.lv.world.game_time = 90_000;
+                                game.common.lv.world.day_time = 90_000;
                             }
                             900 => {
                                 game.client.title.0 =

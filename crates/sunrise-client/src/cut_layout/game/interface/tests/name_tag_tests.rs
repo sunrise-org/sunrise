@@ -111,10 +111,12 @@ fn game<'a>(
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
@@ -166,7 +168,8 @@ fn client_game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
@@ -182,10 +185,11 @@ fn spawn(
     at: [f64; 3],
 ) -> usize {
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    game.entities
+    game.lv
+        .entities
         .mobs
         .push(Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0));
-    game.entities.mobs.len() - 1
+    game.lv.entities.mobs.len() - 1
 }
 
 fn target(id: u32) -> Option<InteractTarget> {
@@ -229,7 +233,7 @@ fn naming_posts_entity_interact_at_the_named_entity() {
         "the tag names the cow"
     );
     assert_eq!(
-        game.entities.mobs[cow].custom_name.as_deref(),
+        game.lv.entities.mobs[cow].custom_name.as_deref(),
         Some("Bessie")
     );
     assert_eq!(
@@ -243,12 +247,13 @@ fn naming_posts_entity_interact_at_the_named_entity() {
     // An armour stand is no mob: `Player.interactOn` posts the same event for
     // any item that named a living entity.
     game.inventory[0] = Some(named_tag("Holo"));
-    game.entities
+    game.lv
+        .entities
         .armor_stands
         .push(ArmorStand::new(21, Vec3::new(3.0, 64.0, 4.0), 0.0));
     assert!(game.interact_armor_stand(target(21)), "the tag names it");
     assert_eq!(
-        game.entities.armor_stands[0]
+        game.lv.entities.armor_stands[0]
             .custom_name
             .as_ref()
             .map(Text::plain),
@@ -273,7 +278,7 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
     let mut stand = ArmorStand::new(42, Vec3::new(0.0, 64.0, 4.0), 0.0);
     stand.custom_name = Some(Text::literal("Holo"));
     stand.name_visible = true;
-    game.entities.armor_stands.push(stand);
+    game.lv.entities.armor_stands.push(stand);
     let camera = glam::DVec3::new(0.5, 65.0, 0.5);
     assert_eq!(game.shown_name_tags(camera), vec!["Holo".to_owned()]);
     // F1 hides the HUD: `ArmorStandRenderer.shouldShowName` never asks.
@@ -285,7 +290,7 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
     );
     // Nor does a team the stand is on, whose name tags it hides from everyone.
     let stand_uuid = [0, 0, 0, 42];
-    game.persist.uuids.insert(42, stand_uuid);
+    game.lv.persist.uuids.insert(42, stand_uuid);
     game.score.board.add_team("hidden").nametag_visibility = sb::Visibility::Never;
     assert!(
         game.score
@@ -294,10 +299,10 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
     );
     // A mob's name still follows `LivingEntityRenderer`: the same team hides it.
     let cow = spawn(&mut game, "minecraft:cow", 9, [1.0, 64.0, 4.0]);
-    game.entities.mobs[cow].custom_name = Some("Moo".into());
-    game.entities.mobs[cow].name_visible = true;
+    game.lv.entities.mobs[cow].custom_name = Some("Moo".into());
+    game.lv.entities.mobs[cow].name_visible = true;
     let cow_uuid = [0, 0, 0, 9];
-    game.persist.uuids.insert(9, cow_uuid);
+    game.lv.persist.uuids.insert(9, cow_uuid);
     assert!(game.score.board.add_to_team(&uuid_text(cow_uuid), "hidden"));
     assert_eq!(
         game.shown_name_tags(camera),
@@ -305,7 +310,7 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
         "the team hides the cow's name, not the armour stand's"
     );
     // The same stand with its name hidden (`CustomNameVisible` off) shows none.
-    game.entities.armor_stands[0].name_visible = false;
+    game.lv.entities.armor_stands[0].name_visible = false;
     assert!(game.shown_name_tags(camera).is_empty());
 }
 
@@ -352,7 +357,8 @@ fn a_trades_title_draws_the_names_style() {
 fn a_creative_player_keeps_the_tag_it_names_a_stand_with() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.entities
+    game.lv
+        .entities
         .armor_stands
         .push(ArmorStand::new(9, Vec3::new(0.5, 64.0, 0.5), 0.0));
     let mut tag = ItemStack::new("minecraft:name_tag", 2);
@@ -371,7 +377,7 @@ fn a_creative_player_keeps_the_tag_it_names_a_stand_with() {
         Some(2),
         "a creative player keeps the tag"
     );
-    let named = game.entities.armor_stands[0]
+    let named = game.lv.entities.armor_stands[0]
         .custom_name
         .as_ref()
         .map(sunrise_game_data::text::Text::plain);

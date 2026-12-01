@@ -37,7 +37,7 @@ fn client_player_ticks_on_the_death_screen_too() {
                 .as_ref()
                 .unwrap()
                 .clone();
-            game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
                 66,
                 kind,
                 sunrise_core::geometry::Vec3::ZERO,
@@ -60,7 +60,7 @@ fn client_player_ticks_on_the_death_screen_too() {
             assert_eq!(phases(), [("pre", "client", 789), ("post", "client", 789)]);
             game.client.remote.as_mut().unwrap().loaded_sent = true;
             game.client.streaming.insert_remote(
-                &mut game.common.world,
+                &mut game.common.lv.world,
                 sunrise_level::chunk::Chunk::empty(0, 0),
             );
             // The other player's tick ends before the local player's starts.

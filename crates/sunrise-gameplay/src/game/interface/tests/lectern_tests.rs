@@ -23,10 +23,11 @@ fn lectern(
         .insert("has_book".into(), has_book.to_string());
     let state = registry.id(&state).unwrap();
     game.common
+        .lv
         .world
         .set(pos[0], pos[1], pos[2], state)
         .unwrap();
-    game.common.world.block_entities.insert(
+    game.common.lv.world.block_entities.insert(
         (pos[0], pos[1], pos[2]),
         BlockEntity::Lectern(Lectern { book, page: 0 }),
     );
@@ -58,7 +59,7 @@ fn click(pos: [i32; 3]) -> Hit {
 /// it reads (`LecternBlock.getAnalogOutputSignal`).
 fn state_at(game: &crate::game::ServerGame<'_>, pos: [i32; 3]) -> (String, i32) {
     let registry = game.common.pack.assets.registry;
-    let state = game.common.world.block(pos[0], pos[1], pos[2]);
+    let state = game.common.lv.world.block(pos[0], pos[1], pos[2]);
     let has_book = registry
         .state(state)
         .unwrap()
@@ -67,9 +68,13 @@ fn state_at(game: &crate::game::ServerGame<'_>, pos: [i32; 3]) -> (String, i32) 
         .cloned()
         .unwrap_or_default();
     let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
-    let comparator =
-        sunrise_gameplay_common::lectern::lectern_signal(&game.common.world, registry, state, at)
-            .expect("a lectern");
+    let comparator = sunrise_gameplay_common::lectern::lectern_signal(
+        &game.common.lv.world,
+        registry,
+        state,
+        at,
+    )
+    .expect("a lectern");
     (has_book, comparator)
 }
 
@@ -88,7 +93,7 @@ fn a_placed_lectern_takes_has_book_from_its_item() {
     *game.held_mut() = Some(lectern_item());
     assert!(game.use_hand(Some(&click([8, 64, 8]))).unwrap());
     assert!(
-        matches!(game.world.block_entities.get(&(8, 64, 8)), Some(BlockEntity::Lectern(l)) if l.book.is_some())
+        matches!(game.lv.world.block_entities.get(&(8, 64, 8)), Some(BlockEntity::Lectern(l)) if l.book.is_some())
     );
     // A two-page book on page 0: `floor(0 / 1 * 14) + 1`.
     assert_eq!(state_at(&*game, [8, 64, 8]), ("true".into(), 1));
@@ -99,7 +104,7 @@ fn a_placed_lectern_takes_has_book_from_its_item() {
     *game.held_mut() = Some(lectern_item());
     assert!(game.use_hand(Some(&click([10, 64, 8]))).unwrap());
     assert!(
-        matches!(game.world.block_entities.get(&(10, 64, 8)), Some(BlockEntity::Lectern(l)) if l.book.is_none())
+        matches!(game.lv.world.block_entities.get(&(10, 64, 8)), Some(BlockEntity::Lectern(l)) if l.book.is_none())
     );
     assert_eq!(state_at(&*game, [10, 64, 8]), ("false".into(), 0));
 }

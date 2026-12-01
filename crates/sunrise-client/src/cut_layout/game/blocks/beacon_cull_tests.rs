@@ -108,14 +108,15 @@ fn a_beam_draws_inside_the_render_distance_only_and_leaves_with_its_column() {
     };
     // The beams' centres are 63 and 64 blocks from the camera.
     for (x, chunk) in [(63, 3), (64, 4)] {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((chunk, 0), Arc::new(Chunk::empty(chunk, 0)));
-        game.world.block_entities.insert((x, 60, 0), beacon());
+        game.lv.world.block_entities.insert((x, 60, 0), beacon());
     }
     let both = beam_vertices(&mut game);
     assert!(both > 0, "the beam inside the render distance draws");
-    game.world.block_entities.remove(&(64, 60, 0));
+    game.lv.world.block_entities.remove(&(64, 60, 0));
     assert_eq!(
         beam_vertices(&mut game),
         both,

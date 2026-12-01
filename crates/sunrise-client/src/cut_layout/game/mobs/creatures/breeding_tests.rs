@@ -235,7 +235,7 @@ fn empty_mod_never_defers_breeding_xp() {
                 slot: &mut slot,
                 resources: game.common.res.clone(),
                 attributes: game.common.motion.attributes().clone(),
-                dimension: game.common.dim,
+                dimension: game.common.lv.dim,
                 constraint: ChildConstraint::BreedingAgeable,
             };
             game.native_baby_entity_spawn(mod_api::__private::BabyEntitySpawnCall {

@@ -26,7 +26,7 @@ impl ServerGame<'_> {
                 .held()
                 .cloned()
                 .ok_or_else(|| "missing held stack".to_owned())?;
-            let before = self.common.world.block(pos[0], pos[1], pos[2]);
+            let before = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             let index = api_values::block_state::current()
                 .map_err(|err| format!("block state index unavailable: {err:?}"))?;
             let state = index
@@ -43,7 +43,7 @@ impl ServerGame<'_> {
                 let actor = mod_api::EntityRef::new(epoch, self.native_acting_entity());
                 mod_api::__private::game::player_ref(actor, player_id)
             });
-            let level = self.level_ref(epoch, self.common.dim.key());
+            let level = self.level_ref(epoch, self.common.lv.dim.key());
             let held = held
                 .try_into_api()
                 .map_err(|err| format!("held stack projection failed: {err:?}"))?;

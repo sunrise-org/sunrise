@@ -26,10 +26,12 @@ pub(crate) fn fixture(
                 game.build_registries();
                 game.load_server_loot();
                 game.set_allow_commands(true);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
                 assert!(game.run_command("fill 0 79 0 15 79 15 stone"));

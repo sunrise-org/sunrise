@@ -7,7 +7,7 @@ impl ClientGame<'_> {
     /// Level event 2013 (`ParticleUtils.spawnSmashAttackParticles`): dust
     /// pillars of the block at `pos`, a cluster over it and a ring 3.5 out.
     pub(in crate::game) fn smash_dust(&mut self, pos: BlockPos, count: i32) {
-        let state = self.common.world.block(pos.x, pos.y, pos.z);
+        let state = self.common.lv.world.block(pos.x, pos.y, pos.z);
         let Some((sprite, tint)) = self.particle_sprite(state, [pos.x, pos.y, pos.z]) else {
             return;
         };

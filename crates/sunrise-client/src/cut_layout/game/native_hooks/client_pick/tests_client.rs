@@ -40,7 +40,8 @@ fn frame_pick_is_shared_ordered_and_refuses_stale_or_invalid_output() {
             game.pitch = 0.0;
             game.block_reach = 4.5;
             game.entity_reach = 3.0;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let kind = game
@@ -72,7 +73,7 @@ fn frame_pick_is_shared_ordered_and_refuses_stale_or_invalid_output() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(2, 2, 0, stone).unwrap();
+            game.lv.world.set(2, 2, 0, stone).unwrap();
             game.refresh_client_pick(1.0);
             let block = game.crosshair_target().unwrap();
             assert!(matches!(block, CrosshairTarget::Block { .. }));
@@ -111,7 +112,7 @@ fn frame_pick_is_shared_ordered_and_refuses_stale_or_invalid_output() {
                 .registry
                 .default_state("minecraft:air")
                 .unwrap();
-            game.world.set(2, 2, 0, air).unwrap();
+            game.lv.world.set(2, 2, 0, air).unwrap();
             assert_eq!(
                 game.pick().unwrap().pos,
                 [2, 2, 0],
@@ -122,7 +123,7 @@ fn frame_pick_is_shared_ordered_and_refuses_stale_or_invalid_output() {
                 game.crosshair_target().is_none(),
                 "stale output refuses at writeback too"
             );
-            game.world.set(2, 2, 0, stone).unwrap();
+            game.lv.world.set(2, 2, 0, stone).unwrap();
             for point in [[f64::NAN, 2.0, 0.5], [f64::INFINITY; 3], [100.0; 3]] {
                 policy.lock().unwrap().override_result =
                     Some(Some(CrosshairTarget::Entity { entity, point }));
@@ -139,7 +140,7 @@ fn frame_pick_is_shared_ordered_and_refuses_stale_or_invalid_output() {
             assert!(game.entity_targeted());
             assert_eq!(
                 game.mob_hit()
-                    .map(|(i, _, _)| game.entities.mobs[i].core.id),
+                    .map(|(i, _, _)| game.lv.entities.mobs[i].core.id),
                 Some(31)
             );
             game.native_lifecycle.begin_open(None);
@@ -192,7 +193,8 @@ fn frame_pick_without_listeners_keeps_the_vanilla_result() {
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
             game.yaw = -90.0;
             game.pitch = 0.0;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -201,7 +203,7 @@ fn frame_pick_without_listeners_keeps_the_vanilla_result() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(2, 2, 0, stone).unwrap();
+            game.lv.world.set(2, 2, 0, stone).unwrap();
             game.refresh_client_pick(1.0);
             assert_eq!(game.pick().unwrap().pos, [2, 2, 0]);
             game.yaw = 90.0;
@@ -265,7 +267,7 @@ fn rider_pick_rejects_shared_passengers_unless_their_part_allows_them() {
                 // The brush uses the margin-overload ray, not the mounted
                 // crosshair's root-vehicle exclusion or rider part.
                 let (mob, _, _) = game.mob_hit_within(game.block_reach).unwrap();
-                assert_eq!(game.entities.mobs[mob].core.id, 31);
+                assert_eq!(game.lv.entities.mobs[mob].core.id, 31);
                 assert_eq!(*calls.lock().unwrap(), usize::from(subscribed));
                 if !subscribed {
                     assert_eq!(game.client.client_pick.rider_candidates.capacity(), 0);
@@ -296,8 +298,8 @@ fn rider_pick_rejects_shared_passengers_unless_their_part_allows_them() {
 
                 // Put the root vehicle's box around the camera. Inside hits are
                 // pickable without asking any part; remove the later passenger.
-                game.entities.mobs.update(0, |mob| mob.removed = true);
-                game.entities.boats.update(0, |boat| {
+                game.lv.entities.mobs.update(0, |mob| mob.removed = true);
+                game.lv.entities.boats.update(0, |boat| {
                     boat.core.position = sunrise_core::geometry::Vec3::new(0.5, 2.5, 0.5);
                 });
                 game.refresh_client_pick(1.0);
@@ -340,7 +342,8 @@ pub(crate) fn with_pick_game(
         game.pitch = 0.0;
         game.entity_reach = 3.0;
         game.block_reach = 4.5;
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let kind = game

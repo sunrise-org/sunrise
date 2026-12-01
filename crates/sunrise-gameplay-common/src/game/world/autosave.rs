@@ -18,7 +18,7 @@ impl crate::game::CommonGame<'_> {
         // affected regions from the disk state the transfer itself
         // wrote, so no later save — the autosave a later tick would
         // run, or any exit path's — may write over them.
-        if self.world.carrier_fences.is_broken() {
+        if self.lv.world.carrier_fences.is_broken() {
             return Err(
                 "a carrier transfer did not finish; the world is left for recovery at reopen"
                     .into(),

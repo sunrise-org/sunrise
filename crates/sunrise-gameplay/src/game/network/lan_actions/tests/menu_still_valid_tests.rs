@@ -75,7 +75,8 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
     }));
     mod_platform::testing::with_mods(mods, || {
         super::super::native_guest_turn_tests::with_guests(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let eye = game.server.lan.as_ref().unwrap().hub.guests[0].position;
@@ -85,7 +86,8 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
             // 3 blocks away: in reach.
             let near = (eye[0] as i32, eye[1] as i32, eye[2] as i32 + 3);
             for k in [far, beside, near] {
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert(k, BlockEntity::Chest(vec![None; 27]));
             }
@@ -96,7 +98,7 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                 };
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.open_container(
-                    &game.common.world,
+                    &game.common.lv.world,
                     12,
                     "minecraft:generic_9x3",
                     sunrise_core::nbt::Tag::String("test".into()),
@@ -216,7 +218,8 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
 
             // A chest vehicle's container is kept under a key, not a block: never asked.
             let vehicle = (7, VEHICLE_KEY_Y, 0);
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(vehicle, BlockEntity::Chest(vec![None; 27]));
             let menu = Menu {
@@ -240,7 +243,7 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                 asks_still_valid: asks_still_valid(Some(shell), "test:shell"),
                 opening_item: None,
                 block_openers: sunrise_sim::lan::menu::Slots::Block(vehicle)
-                    .block_openers(&game.world, Some(vehicle)),
+                    .block_openers(&game.lv.world, Some(vehicle)),
                 opener_block: None,
                 removed: false,
                 slot_changed_seen: None,
@@ -248,7 +251,7 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
             assert!(menu.asks_still_valid);
             let before = asked();
             let host = game.server.lan.as_ref().unwrap();
-            assert!(menu.still_valid(&host.hub.loop_context, &game.world, &host.hub.guests[0]));
+            assert!(menu.still_valid(&host.hub.loop_context, &game.lv.world, &host.hub.guests[0]));
             assert_eq!(asked(), before);
         });
     });
@@ -325,7 +328,7 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                             .unwrap()
                             .hub
                             .open_menu_window(
-                                &game.common.world,
+                                &game.common.lv.world,
                                 12,
                                 MENU,
                                 sunrise_core::nbt::Tag::String("test".into()),
@@ -424,7 +427,8 @@ fn acting_guest_container_validity_uses_the_loaned_block_reach() {
         // The guest stands at x=3: both chests distinguish the live reach + 4
         // from the default survival reach + 4, in opposite directions.
         for (pos, reach, valid) in [((9, 65, 5), 1.0, false), ((15, 65, 5), 12.0, true)] {
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(pos, BlockEntity::Chest(vec![None; 27]));
             game.server
@@ -433,7 +437,7 @@ fn acting_guest_container_validity_uses_the_loaned_block_reach() {
                 .unwrap()
                 .hub
                 .open_menu_window(
-                    &game.common.world,
+                    &game.common.lv.world,
                     12,
                     "minecraft:generic_9x3",
                     sunrise_core::nbt::Tag::String("test".into()),
@@ -519,7 +523,7 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
                     for hand in [Hand::Main, Hand::Off] {
                         let hub = &mut game.server.lan.as_mut().unwrap().hub;
                         hub.open_menu_window(
-                            &game.common.world,
+                            &game.common.lv.world,
                             12,
                             MENU,
                             sunrise_core::nbt::Tag::String("test".into()),
@@ -585,7 +589,8 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
         || {
             super::super::native_guest_turn_tests::with_guests(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let guest_pos = game.server.lan.as_ref().unwrap().hub.guests[0].position;
@@ -600,8 +605,9 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                     .registry
                     .default_state("minecraft:ender_chest")
                     .unwrap();
-                game.world.set(pos.0, pos.1, pos.2, chest).unwrap();
-                game.world
+                game.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
+                game.lv
+                    .world
                     .block_entities
                     .insert(pos, BlockEntity::Chest(vec![None; 27]));
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -625,7 +631,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                 };
                 // Drain the opening effects from where they are queued.
                 game.server.pending_sounds.clear();
-                game.server.lan_queues.block_events.clear();
+                game.server.lv.lan_queues.block_events.clear();
                 let drain = |rx: &std::sync::mpsc::Receiver<Out>| {
                     rx.try_iter().for_each(|_| {});
                 };
@@ -633,7 +639,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
 
                 // A physical ender chest with no live block entity refuses the open, and
                 // the refusal keeps the menu the guest already has.
-                game.world.block_entities.remove(&pos);
+                game.lv.world.block_entities.remove(&pos);
                 assert_eq!(
                     game.lan_open_container(12, pos),
                     sunrise_gameplay_common::game::lan_actions::MenuOpen::Stale
@@ -648,7 +654,8 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                 );
 
                 // Replace the block entity at the same position while the guest stays in reach.
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert(pos, BlockEntity::Chest(vec![None; 27]));
                 game.lan_containers_tick();
@@ -664,9 +671,9 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                     game.server.pending_sounds
                 );
                 assert!(
-                    game.server.lan_queues.block_events.is_empty(),
+                    game.server.lv.lan_queues.block_events.is_empty(),
                     "the replacement's opener event is never queued: {:?}",
-                    game.server.lan_queues.block_events
+                    game.server.lv.lan_queues.block_events
                 );
 
                 // A stale click on the old window moves nothing.
@@ -697,7 +704,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                     sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
                 );
                 assert_eq!(
-                    game.server.lid_openers.get(&pos).copied(),
+                    game.server.lv.lid_openers.get(&pos).copied(),
                     Some(1),
                     "the replacement's first opener starts the count at one"
                 );
@@ -711,6 +718,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                 );
                 assert!(
                     game.server
+                        .lv
                         .lan_queues
                         .block_events
                         .iter()
@@ -718,7 +726,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                             *at == [pos.0, pos.1, pos.2] && (*a, *b) == (1, 1)
                         }),
                     "the replacement's first open posts the count-1 event: {:?}",
-                    game.server.lan_queues.block_events
+                    game.server.lv.lan_queues.block_events
                 );
             });
         },

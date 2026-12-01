@@ -24,10 +24,11 @@ impl crate::game::CommonGame<'_> {
 
     /// A vehicle whose `seat_*_mobs` pass places its mob riders itself.
     pub fn seats_own_riders(&self, vehicle: u32) -> bool {
-        self.entities.boats.iter().any(|b| b.core.id == vehicle)
-            || self.entities.carts.iter().any(|c| c.core.id == vehicle)
-            || self.entities.cushions.iter().any(|c| c.id == vehicle)
+        self.lv.entities.boats.iter().any(|b| b.core.id == vehicle)
+            || self.lv.entities.carts.iter().any(|c| c.core.id == vehicle)
+            || self.lv.entities.cushions.iter().any(|c| c.id == vehicle)
             || self
+                .lv
                 .entities
                 .tnts
                 .iter()
@@ -36,18 +37,18 @@ impl crate::game::CommonGame<'_> {
 
     /// `Entity.positionRider` for mobs riding primed TNT.
     pub fn seat_tnt_mobs(&mut self, riders: &Riders) {
-        for i in 0..self.entities.tnts.len() {
+        for i in 0..self.lv.entities.tnts.len() {
             let (id, pos, prev) = (
-                self.entities.tnts[i].core.id,
-                self.entities.tnts[i].core.position,
-                self.entities.tnts[i].previous,
+                self.lv.entities.tnts[i].core.id,
+                self.lv.entities.tnts[i].core.position,
+                self.lv.entities.tnts[i].previous,
             );
             let Some(js) = riders.get(&id).filter(|_| id != 0) else {
                 continue;
             };
-            let tnt_box = self.entities.tnts[i].bounds();
+            let tnt_box = self.lv.entities.tnts[i].bounds();
             for &j in js {
-                let m = &mut self.entities.mobs[j];
+                let m = &mut self.lv.entities.mobs[j];
                 // Primed TNT's box is 0.98 wide.
                 let offset = riders::vehicle_attachment(m, 0.98);
                 m.seated(id, offset, tnt_box);
@@ -64,12 +65,12 @@ impl crate::game::CommonGame<'_> {
 
     /// `Entity.positionRider` for mobs sitting on a cushion.
     pub fn seat_cushion_mobs(&mut self, riding: &Riders) {
-        for c in &self.entities.cushions {
+        for c in &self.lv.entities.cushions {
             let Some(js) = riding.get(&c.id) else {
                 continue;
             };
             for &j in js {
-                let m = &mut self.entities.mobs[j];
+                let m = &mut self.lv.entities.mobs[j];
                 // Cushion's box is 1 wide.
                 let offset = riders::vehicle_attachment(m, 1.0);
                 let at = Vec3::new(c.position.x, c.position.y + 0.25 - offset, c.position.z);
@@ -91,21 +92,21 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         riding: &Riders,
         order_of: impl Fn(&Self, u32) -> Vec<u32>,
     ) {
-        for i in 0..self.entities.boats.len() {
-            let id = self.entities.boats[i].core.id;
+        for i in 0..self.lv.entities.boats.len() {
+            let id = self.lv.entities.boats[i].core.id;
             let mobs: Vec<usize> = riding
                 .get(&id)
                 .into_iter()
                 .flatten()
                 .copied()
-                .filter(|&j| !self.entities.mobs[j].removed && self.entities.mobs[j].alive())
+                .filter(|&j| !self.lv.entities.mobs[j].removed && self.lv.entities.mobs[j].alive())
                 .collect();
             if mobs.is_empty() {
                 continue;
             }
             let order = order_of(self, id);
             let count = order.len().max(mobs.len());
-            let b = &self.entities.boats[i];
+            let b = &self.lv.entities.boats[i];
             let full = count == b.max_passengers();
             let delta = b.delta_rotation;
             let boat_box = b.bounds();
@@ -117,7 +118,7 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 .iter()
                 .enumerate()
                 .map(|(n, &j)| {
-                    let m = &self.entities.mobs[j];
+                    let m = &self.lv.entities.mobs[j];
                     let animal = is_animal(m.species());
                     // AbstractBoat's box is 1.375 wide.
                     let offset = riders::vehicle_attachment(m, 1.375);
@@ -144,7 +145,7 @@ pub trait PassengersCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 })
                 .collect();
             for (j, offset, at, previous, facing) in seats {
-                let m = &mut self.entities.mobs[j];
+                let m = &mut self.lv.entities.mobs[j];
                 m.seated(id, offset, boat_box);
                 m.fluids.boat = Some((id, ridden));
                 m.extra.passenger = true;

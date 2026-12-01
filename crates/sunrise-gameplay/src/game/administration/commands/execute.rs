@@ -97,8 +97,8 @@ impl crate::game::ServerGame<'_> {
             eyes: false,
             silent: false,
             store: None,
-            dimension: self.common.dim,
-            origin_dimension: self.common.dim,
+            dimension: self.common.lv.dim,
+            origin_dimension: self.common.lv.dim,
             origin_player: self.common.player.is_some(),
             native_output: None,
             level: None,
@@ -138,6 +138,7 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => self.command_guest(conn).map_or(1.62, |g| g.eye_height()),
             Target::Mob(id) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -147,6 +148,7 @@ impl crate::game::ServerGame<'_> {
             // stand's are BABY_DIMENSIONS, whose eye height is 0.9875F.
             Target::Stand(id) => match self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -158,6 +160,7 @@ impl crate::game::ServerGame<'_> {
             },
             Target::Other(id) => self
                 .server
+                .lv
                 .others
                 .0
                 .iter()
@@ -252,7 +255,7 @@ impl crate::game::ServerGame<'_> {
                         pos: self.target_position(t)?,
                         rot: self.target_rotation(t),
                         dimension: level,
-                        level: (level != self.common.dim).then_some(level),
+                        level: (level != self.common.lv.dim).then_some(level),
                         ..s.clone()
                     })
                 })
@@ -273,7 +276,7 @@ impl crate::game::ServerGame<'_> {
                     return Ok(vec![s]);
                 };
                 let (x, z) = (s.pos[0].floor() as i32, s.pos[2].floor() as i32);
-                if !self.common.world.chunks.contains_key(&(x >> 4, z >> 4)) {
+                if !self.common.lv.world.chunks.contains_key(&(x >> 4, z >> 4)) {
                     return Err(err("argument.pos.unloaded", &[]));
                 }
                 let y = self.heightmap_at(kind, x, z);
@@ -402,10 +405,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// The highest block of a heightmap type at a column (`Level.getHeight`).
     pub(in crate::game::server_side) fn heightmap_at(&self, kind: &str, x: i32, z: i32) -> i32 {
-        let top = self.common.world.top_y();
+        let top = self.common.lv.world.top_y();
         let facts = self.common.res.facts();
-        for y in (self.common.world.bottom_y()..top).rev() {
-            let state = self.common.world.block(x, y, z);
+        for y in (self.common.lv.world.bottom_y()..top).rev() {
+            let state = self.common.lv.world.block(x, y, z);
             // `Heightmap.NOT_AIR` is `!state.isAir()`, so cave air and void
             // air are skipped as well as air.
             if facts.is_air(state) {
@@ -430,7 +433,7 @@ impl crate::game::ServerGame<'_> {
                 return y + 1;
             }
         }
-        self.common.world.bottom_y()
+        self.common.lv.world.bottom_y()
     }
     /// CommandSourceStack.facing: rotation from the anchor point to `to`.
     pub(in crate::game) fn facing(&self, s: Source, to: [f64; 3]) -> Source {
@@ -561,17 +564,17 @@ impl crate::game::ServerGame<'_> {
         for z in lo[2]..=hi[2] {
             for y in lo[1]..=hi[1] {
                 for x in lo[0]..=hi[0] {
-                    let src = self.common.world.block(x, y, z);
-                    if masked && src == self.common.world.air {
+                    let src = self.common.lv.world.block(x, y, z);
+                    if masked && src == self.common.lv.world.air {
                         continue;
                     }
                     let (dx, dy, dz) = (x + offset[0], y + offset[1], z + offset[2]);
-                    if src != self.common.world.block(dx, dy, dz) {
+                    if src != self.common.lv.world.block(dx, dy, dz) {
                         return Ok((false, 0));
                     }
                     let (se, de) = (
-                        self.common.world.block_entities.get(&(x, y, z)),
-                        self.common.world.block_entities.get(&(dx, dy, dz)),
+                        self.common.lv.world.block_entities.get(&(x, y, z)),
+                        self.common.lv.world.block_entities.get(&(dx, dy, dz)),
                     );
                     if let Some(se) = se {
                         let name = self.common.data_block_name([x, y, z]);
@@ -611,7 +614,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The biome name at a block position.
     pub(in crate::game::server_side) fn biome_name_at_block(&self, p: [i32; 3]) -> Option<String> {
-        let chunk = self.common.world.chunks.get(&(p[0] >> 4, p[2] >> 4))?;
+        let chunk = self.common.lv.world.chunks.get(&(p[0] >> 4, p[2] >> 4))?;
         // The world's table (`world_biomes!`): a packed biome's id is past
         // the built-in list, and `Biomes::get` would clamp it to the last
         // vanilla one.

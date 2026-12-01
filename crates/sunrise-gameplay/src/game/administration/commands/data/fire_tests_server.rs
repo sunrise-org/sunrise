@@ -2,22 +2,32 @@ use super::Target;
 
 pub fn target_exists(game: &crate::game::ServerGame<'_>, target: Target) -> bool {
     match target {
-        Target::Other(id) => game.server.others.0.iter().any(|o| o.id == id),
-        Target::Fangs(id) => game.common.entities.fangs.list.iter().any(|f| f.id == id),
+        Target::Other(id) => game.server.lv.others.0.iter().any(|o| o.id == id),
+        Target::Fangs(id) => game
+            .common
+            .lv
+            .entities
+            .fangs
+            .list
+            .iter()
+            .any(|f| f.id == id),
         Target::Spawner(id) => game
             .common
+            .lv
             .entities
             .ominous_spawners
             .iter()
             .any(|s| s.id == id),
         Target::Cloud(id) => game
             .common
+            .lv
             .entities
             .breath_clouds
             .iter()
             .any(|c| c.id == id),
         Target::Projectile(id) => game
             .common
+            .lv
             .entities
             .projectiles
             .iter()

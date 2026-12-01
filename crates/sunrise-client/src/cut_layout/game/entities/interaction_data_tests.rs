@@ -13,10 +13,12 @@ fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
             .unwrap();
         test(game);
@@ -36,8 +38,8 @@ fn run(game: &mut sunrise_gameplay::game::ServerGame<'_>, command: &str) -> (boo
 fn data_edits_reach_the_same_live_interaction() {
     game(|game| {
         assert!(game.run_command("summon interaction 4.5 100 4.5 {UUID:[I;66,0,0,1]}"));
-        assert_eq!(game.server.others.0.len(), 1);
-        let id = game.server.others.0[0].id;
+        assert_eq!(game.server.lv.others.0.len(), 1);
+        let id = game.server.lv.others.0[0].id;
         let modified = Some("Modified entity data of Interaction".to_owned());
         assert_eq!(
             run(
@@ -76,11 +78,14 @@ fn data_edits_reach_the_same_live_interaction() {
         assert_eq!(tag.get("width"), Some(&Tag::Float(1.0f32.to_bits())));
         // The same entity: its id, UUID and place.
         assert_eq!(
-            (game.server.others.0.len(), game.server.others.0[0].id),
+            (game.server.lv.others.0.len(), game.server.lv.others.0[0].id),
             (1, id)
         );
         assert_eq!(tag.get("UUID"), Some(&Tag::IntArray(vec![66, 0, 0, 1])));
-        assert_eq!(game.server.others.0[0].position, Vec3::new(4.5, 100.0, 4.5));
+        assert_eq!(
+            game.server.lv.others.0[0].position,
+            Vec3::new(4.5, 100.0, 4.5)
+        );
     });
 }
 
@@ -103,10 +108,11 @@ fn the_live_settings_are_what_the_interaction_saves() {
     ));
         let find = |g: &sunrise_gameplay::game::ServerGame<'_>, uuid: [i32; 4]| {
             g.server
+                .lv
                 .others
                 .0
                 .iter()
-                .find(|o| g.persist.uuids.get(&o.id) == Some(&uuid))
+                .find(|o| g.lv.persist.uuids.get(&o.id) == Some(&uuid))
                 .unwrap()
                 .clone()
         };
@@ -155,9 +161,9 @@ fn the_live_settings_are_what_the_interaction_saves() {
         Some(parse_snbt("{width:9f,height:9f,response:0b,interaction:{player:[I;9,9,9,9],timestamp:1L},keep:1b}").unwrap().0),
     ] {
         if let Some(nbt) = raw.as_ref() {
-            game.persist.raw.insert(id, nbt.clone());
+            game.lv.persist.raw.insert(id, nbt.clone());
         } else {
-            game.persist.raw.remove(&id);
+            game.lv.persist.raw.remove(&id);
         }
         let tag = game.command_target_nbt(sunrise_gameplay_common::game::commands_common::Target::Other(id)).unwrap();
         assert_eq!(tag.get("width"), Some(&Tag::Float(2.5f32.to_bits())));
@@ -189,7 +195,7 @@ fn the_live_settings_are_what_the_interaction_saves() {
             (d.id, d.interaction, format!("{:?}", d.display)),
             (display.id, None, format!("{:?}", display.display))
         );
-        assert_eq!(game.server.others.0.len(), 3);
+        assert_eq!(game.server.lv.others.0.len(), 3);
         assert_eq!(find(game, [66, 0, 0, 1]).id, interaction.id);
     });
 }

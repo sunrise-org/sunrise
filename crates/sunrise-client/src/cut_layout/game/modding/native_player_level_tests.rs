@@ -12,10 +12,10 @@ pub(crate) const NETHER: &str = "minecraft:the_nether";
 
 /// How many item entities lie in each of the Overworld and the Nether.
 pub(crate) fn dropped(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> [usize; 2] {
-    let here = game.dim;
-    let overworld = game.entities.dropped.len();
+    let here = game.lv.dim;
+    let overworld = game.lv.entities.dropped.len();
     game.enter_level(Dim::Nether).unwrap();
-    let nether = game.entities.dropped.len();
+    let nether = game.lv.entities.dropped.len();
     game.enter_level(here).unwrap();
     [overworld, nether]
 }
@@ -116,7 +116,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
         let given = host.transaction(|host, _| Ok::<_, ()>(player.give_stack(host, diamond)));
         assert_eq!(given, Ok(Ok(None)));
         assert_eq!(diamonds(game, 13), 1);
-        assert_eq!(game.dim, Dim::Overworld);
+        assert_eq!(game.lv.dim, Dim::Overworld);
         game.lan_broadcast_effects();
 
         let pickups = |rx: mpsc::Receiver<Out>| {
@@ -147,7 +147,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
         .unwrap();
         assert_eq!(dropped(game), [0, 1]);
         game.enter_level(Dim::Nether).unwrap();
-        let fake = game.entities.dropped.last().unwrap();
+        let fake = game.lv.entities.dropped.last().unwrap();
         assert_eq!(
             (&*fake.stack.item, fake.stack.count),
             ("minecraft:diamond", 1)
@@ -259,11 +259,12 @@ fn a_give_to_a_player_in_another_level_drops_overflow_there() {
                 let case = format!("{case}, partial, in transaction: {in_transaction}");
                 assert_eq!(given, Ok(None), "{case}");
                 assert_eq!(diamonds(game, conn), 64, "{case}");
-                assert_eq!(game.dim, Dim::Overworld, "{case}: hook level restored");
+                assert_eq!(game.lv.dim, Dim::Overworld, "{case}: hook level restored");
             }
             assert_eq!(dropped(game), [before[0], before[1] + 5], "{case}");
             game.enter_level(Dim::Nether).unwrap();
             for (item, count) in game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -341,10 +342,10 @@ fn a_give_to_a_borrowed_player_drops_in_their_level() {
             })
             .unwrap();
         let player = game.player(13).unwrap();
-        let overworld_before = game.entities.dropped.len();
+        let overworld_before = game.lv.entities.dropped.len();
         game.enter_level(Dim::Nether).unwrap();
-        fixture_resident_column(&mut game.world, (0, 0));
-        let nether_before = game.entities.dropped.len();
+        fixture_resident_column(&mut game.lv.world, (0, 0));
+        let nether_before = game.lv.entities.dropped.len();
         game.enter_level(Dim::Overworld).unwrap();
         let joined = GiveJoin::default();
         let mods = vec![mod_api::ModEntry::new(
@@ -362,11 +363,11 @@ fn a_give_to_a_borrowed_player_drops_in_their_level() {
                 .unwrap();
             assert_eq!(given, Ok(None));
             assert_eq!(thrown, Ok(Some(diamond)));
-            assert_eq!(game.dim, Dim::Overworld);
+            assert_eq!(game.lv.dim, Dim::Overworld);
             assert_eq!(dropped(game), [overworld_before, nether_before + 1]);
         });
         game.enter_level(Dim::Nether).unwrap();
-        let item = game.entities.dropped.last().unwrap();
+        let item = game.lv.entities.dropped.last().unwrap();
         assert_eq!(
             (&*item.stack.item, item.stack.count),
             ("minecraft:diamond", 1)
@@ -428,19 +429,19 @@ fn a_give_command_in_a_transaction_for_a_borrowed_player_lands_in_their_level() 
                 }),
                 "{case}"
             );
-            assert_eq!(game.dim, Dim::Overworld, "{case}");
+            assert_eq!(game.lv.dim, Dim::Overworld, "{case}");
             assert_eq!(diamonds(game, 13), 0, "{case}: the inventory is full");
             if commit {
                 assert_eq!(dropped(game), [before[0], before[1] + 1], "{case}");
                 game.enter_level(Dim::Nether).unwrap();
-                let lying = game.entities.dropped.iter().next().unwrap();
+                let lying = game.lv.entities.dropped.iter().next().unwrap();
                 assert_eq!(&*lying.stack.item, "minecraft:diamond", "{case}");
                 assert_eq!(
                     [lying.core.position.x, lying.core.position.z],
                     [3.0, 5.0],
                     "{case}"
                 );
-                game.entities.dropped.clear();
+                game.lv.entities.dropped.clear();
                 game.enter_level(Dim::Overworld).unwrap();
             } else {
                 assert_eq!(dropped(game), before, "{case}");
@@ -479,11 +480,11 @@ fn a_throw_or_break_for_a_player_in_another_level_changes_nothing() {
             .unwrap();
         for (dim, state) in [(Dim::Nether, netherrack), (Dim::Overworld, stone)] {
             game.enter_level(dim).unwrap();
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.world.set(pos[0], pos[1], pos[2], state).unwrap();
+            game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
         }
         let player = game.player(13).unwrap();
         let before = dropped(game);
@@ -494,9 +495,9 @@ fn a_throw_or_break_for_a_player_in_another_level_changes_nothing() {
         );
         assert!(!player.destroy_block(host, pos, false));
         assert_eq!(dropped(game), before);
-        assert_eq!(game.world.block(pos[0], pos[1], pos[2]), stone);
+        assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), stone);
         game.enter_level(Dim::Nether).unwrap();
-        assert_eq!(game.world.block(pos[0], pos[1], pos[2]), netherrack);
+        assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), netherrack);
     });
 }
 
@@ -609,9 +610,9 @@ fn an_inventory_reward_for_a_player_in_another_level_waits_for_their_own_tick() 
                 "{case}: the reward drops in their level"
             );
             game.enter_level(Dim::Nether).unwrap();
-            let reward = game.entities.dropped.last().unwrap();
+            let reward = game.lv.entities.dropped.last().unwrap();
             assert_eq!(&*reward.stack.item, "minecraft:emerald");
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
             game.enter_level(Dim::Overworld).unwrap();
         }
     });
@@ -652,10 +653,14 @@ fn give_to_oneself_under_execute_in_another_level_drops_in_the_players_level() {
             "{:?}",
             told.map(|t| t.1.iter().map(|l| l.plain()).collect::<Vec<_>>())
         );
-        assert_eq!(game.dim, Dim::Overworld, "the command's own level is back");
+        assert_eq!(
+            game.lv.dim,
+            Dim::Overworld,
+            "the command's own level is back"
+        );
         assert_eq!(diamonds(game, 13), 0);
         assert_eq!(dropped(game), [before[0] + 1, before[1]]);
-        let lying = game.entities.dropped.iter().next().unwrap();
+        let lying = game.lv.entities.dropped.iter().next().unwrap();
         assert_eq!(&*lying.stack.item, "minecraft:diamond");
         assert!(
             (lying.core.position.x - 3.0).abs() < 3.0 && (lying.core.position.z - 5.0).abs() < 3.0

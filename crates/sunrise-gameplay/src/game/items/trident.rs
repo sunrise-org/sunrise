@@ -167,7 +167,7 @@ impl crate::game::ServerGame<'_> {
         });
         let id = self.take_entity_id();
         if let Some(uuid) = projectile.uuid {
-            self.common.persist.uuids.insert(id, uuid);
+            self.common.lv.persist.uuids.insert(id, uuid);
         }
         let owner_uuid = self.acting_player_uuid();
         let mut trident = ThrownTrident {
@@ -229,7 +229,7 @@ impl crate::game::ServerGame<'_> {
         // Projectile.shoot ends with yRotO = getYRot(), xRotO = getXRot().
         trident.previous_yaw = trident.yaw;
         trident.previous_pitch = trident.pitch;
-        self.common.entities.tridents.push(trident);
+        self.common.lv.entities.tridents.push(trident);
         self.player_projectile_shot();
         // level.playSound(null, trident, sound, PLAYERS, 1, 1).
         let throw = LevelSound::new(
@@ -255,7 +255,7 @@ impl crate::game::ServerGame<'_> {
             &trident.stack.all_enchantments(),
             "minecraft:trident_return_acceleration",
             &ctx,
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             &mut trident.random,
             0.0,
         );
@@ -414,32 +414,32 @@ impl crate::game::ServerGame<'_> {
         };
         let before = motion(&t);
         let target = self.native_impact_target(hit);
-        self.common.entities.tridents.put_back(*index, t);
+        self.common.lv.entities.tridents.put_back(*index, t);
         let frame = self.open_storage_transaction();
         *transaction = Some(frame);
         let canceled = self.native_trident_impact(id, guest, hit);
         if self.entity(id).is_some()
-            && let Some(at) = self.common.entities.tridents.locate(join)
+            && let Some(at) = self.common.lv.entities.tridents.locate(join)
         {
             let refused = canceled
-                || motion(&self.common.entities.tridents[at]) != before
+                || motion(&self.common.lv.entities.tridents[at]) != before
                 || target.is_none()
                 || target != self.native_impact_target(hit);
-            if let Some(live) = self.common.entities.tridents.extract(join) {
+            if let Some(live) = self.common.lv.entities.tridents.extract(join) {
                 *index = at;
                 return Some((live, refused));
             }
         }
         *transaction = None;
         self.close_storage_frame(frame, true);
-        if let Some(at) = self.common.entities.tridents.locate(join) {
+        if let Some(at) = self.common.lv.entities.tridents.locate(join) {
             *index = at + 1;
         }
         None
     }
 
     pub fn tick_tridents(&mut self) {
-        if !self.common.entities.tridents.is_empty() {
+        if !self.common.lv.entities.tridents.is_empty() {
             self.with_late_storage_scope(|game, transaction| {
                 game.tick_tridents_in_scope(transaction)
             });
@@ -460,6 +460,7 @@ impl crate::game::ServerGame<'_> {
         // the tridents that were there when it began, each found again by its join.
         let joins: Option<Vec<_>> = round.told_listening().then(|| {
             self.common
+                .lv
                 .entities
                 .tridents
                 .iter()
@@ -475,31 +476,31 @@ impl crate::game::ServerGame<'_> {
             }
             if joins.is_some() {
                 let Some(&join) = turns.next() else { break };
-                let Some(at) = self.common.entities.tridents.locate(join) else {
+                let Some(at) = self.common.lv.entities.tridents.locate(join) else {
                     continue;
                 };
                 i = at;
-            } else if i >= self.common.entities.tridents.len() {
+            } else if i >= self.common.lv.entities.tridents.len() {
                 break;
             }
-            let t = &self.common.entities.tridents[i];
+            let t = &self.common.lv.entities.tridents[i];
             let target = Target::Trident(t.core.id);
             if through.is_some_and(|last| t.core.join > last)
                 || self.removal_pending(&target)
-                || self.common.persist.removals.contains(&target)
+                || self.common.lv.persist.removals.contains(&target)
             {
                 i += 1;
                 continue;
             }
-            let at = self.common.entities.tridents[i].core.position;
+            let at = self.common.lv.entities.tridents[i].core.position;
             if !ticking(at.x.floor() as i32, at.z.floor() as i32) {
-                self.common.entities.tridents[i].previous = at;
+                self.common.lv.entities.tridents[i].previous = at;
                 i += 1;
                 continue;
             }
             let (id, join) = (
-                self.common.entities.tridents[i].core.id,
-                self.common.entities.tridents[i].core.join,
+                self.common.lv.entities.tridents[i].core.id,
+                self.common.lv.entities.tridents[i].core.join,
             );
             if !self.native_tick_pre_one(&mut round, id, "minecraft:trident") {
                 i += 1;
@@ -508,24 +509,25 @@ impl crate::game::ServerGame<'_> {
             // The Pre's listener may have removed tridents.
             if self
                 .common
+                .lv
                 .entities
                 .tridents
                 .get(i)
                 .is_none_or(|t| t.core.join != join)
             {
-                let Some(at) = self.common.entities.tridents.locate(join) else {
+                let Some(at) = self.common.lv.entities.tridents.locate(join) else {
                     continue;
                 };
                 i = at;
             }
             // A removal the listener queued: nothing ticks, nothing hears a Post.
-            if self.removal_pending(&target) || self.common.persist.removals.contains(&target) {
+            if self.removal_pending(&target) || self.common.lv.persist.removals.contains(&target) {
                 i += 1;
                 continue;
             }
             told = Some(id);
-            crate::game::record_turn!(self.common.dim, id, "minecraft:trident", None);
-            let mut t = self.common.entities.tridents.remove(i);
+            crate::game::record_turn!(self.common.lv.dim, id, "minecraft:trident", None);
+            let mut t = self.common.lv.entities.tridents.remove(i);
             t.previous = t.core.position;
             t.previous_yaw = t.yaw;
             t.previous_pitch = t.pitch;
@@ -556,7 +558,7 @@ impl crate::game::ServerGame<'_> {
                     self.spawn_at_location(t.core.position, f64::from(0.1f32), t.stack.clone());
                 }
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     t.core.id,
                     "minecraft:trident",
                     Some("discarded")
@@ -624,7 +626,7 @@ impl crate::game::ServerGame<'_> {
                     // `discard()`: gone for everything after, so no block
                     // effects (`isAlive`) and no pickup this tick.
                     crate::game::record_departure!(
-                        self.common.dim,
+                        self.common.lv.dim,
                         t.core.id,
                         "minecraft:trident",
                         Some("discarded")
@@ -649,7 +651,7 @@ impl crate::game::ServerGame<'_> {
                 let from = t.core.position;
                 let flight = t.core.velocity;
                 let clip = clip_block_hit(
-                    &self.common.world,
+                    &self.common.lv.world,
                     self.common.res.facts(),
                     self.common.collision,
                     from,
@@ -703,7 +705,7 @@ impl crate::game::ServerGame<'_> {
                 } else if let Some((who, _)) = hit_entity {
                     // `Breeze.deflection`: turns a trident back without dealing damage.
                     let breeze = match who {
-                        Who::Mob(id) => self.common.entities.mobs.iter().find(|m| {
+                        Who::Mob(id) => self.common.lv.entities.mobs.iter().find(|m| {
                             m.core.id == id && m.alive() && m.species() == Species::Breeze
                         }),
                         Who::Player => None,
@@ -816,10 +818,11 @@ impl crate::game::ServerGame<'_> {
                                     // EndCrystal.hurtServer explodes before ThrownTrident.onHitEntity
                                     // deflects. Keep the in-flight owner in the explosion's level walk.
                                     let join = t.core.join;
-                                    self.common.entities.tridents.put_back(i, t);
+                                    self.common.lv.entities.tridents.put_back(i, t);
                                     hurt(self);
                                     let Some(index) = self
                                         .common
+                                        .lv
                                         .entities
                                         .tridents
                                         .locate(join)
@@ -832,17 +835,19 @@ impl crate::game::ServerGame<'_> {
                                     };
                                     i = index;
                                     t = if transaction.is_some() {
-                                        self.common.entities.tridents.extract(join).unwrap()
+                                        self.common.lv.entities.tridents.extract(join).unwrap()
                                     } else {
-                                        self.common.entities.tridents.remove(i)
+                                        self.common.lv.entities.tridents.remove(i)
                                     };
                                 } else {
                                     hurt(self);
                                 }
                             }
                             Who::Mob(id) => {
-                                if let Some(mob_idx) =
-                                    self.common.mob_index.find(&self.common.entities.mobs, id)
+                                if let Some(mob_idx) = self
+                                    .common
+                                    .mob_index
+                                    .find(&self.common.lv.entities.mobs, id)
                                 {
                                     let plan = self
                                         .prepare_knockback_credit(id as i32, owner_who, &attack);
@@ -858,7 +863,7 @@ impl crate::game::ServerGame<'_> {
                                         t.core.position.y,
                                         t.core.position.z,
                                     ]);
-                                    let join = self.common.entities.mobs[mob_idx].core.join;
+                                    let join = self.common.lv.entities.mobs[mob_idx].core.join;
                                     let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(
                                         self, mob_idx, causing, decision
                                     );
@@ -891,6 +896,7 @@ impl crate::game::ServerGame<'_> {
                                             hurt_mob = Some((id, join));
                                         } else if self
                                             .common
+                                            .lv
                                             .entities
                                             .mobs
                                             .iter()
@@ -917,6 +923,7 @@ impl crate::game::ServerGame<'_> {
                                     } else {
                                         let stand_pos = self
                                             .common
+                                            .lv
                                             .entities
                                             .armor_stands
                                             .iter()
@@ -975,6 +982,7 @@ impl crate::game::ServerGame<'_> {
                             && let Some((id, join)) = hurt_mob
                             && let Some(m) = self
                                 .common
+                                .lv
                                 .entities
                                 .mobs
                                 .iter()
@@ -1046,7 +1054,7 @@ impl crate::game::ServerGame<'_> {
                             [block.x, block.y, block.z],
                         );
                         t.in_ground = true;
-                        t.last_state = Some(self.common.world.block(block.x, block.y, block.z));
+                        t.last_state = Some(self.common.lv.world.block(block.x, block.y, block.z));
                         t.shake = 7;
                         let sound = t.hit_ground_sound();
                         self.server_play_sound(&sound, [stop.x, stop.y, stop.z], 1.0, 1.0);
@@ -1059,9 +1067,9 @@ impl crate::game::ServerGame<'_> {
                         });
                         let stack = t.stack.clone();
                         if transaction.is_some() {
-                            self.common.entities.tridents.put_back(i, t);
+                            self.common.lv.entities.tridents.put_back(i, t);
                         } else {
-                            self.common.entities.tridents.insert(i, t);
+                            self.common.lv.entities.tridents.insert(i, t);
                         }
                         self.hit_block_enchantment_effects(
                             &stack,
@@ -1071,7 +1079,7 @@ impl crate::game::ServerGame<'_> {
                             at,
                             [block.x, block.y, block.z],
                         );
-                        let Some(row) = self.common.entities.tridents.locate(join) else {
+                        let Some(row) = self.common.lv.entities.tridents.locate(join) else {
                             if let Some(frame) = transaction.take() {
                                 self.close_storage_frame(frame, true);
                             }
@@ -1080,12 +1088,13 @@ impl crate::game::ServerGame<'_> {
                         i = row;
                         t = if transaction.is_some() {
                             self.common
+                                .lv
                                 .entities
                                 .tridents
                                 .extract(join)
                                 .expect("the trident was located")
                         } else {
-                            self.common.entities.tridents.remove(row)
+                            self.common.lv.entities.tridents.remove(row)
                         };
                     }
                 }
@@ -1143,13 +1152,14 @@ impl crate::game::ServerGame<'_> {
                     && self.trident_taken(&t, by)
                 {
                     crate::game::record_departure!(
-                        self.common.dim,
+                        self.common.lv.dim,
                         t.core.id,
                         "minecraft:trident",
                         Some("discarded")
                     );
                     if let Some(frame) = transaction.take() {
                         self.common
+                            .lv
                             .entities
                             .tridents
                             .retire_extracted(t.core.id, t.core.join);
@@ -1160,9 +1170,9 @@ impl crate::game::ServerGame<'_> {
             }
             let (id, from, to) = (t.core.id, t.previous, t.core.position);
             if transaction.is_some() {
-                self.common.entities.tridents.put_back(i, t);
+                self.common.lv.entities.tridents.put_back(i, t);
             } else {
-                self.common.entities.tridents.insert(i, t);
+                self.common.lv.entities.tridents.insert(i, t);
             }
             self.entity_section_step(id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             if let Some(frame) = transaction.take() {
@@ -1238,8 +1248,8 @@ impl crate::game::ServerGame<'_> {
             host.hub.take_item(t.core.id as i32, by.id, 1, at);
         }
         if by.guest.is_none() {
-            let pitch = ((self.common.world.random.next_float()
-                - self.common.world.random.next_float())
+            let pitch = ((self.common.lv.world.random.next_float()
+                - self.common.lv.world.random.next_float())
                 * 0.7
                 + 1.0)
                 * 2.0;

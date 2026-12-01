@@ -15,7 +15,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<u32> {
         self.push_item_entity(thrown, at, Some(v), 40, None);
         let id = self.server.next_entity;
-        if let Some(item) = self.common.entities.dropped.last_mut() {
+        if let Some(item) = self.common.lv.entities.dropped.last_mut() {
             item.thrower = thrower;
         }
         if mod_api::__private::listened(mod_api::HookId::ItemToss)
@@ -30,6 +30,7 @@ impl crate::game::ServerGame<'_> {
                 // A canceled toss never enters the world; what was thrown is gone.
                 if let Some(at) = self
                     .common
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -45,6 +46,7 @@ impl crate::game::ServerGame<'_> {
         }
         let _ = self.join_item_entity(id, at);
         self.common
+            .lv
             .entities
             .dropped
             .iter()

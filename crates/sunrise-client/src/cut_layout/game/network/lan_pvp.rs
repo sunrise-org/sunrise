@@ -189,7 +189,7 @@ pub(crate) mod arrow_hit_sound_tests {
             arrow.guest = Some(shooter);
             arrow.core.velocity = Vec3::new(0.0, -1.0, 0.0);
             if case.silent {
-                game.persist.raw.insert(
+                game.lv.persist.raw.insert(
                     arrow.core.id,
                     sunrise_core::nbt::Tag::compound([("Silent", sunrise_core::nbt::Tag::Byte(1))]),
                 );
@@ -328,9 +328,9 @@ mod tests {
         }
         run_with_game_stack(|| {
             with_guests(|game| {
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 ready_victim(game, true);
-                game.world.health_rules.difficulty = sunrise_world::food::Difficulty::Hard;
+                game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Hard;
                 let mut mace = ItemStack::new("minecraft:mace", 1);
                 mace.enchant("minecraft:breach", 4);
                 game.server
@@ -346,16 +346,17 @@ mod tests {
                 strike.amount = 5.0;
                 strike.damage_type = "minecraft:mace_smash".into();
                 let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .push(Mob::new(41, cow, Vec3::new(3.0, 64.0, 5.0), 0.0));
-                let bystander_health = game.entities.mobs[0].health;
+                let bystander_health = game.lv.entities.mobs[0].health;
                 assert!(game.pvp_land(Victim::Guest(13), &strike).is_some());
                 let victim = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
                 // CombatRules.getDamageAfterAbsorb: full diamond blocks 0.75 of a 5-point
                 // hit; Breach IV subtracts 0.60 from that fraction, leaving 4.25 damage.
                 assert_eq!(victim.health, 15.75);
-                assert_eq!(game.entities.mobs[0].health, bystander_health);
+                assert_eq!(game.lv.entities.mobs[0].health, bystander_health);
             });
         });
     }
@@ -372,7 +373,7 @@ mod tests {
         }
         run_with_game_stack(|| {
             with_guests(|game| {
-                fixture_resident_column(&mut game.world, (0, 0));
+                fixture_resident_column(&mut game.lv.world, (0, 0));
                 ready_victim(game, false);
                 let start = Vec3::new(1.0, 65.0, 5.0);
                 game.player = Some(PlayerMotion::new(game.motion, start));
@@ -481,7 +482,7 @@ mod tests {
     /// The guests of `with_guests`, in an empty chunk the blasts see through.
     fn with_two_guests(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         super::super::native_guest_turn_tests::with_guests(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );

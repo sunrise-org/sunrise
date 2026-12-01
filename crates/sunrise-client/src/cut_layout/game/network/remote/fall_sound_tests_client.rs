@@ -15,14 +15,14 @@ pub(crate) fn heard_stone_fall(silent: bool) -> Vec<(f32, f32)> {
             game.client.remote.as_mut().unwrap().local_entity_silent = silent;
             game.client
                 .streaming
-                .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(1, 63, 1, stone).unwrap();
+            game.lv.world.set(1, 63, 1, stone).unwrap();
             let mut player = PlayerMotion::new(game.motion, Vec3::new(1.5, 64.1, 1.5));
             player.fall_distance = 5.0;
             player.velocity = Vec3::new(0.0, -0.2, 0.0);

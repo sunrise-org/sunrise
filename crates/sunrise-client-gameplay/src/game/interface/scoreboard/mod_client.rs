@@ -160,6 +160,7 @@ impl crate::game::ClientGame<'_> {
         }
         self.client_team_with_owner(id, || {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -184,6 +185,7 @@ impl crate::game::ClientGame<'_> {
         }
         let tame_owners: HashMap<u32, [i32; 4]> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -204,6 +206,7 @@ impl crate::game::ClientGame<'_> {
             players,
             mobs: self
                 .common
+                .lv
                 .persist
                 .uuids
                 .keys()
@@ -222,7 +225,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(name) = self.remote_player_name(id) {
             return self.common.score.board.players_team(name);
         }
-        let uuid = *self.common.persist.uuids.get(&id)?;
+        let uuid = *self.common.lv.persist.uuids.get(&id)?;
         let own = uuid_text(uuid);
         if let Some(team) = self.common.score.board.players_team(&own) {
             return Some(team);
@@ -240,12 +243,14 @@ impl crate::game::ClientGame<'_> {
                 .and_then(|id| u32::try_from(id).ok())
                 .or_else(|| {
                     self.common
+                        .lv
                         .persist
                         .uuids
                         .iter()
                         .find_map(|(&id, &u)| (u == uuid).then_some(id))
                 })?;
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -270,6 +275,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         self.common
+            .lv
             .persist
             .uuids
             .values()

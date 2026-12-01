@@ -118,13 +118,14 @@ fn a_part_hears_a_state_change_after_the_neighbours_shapes_settled() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let [fence, stone, air] = ["minecraft:oak_fence", "minecraft:stone", "minecraft:air"]
                 .map(|name| registry.default_state(name).unwrap());
-            game.world.set(1, 64, 0, fence).unwrap();
+            game.lv.world.set(1, 64, 0, fence).unwrap();
             let at = BlockPos::new(2, 64, 0);
             assert!(game.with_level(|b, level, ticks| {
                 b.set_block(level, ticks, at, stone, flags::UPDATE_ALL)
@@ -199,7 +200,8 @@ fn a_client_hears_each_block_the_server_sends_and_each_write_of_a_piston_replay(
             };
             game.enter_remote_dimension(&spawn, RemoteDimensionEntry::Login, Reason::Other);
             game.client.remote.as_mut().unwrap().logged_in = true;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;

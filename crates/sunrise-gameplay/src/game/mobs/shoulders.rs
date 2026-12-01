@@ -35,7 +35,7 @@ impl ServerGame<'_> {
     /// `ServerPlayer.setEntityOnShoulder` for a parrot that touched its
     /// owner: stored in the first free slot, the parrot gone from the world.
     pub fn parrot_to_shoulder(&mut self, mob: u32) {
-        let Some(i) = self.common.entities.mobs.iter().position(|m| {
+        let Some(i) = self.common.lv.entities.mobs.iter().position(|m| {
             m.core.id == mob && m.alive() && !m.removed && m.species() == Species::Parrot
         }) else {
             return;
@@ -45,7 +45,7 @@ impl ServerGame<'_> {
         };
         // The acting player must be the saved owner (`getOwner`).
         if !sunrise_sim::mobs::tame::owned_by(
-            self.common.entities.mobs[i].extra.owner,
+            self.common.lv.entities.mobs[i].extra.owner,
             self.acting_uuid(),
         ) {
             return;
@@ -70,9 +70,9 @@ impl ServerGame<'_> {
         if let Some(Tag::Compound(map)) = self.common.level.player_extra.as_mut() {
             map.insert(key.into(), tag);
         }
-        let (uuid, now) = (self.acting_uuid(), self.common.world.game_time);
+        let (uuid, now) = (self.acting_uuid(), self.common.lv.world.game_time);
         self.common.creatures.shoulder_time.insert(uuid, now);
-        self.remove_mob_now(self.common.entities.mobs[i].core.id, false);
+        self.remove_mob_now(self.common.lv.entities.mobs[i].core.id, false);
     }
 
     /// `ServerPlayer.handleShoulderEntities`: the parrots leave the shoulder
@@ -126,7 +126,7 @@ impl ServerGame<'_> {
         );
         if tag.is_empty()
             || silent
-            || self.common.world.random.next_int_bound(200).unwrap_or(1) != 0
+            || self.common.lv.world.random.next_int_bound(200).unwrap_or(1) != 0
         {
             return;
         }
@@ -141,6 +141,7 @@ impl ServerGame<'_> {
         let alive = !p.health.dead_or_dying();
         let nearby: Vec<_> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -154,7 +155,7 @@ impl ServerGame<'_> {
         );
         if let Some((sound, volume, pitch)) = sunrise_sim::mobs::parrot::shoulder_sound(
             maps,
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             alive,
             false,
             peaceful,
@@ -169,7 +170,7 @@ impl ServerGame<'_> {
     /// landing) and `respawnEntityOnShoulder`: the parrots come back at the
     /// player, still owned by them.
     pub fn remove_entities_on_shoulder(&mut self) {
-        let (uuid, now) = (self.acting_uuid(), self.common.world.game_time);
+        let (uuid, now) = (self.acting_uuid(), self.common.lv.world.game_time);
         if self
             .common
             .creatures

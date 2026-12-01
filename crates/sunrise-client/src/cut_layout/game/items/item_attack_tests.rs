@@ -137,7 +137,8 @@ fn hold(game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str) {
 }
 
 fn health(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> f32 {
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter()
         .find(|m| m.core.id == id)
@@ -194,6 +195,7 @@ fn a_part_cancels_the_blow_before_it_lands() {
             // and the sword wears.
             probe.0.lock().unwrap().cancel_attack = false;
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

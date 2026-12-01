@@ -212,7 +212,7 @@ fn an_unserved_build_is_still_taken_across_a_dimension_change() {
             .unwrap()
             .test_hooks
             .pack_loads;
-        game.common.dim = super::Dim::Nether;
+        game.common.lv.dim = super::Dim::Nether;
         loader_frame(game);
         assert_eq!(
             outcome(

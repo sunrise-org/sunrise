@@ -131,7 +131,7 @@ mod tests {
         let missing = [16, -60, 5];
         assert_eq!(read(&game, own, missing), (None, None));
         assert_eq!(read(&game, viewed, missing), (None, None));
-        assert!(!game.world.chunks.contains_key(&(1, 0)));
+        assert!(!game.lv.world.chunks.contains_key(&(1, 0)));
         let world = &game
             .client
             .remote
@@ -281,7 +281,8 @@ mod tests {
             .registry
             .default_state("minecraft:stone_stairs")
             .unwrap();
-        game.world
+        game.lv
+            .world
             .set(POCKET[0], POCKET[1], POCKET[2], stair)
             .unwrap();
         boxes.clear();
@@ -456,8 +457,8 @@ mod tests {
         assert_eq!(own_hit.block, [32, 85, 8]);
         assert_eq!(own_hit.face, BlockFace::West);
         assert_eq!(own_hit.location, [32.0, 85.5, 8.5]);
-        assert!(!game.world.chunks.contains_key(&(3, 0)));
-        assert_eq!(game.world.chunks.len(), 3);
+        assert!(!game.lv.world.chunks.contains_key(&(3, 0)));
+        assert_eq!(game.lv.world.chunks.len(), 3);
     }
 
     /// Writes, server-only reads and the entity reads refuse a viewed level, which keeps its

@@ -47,7 +47,7 @@ impl ClientGame<'_> {
         let p = passage(f);
         check(&p).map_err(HeldRefusal::Bad)?;
         let [x, z] = p.chunk();
-        if !self.common.world.chunks.contains_key(&(x, z)) {
+        if !self.common.lv.world.chunks.contains_key(&(x, z)) {
             return Err(HeldRefusal::ChunkNotHeld);
         }
         let held = &mut self.common.passages.held;

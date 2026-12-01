@@ -47,7 +47,7 @@ impl crate::game::ClientGame<'_> {
             };
             let pitch = sunrise_items::items::fire_starter_pitch(
                 is_fire_charge,
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
             );
             self.play_audio(sound, Some(at), 1.0, pitch);
             if is_fire_charge && !self.common.creative {
@@ -67,7 +67,7 @@ impl crate::game::ClientGame<'_> {
             let sound = sunrise_items::items::fire_starter_sound(is_fire_charge);
             let pitch = sunrise_items::items::fire_starter_pitch(
                 is_fire_charge,
-                &mut self.common.world.random,
+                &mut self.common.lv.world.random,
             );
             let target_at = [
                 f64::from(target[0]) + 0.5,

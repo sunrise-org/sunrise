@@ -342,7 +342,11 @@ impl crate::game::ServerGame<'_> {
         let guest = &host.hub.guests[gi];
         let open = guest.menu.as_ref();
         let limits = open
-            .map(|opened| opened.slots.stack_limits(&self.common.world, opened.size))
+            .map(|opened| {
+                opened
+                    .slots
+                    .stack_limits(&self.common.lv.world, opened.size)
+            })
             .unwrap_or_default();
         menu.set_container_limits(limits);
         menu.set_block_pos(
@@ -521,7 +525,7 @@ impl crate::game::ServerGame<'_> {
         });
         *host.menus.entry(conn).or_default().crafting.inventory = Some(menu);
         host.hub
-            .inventory_clicked(conn, p, &self.common.world, &changed);
+            .inventory_clicked(conn, p, &self.common.lv.world, &changed);
         true
     }
 
@@ -596,7 +600,7 @@ impl crate::game::ServerGame<'_> {
         };
         // What the guest sees: a listener's writes can reach slots the click itself never touched.
         let before: Vec<_> = (0..menu.slot_count())
-            .map(|s| host.hub.view_slot(gi, &self.common.world, s))
+            .map(|s| host.hub.view_slot(gi, &self.common.lv.world, s))
             .collect();
         let listened = slot_changed.is_some() || listens_take;
         let scope = self.storage_scope_guard(listened);
@@ -718,7 +722,7 @@ impl crate::game::ServerGame<'_> {
                     .into_iter()
                     .enumerate()
                     .filter_map(|(s, old)| {
-                        (old != host.hub.view_slot(gi, &self.common.world, s)).then_some(s)
+                        (old != host.hub.view_slot(gi, &self.common.lv.world, s)).then_some(s)
                     })
                     .collect();
                 host.menus.entry(conn).or_default().owned_menu = Some((generation, menu));
@@ -767,10 +771,11 @@ impl crate::game::ServerGame<'_> {
                 .unwrap_or_default();
             (l, links)
         });
-        let unlinked = linked
-            .as_ref()
-            .map(|(l, links)| l.slots().skip(linked_slot_count(&self.common.world, links)));
-        let entity = self.common.world.block_entities.get(&pos)?;
+        let unlinked = linked.as_ref().map(|(l, links)| {
+            l.slots()
+                .skip(linked_slot_count(&self.common.lv.world, links))
+        });
+        let entity = self.common.lv.world.block_entities.get(&pos)?;
         let (kind, mut items) = machine_menu(entity, mod_type)?;
         let listens_take = matches!((kind, entity), (Kind::Mod(_), BlockEntity::Mod(_))
             if mod_api::__private::menu_listens(mod_api::HookId::MenuSlotTake, &menu_id));
@@ -788,9 +793,9 @@ impl crate::game::ServerGame<'_> {
                 LinkedSlots::new(world, *l, links).overlay(items);
             }
         };
-        overlay_links(&self.common.world, &mut items);
+        overlay_links(&self.common.lv.world, &mut items);
         // CrafterBlockEntity.containerData: the disabled slots, then triggered.
-        let crafter_data = match self.common.world.block_entities.get(&pos) {
+        let crafter_data = match self.common.lv.world.block_entities.get(&pos) {
             Some(BlockEntity::Crafter(c)) => Some((c.disabled, c.is_triggered())),
             _ => None,
         };
@@ -801,7 +806,7 @@ impl crate::game::ServerGame<'_> {
             return Some(true);
         }
         let menu_generation = host.hub.guests[gi].menu_generation;
-        let generation = self.common.world.block_entities.generation(&pos);
+        let generation = self.common.lv.world.block_entities.generation(&pos);
         let live = |guest: &Guest| {
             guest.menu_generation == menu_generation
                 && guest
@@ -837,7 +842,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let refresh = |game: &crate::game::ServerGame<'_>, menu: &mut Menu| {
-            if generation != game.world.block_entities.generation(&pos)
+            if generation != game.lv.world.block_entities.generation(&pos)
                 || !game
                     .server
                     .lan
@@ -847,12 +852,12 @@ impl crate::game::ServerGame<'_> {
             {
                 return false;
             }
-            let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(&pos) else {
+            let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(&pos) else {
                 return false;
             };
             let mut actual = entity.items.clone();
             actual.resize(items.len(), None);
-            overlay_links(&game.world, &mut actual);
+            overlay_links(&game.lv.world, &mut actual);
             let old = menu.container_items();
             // `load_container` recomputes from the grid. Keep the current (possibly
             // customized) result when the listener only edited slots outside the grid.
@@ -935,7 +940,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 let mut linked_after = Vec::new();
-                match game.common.world.block_entities.get_mut(&pos) {
+                match game.common.lv.world.block_entities.get_mut(&pos) {
                     Some(BlockEntity::Furnace(f)) => {
                         for k in 0..3 {
                             f.items[k] = menu.slot(k).cloned();
@@ -1008,9 +1013,9 @@ impl crate::game::ServerGame<'_> {
                     game.after_commit(After::Changed(pos));
                 }
                 if let Some((l, links)) = &linked {
-                    let bound = linked_slot_count(&game.world, links).min(l.count);
+                    let bound = linked_slot_count(&game.lv.world, links).min(l.count);
                     linked_after.truncate(bound);
-                    for at in write_links(&mut game.world, links, linked_after) {
+                    for at in write_links(&mut game.lv.world, links, linked_after) {
                         game.after_commit(After::Changed(at));
                     }
                 }
@@ -1018,7 +1023,7 @@ impl crate::game::ServerGame<'_> {
         if heard {
             let host = self.server.lan.as_ref().unwrap();
             let before: Vec<_> = (0..menu.slot_count())
-                .map(|s| host.hub.view_slot(gi, &self.common.world, s))
+                .map(|s| host.hub.view_slot(gi, &self.common.lv.world, s))
                 .collect();
             let original = menu.snapshot();
             let uuid = host.hub.guests[gi].uuid;
@@ -1105,7 +1110,7 @@ impl crate::game::ServerGame<'_> {
                                 } else if slot_changed.is_some() {
                                     // A `menu_slot_changed` listener may have replaced the block
                                     // or the menu.
-                                    generation == game.world.block_entities.generation(&pos)
+                                    generation == game.lv.world.block_entities.generation(&pos)
                                         && game
                                             .server
                                             .lan
@@ -1173,7 +1178,7 @@ impl crate::game::ServerGame<'_> {
                 if live(guest) {
                     let reply = if !applied {
                         ClickReply::Resend(p.container)
-                    } else if generation != self.common.world.block_entities.generation(&pos) {
+                    } else if generation != self.common.lv.world.block_entities.generation(&pos) {
                         ClickReply::Close(p.container)
                     } else {
                         let changed = before
@@ -1181,7 +1186,7 @@ impl crate::game::ServerGame<'_> {
                             .enumerate()
                             .filter_map(|(s, old)| {
                                 (refreshed_result == Some(s)
-                                    || old != host.hub.view_slot(gi, &self.common.world, s))
+                                    || old != host.hub.view_slot(gi, &self.common.lv.world, s))
                                 .then_some(s)
                             })
                             .collect();
@@ -1294,11 +1299,15 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if let (Some(BlockEntity::Crafter(c)), Ok(slot)) = (
-            self.common.world.block_entities.get_mut(&pos),
+            self.common.lv.world.block_entities.get_mut(&pos),
             usize::try_from(slot),
         ) {
             c.set_slot_state(slot, enabled);
-            self.common.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
+            self.common
+                .lv
+                .world
+                .modified
+                .insert((pos.0 >> 4, pos.2 >> 4));
         }
     }
 
@@ -1500,7 +1509,7 @@ impl crate::game::ServerGame<'_> {
                 Slots::Block(pos) => Some(pos),
                 _ => None,
             })
-            .and_then(|pos| match self.common.world.block_entities.get(&pos) {
+            .and_then(|pos| match self.common.lv.world.block_entities.get(&pos) {
                 Some(BlockEntity::Furnace(f)) => {
                     let recipe = match f.kind.recipe_type() {
                         "minecraft:blasting" => "blasting",
@@ -1532,7 +1541,8 @@ impl crate::game::ServerGame<'_> {
                 menu.place_recipe(env, id, use_max, creative, None)
             });
             let changed = (0..3).any(|k| menu.slot(k) != items[k].as_ref());
-            if let Some(BlockEntity::Furnace(f)) = self.common.world.block_entities.get_mut(&pos) {
+            if let Some(BlockEntity::Furnace(f)) = self.common.lv.world.block_entities.get_mut(&pos)
+            {
                 for k in 0..3 {
                     f.items[k] = menu.slot(k).cloned();
                 }
@@ -1731,7 +1741,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<TransferCheck> {
         let conn = self.server.lan.as_ref()?.hub.guests[gi].conn;
         let menu = if let Some((pos, t)) = self.lan_mod_crafting_window(gi, container) {
-            let Some(BlockEntity::Mod(m)) = self.common.world.block_entities.get(&pos) else {
+            let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get(&pos) else {
                 return None;
             };
             let mut items = m.items.clone();
@@ -1740,7 +1750,11 @@ impl crate::game::ServerGame<'_> {
             let host = self.server.lan.as_ref()?;
             let shown = Self::lan_mod_craft_shown(host, gi, &items);
             let limits = (host.hub.guests[gi].menu.as_ref())
-                .map(|opened| opened.slots.stack_limits(&self.common.world, opened.size))
+                .map(|opened| {
+                    opened
+                        .slots
+                        .stack_limits(&self.common.lv.world, opened.size)
+                })
                 .unwrap_or_default();
             let env = self.menu_env();
             let mut menu = Menu::new(Kind::Mod(t));
@@ -1964,7 +1978,7 @@ impl crate::game::ServerGame<'_> {
         let name = &self
             .res
             .facts()
-            .get(self.common.world.block(pos[0], pos[1], pos[2]))
+            .get(self.common.lv.world.block(pos[0], pos[1], pos[2]))
             .name;
         &**name == "minecraft:crafting_table"
             && self
@@ -1989,7 +2003,7 @@ impl crate::game::ServerGame<'_> {
         };
         let t = m.mod_type.filter(|t| t.crafting.is_some())?;
         matches!(
-            self.world.block_entities.get(&pos),
+            self.lv.world.block_entities.get(&pos),
             Some(BlockEntity::Mod(_))
         )
         .then_some((pos, t))
@@ -2006,7 +2020,7 @@ impl crate::game::ServerGame<'_> {
         apply: impl FnOnce(&mut Menu, &Env) -> R,
     ) -> Option<R> {
         let (pos, t) = self.lan_mod_crafting_window(gi, container)?;
-        let Some(BlockEntity::Mod(m)) = self.common.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get(&pos) else {
             return None;
         };
         let mut items = m.items.clone();
@@ -2034,7 +2048,7 @@ impl crate::game::ServerGame<'_> {
             if after == before {
                 continue;
             }
-            match self.common.world.block_entities.get_mut(&at) {
+            match self.common.lv.world.block_entities.get_mut(&at) {
                 Some(BlockEntity::Chest(items)) => *items = after,
                 Some(BlockEntity::Mod(m)) => {
                     for (slot, stack) in m.items.iter_mut().zip(after) {
@@ -2047,7 +2061,7 @@ impl crate::game::ServerGame<'_> {
         }
         let after = menu.container_items();
         if after != items {
-            if let Some(BlockEntity::Mod(m)) = self.common.world.block_entities.get_mut(&pos) {
+            if let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get_mut(&pos) {
                 if m.items.len() < after.len() {
                     m.items.resize(after.len(), None);
                 }
@@ -2109,11 +2123,11 @@ impl crate::game::ServerGame<'_> {
     /// entity's (chests, barrels, shulker boxes, hoppers, dispensers,
     /// droppers) or a mod container's. None for anything else.
     fn linkable_container(&self, at: (i32, i32, i32)) -> Option<&[Option<ItemStack>]> {
-        let state = self.common.world.block(at.0, at.1, at.2).0;
-        match self.common.world.block_entities.get(&at)? {
+        let state = self.common.lv.world.block(at.0, at.1, at.2).0;
+        match self.common.lv.world.block_entities.get(&at)? {
             BlockEntity::Chest(items) => Some(items.as_slice()),
             BlockEntity::Mod(m) if !m.id().is_empty() => {
-                let c = self.common.world.block_entities.mod_container(state)?;
+                let c = self.common.lv.world.block_entities.mod_container(state)?;
                 Some(&m.items[..c.slots.min(m.items.len())])
             }
             _ => None,
@@ -2328,7 +2342,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let Some(BlockEntity::Mod(m)) = self.common.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get(&pos) else {
             return;
         };
         let mut items = m.items.clone();

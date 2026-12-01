@@ -197,16 +197,16 @@ impl ClientGame<'_> {
         vanilla: Shape,
     ) -> Shape {
         let (Some(level), Some(epoch), Ok(api_state)) = (
-            self.level(self.common.dim.id()),
+            self.level(self.common.lv.dim.id()),
             self.common.native_lifecycle.epoch(),
             state.try_into_api(),
         ) else {
             return vanilla;
         };
-        let read = ReadLevel::new(self, level, &self.common.world);
+        let read = ReadLevel::new(self, level, &self.common.lv.world);
         let side = mod_api::LevelSide::Client(&read);
         let cart = cart.map(|id| mod_api::EntityRef::new(epoch, id));
-        dispatch_cart_rail_direction(side, self.common.dim.level(), api_state, pos, cart, text)
+        dispatch_cart_rail_direction(side, self.common.lv.dim.level(), api_state, pos, cart, text)
     }
 
     /// `tinted_block_model_vertices` for baked models given as they are (a
@@ -401,7 +401,7 @@ impl ClientGame<'_> {
         // Entity.shouldRenderAtSqrDistance: 64 times the bounding box's mean
         // edge, scaled by the view scale.
         let range = (WIDTH + HEIGHT + WIDTH) / 3.0 * 64.0 * self.view_scale();
-        for c in &self.common.entities.carts[run] {
+        for c in &self.common.lv.entities.carts[run] {
             if self.hides_as_camera(c.core.id) {
                 continue;
             }
@@ -527,7 +527,7 @@ impl ClientGame<'_> {
                     (hurt.sin() * hurt * damage / 10.0 * c.hurt_dir as f32).to_radians(),
                 );
             }
-            let l = self.common.world.light(
+            let l = self.common.lv.world.light(
                 c.core.position.x.floor() as i32,
                 (c.core.position.y + 0.35).floor() as i32,
                 c.core.position.z.floor() as i32,
@@ -667,12 +667,13 @@ impl ClientGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id as u32 && c.kind == CartKind::Tnt)
         {
-            self.common.entities.carts.update(i, |c| c.fuse = 80);
+            self.common.lv.entities.carts.update(i, |c| c.fuse = 80);
         }
     }
     /// The model of a block drawn by its block-entity renderer, as a chest
@@ -686,7 +687,7 @@ impl ClientGame<'_> {
     ) {
         with_default_scene(
             &self.client.gui,
-            &self.common.world,
+            &self.common.lv.world,
             self.nether_lighting(),
             |scene| {
                 self.client_res()
@@ -703,6 +704,7 @@ impl ClientGame<'_> {
         let improved = self.minecart_improvements();
         let carts: Vec<CartSound> = self
             .common
+            .lv
             .entities
             .carts
             .iter()

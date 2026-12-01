@@ -61,9 +61,11 @@ pub(crate) mod tests {
             no_gravity: true,
             following: None,
         };
-        game.entities.orbs.push(mk_orb(40));
-        game.entities.orbs.push(mk_orb(41));
-        let overworld = game.level(game.dim.id()).expect("active overworld handle");
+        game.lv.entities.orbs.push(mk_orb(40));
+        game.lv.entities.orbs.push(mk_orb(41));
+        let overworld = game
+            .level(game.lv.dim.id())
+            .expect("active overworld handle");
         let visit_ids =
             |game: &sunrise_gameplay::game::ServerGame<'_>, level: LevelRef, min, max| {
                 let mut ids = Vec::new();
@@ -215,7 +217,8 @@ pub(crate) mod tests {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.build_registries();
             game.register_native_commands();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let state = game
@@ -224,8 +227,8 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:command_block")
                 .unwrap();
-            game.world.set(1, 64, 1, state).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(1, 64, 1, state).unwrap();
+            game.lv.world.block_entities.insert(
                 (1, 64, 1),
                 BlockEntity::CommandBlock(Box::new(CommandBlock {
                     command: "execute in minecraft:the_nether run origin".into(),
@@ -239,7 +242,7 @@ pub(crate) mod tests {
                 Vec3::new(1.0, 64.0, 1.0),
             );
             cart.command.command = "origin".into();
-            game.entities.carts.push(cart);
+            game.lv.entities.carts.push(cart);
             test(game);
         });
     }
@@ -261,7 +264,7 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game);
-                let here = game.dim.id();
+                let here = game.lv.dim.id();
                 let watch = |kind, chunk| ChunkWatch {
                     kind,
                     uuid: 127,
@@ -401,10 +404,14 @@ pub(crate) mod tests {
                     || {
                         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                             game.options.dedicated = Some(Vec::new());
-                            game.world
+                            game.lv
+                                .world
                                 .chunks
                                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                            let air = game.world.block(JOURNALED[0], JOURNALED[1], JOURNALED[2]);
+                            let air = game
+                                .lv
+                                .world
+                                .block(JOURNALED[0], JOURNALED[1], JOURNALED[2]);
                             let stone = game
                                 .pack
                                 .assets
@@ -421,7 +428,9 @@ pub(crate) mod tests {
                                 assert_eq!(failure.unwrap_err().key, "command.failed");
                                 assert_eq!(outcome, None);
                                 assert_eq!(
-                                    game.world.block(JOURNALED[0], JOURNALED[1], JOURNALED[2]),
+                                    game.lv
+                                        .world
+                                        .block(JOURNALED[0], JOURNALED[1], JOURNALED[2]),
                                     air
                                 );
                                 assert!(mod_api::ServerHost::transaction_matches(
@@ -436,7 +445,8 @@ pub(crate) mod tests {
                                 .unwrap_err();
                             assert!(failure.unexpected);
                             assert_eq!(
-                                game.world
+                                game.lv
+                                    .world
                                     .block(UNJOURNALED[0], UNJOURNALED[1], UNJOURNALED[2]),
                                 stone
                             );
@@ -447,7 +457,9 @@ pub(crate) mod tests {
                             assert!(failure.unexpected);
                             assert!(!game.has_open_transaction());
                             assert_eq!(
-                                game.world.block(ABANDONED[0], ABANDONED[1], ABANDONED[2]),
+                                game.lv
+                                    .world
+                                    .block(ABANDONED[0], ABANDONED[1], ABANDONED[2]),
                                 air
                             );
 
@@ -474,7 +486,7 @@ pub(crate) mod tests {
                                 );
                                 assert!(!game.has_open_transaction());
                                 assert_eq!(
-                                    game.world.block(REFUSED[0], REFUSED[1], REFUSED[2]),
+                                    game.lv.world.block(REFUSED[0], REFUSED[1], REFUSED[2]),
                                     air
                                 );
                             }
@@ -643,7 +655,13 @@ pub(crate) mod fake_action_tests {
                 game.player_perform_action(player, interact),
                 Ok(ActionOutcome::Consumed)
             );
-            let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+            let mob = game
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .unwrap();
             // With no offers the menu never opens, and this test would say nothing.
             let offers = mob.extra.trade.as_ref().map_or(0, |t| t.offers.len());
             assert!(offers > 0, "a wandering trader has offers");
@@ -671,13 +689,13 @@ pub(crate) mod fake_action_tests {
                 let mut cart = Minecart::new(id, kind, at);
                 cart.items[3] = diamonds.clone();
                 vehicles.push((id, false));
-                game.entities.carts.push(cart);
+                game.lv.entities.carts.push(cart);
             }
             let mut boat = Boat::new(6102, "oak".into(), at, 0.0).with_chest();
             boat.items[3] = diamonds.clone();
             // ChestBoat.interact opens the chest for a sneaking player.
             vehicles.push((6102, true));
-            game.entities.boats.push(boat);
+            game.lv.entities.boats.push(boat);
 
             for (id, sneaking) in vehicles {
                 let target = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), id);
@@ -701,18 +719,20 @@ pub(crate) mod fake_action_tests {
                     );
                     let key = (i32::MAX - 15, CART_KEY_Y, id as i32);
                     assert!(
-                        game.world.block_entities.get(&key).is_none(),
+                        game.lv.world.block_entities.get(&key).is_none(),
                         "vehicle {id} left a stand-in",
                     );
                     assert!(game.container.is_none());
                     let items = game
+                        .lv
                         .entities
                         .carts
                         .iter()
                         .find(|c| c.core.id == id)
                         .map(|c| &c.items)
                         .or_else(|| {
-                            game.entities
+                            game.lv
+                                .entities
                                 .boats
                                 .iter()
                                 .find(|b| b.core.id == id)
@@ -742,7 +762,7 @@ pub(crate) mod fake_action_tests {
             let at = sunrise_core::geometry::Vec3::new(2.5, 64.0, 0.5);
             let mut cart = Minecart::new(6110, CartKind::Chest, at);
             cart.items[3] = Some(ItemStack::new("minecraft:diamond", 5));
-            game.entities.carts.push(cart);
+            game.lv.entities.carts.push(cart);
             let gi = game
                 .server
                 .lan
@@ -779,12 +799,12 @@ pub(crate) mod fake_action_tests {
                     .is_some_and(|m| m.slots == Slots::Block(key))
             };
             assert!(viewer(game), "the guest's use opened the vehicle's menu");
-            assert!(game.world.block_entities.contains_key(&key));
+            assert!(game.lv.world.block_entities.contains_key(&key));
             // The viewer's live edit: its menu's clicks write through to the
             // stand-in (`source.write` after every click).
             let emerald = Some(ItemStack::new("minecraft:emerald", 2));
             if let Some(sunrise_level::containers::BlockEntity::Chest(items)) =
-                game.world.block_entities.get_mut(&key)
+                game.lv.world.block_entities.get_mut(&key)
             {
                 items[4] = emerald.clone();
             }
@@ -802,17 +822,18 @@ pub(crate) mod fake_action_tests {
             );
             assert!(viewer(game), "the fake's use kept the viewer's menu");
             assert!(
-                game.world.block_entities.contains_key(&key),
+                game.lv.world.block_entities.contains_key(&key),
                 "the fake's use kept the stand-in the menu backs",
             );
-            let BlockEntity::Chest(items) = &game.world.block_entities[&key] else {
+            let BlockEntity::Chest(items) = &game.lv.world.block_entities[&key] else {
                 unreachable!()
             };
             assert_eq!(items[3], Some(ItemStack::new("minecraft:diamond", 5)));
             assert_eq!(items[4], emerald, "the staging kept the viewer's edit");
             game.guest_close_all(real_conn);
-            assert!(!game.world.block_entities.contains_key(&key));
+            assert!(!game.lv.world.block_entities.contains_key(&key));
             let items = &game
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -870,7 +891,7 @@ pub(crate) mod fake_action_tests {
                 .cooldowns
                 .add("minecraft:bucket".into(), 100);
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            game.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
                 5000,
                 kind,
                 sunrise_core::geometry::Vec3::new(2.0, 64.0, 0.5),
@@ -918,7 +939,7 @@ pub(crate) mod fake_action_tests {
                 Some(ItemStack::new("minecraft:emerald", 4))
             );
             assert!(guest.sneaking && guest.motion.as_ref().unwrap().shift_key_down);
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert_eq!(game.fake_player(level, 2, "fake"), Some(player));
             // The original cooldown is still in force, not the temporary action's timer.
             assert!(
@@ -944,7 +965,7 @@ pub(crate) mod fake_action_tests {
                 0.0,
             );
             stand.equipment[0] = Some(ItemStack::new("test:missing", 1));
-            game.entities.armor_stands.push(stand);
+            game.lv.entities.armor_stands.push(stand);
             let target = game.entity(5001).unwrap();
             let setup = PlayerActionSetup::new(
                 None,
@@ -958,17 +979,17 @@ pub(crate) mod fake_action_tests {
                 target,
                 location: [0.0, 1.5, 0.0],
             };
-            let dropped = game.entities.dropped.len();
+            let dropped = game.lv.entities.dropped.len();
             let result = player.perform_action_scoped(game, action, setup).unwrap();
             assert_eq!(result.outcome, ActionOutcome::Consumed);
             assert_eq!((result.held, result.other.len()), (None, 0));
             assert_eq!(result.unrepresentable, 1);
             assert_eq!(
-                game.entities.armor_stands.last().unwrap().equipment[0],
+                game.lv.entities.armor_stands.last().unwrap().equipment[0],
                 None
             );
-            assert_eq!(game.entities.dropped.len(), dropped + 1);
-            let item = game.entities.dropped.last().unwrap();
+            assert_eq!(game.lv.entities.dropped.len(), dropped + 1);
+            let item = game.lv.entities.dropped.last().unwrap();
             assert_eq!(item.stack, ItemStack::new("test:missing", 1));
             assert_eq!(item.pickup_delay, 10);
             assert_eq!((item.core.position.x, item.core.position.z), (0.5, 0.5));
@@ -1009,7 +1030,7 @@ pub(crate) mod fake_action_tests {
                     0.0,
                 );
                 stand.equipment[0] = Some(ItemStack::new("test:missing", 1));
-                game.entities.armor_stands.push(stand);
+                game.lv.entities.armor_stands.push(stand);
                 let target = game.entity(5001).unwrap();
                 let setup = PlayerActionSetup::new(
                     None,
@@ -1023,17 +1044,17 @@ pub(crate) mod fake_action_tests {
                     target,
                     location: [0.0, 1.5, 0.0],
                 };
-                let dropped = game.entities.dropped.len();
+                let dropped = game.lv.entities.dropped.len();
                 let result = player.perform_action_scoped(game, action, setup).unwrap();
                 assert_eq!(result.outcome, ActionOutcome::Consumed);
                 assert_eq!((result.held, result.other.len()), (None, 0));
                 assert_eq!(result.unrepresentable, 0, "the vetoed stack is not counted");
                 assert_eq!(
-                    game.entities.armor_stands.last().unwrap().equipment[0],
+                    game.lv.entities.armor_stands.last().unwrap().equipment[0],
                     None
                 );
                 assert_eq!(
-                    game.entities.dropped.len(),
+                    game.lv.entities.dropped.len(),
                     dropped,
                     "no item entity is left"
                 );
@@ -1106,7 +1127,7 @@ pub(crate) mod fake_action_tests {
                 held(game, 2),
                 Some(ItemStack::new("minecraft:ender_pearl", 1))
             );
-            assert!(game.entities.projectiles.is_empty());
+            assert!(game.lv.entities.projectiles.is_empty());
             assert_eq!(
                 game.player_perform_action(player, interact(far)),
                 Err(ActionRefused::OutOfReach)
@@ -1194,7 +1215,7 @@ pub(crate) mod fake_action_tests {
             for count in [1u128, 64, 256] {
                 sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                     let (first, ..) = fake(game, None, 0);
-                    let level = game.level(game.dim.id()).unwrap();
+                    let level = game.level(game.lv.dim.id()).unwrap();
                     let mut players = vec![first];
                     for i in 1..count {
                         players.push(
@@ -1231,10 +1252,10 @@ pub(crate) mod fake_action_tests {
                     let start = std::time::Instant::now();
                     for _ in 0..ticks {
                         // The zombie never dies, and each break has a stone to break.
-                        game.entities.mobs[0].health = 20.0;
+                        game.lv.entities.mobs[0].health = 20.0;
                         for &player in &players {
                             if let Kind::BreakBlock = kind {
-                                game.world.set(1, 63, 0, stone).unwrap();
+                                game.lv.world.set(1, 63, 0, stone).unwrap();
                             }
                             let outcome = game.player_perform_action(player, action);
                             assert_eq!(outcome, Ok(expected));
@@ -1313,7 +1334,7 @@ pub(crate) mod player_rule_tests {
 
     /// The guests of `with_guests` are rows 0 and 1; both stand in the level in place.
     fn in_this_level(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-        let level = game.dim.id().to_owned();
+        let level = game.lv.dim.id().to_owned();
         game.server
             .lan
             .as_mut()

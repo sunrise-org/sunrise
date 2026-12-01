@@ -81,15 +81,15 @@ mod tests {
             game.native_level_opened(Dim::Overworld);
             let level = game.level(Dim::Overworld.id()).unwrap();
             let overworld = game.attachment_indexes[&Dim::Overworld].clone();
-            game.world.chunks.insert((2, 3), chunk());
+            game.lv.world.chunks.insert((2, 3), chunk());
             let old = overworld.lock().unwrap().snapshot(&key);
             assert_eq!(old.len(), 1);
             assert_eq!(
                 old[0].holder,
                 AttachmentHolder::Chunk(ChunkRef::new(level, [2, 3]))
             );
-            let save = game.world.chunks[&(2, 3)].clone();
-            Arc::make_mut(game.world.chunks.get_mut(&(2, 3)).unwrap()).lit = true;
+            let save = game.lv.world.chunks[&(2, 3)].clone();
+            Arc::make_mut(game.lv.world.chunks.get_mut(&(2, 3)).unwrap()).lit = true;
             VALUE
                 .set(
                     game.attachment_slot(
@@ -126,13 +126,13 @@ mod tests {
             game.enter_level(Dim::Nether).unwrap();
             let nether_level = game.level(Dim::Nether.id()).unwrap();
             let nether = game.attachment_indexes[&Dim::Nether].clone();
-            game.world.chunks.insert((2, 3), chunk());
+            game.lv.world.chunks.insert((2, 3), chunk());
             assert_eq!(
                 nether.lock().unwrap().snapshot(&key)[0].holder,
                 AttachmentHolder::Chunk(ChunkRef::new(nether_level, [2, 3]))
             );
             game.enter_level(Dim::Overworld).unwrap();
-            game.world.chunks.remove(&(2, 3));
+            game.lv.world.chunks.remove(&(2, 3));
             assert!(overworld.lock().unwrap().snapshot(&key).is_empty());
             assert_eq!(nether.lock().unwrap().snapshot(&key).len(), 1);
             assert_eq!(current[0].entry.read(&VALUE), Ok(&13));
@@ -144,7 +144,7 @@ mod tests {
     fn loaded_levels_keep_independent_index_through_swaps_and_close() {
         with_game(|game| {
             let key = ("test".into(), "mana".into());
-            game.world.attachments = saved();
+            game.lv.world.attachments = saved();
             game.native_level_opened(Dim::Overworld);
             let overworld = game.attachment_indexes[&Dim::Overworld].clone();
             let old = overworld.lock().unwrap().snapshot(&key);
@@ -153,7 +153,7 @@ mod tests {
             assert_eq!(old[0].holder, AttachmentHolder::Level(old_level));
 
             game.enter_level(Dim::Nether).unwrap();
-            game.world.attachments = saved();
+            game.lv.world.attachments = saved();
             game.bind_dimension_attachments(Dim::Nether);
             let nether = game.attachment_indexes[&Dim::Nether].clone();
             assert_eq!(nether.lock().unwrap().snapshot(&key).len(), 1);

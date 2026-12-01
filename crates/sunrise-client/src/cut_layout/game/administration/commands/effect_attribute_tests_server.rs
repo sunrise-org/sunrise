@@ -16,10 +16,11 @@ fn a_given_invisibility_hides_a_mobs_waypoint_and_a_loaded_one_does_not() {
         ));
         let mob = |game: &sunrise_gameplay::game::ServerGame<'_>, n: i32| {
             let m = game
+                .lv
                 .entities
                 .mobs
                 .iter()
-                .find(|m| game.persist.uuid_of(m.core.id) == Some([1988, 0, 0, n]))
+                .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([1988, 0, 0, n]))
                 .expect("the summoned zombie");
             Target::Mob(m.core.id)
         };

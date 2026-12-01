@@ -37,9 +37,9 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                 });
                 // Load Nether once so it sits in `levels.parked` when Overworld is active.
                 game.enter_level(Dim::Nether).unwrap();
-                let mut expected_nether_random = game.world.random.clone();
+                let mut expected_nether_random = game.lv.world.random.clone();
                 game.enter_level(Dim::Overworld).unwrap();
-                let mut expected_overworld_random = game.world.random.clone();
+                let mut expected_overworld_random = game.lv.world.random.clone();
 
                 let player13 = game.player(13).unwrap();
                 let entity13 = player13.entity();
@@ -106,7 +106,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                     Ok::<(), ()>(())
                 });
                 assert!(committed.is_ok());
-                assert_eq!(game.dim, Dim::Overworld);
+                assert_eq!(game.lv.dim, Dim::Overworld);
 
                 // Overworld guest 12 receives ONLY the global level event (1038); no Nether-local
                 // level event, entity event, particles, or sounds leak into the Overworld.
@@ -206,7 +206,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                     Ok::<(), ()>(())
                 });
                 assert!(cross_commit.is_ok());
-                assert_eq!(game.dim, Dim::Overworld);
+                assert_eq!(game.lv.dim, Dim::Overworld);
                 assert!(decode_packets(&rx12).is_empty());
                 let cross_tags: Vec<&'static str> = decode_packets(&rx13)
                     .iter()
@@ -220,7 +220,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
 
                 // Overworld's `world.random` must remain completely untouched by Nether's `play_sound`.
                 assert_eq!(
-                    game.world.random.clone().next_long(),
+                    game.lv.world.random.clone().next_long(),
                     expected_overworld_random.next_long(),
                     "Nether PlayerRef::play_sound must not advance Overworld world.random"
                 );
@@ -308,7 +308,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 let player13 = game.player(13).unwrap();
                 let entity13 = player13.entity();
                 let entity13_id = i32::try_from(entity13.id()).unwrap();
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let pos = [3, 64, 5];
                 game.player = Some(
                     sunrise_sim::motion::PlayerMotion::new(
@@ -353,10 +353,10 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 let clear_queues = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                     game.server.pending_native_sounds.clear();
                     game.server.pending_particles.clear();
-                    game.level_events.clear();
-                    game.server.lan_events.clear();
+                    game.lv.level_events.clear();
+                    game.server.lv.lan_events.clear();
                     game.server.lan_global_events.clear();
-                    game.server.lan_queues.entity_events.clear();
+                    game.server.lv.lan_queues.entity_events.clear();
                     game.server.pending_sounds.clear();
                 };
                 clear_queues(game);
@@ -370,7 +370,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     .hub
                     .set_sound_seeds(LegacyRandom::new(0x5A17_CAFE));
                 let mut expected_sound_seeds = LegacyRandom::new(0x5A17_CAFE);
-                let mut expected_level_random = game.world.random.clone();
+                let mut expected_level_random = game.lv.world.random.clone();
 
                 let portal_before_abort = portal_plays(game);
                 assert!(game.ui.rules.set("global_sound_events", Value::Bool(true)));
@@ -401,9 +401,9 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     assert!(game.level_global_level_event(level, 1038, pos, 0));
                     assert!(game.server.pending_native_sounds.is_empty());
                     assert!(game.server.pending_particles.is_empty());
-                    assert!(game.server.lan_events.is_empty());
+                    assert!(game.server.lv.lan_events.is_empty());
                     assert!(game.server.lan_global_events.is_empty());
-                    assert!(game.server.lan_queues.entity_events.is_empty());
+                    assert!(game.server.lv.lan_queues.entity_events.is_empty());
                     assert_eq!(portal_plays(game), portal_before_abort);
                     assert!(decode_packets(&rx12).is_empty());
                     assert!(decode_packets(&rx13).is_empty());
@@ -412,9 +412,9 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 assert!(rolled.is_err());
                 assert!(game.server.pending_native_sounds.is_empty());
                 assert!(game.server.pending_particles.is_empty());
-                assert!(game.server.lan_events.is_empty());
+                assert!(game.server.lv.lan_events.is_empty());
                 assert!(game.server.lan_global_events.is_empty());
-                assert!(game.server.lan_queues.entity_events.is_empty());
+                assert!(game.server.lv.lan_queues.entity_events.is_empty());
                 assert_eq!(
                     portal_plays(game),
                     portal_before_abort,
@@ -423,7 +423,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 assert!(decode_packets(&rx12).is_empty());
                 assert!(decode_packets(&rx13).is_empty());
                 assert_eq!(
-                    game.world.random.clone().next_long(),
+                    game.lv.world.random.clone().next_long(),
                     expected_level_random.clone().next_long(),
                     "rolled-back transaction must not advance world.random"
                 );
@@ -495,9 +495,9 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     // Nothing published before outermost commit.
                     assert!(game.server.pending_native_sounds.is_empty());
                     assert!(game.server.pending_particles.is_empty());
-                    assert!(game.server.lan_events.is_empty());
+                    assert!(game.server.lv.lan_events.is_empty());
                     assert!(game.server.lan_global_events.is_empty());
-                    assert!(game.server.lan_queues.entity_events.is_empty());
+                    assert!(game.server.lv.lan_queues.entity_events.is_empty());
                     assert_eq!(portal_plays(game), portal_before_commit);
                     assert!(decode_packets(&rx12).is_empty());
                     assert!(decode_packets(&rx13).is_empty());
@@ -506,9 +506,9 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 assert!(committed.is_ok());
 
                 // Committed effects deliver directly without waiting for `lan_flush_effects`.
-                assert!(game.server.lan_events.is_empty());
+                assert!(game.server.lv.lan_events.is_empty());
                 assert!(game.server.lan_global_events.is_empty());
-                assert!(game.server.lan_queues.entity_events.is_empty());
+                assert!(game.server.lv.lan_queues.entity_events.is_empty());
 
                 assert_eq!(
                     portal_plays(game),
@@ -621,24 +621,24 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 decode_packets(&rx13);
                 let rolled_plain = game.storage_transaction(|game, _| {
                     assert!(game.level_global_level_event(level, 1023, pos, 0));
-                    assert!(game.server.lan_events.is_empty());
+                    assert!(game.server.lv.lan_events.is_empty());
                     assert!(game.server.lan_global_events.is_empty());
                     assert!(game.server.pending_sounds.is_empty());
                     Err::<(), ()>(())
                 });
                 assert!(rolled_plain.is_err());
-                assert!(game.server.lan_events.is_empty());
+                assert!(game.server.lv.lan_events.is_empty());
                 assert!(game.server.lan_global_events.is_empty());
                 assert!(game.server.pending_sounds.is_empty());
 
                 let committed_plain = game.storage_transaction(|game, _| {
                     assert!(game.level_global_level_event(level, 1023, pos, 0));
-                    assert!(game.server.lan_events.is_empty());
+                    assert!(game.server.lv.lan_events.is_empty());
                     Ok::<(), ()>(())
                 });
                 assert!(committed_plain.is_ok());
                 assert!(game.server.lan_global_events.is_empty());
-                assert!(game.server.lan_events.is_empty());
+                assert!(game.server.lv.lan_events.is_empty());
                 assert!(game.server.pending_sounds.is_empty());
                 let plain12: Vec<_> = decode_packets(&rx12)
                     .into_iter()
@@ -674,9 +674,9 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     Some(entity13_id)
                 );
                 assert_eq!(game.server.pending_particles.len(), 1);
-                assert_eq!(game.server.lan_events.len(), 1);
+                assert_eq!(game.server.lv.lan_events.len(), 1);
                 assert_eq!(game.server.lan_global_events.len(), 1);
-                assert_eq!(game.server.lan_queues.entity_events, vec![(entity13_id, 35)]);
+                assert_eq!(game.server.lv.lan_queues.entity_events, vec![(entity13_id, 35)]);
                 let direct13 = decode_packets(&rx13);
                 assert!(direct13.iter().any(|p| matches!(p, C::Sound(_))));
                 assert!(direct13.iter().any(|p| matches!(p, C::StopSound(_))));

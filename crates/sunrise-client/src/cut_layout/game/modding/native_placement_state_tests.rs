@@ -99,7 +99,7 @@ fn can_survive_handle_refuses_reentry_and_full_guard_without_dispatching_parts()
             use sunrise_gameplay_common::game::TryIntoApi;
             use sunrise_gameplay_common::game::native_hooks::enter_survival_query;
 
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let candidate = game
                 .block_state_default(game.block_key(BLOCK).unwrap())
                 .unwrap();
@@ -107,7 +107,7 @@ fn can_survive_handle_refuses_reentry_and_full_guard_without_dispatching_parts()
             let before = can_survive_calls();
 
             let same_query =
-                enter_survival_query(&game.world, POS, candidate).expect("outer query guard");
+                enter_survival_query(&game.lv.world, POS, candidate).expect("outer query guard");
             assert_eq!(
                 level.can_survive(game, [POS.x, POS.y, POS.z], candidate_api),
                 Err(LevelReadError::Unavailable),
@@ -119,7 +119,7 @@ fn can_survive_handle_refuses_reentry_and_full_guard_without_dispatching_parts()
             let mut nested = Vec::new();
             for x in 1_000..1_100 {
                 let Some(guard) =
-                    enter_survival_query(&game.world, BlockPos::new(x, 64, 0), candidate)
+                    enter_survival_query(&game.lv.world, BlockPos::new(x, 64, 0), candidate)
                 else {
                     break;
                 };
@@ -169,10 +169,12 @@ fn with_game(name: &str, test: impl FnOnce(&mut sunrise_gameplay::game::ServerGa
             sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
         with_game_at(root.prepared().to_path_buf(), |game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             test(game);
@@ -187,7 +189,7 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
         "vanilla_candidates_use_the_resolved_context_without_placing",
         |game| {
             use sunrise_gameplay_common::game::api_values::TryIntoEngine;
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let mut context = PlacementContext::new(POS, Direction::East, None);
             context.source = PlacementSource::Player {
                 yaw: -90.0,
@@ -199,7 +201,8 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
             // A read must not change the destination or its neighbours, or enqueue the dry coral's
             // death tick and spend the random draw its placement rule would make.
             let occupied = POS.offset(1, 0, 0);
-            game.world
+            game.lv
+                .world
                 .set(
                     occupied.x,
                     occupied.y,
@@ -213,12 +216,12 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
                         let [x, y, z] = face.normal();
                         POS.offset(x, y, z)
                     }))
-                    .map(|p| game.world.block(p.x, p.y, p.z))
+                    .map(|p| game.lv.world.block(p.x, p.y, p.z))
                     .collect::<Vec<_>>()
             };
             let before = blocks(game);
-            let rng = game.world.random.state();
-            let ticks = game.block_ticks.blocks.count();
+            let rng = game.lv.world.random.state();
+            let ticks = game.lv.block_ticks.blocks.count();
             for (block, key, expected) in [
                 ("minecraft:oak_stairs", "facing", "east"),
                 ("minecraft:oak_log", "axis", "x"),
@@ -241,8 +244,8 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
                 Ok(Some(_))
             ));
             assert_eq!(blocks(game), before);
-            assert_eq!(game.world.random.state(), rng);
-            assert_eq!(game.block_ticks.blocks.count(), ticks);
+            assert_eq!(game.lv.world.random.state(), rng);
+            assert_eq!(game.lv.block_ticks.blocks.count(), ticks);
         },
     );
 }
@@ -251,7 +254,7 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
 #[ignore = "daily"]
 fn placement_read_leaves_queued_spill_untouched() {
     with_game("placement_read_leaves_queued_spill_untouched", |game| {
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let block = game.block_key("minecraft:oak_log").unwrap();
         let context = PlacementContext::new(POS, Direction::Up, None);
         let stack = sunrise_items::items::ItemStack::new("minecraft:stick", 3);
@@ -269,12 +272,12 @@ fn placement_read_leaves_queued_spill_untouched() {
                 motion,
                 delay,
             });
-        let dropped = game.entities.dropped.len();
+        let dropped = game.lv.entities.dropped.len();
         assert!(matches!(
             level.state_for_placement(game, block, &context),
             Ok(Some(_))
         ));
-        assert_eq!(game.entities.dropped.len(), dropped);
+        assert_eq!(game.lv.entities.dropped.len(), dropped);
         let [queued] = game.server.spill.0.spawns.as_slice() else {
             panic!("the spill must still contain the original item");
         };
@@ -290,7 +293,7 @@ fn placement_read_leaves_queued_spill_untouched() {
 #[ignore = "daily"]
 fn placement_refusals_are_typed() {
     with_game("placement_refusals_are_typed", |game| {
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let mut context = PlacementContext::new(POS, Direction::Up, None);
         // No surface supports a vine in this empty column.
         let vine = game.block_key("minecraft:vine").unwrap();
@@ -354,7 +357,7 @@ fn placement_refusals_are_typed() {
             context.pos = pos;
             assert_eq!(level.state_for_placement(game, stone, &context), Ok(None));
         }
-        assert_eq!(game.world.chunks.len(), 1);
+        assert_eq!(game.lv.world.chunks.len(), 1);
         context.pos = POS;
         assert!(matches!(
             level.state_for_placement(game, stone, &context),
@@ -371,7 +374,7 @@ fn can_survive_reads_unplaced_states_and_dispatches_parts_without_writing() {
         |game| {
             use sunrise_gameplay_common::game::api_values::TryIntoApi;
 
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let registry = game.pack.assets.registry;
             let sapling = game
                 .block_state_default(game.block_key("minecraft:oak_sapling").unwrap())
@@ -386,16 +389,17 @@ fn can_survive_reads_unplaced_states_and_dispatches_parts_without_writing() {
             let support = POS.offset(0, -1, 0);
             let snapshot = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 (
-                    game.world.block(POS.x, POS.y, POS.z),
-                    game.world.block(support.x, support.y, support.z),
-                    game.world.random.state(),
-                    game.block_ticks.blocks.count(),
+                    game.lv.world.block(POS.x, POS.y, POS.z),
+                    game.lv.world.block(support.x, support.y, support.z),
+                    game.lv.world.random.state(),
+                    game.lv.block_ticks.blocks.count(),
                 )
             };
 
             for (support_block, expected) in [("minecraft:dirt", true), ("minecraft:stone", false)]
             {
-                game.world
+                game.lv
+                    .world
                     .set(
                         support.x,
                         support.y,
@@ -420,7 +424,7 @@ fn can_survive_reads_unplaced_states_and_dispatches_parts_without_writing() {
             assert!(
                 game.res
                     .behaviours()
-                    .is_air(game.world.block(POS.x, POS.y, POS.z))
+                    .is_air(game.lv.world.block(POS.x, POS.y, POS.z))
             );
         },
     );
@@ -452,25 +456,29 @@ fn can_survive_uses_the_parked_level_for_vanilla_and_part_reads() {
                 .try_into_api()
                 .unwrap();
 
-            game.world.set(POS.x, POS.y - 1, POS.z, dirt).unwrap();
-            game.world.set(POS.x + 1, POS.y, POS.z, stone).unwrap();
+            game.lv.world.set(POS.x, POS.y - 1, POS.z, dirt).unwrap();
+            game.lv.world.set(POS.x + 1, POS.y, POS.z, stone).unwrap();
             game.enter_level(Dim::Nether).unwrap();
             let nether = game.level("minecraft:the_nether").unwrap();
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
-            game.world.set(POS.x, POS.y - 1, POS.z, stone).unwrap();
-            game.world.set(POS.x + 1, POS.y, POS.z, dirt).unwrap();
+            game.lv.world.set(POS.x, POS.y - 1, POS.z, stone).unwrap();
+            game.lv.world.set(POS.x + 1, POS.y, POS.z, dirt).unwrap();
             let chest_pos = (POS.x + 2, POS.y, POS.z);
-            game.world
+            game.lv
+                .world
                 .set(chest_pos.0, chest_pos.1, chest_pos.2, chest)
                 .unwrap();
             let mut chest_slots = vec![None; 27];
             chest_slots[0] = Some(ItemStack::new("minecraft:stone", 3));
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(chest_pos, BlockEntity::Chest(chest_slots));
             game.enter_level(Dim::Overworld).unwrap();
@@ -485,9 +493,13 @@ fn can_survive_uses_the_parked_level_for_vanilla_and_part_reads() {
                 Ok(true),
                 "the Part reads its neighbour from the parked Nether"
             );
-            assert_eq!(game.dim, Dim::Overworld, "the query does not switch levels");
             assert_eq!(
-                game.world.block(POS.x, POS.y - 1, POS.z),
+                game.lv.dim,
+                Dim::Overworld,
+                "the query does not switch levels"
+            );
+            assert_eq!(
+                game.lv.world.block(POS.x, POS.y - 1, POS.z),
                 dirt,
                 "the active Overworld remains unchanged"
             );
@@ -528,7 +540,7 @@ fn crop_survival_uses_block_light_when_sky_light_is_zero() {
             use sunrise_gameplay_common::game::api_values::TryIntoApi;
             use sunrise_level::chunk::Light;
 
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let wheat = game
                 .block_state_default(game.block_key("minecraft:wheat").unwrap())
                 .unwrap()
@@ -540,19 +552,22 @@ fn crop_survival_uses_block_light_when_sky_light_is_zero() {
                 .registry
                 .default_state("minecraft:farmland")
                 .unwrap();
-            game.world.set(POS.x, POS.y - 1, POS.z, farmland).unwrap();
-            let section = ((POS.y - game.world.shape.min_y) >> 4) as usize;
-            let chunk = Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap());
+            game.lv
+                .world
+                .set(POS.x, POS.y - 1, POS.z, farmland)
+                .unwrap();
+            let section = ((POS.y - game.lv.world.shape.min_y) >> 4) as usize;
+            let chunk = Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap());
             Arc::make_mut(&mut chunk.sections[section]).light = Light::Uniform(0x08);
 
-            assert_eq!(game.world.light(POS.x, POS.y, POS.z) >> 4, 0);
-            assert_eq!(game.world.light(POS.x, POS.y, POS.z) & 15, 8);
+            assert_eq!(game.lv.world.light(POS.x, POS.y, POS.z) >> 4, 0);
+            assert_eq!(game.lv.world.light(POS.x, POS.y, POS.z) & 15, 8);
             assert_eq!(
                 level.can_survive(game, [POS.x, POS.y, POS.z], wheat),
                 Ok(true),
                 "crop survival uses max(sky light, block light)"
             );
-            assert_eq!(level.dimension_id(), game.dim.id());
+            assert_eq!(level.dimension_id(), game.lv.dim.id());
         },
     );
 }
@@ -565,7 +580,7 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
         |game| {
             use sunrise_gameplay_common::game::api_values::TryIntoApi;
 
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let registry = game.pack.assets.registry;
             let sapling_block = game.block_key("minecraft:oak_sapling").unwrap();
             let sapling = game
@@ -595,7 +610,7 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
                 );
             }
             let support = POS.offset(0, -1, 0);
-            let old_support = game.world.block(support.x, support.y, support.z);
+            let old_support = game.lv.world.block(support.x, support.y, support.z);
             let dirt = registry.default_state("minecraft:dirt").unwrap();
             let dirt = dirt.try_into_api().unwrap();
             let writes = game.storage_scope(|game, _| {
@@ -610,23 +625,23 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
                 );
                 let (writes, tick_count, random) = (
                     game.transactions.writes(),
-                    game.block_ticks.blocks.count(),
-                    game.world.random.state(),
+                    game.lv.block_ticks.blocks.count(),
+                    game.lv.world.random.state(),
                 );
-                let candidate_before = game.world.block(POS.x, POS.y, POS.z);
+                let candidate_before = game.lv.world.block(POS.x, POS.y, POS.z);
                 assert_eq!(
                     level.can_survive(game, [POS.x, POS.y, POS.z], sapling),
                     Ok(true),
                     "the query sees the caller's tentative support block"
                 );
                 assert_eq!(game.transactions.writes(), writes);
-                assert_eq!(game.block_ticks.blocks.count(), tick_count);
-                assert_eq!(game.world.random.state(), random);
-                assert_eq!(game.world.block(POS.x, POS.y, POS.z), candidate_before);
+                assert_eq!(game.lv.block_ticks.blocks.count(), tick_count);
+                assert_eq!(game.lv.world.random.state(), random);
+                assert_eq!(game.lv.world.block(POS.x, POS.y, POS.z), candidate_before);
                 (writes, false)
             });
             assert_eq!(
-                game.world.block(support.x, support.y, support.z),
+                game.lv.world.block(support.x, support.y, support.z),
                 old_support
             );
             assert_eq!(game.transactions.writes(), writes);
@@ -641,7 +656,7 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
         "another_blocks_state_is_returned_only_from_the_level_in_play",
         |game| {
             use sunrise_gameplay_common::game::api_values::TryIntoApi;
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let registry = game.pack.assets.registry;
             let log = game
                 .block_state_id("minecraft:oak_log[axis=z]")
@@ -662,7 +677,8 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
                 pitch: 35.0,
                 sneaking: false,
             };
-            game.world
+            game.lv
+                .world
                 .set(
                     10,
                     70,
@@ -673,8 +689,9 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
             let comparator = game
                 .block_state_id("minecraft:comparator[facing=west,powered=true]")
                 .unwrap();
-            game.world.set(7, 70, 8, comparator).unwrap();
-            game.block_ticks
+            game.lv.world.set(7, 70, 8, comparator).unwrap();
+            game.lv
+                .block_ticks
                 .comparator_outputs
                 .insert(POS.offset(-1, 0, 0), 8);
             assert_eq!(
@@ -704,7 +721,7 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
 
             // The vanilla candidate can also depend on a neighbour's Part.
             let neighbour = game.block_state_default(mod_block).unwrap();
-            game.world.set(8, 70, 9, neighbour).unwrap();
+            game.lv.world.set(8, 70, 9, neighbour).unwrap();
             let gate = game.block_key("minecraft:oak_fence_gate").unwrap();
             let state = level
                 .state_for_placement(game, gate, &context)
@@ -722,10 +739,15 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
                 level.state_for_placement(game, mod_block, &context),
                 Err(PlacementStateError::Unavailable)
             );
-            assert_eq!(game.dim, Dim::Nether, "the query never swaps the level in");
+            assert_eq!(
+                game.lv.dim,
+                Dim::Nether,
+                "the query never swaps the level in"
+            );
 
             // The column layout has padding above the Nether's last buildable Y = 255.
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let nether = game.level(Dim::Nether.id()).unwrap();
@@ -754,7 +776,7 @@ fn directional_queries_read_the_clicked_block_and_refuse_what_vanilla_throws_on(
         "directional_queries_read_the_clicked_block_and_refuse_what_vanilla_throws_on",
         |game| {
             use sunrise_gameplay_common::game::api_values::TryIntoEngine;
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let registry = game.pack.assets.registry;
             let air = registry.default_state("minecraft:air").unwrap();
             let stone = registry.default_state("minecraft:stone").unwrap();
@@ -774,13 +796,13 @@ fn directional_queries_read_the_clicked_block_and_refuse_what_vanilla_throws_on(
                 Direction::East,
                 mod_api::__private::item_key("minecraft:oak_trapdoor"),
             );
-            game.world.set(POS.x, POS.y, POS.z, stone).unwrap();
+            game.lv.world.set(POS.x, POS.y, POS.z, stone).unwrap();
             let into_stone = level
                 .state_for_placement(game, trapdoor, &east)
                 .unwrap()
                 .unwrap();
             assert_eq!(props(into_stone, ["facing", "half"]), ["east", "bottom"]);
-            game.world.set(POS.x, POS.y, POS.z, air).unwrap();
+            game.lv.world.set(POS.x, POS.y, POS.z, air).unwrap();
             let mut claims_kept = east.clone();
             claims_kept.replace_clicked = false;
             for context in [&east, &claims_kept] {
@@ -796,8 +818,8 @@ fn directional_queries_read_the_clicked_block_and_refuse_what_vanilla_throws_on(
             // player's pitch still picks the tip.
             let dripstone = game.block_key("minecraft:pointed_dripstone").unwrap();
             let item = mod_api::__private::item_key("minecraft:pointed_dripstone");
-            game.world.set(POS.x, POS.y + 1, POS.z, stone).unwrap();
-            game.world.set(POS.x, POS.y - 1, POS.z, stone).unwrap();
+            game.lv.world.set(POS.x, POS.y + 1, POS.z, stone).unwrap();
+            game.lv.world.set(POS.x, POS.y - 1, POS.z, stone).unwrap();
             for direction in Direction::ALL {
                 let context = PlacementContext::directional(POS, direction, Direction::Up, item);
                 assert_eq!(
@@ -827,7 +849,7 @@ fn directional_queries_read_the_clicked_block_and_refuse_what_vanilla_throws_on(
             // `canBeReplaced`, which for a directional context is that question again.
             let slab = game.block_key("minecraft:oak_slab").unwrap();
             let bottom = registry.default_state("minecraft:oak_slab").unwrap();
-            game.world.set(POS.x, POS.y, POS.z, bottom).unwrap();
+            game.lv.world.set(POS.x, POS.y, POS.z, bottom).unwrap();
             let into_slab = PlacementContext::directional(
                 POS,
                 Direction::Down,

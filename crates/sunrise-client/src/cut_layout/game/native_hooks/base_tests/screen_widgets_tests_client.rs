@@ -2332,7 +2332,8 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             use sunrise_items::items::ItemStack;
             use sunrise_level::{chunk::Chunk, containers::BlockEntity};
             let pos = (0, 0, 0);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let chest = game
@@ -2341,10 +2342,11 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 .registry
                 .default_state("minecraft:chest")
                 .unwrap();
-            game.world.set(pos.0, pos.1, pos.2, chest).unwrap();
+            game.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
             let mut stacks = vec![None; 27];
             stacks[1] = Some(ItemStack::new("minecraft:stick", 2));
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert(pos, BlockEntity::Chest(stacks));
             game.client

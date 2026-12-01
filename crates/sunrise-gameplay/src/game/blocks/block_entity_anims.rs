@@ -53,7 +53,7 @@ impl ServerGame<'_> {
             return false;
         }
         let pos = [key.0, key.1, key.2];
-        let state = self.common.world.block(pos[0], pos[1], pos[2]).0;
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]).0;
         match self.server.be_anims.ticker(state) {
             Some(Ticker::Lid) => {
                 let edge = self.lid_openers_changed(key, open);
@@ -66,7 +66,7 @@ impl ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(pos[0], pos[1], pos[2]))
+                .get(self.common.lv.world.block(pos[0], pos[1], pos[2]))
                 .name
                 .as_ref()
                 == "minecraft:barrel" =>
@@ -103,7 +103,7 @@ impl ServerGame<'_> {
         // TrappedChestBlockEntity.signalOpenCount: its signal is the count
         // (`TrappedChestBlock.getSignal`), so the blocks around it and
         // below it hear of a change.
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if before != count
             && self.common.res.facts().get(state).name.as_ref() == "minecraft:trapped_chest"
         {
@@ -144,24 +144,25 @@ impl ServerGame<'_> {
         // `ContainerOpenersCounter` lives on the block entity: a replacement at
         // the same position opens from zero instead of inheriting the count
         // (and the first-open sound) of the entity it replaced.
-        if let Some(generation) = self.common.world.block_entities.generation(&key) {
+        if let Some(generation) = self.common.lv.world.block_entities.generation(&key) {
             if self
                 .server
+                .lv
                 .lid_opener_entities
                 .get(&key)
                 .is_some_and(|known| *known != generation)
             {
-                self.server.lid_openers.remove(&key);
+                self.server.lv.lid_openers.remove(&key);
             }
-            self.server.lid_opener_entities.insert(key, generation);
+            self.server.lv.lid_opener_entities.insert(key, generation);
         }
-        let count = self.server.lid_openers.entry(key).or_default();
+        let count = self.server.lv.lid_openers.entry(key).or_default();
         let before = *count;
         *count = (before + if open { 1 } else { -1 }).max(0);
         let after = *count;
         if after == 0 {
-            self.server.lid_openers.remove(&key);
-            self.server.lid_opener_entities.remove(&key);
+            self.server.lv.lid_openers.remove(&key);
+            self.server.lv.lid_opener_entities.remove(&key);
         }
         // `ContainerOpenersCounter.incrementOpeners`: the first opener
         // schedules the five-tick recheck of who still has the container open
@@ -194,7 +195,7 @@ impl ServerGame<'_> {
         {
             out.push(PLAYER);
         }
-        for m in &self.common.entities.mobs {
+        for m in &self.common.lv.entities.mobs {
             if !m.removed && m.bounds().intersects(area) {
                 out.push(u64::from(m.core.id));
             }
@@ -213,7 +214,7 @@ impl ServerGame<'_> {
             .get(&pos)
             .and_then(|b| b.nearby.clone())
             .unwrap_or_default();
-        for m in &mut self.common.entities.mobs {
+        for m in &mut self.common.lv.entities.mobs {
             if m.alive()
                 && !m.removed
                 && nearby.contains(&u64::from(m.core.id))
@@ -238,7 +239,7 @@ impl ServerGame<'_> {
             alive: p.alive,
             raider: false,
         });
-        let mobs = &self.common.entities.mobs;
+        let mobs = &self.common.lv.entities.mobs;
         let entity = |h: u64| {
             if h == PLAYER {
                 return player;
@@ -273,6 +274,7 @@ impl ServerGame<'_> {
             // makeRaidersGlow (the server's effect).
             let targets: Vec<u32> = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -287,7 +289,7 @@ impl ServerGame<'_> {
     /// `ShulkerBoxBlock.canOpen`: a closed box opens only when its lid has
     /// room to rise (`level.noCollision` of the half-open lid box).
     pub(in crate::game::server_side) fn shulker_can_open(&self, pos: [i32; 3]) -> bool {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]).0;
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]).0;
         let Some(Ticker::Shulker { facing }) = self.server.be_anims.ticker(state) else {
             return true;
         };
@@ -303,7 +305,7 @@ impl ServerGame<'_> {
         }
         let b = Shulker::lid_box(pos, facing);
         let mut scene = SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: None,
         };
@@ -325,7 +327,7 @@ impl ServerGame<'_> {
             if self
                 .server
                 .be_anims
-                .ticker(self.common.world.block(pos[0], pos[1], pos[2]).0)
+                .ticker(self.common.lv.world.block(pos[0], pos[1], pos[2]).0)
                 != Some(Ticker::Bell)
             {
                 self.server.be_anims.level.bells.remove(&pos);
@@ -345,7 +347,7 @@ impl ServerGame<'_> {
     /// when the shape is checked, every 40 ticks (they have no block entity
     /// of their own here).
     pub(in crate::game::server_side) fn tick_conduit_servers(&mut self) {
-        if self.common.world.game_time % 40 == 0 {
+        if self.common.lv.world.game_time % 40 == 0 {
             self.find_conduits();
         }
         let ticking = self.block_ticking_area();
@@ -365,11 +367,11 @@ impl ServerGame<'_> {
     }
     /// Updates `be_anims.level.conduit_servers` from block-ticking chunks, preserving existing state.
     pub(in crate::game::server_side) fn find_conduits(&mut self) {
-        let levels = self.server.chunk_ticking.tickets.levels();
+        let levels = self.server.lv.chunk_ticking.tickets.levels();
         let kinds = &self.server.be_anims.kinds;
         let is_conduit = |id: u32| matches!(kinds.get(id as usize), Some(Some(Ticker::Conduit)));
         let mut found = Vec::new();
-        for (&(cx, cz), chunk) in &self.common.world.chunks {
+        for (&(cx, cz), chunk) in &self.common.lv.world.chunks {
             if !levels.block_ticking_at(cx * 16, cz * 16) {
                 continue;
             }
@@ -381,7 +383,7 @@ impl ServerGame<'_> {
                     if is_conduit(section.get(i)) {
                         found.push([
                             cx * 16 + (i & 15) as i32,
-                            self.common.world.bottom_y() + si as i32 * 16 + (i >> 8) as i32,
+                            self.common.lv.world.bottom_y() + si as i32 * 16 + (i >> 8) as i32,
                             cz * 16 + ((i >> 4) & 15) as i32,
                         ]);
                     }
@@ -403,7 +405,7 @@ impl ServerGame<'_> {
     /// power for players in range, the hurt for an enemy, then the ambient
     /// sounds.
     pub(in crate::game::server_side) fn tick_conduit_server(&mut self, pos: [i32; 3]) {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]).0;
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]).0;
         if self.server.be_anims.ticker(state) != Some(Ticker::Conduit) {
             // Broken since the chunks were searched.
             self.server.be_anims.level.conduit_servers.remove(&pos);
@@ -411,18 +413,20 @@ impl ServerGame<'_> {
         }
         if !self
             .server
+            .lv
             .chunk_ticking
             .tickets
             .levels()
             .block_ticking_at(pos[0], pos[2])
             || !self
                 .common
+                .lv
                 .border
                 .contains(f64::from(pos[0]), f64::from(pos[2]))
         {
             return;
         }
-        let time = self.common.world.game_time;
+        let time = self.common.lv.world.game_time;
         let mut conduit = self
             .server
             .be_anims
@@ -431,7 +435,7 @@ impl ServerGame<'_> {
             .remove(&pos)
             .unwrap_or_default();
         let check = {
-            let world = &self.common.world;
+            let world = &self.common.lv.world;
             let facts = self.common.res.facts();
             let registry = self.common.pack.assets.registry;
             let frames = self
@@ -471,7 +475,7 @@ impl ServerGame<'_> {
                 self.conduit_attack(&mut conduit, pos, frames >= 42);
             }
         }
-        let (ambient, short) = conduit.ambient(time, &mut self.common.world.random);
+        let (ambient, short) = conduit.ambient(time, &mut self.common.lv.world.random);
         if ambient {
             self.server_play_sound("minecraft:block.conduit.ambient", centre, 1.0, 1.0);
         }
@@ -538,7 +542,8 @@ impl ServerGame<'_> {
         if !self.common.is_logical_server() {
             return self.raining_at(p) || self.raining_at(up);
         }
-        self.is_raining_at(&self.common.world, p) || self.is_raining_at(&self.common.world, up)
+        self.is_raining_at(&self.common.lv.world, p)
+            || self.is_raining_at(&self.common.lv.world, up)
     }
     /// `ConduitBlockEntity.updateAndAttackTarget`: while the conduit hunts
     /// (42 frame blocks) its target stays until it dies or leaves the 8
@@ -552,7 +557,7 @@ impl ServerGame<'_> {
         hunting: bool,
     ) {
         let key = (pos[0], pos[1], pos[2]);
-        let saved = match self.common.world.block_entities.get(&key) {
+        let saved = match self.common.lv.world.block_entities.get(&key) {
             Some(BlockEntity::Conduit(target)) => Some(*target),
             _ => None,
         };
@@ -569,6 +574,7 @@ impl ServerGame<'_> {
             Some(None) => None,
             Some(Some(id)) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -590,20 +596,21 @@ impl ServerGame<'_> {
             let target = conduit.target.map(|id| self.mob_uuid(id));
             if saved != Some(target)
                 && let Some(BlockEntity::Conduit(saved)) =
-                    self.common.world.block_entities.get_mut(&key)
+                    self.common.lv.world.block_entities.get_mut(&key)
             {
                 // `sendBlockUpdated`: the new target reaches the clients.
                 *saved = target;
                 self.mark_block_entity_updated(key);
             }
         }
-        let Some(index) = conduit
-            .target
-            .and_then(|id| self.common.mob_index.find(&self.common.entities.mobs, id))
-        else {
+        let Some(index) = conduit.target.and_then(|id| {
+            self.common
+                .mob_index
+                .find(&self.common.lv.entities.mobs, id)
+        }) else {
             return;
         };
-        let m = &mut self.common.entities.mobs[index];
+        let m = &mut self.common.lv.entities.mobs[index];
         let at = [m.core.position.x, m.core.position.y, m.core.position.z];
         m.damage(
             crate::game::server_side::entity_server::damage_level_of!(
@@ -628,6 +635,7 @@ impl ServerGame<'_> {
         );
         let near: Vec<(u32, bool, Vec3, f64)> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -649,6 +657,7 @@ impl ServerGame<'_> {
         }
         let pick = self
             .common
+            .lv
             .world
             .random
             .next_int_bound(candidates.len() as i32)
@@ -673,7 +682,7 @@ impl ServerGame<'_> {
         let triggered = server.portal_tick();
         let age = server.age;
         let mut aged = false;
-        if let Some(BlockEntity::EndGateway(g)) = self.common.world.block_entities.get_mut(&pos)
+        if let Some(BlockEntity::EndGateway(g)) = self.common.lv.world.block_entities.get_mut(&pos)
             && g.age != age
         {
             g.age = age;
@@ -682,7 +691,11 @@ impl ServerGame<'_> {
         if aged {
             // `TheEndGatewayBlockEntity.portalTick` ends with `setChanged`: the
             // age the beam and the chunk save read moved.
-            self.common.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
+            self.common
+                .lv
+                .world
+                .modified
+                .insert((pos.0 >> 4, pos.2 >> 4));
         }
         if triggered {
             self.gateway_cooldown_event(key);
@@ -729,8 +742,8 @@ impl ServerGame<'_> {
 
     /// `BlockEntity.triggerEvent(a, b)` on the block entity at `pos`.
     pub(in crate::game) fn block_entity_event(&mut self, pos: [i32; 3], a: i32, b: i32) {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]).0;
-        let time = self.common.world.game_time;
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]).0;
+        let time = self.common.lv.world.game_time;
         // PotentSulfurBlock.triggerEvent.
         if self
             .common
@@ -743,7 +756,7 @@ impl ServerGame<'_> {
                 let shulker = self.server.be_anims.level.shulkers.entry(pos).or_default();
                 if shulker.trigger_event(a, b) {
                     // Publish shulker lid status change to the collision snapshot immediately.
-                    self.common.world.shulkers.insert(pos, shulker.clone());
+                    self.common.lv.world.shulkers.insert(pos, shulker.clone());
                 }
             }
             Some(Ticker::Bell) => {
@@ -768,8 +781,8 @@ impl ServerGame<'_> {
     /// read them (`SceneCollisions::shulker_collision_state`), as
     /// `sync_moving_pistons` does for pistons.
     pub(in crate::game) fn sync_shulkers(&mut self) {
-        self.common.world.shulkers.clear();
-        self.common.world.shulkers.extend(
+        self.common.lv.world.shulkers.clear();
+        self.common.lv.world.shulkers.extend(
             self.server
                 .be_anims
                 .level
@@ -810,8 +823,8 @@ pub mod conduit_target_tests {
     /// A mob of `kind` beside the conduit, in the water.
     pub fn summon(game: &mut crate::game::ServerGame<'_>, kind: &str) -> u32 {
         assert!(game.run_command(&format!("summon minecraft:{kind} 4.5 100 8.5")));
-        let id = game.entities.mobs.last().unwrap().core.id;
-        game.entities.mobs.last_mut().unwrap().fluids.in_water = true;
+        let id = game.lv.entities.mobs.last().unwrap().core.id;
+        game.lv.entities.mobs.last_mut().unwrap().fluids.in_water = true;
         id
     }
 

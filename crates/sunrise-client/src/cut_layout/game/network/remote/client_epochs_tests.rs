@@ -124,36 +124,39 @@ fn a_dimension_change_replaces_a_signed_world_border() {
                     })
                 };
                 client.handle_packet(initialize(0.0, -1.5, 100)).unwrap();
-                assert_eq!(client.border.size(), -1.5);
+                assert_eq!(client.lv.border.size(), -1.5);
                 client
                     .handle_packet(C::Respawn(play::Respawn {
                         spawn: spawn.clone(),
                         keep: 0,
                     }))
                     .unwrap();
-                assert_eq!(client.border.size(), -1.5);
+                assert_eq!(client.lv.border.size(), -1.5);
 
                 spawn.dimension = "test:other_overworld".into();
                 client
                     .handle_packet(C::Respawn(play::Respawn { spawn, keep: 3 }))
                     .unwrap();
-                assert_eq!(client.border, WorldBorder::default());
+                assert_eq!(client.lv.border, WorldBorder::default());
                 client.handle_packet(initialize(0.5, 20.0, 5)).unwrap();
-                assert_eq!(client.border.center(), [0.5, 0.5]);
-                assert_eq!(client.border.size(), 20.0);
-                assert_eq!(client.border.bounds(), [-5.0, -5.0, 5.0, 5.0]);
+                assert_eq!(client.lv.border.center(), [0.5, 0.5]);
+                assert_eq!(client.lv.border.size(), 20.0);
+                assert_eq!(client.lv.border.bounds(), [-5.0, -5.0, 5.0, 5.0]);
                 assert_eq!(
-                    (client.border.warning_distance, client.border.warning_time),
+                    (
+                        client.lv.border.warning_distance,
+                        client.lv.border.warning_time
+                    ),
                     (7, 50)
                 );
 
                 // This extent is valid only with the clip limit supplied by the packet.
                 client.handle_packet(initialize(0.5, -2.0, 0)).unwrap();
-                assert_eq!(client.border.size(), -2.0);
-                assert_eq!(client.border.bounds(), [0.0; 4]);
+                assert_eq!(client.lv.border.size(), -2.0);
+                assert_eq!(client.lv.border.bounds(), [0.0; 4]);
                 client.handle_packet(initialize(0.0, -2.0, 100)).unwrap();
-                assert_eq!(client.border.center(), [0.5, 0.5]);
-                assert_eq!(client.border.absolute_max_size(), 0);
+                assert_eq!(client.lv.border.center(), [0.5, 0.5]);
+                assert_eq!(client.lv.border.absolute_max_size(), 0);
             });
         },
     );
@@ -185,7 +188,7 @@ fn a_dimension_change_uses_the_destination_weather_strengths() {
                     guest.sender = PlayerSender::new(tx, std::sync::Arc::default());
                 });
                 // Both levels use the Overworld dimension type and the same clear WeatherData.
-                let dry = server.world.weather;
+                let dry = server.lv.world.weather;
                 assert!(!dry.raining && !dry.thundering);
                 with_client_game(|client| {
                     let _transport = logged_client(client);
@@ -218,19 +221,19 @@ fn a_dimension_change_uses_the_destination_weather_strengths() {
                         assert!(client.can_have_weather());
                     };
                     // The 0.2f32 strength exceeds the double threshold in Level.isRaining.
-                    server.world.weather.set_levels(0.2, 0.5);
+                    server.lv.world.weather.set_levels(0.2, 0.5);
                     transfer(client, &mut host.hub, server, WET);
-                    assert_eq!(client.world.weather.rain_level, (0.2, 0.2));
+                    assert_eq!(client.lv.world.weather.rain_level, (0.2, 0.2));
                     // PlayerList.sendLevelInfo uses Level.getThunderLevel(1), which scales by rain.
-                    assert_eq!(client.world.weather.thunder_level, (0.1, 0.1));
+                    assert_eq!(client.lv.world.weather.thunder_level, (0.1, 0.1));
 
                     spawn.dimension = WET.into();
                     client
                         .handle_packet(C::Respawn(play::Respawn { spawn, keep: 0 }))
                         .unwrap();
-                    assert_eq!(client.world.weather.rain_level, (0.2, 0.2));
+                    assert_eq!(client.lv.world.weather.rain_level, (0.2, 0.2));
 
-                    server.world.weather = dry;
+                    server.lv.world.weather = dry;
                     transfer(client, &mut host.hub, server, "minecraft:overworld");
                     assert_eq!(client.weather_levels(1.0), (0.0, 0.0));
                 });

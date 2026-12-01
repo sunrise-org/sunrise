@@ -175,7 +175,7 @@ pub(super) fn probe_batch_admission(game: &ServerGame<'_>, id: u32) {
     let mut scratch = MembershipScratch::default();
     let entries = project_membership_sources(
         game,
-        game.common.dim,
+        game.common.lv.dim,
         ProjectionMode::Walk,
         &mut scratch,
         &mut |_, _| {},
@@ -185,20 +185,20 @@ pub(super) fn probe_batch_admission(game: &ServerGame<'_>, id: u32) {
         .iter()
         .find(|row| row.member.id == NonZeroU32::new(id))
         .unwrap();
-    assert_eq!(row.member.location.join, game.common.persist.joined_seq);
+    assert_eq!(row.member.location.join, game.common.lv.persist.joined_seq);
     assert!(row.member.qualifiers.provisional_admission);
     assert!(!row.member.policy.ordered);
 }
 
 #[inline(always)]
 fn sources_for<'g>(game: &'g ServerGame<'_>, dim: Dim) -> Option<MembershipSources<'g>> {
-    if dim == game.common.dim {
+    if dim == game.common.lv.dim {
         Some(MembershipSources {
-            entities: &game.common.entities,
-            others: &game.server.others.0,
-            persist: &game.common.persist,
-            world: &game.common.world,
-            tickets: &game.server.chunk_ticking.tickets,
+            entities: &game.common.lv.entities,
+            others: &game.server.lv.others.0,
+            persist: &game.common.lv.persist,
+            world: &game.common.lv.world,
+            tickets: &game.server.lv.chunk_ticking.tickets,
             transactions: &game.common.transactions,
             native_lifecycle: &game.common.native_lifecycle,
         })
@@ -244,7 +244,7 @@ fn capture_passive(game: &ServerGame<'_>, dim: Dim) -> PassiveSnapshot {
     let observer = producer.observe_structural_events();
     observer.drain_into(&mut Vec::new());
     PassiveSnapshot {
-        dim: game.common.dim,
+        dim: game.common.lv.dim,
         next_entity: game.server.next_entity,
         uuids_len: sources.persist.uuids.len(),
         joined_seq: sources.persist.joined_seq,
@@ -265,7 +265,7 @@ fn capture_passive(game: &ServerGame<'_>, dim: Dim) -> PassiveSnapshot {
 #[inline(always)]
 fn assert_passive_unchanged(game: &ServerGame<'_>, dim: Dim, before: PassiveSnapshot) {
     let sources = sources_for(game, dim).expect("loaded level disappeared during walk");
-    assert_eq!(game.common.dim, before.dim, "walk swapped active level");
+    assert_eq!(game.common.lv.dim, before.dim, "walk swapped active level");
     assert_eq!(
         game.server.next_entity, before.next_entity,
         "walk advanced entity ID counter"
@@ -1553,7 +1553,7 @@ fn make_falling(game: &ServerGame<'_>, id: u32, pos: Vec3) -> FallingBlock {
         attachment_lifetime: Default::default(),
         rotation: [0.0; 2],
         core: sunrise_sim::entity_core::EntityCore::new(id, pos, Vec3::ZERO),
-        state: game.common.world.air,
+        state: game.common.lv.world.air,
         blocks_building: false,
         start_pos: Default::default(),
         previous: pos,
@@ -1685,7 +1685,7 @@ fn start_test_lan_host(game: &mut ServerGame<'_>) {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.dim.id().to_owned(),
+            dimension: game.lv.dim.id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 8,
@@ -1822,49 +1822,65 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
         game.install_fishing_hook(Hook::remote(local_hook_id, pos, [10, 11, 12, 13]));
 
         let item_id = game.take_entity_id();
-        game.common.entities.dropped.push(make_item(item_id, pos));
+        game.common
+            .lv
+            .entities
+            .dropped
+            .push(make_item(item_id, pos));
         let mob_id = game.take_entity_id();
-        game.common.entities.mobs.push(make_pig(game, mob_id, pos));
+        game.common
+            .lv
+            .entities
+            .mobs
+            .push(make_pig(game, mob_id, pos));
         let mut proj = Projectile::new(ProjectileKind::Snowball, pos, None);
         proj.core.id = game.take_entity_id();
-        game.common.entities.projectiles.push(proj);
+        game.common.lv.entities.projectiles.push(proj);
         let orb_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .orbs
             .push(ExperienceOrb::new(orb_id, pos, Vec3::ZERO, 3));
         let fall_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .falling
             .push(make_falling(game, fall_id, pos));
         let paint_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .paintings
             .push(make_painting(paint_id, [1, 64, 1]));
         let frame_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .item_frames
             .push(make_frame(frame_id, [2, 64, 1]));
         let stand_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(stand_id, pos, 0.0));
         let cushion_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .cushions
             .push(make_cushion(cushion_id, pos));
         let boat_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
         let cart_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .carts
             .push(Minecart::new(cart_id, CartKind::Chest, pos));
@@ -1876,27 +1892,31 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
         game.replace_resident_dragon(dragon);
         let crystal_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .crystals
             .push(Crystal::new(crystal_id, pos, false, 0));
         let cloud_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .breath_clouds
             .push(make_dragon_breath(cloud_id, [1.5, 64.0, 1.5]));
         let trident_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .tridents
             .push(ThrownTrident::remote(trident_id, pos, 0.0, 0.0));
         let rocket_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .rockets
             .push(Rocket::remote(rocket_id, pos, Vec3::ZERO));
         game.add_ominous_item_spawner(ItemStack::new("minecraft:stone", 1), [1.5, 64.0, 1.5], 60);
         let tnt_id = game.take_entity_id();
-        game.common.entities.tnts.push(make_tnt(tnt_id, pos, 80));
+        game.common.lv.entities.tnts.push(make_tnt(tnt_id, pos, 80));
         let _knot_id = game.tie_knot([3, 64, 3]);
         let _general_id = push_general_row(game, "walkoracle:saved", [20, 21, 22, 23]);
         game.add_fangs([1.5, 64.0, 1.5], 0.0, 5, mob_id);
@@ -1995,21 +2015,26 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
 #[inline(always)]
 fn legacy_kind(game: &ServerGame<'_>, handle: EntityHandle) -> (Kind, u32) {
     match handle {
-        EntityHandle::Mob(i) => (Kind::Mob, game.common.entities.mobs[i].core.id),
-        EntityHandle::Item(i) => (Kind::Item, game.common.entities.dropped[i].core.id),
-        EntityHandle::Boat(i) => (Kind::Boat, game.common.entities.boats[i].core.id),
-        EntityHandle::Cart(i) => (Kind::Cart, game.common.entities.carts[i].core.id),
-        EntityHandle::ArmorStand(i) => (Kind::Stand, game.common.entities.armor_stands[i].core.id),
-        EntityHandle::Tnt(i) => (Kind::Tnt, game.common.entities.tnts[i].core.id),
-        EntityHandle::Falling(i) => (Kind::Falling, game.common.entities.falling[i].core.id),
-        EntityHandle::Orb(i) => (Kind::Orb, game.common.entities.orbs[i].core.id),
+        EntityHandle::Mob(i) => (Kind::Mob, game.common.lv.entities.mobs[i].core.id),
+        EntityHandle::Item(i) => (Kind::Item, game.common.lv.entities.dropped[i].core.id),
+        EntityHandle::Boat(i) => (Kind::Boat, game.common.lv.entities.boats[i].core.id),
+        EntityHandle::Cart(i) => (Kind::Cart, game.common.lv.entities.carts[i].core.id),
+        EntityHandle::ArmorStand(i) => {
+            (Kind::Stand, game.common.lv.entities.armor_stands[i].core.id)
+        }
+        EntityHandle::Tnt(i) => (Kind::Tnt, game.common.lv.entities.tnts[i].core.id),
+        EntityHandle::Falling(i) => (Kind::Falling, game.common.lv.entities.falling[i].core.id),
+        EntityHandle::Orb(i) => (Kind::Orb, game.common.lv.entities.orbs[i].core.id),
         EntityHandle::Projectile(i) => (
             Kind::Projectile,
-            game.common.entities.projectiles[i].core.id,
+            game.common.lv.entities.projectiles[i].core.id,
         ),
-        EntityHandle::Rocket(i) => (Kind::Rocket, game.common.entities.rockets[i].core.id),
-        EntityHandle::Trident(i) => (Kind::Trident, game.common.entities.tridents[i].core.id),
-        EntityHandle::General(i) => (Kind::General, game.common.entities.general.rows[i].core.id),
+        EntityHandle::Rocket(i) => (Kind::Rocket, game.common.lv.entities.rockets[i].core.id),
+        EntityHandle::Trident(i) => (Kind::Trident, game.common.lv.entities.tridents[i].core.id),
+        EntityHandle::General(i) => (
+            Kind::General,
+            game.common.lv.entities.general.rows[i].core.id,
+        ),
     }
 }
 
@@ -2048,7 +2073,7 @@ fn assert_recorded_legacy_order(game: &ServerGame<'_>, expected: &[ExpectedRow])
         }
     });
     let mut scratch = MembershipScratch::default();
-    let ordered: Vec<_> = walk_all(game, game.common.dim, &mut scratch)
+    let ordered: Vec<_> = walk_all(game, game.common.lv.dim, &mut scratch)
         .unwrap()
         .iter()
         .filter(|row| is_twelve(row.member.location.owner.kind))
@@ -2084,57 +2109,70 @@ fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_
         let id = |game: &mut ServerGame<'_>| game.take_entity_id();
 
         let i_id = id(game);
-        game.common.entities.dropped.push(make_item(i_id, pos));
+        game.common.lv.entities.dropped.push(make_item(i_id, pos));
         let m1_id = id(game);
-        game.common.entities.mobs.push(make_pig(game, m1_id, pos));
+        game.common
+            .lv
+            .entities
+            .mobs
+            .push(make_pig(game, m1_id, pos));
         let p_off = id(game);
         game.common
+            .lv
             .entities
             .paintings
             .push(make_painting(p_off, [0, 64, 0]));
         let b_id = id(game);
         game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(b_id, Arc::from("oak"), pos, 0.0));
         let c_id = id(game);
         game.common
+            .lv
             .entities
             .carts
             .push(Minecart::new(c_id, CartKind::Rideable, pos));
         let s_id = id(game);
         game.common
+            .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(s_id, pos, 0.0));
         let t_id = id(game);
-        game.common.entities.tnts.push(make_tnt(t_id, pos, 80));
+        game.common.lv.entities.tnts.push(make_tnt(t_id, pos, 80));
         let f_id = id(game);
         game.common
+            .lv
             .entities
             .falling
             .push(make_falling(game, f_id, pos));
         let o_id = id(game);
         game.common
+            .lv
             .entities
             .orbs
             .push(ExperienceOrb::new(o_id, pos, Vec3::ZERO, 5));
         let mut proj = Projectile::new(ProjectileKind::Snowball, pos, None);
         proj.core.id = id(game);
-        game.common.entities.projectiles.push(proj);
+        game.common.lv.entities.projectiles.push(proj);
         let r_id = id(game);
         game.common
+            .lv
             .entities
             .rockets
             .push(Rocket::remote(r_id, pos, Vec3::ZERO));
         let tr_id = id(game);
         game.common
+            .lv
             .entities
             .tridents
             .push(ThrownTrident::remote(tr_id, pos, 0.0, 0.0));
         let _g_id = push_general_row(game, "walkoracle:saved", [40, 41, 42, 43]);
         let crystal_id = id(game);
         game.common
+            .lv
             .entities
             .crystals
             .push(Crystal::new(crystal_id, pos, false, 0));
@@ -2164,14 +2202,21 @@ fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_
         assert_eq!(restricted, legacy);
 
         // Reorder `mobs` physically via SpawnsFirst restore: newer mob sits at index 0.
-        let taken = game.common.entities.mobs.lift();
+        let taken = game.common.lv.entities.mobs.lift();
         let m2_id = id(game);
-        game.common.entities.mobs.push(make_sheep(game, m2_id, pos));
         game.common
+            .lv
+            .entities
+            .mobs
+            .push(make_sheep(game, m2_id, pos));
+        game.common
+            .lv
             .entities
             .mobs
             .restore(taken, RestoreOrder::SpawnsFirst);
-        assert!(game.common.entities.mobs[0].core.join > game.common.entities.mobs[1].core.join);
+        assert!(
+            game.common.lv.entities.mobs[0].core.join > game.common.lv.entities.mobs[1].core.join
+        );
 
         let mut prefix = Vec::new();
         let err = entity_lists_of!(&game.common).walk_in_join_order(|handle, join| {
@@ -2189,7 +2234,7 @@ fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_
         expected_prefix.push((
             Kind::Mob,
             NonZeroU32::new(m2_id),
-            game.common.entities.mobs[0].join_seq(),
+            game.common.lv.entities.mobs[0].join_seq(),
         ));
         assert_eq!(prefix, expected_prefix);
 
@@ -2222,44 +2267,53 @@ fn pending_zero_id_row_stays_ordered_and_promotes_without_duplication() {
         let pos = Vec3::new(0.5, 64.0, 0.5);
         let anchor_before = game.take_entity_id();
         game.common
+            .lv
             .entities
             .mobs
             .push(make_pig(game, anchor_before, pos));
 
-        game.common.entities.tnts.push(make_tnt(0, pos, 80));
+        game.common.lv.entities.tnts.push(make_tnt(0, pos, 80));
         game.common
+            .lv
             .entities
             .falling
             .push(make_falling(game, 0, pos));
+        game.common.lv.entities.projectiles.push(Projectile::new(
+            ProjectileKind::Snowball,
+            pos,
+            None,
+        ));
         game.common
-            .entities
-            .projectiles
-            .push(Projectile::new(ProjectileKind::Snowball, pos, None));
-        game.common
+            .lv
             .entities
             .tridents
             .push(ThrownTrident::remote(0, pos, 0.0, 0.0));
         game.common
+            .lv
             .entities
             .rockets
             .push(Rocket::remote(0, pos, Vec3::ZERO));
         game.common
+            .lv
             .entities
             .crystals
             .push(Crystal::new(0, pos, false, 0));
         game.common
+            .lv
             .entities
             .bolts
             .push(Bolt::new(0, [0.5, 64.0, 0.5], true).0);
         game.common
             .add_remote_ominous_item_spawner(0, [0.5, 64.0, 0.5]);
         game.common
+            .lv
             .entities
             .breath_clouds
             .push(make_dragon_breath(0, [0.5, 64.0, 0.5]));
 
         let anchor_after = game.take_entity_id();
         game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(anchor_after, Arc::from("oak"), pos, 0.0));
@@ -2269,9 +2323,15 @@ fn pending_zero_id_row_stays_ordered_and_promotes_without_duplication() {
         assert_oracle_matches(game, Dim::Overworld, &expected_before, "pending_zero_ids");
 
         // Extract a zero-ID projectile: it stays PendingId with Taken availability.
-        let proj_join = game.common.entities.projectiles[0].join_seq();
-        let _lease = game.common.entities.projectiles.extraction_lease();
-        let taken_proj = game.common.entities.projectiles.extract(proj_join).unwrap();
+        let proj_join = game.common.lv.entities.projectiles[0].join_seq();
+        let _lease = game.common.lv.entities.projectiles.extraction_lease();
+        let taken_proj = game
+            .common
+            .lv
+            .entities
+            .projectiles
+            .extract(proj_join)
+            .unwrap();
         let lent_pending = expected_lent(Dim::Overworld, Kind::Projectile, 0, proj_join);
         let expected_lent_proj = raw_storage_census(game, Dim::Overworld, &[lent_pending]);
         assert_oracle_matches(
@@ -2280,7 +2340,7 @@ fn pending_zero_id_row_stays_ordered_and_promotes_without_duplication() {
             &expected_lent_proj,
             "pending_zero_id_extracted",
         );
-        game.common.entities.projectiles.put_back(0, taken_proj);
+        game.common.lv.entities.projectiles.put_back(0, taken_proj);
         drop(_lease);
 
         let joins_before: Vec<JoinSeq> = raw_storage_census(game, Dim::Overworld, &[])
@@ -2327,31 +2387,44 @@ fn lent_mob_and_nested_lift_report_taken_not_resident_and_preserve_spawn_availab
         let m1_id = game.take_entity_id();
         let m2_id = game.take_entity_id();
         let b_id = game.take_entity_id();
-        game.common.entities.mobs.push(make_pig(game, m1_id, pos));
         game.common
+            .lv
+            .entities
+            .mobs
+            .push(make_pig(game, m1_id, pos));
+        game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(b_id, Arc::from("oak"), pos, 0.0));
-        game.common.entities.mobs.push(make_sheep(game, m2_id, pos));
-        let m1_join = game.common.entities.mobs[0].join_seq();
-        let m2_join = game.common.entities.mobs[1].join_seq();
+        game.common
+            .lv
+            .entities
+            .mobs
+            .push(make_sheep(game, m2_id, pos));
+        let m1_join = game.common.lv.entities.mobs[0].join_seq();
+        let m2_join = game.common.lv.entities.mobs[1].join_seq();
 
         // Single extraction: m1 is Taken/Loaned at its original ordinal before boat and m2.
         {
-            let _lease = game.common.entities.mobs.extraction_lease();
-            let lent_m1 = game.common.entities.mobs.extract(m1_join).unwrap();
+            let _lease = game.common.lv.entities.mobs.extraction_lease();
+            let lent_m1 = game.common.lv.entities.mobs.extract(m1_join).unwrap();
             let lent_row = expected_lent(Dim::Overworld, Kind::Mob, m1_id, m1_join);
             let expected = raw_storage_census(game, Dim::Overworld, &[lent_row]);
             assert_oracle_matches(game, Dim::Overworld, &expected, "single_extracted_mob");
-            game.common.entities.mobs.put_back(0, lent_m1);
+            game.common.lv.entities.mobs.put_back(0, lent_m1);
         }
         let restored = raw_storage_census(game, Dim::Overworld, &[]);
         assert_oracle_matches(game, Dim::Overworld, &restored, "after_put_back");
 
         // Whole-list lift + nested spawn inside lifted owner.
-        let mut lifted = game.common.entities.mobs.lift();
+        let mut lifted = game.common.lv.entities.mobs.lift();
         let m3_id = game.take_entity_id();
-        game.common.entities.mobs.push(make_pig(game, m3_id, pos));
+        game.common
+            .lv
+            .entities
+            .mobs
+            .push(make_pig(game, m3_id, pos));
         // Remove m2 from the lifted buffer; its membership is retired while m1 stays Loaned.
         let m2_idx = lifted.locate(m2_join).unwrap();
         let _removed_m2 = lifted.remove(m2_idx);
@@ -2368,6 +2441,7 @@ fn lent_mob_and_nested_lift_report_taken_not_resident_and_preserve_spawn_availab
         );
 
         game.common
+            .lv
             .entities
             .mobs
             .restore(lifted, RestoreOrder::SurvivorsFirst);
@@ -2404,6 +2478,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         // Breath subtypes: dragon breath (no potion -> no save) vs potion cloud (saves).
         let db_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .breath_clouds
             .push(make_dragon_breath(db_id, [0.5, 64.0, 0.5]));
@@ -2416,12 +2491,12 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         let mut saved_proj = Projectile::new(ProjectileKind::Snowball, pos, None);
         saved_proj.core.id = game.take_entity_id();
         assert!(saved_with_chunk(&saved_proj));
-        game.common.entities.projectiles.push(saved_proj);
+        game.common.lv.entities.projectiles.push(saved_proj);
 
         let mut unsaved_proj = Projectile::new(ProjectileKind::Trident, pos, None);
         unsaved_proj.core.id = game.take_entity_id();
         assert!(!saved_with_chunk(&unsaved_proj));
-        game.common.entities.projectiles.push(unsaved_proj);
+        game.common.lv.entities.projectiles.push(unsaved_proj);
 
         // GeneralRow subtypes: Save vs NoSave.
         let _saved_gen = push_general_row(game, "walkoracle:saved", [50, 51, 52, 53]);
@@ -2437,30 +2512,35 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         let removed_mob_id = game.take_entity_id();
         let mut removed_mob = make_pig(game, removed_mob_id, pos);
         removed_mob.removed = true;
-        game.common.entities.mobs.push(removed_mob);
+        game.common.lv.entities.mobs.push(removed_mob);
 
         let removed_boat_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(removed_boat_id, Arc::from("oak"), pos, 0.0));
         game.common
+            .lv
             .persist
             .removals
             .push(Target::Boat(removed_boat_id));
 
         let destroying_cart_id = game.take_entity_id();
+        game.common.lv.entities.carts.push(Minecart::new(
+            destroying_cart_id,
+            CartKind::Rideable,
+            pos,
+        ));
         game.common
-            .entities
-            .carts
-            .push(Minecart::new(destroying_cart_id, CartKind::Rideable, pos));
-        game.common
+            .lv
             .persist
             .destroying_vehicles
             .insert(Target::Cart(destroying_cart_id));
 
         let provisional_stand_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(provisional_stand_id, pos, 0.0));
@@ -2775,7 +2855,11 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
 
             // 1. Provisional admission probe before and during admitting_joins.
             let pig_id = game.take_entity_id();
-            game.common.entities.mobs.push(make_pig(game, pig_id, pos));
+            game.common
+                .lv
+                .entities
+                .mobs
+                .push(make_pig(game, pig_id, pos));
             game.common.native_lifecycle.admitting_joins.push(pig_id);
             let expected_provisional = raw_storage_census(game, Dim::Overworld, &[]);
             assert_oracle_matches(
@@ -2797,6 +2881,7 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
             };
             assert!(
                 game.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -2806,10 +2891,11 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
             // 2. Callback-vetoed natural-spawning candidate: stays detached in server.natural_admission.
             let sheep_id = game.take_entity_id();
             game.common
+                .lv
                 .entities
                 .mobs
                 .push(make_sheep(game, sheep_id, pos));
-            let sheep_join = game.common.entities.mobs.last().unwrap().join_seq();
+            let sheep_join = game.common.lv.entities.mobs.last().unwrap().join_seq();
             game.server.natural_admission = Some(NaturalAdmission::Placed {
                 level: Dim::Overworld,
                 id: sheep_id,
@@ -2889,10 +2975,11 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
             );
             let queued_id = game.take_entity_id();
             game.common
+                .lv
                 .entities
                 .mobs
                 .push(make_sheep(game, queued_id, pos));
-            let queued_join = game.common.entities.mobs.last().unwrap().join_seq();
+            let queued_join = game.common.lv.entities.mobs.last().unwrap().join_seq();
             game.server.natural_admission = Some(NaturalAdmission::Placed {
                 level: Dim::Overworld,
                 id: queued_id,
@@ -2948,11 +3035,17 @@ fn open_transaction_removal_and_rollback_keep_membership_truthful() {
         let mob_id = game.take_entity_id();
         let stand_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
-        game.common.entities.mobs.push(make_pig(game, mob_id, pos));
         game.common
+            .lv
+            .entities
+            .mobs
+            .push(make_pig(game, mob_id, pos));
+        game.common
+            .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(stand_id, pos, 0.0));
@@ -3041,15 +3134,19 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
 
         // 1. Refused admission (`persist.off_level`): conflicting UUID keeps decoded mob off-level.
         let live_id = game.take_entity_id();
-        game.common.entities.mobs.push(make_pig(game, live_id, pos));
-        game.common.persist.uuids.insert(live_id, [9, 8, 7, 6]);
+        game.common
+            .lv
+            .entities
+            .mobs
+            .push(make_pig(game, live_id, pos));
+        game.common.lv.persist.uuids.insert(live_id, [9, 8, 7, 6]);
         let refused_id = game
             .load_mob(
                 parse_tag(r#"{id:"minecraft:pig",Pos:[1.5d,64.0d,1.5d],UUID:[I;9,8,7,6]}"#),
                 None,
             )
             .unwrap();
-        assert!(game.common.persist.off_level.contains_key(&refused_id));
+        assert!(game.common.lv.persist.off_level.contains_key(&refused_id));
 
         let mut memory = EntityMemory::default();
         let removed_id = NonZeroU32::new(900).unwrap();
@@ -3108,13 +3205,14 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         let boat_id = game.take_entity_id();
         let rider_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
         let mut rider = make_sheep(game, rider_id, pos);
         rider.extra.mount = Some(boat_id);
         rider.extra.passenger = true;
-        game.common.entities.mobs.push(rider);
+        game.common.lv.entities.mobs.push(rider);
 
         let expected_mounted = raw_storage_census(game, Dim::Overworld, &[]);
         assert_oracle_matches(
@@ -3124,9 +3222,15 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
             "mounted_tree_and_refused_off_level",
         );
 
-        let removed_boat = game.common.entities.boats.remove(0);
+        let removed_boat = game.common.lv.entities.boats.remove(0);
         game.retain_removed_vehicle(boat_id, RemovedVehicle::Boat(removed_boat));
-        assert!(game.common.persist.removed_vehicles.contains_key(&boat_id));
+        assert!(
+            game.common
+                .lv
+                .persist
+                .removed_vehicles
+                .contains_key(&boat_id)
+        );
         let expected_removed_vehicle = raw_storage_census(game, Dim::Overworld, &[]);
         assert_oracle_matches(
             game,
@@ -3138,15 +3242,23 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         // Dismount rider and release retained vehicle.
         let rider_idx = game
             .common
+            .lv
             .entities
             .mobs
             .iter()
             .position(|m| m.core.id == rider_id)
             .unwrap();
-        game.common.entities.mobs[rider_idx].extra.mount = None;
-        game.common.entities.mobs[rider_idx].extra.passenger = false;
+        game.common.lv.entities.mobs[rider_idx].extra.mount = None;
+        game.common.lv.entities.mobs[rider_idx].extra.passenger = false;
         game.release_removed_vehicle(boat_id);
-        assert!(!game.common.persist.removed_vehicles.contains_key(&boat_id));
+        assert!(
+            !game
+                .common
+                .lv
+                .persist
+                .removed_vehicles
+                .contains_key(&boat_id)
+        );
         let expected_released = raw_storage_census(game, Dim::Overworld, &[]);
         assert_oracle_matches(
             game,
@@ -3156,11 +3268,12 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         );
 
         game.remove_vehicle_rows(&[refused_id]);
-        assert!(!game.common.persist.off_level.contains_key(&refused_id));
+        assert!(!game.common.lv.persist.off_level.contains_key(&refused_id));
         for route in ["logout", "portal", "teleport"] {
             let root = game.take_entity_id();
             let refused = game.take_entity_id();
             game.common
+                .lv
                 .entities
                 .boats
                 .push(Boat::new(root, Arc::from("oak"), pos, 0.0));
@@ -3174,7 +3287,7 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
                 "portal" => game.remove_portal_vehicle_tree(root),
                 _ => game.extract_vehicle_rows_for_reconstruction(game.vehicle_tree_ids(root)),
             }
-            assert!(!game.common.persist.off_level.contains_key(&refused));
+            assert!(!game.common.lv.persist.off_level.contains_key(&refused));
             let after_discard = raw_storage_census(game, Dim::Overworld, &[]);
             assert_oracle_matches(game, Dim::Overworld, &after_discard, route);
         }
@@ -3183,20 +3296,21 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         game.enter_command_level(Dim::End).unwrap();
         let end_mob_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .mobs
             .push(make_pig(game, end_mob_id, pos));
         let mut pearl = Projectile::new(ProjectileKind::EnderPearl, pos, None);
         pearl.core.id = game.take_entity_id();
         let pearl_id = pearl.core.id;
-        game.common.entities.projectiles.push(pearl);
+        game.common.lv.entities.projectiles.push(pearl);
 
         // Gateway beyond radius 512 targets END_SPAWN (chunk 6, 0), which is unloaded so both arrivals queue.
         let far_gateway = BlockPos::new(600, 64, 0);
         game.send_through_gateway(pearl_id, far_gateway);
         game.send_through_gateway(end_mob_id, far_gateway);
         assert_eq!(game.common.end.arrivals.len(), 2);
-        assert!(game.common.entities.projectiles.is_empty());
+        assert!(game.common.lv.entities.projectiles.is_empty());
 
         let pearl_arrival = game
             .common
@@ -3250,11 +3364,13 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         // Populate Overworld with bound families, dragon+parts, pending zero-ID row, passenger tree, and retained vehicle.
         let ow_mob_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .mobs
             .push(make_pig(game, ow_mob_id, pos));
         let ow_boat_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(ow_boat_id, Arc::from("oak"), pos, 0.0));
@@ -3262,9 +3378,10 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         let mut ow_rider = make_sheep(game, ow_rider_id, pos);
         ow_rider.extra.mount = Some(ow_boat_id);
         ow_rider.extra.passenger = true;
-        game.common.entities.mobs.push(ow_rider);
+        game.common.lv.entities.mobs.push(ow_rider);
         let ow_item_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .dropped
             .push(make_item(ow_item_id, pos));
@@ -3273,35 +3390,39 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         let mut ow_dragon = Dragon::new(pos, 0.0, 2);
         ow_dragon.id = ow_dragon_id;
         game.replace_resident_dragon(ow_dragon);
-        game.common
-            .entities
-            .projectiles
-            .push(Projectile::new(ProjectileKind::Snowball, pos, None));
+        game.common.lv.entities.projectiles.push(Projectile::new(
+            ProjectileKind::Snowball,
+            pos,
+            None,
+        ));
         game.load_other(parse_tag("{Pos:[0.5d,64.0d,0.5d]}"), "minecraft:marker")
             .unwrap();
         let ret_boat_id = game.take_entity_id();
         let ret_rider_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(ret_boat_id, Arc::from("oak"), pos, 0.0));
         let mut ret_rider = make_pig(game, ret_rider_id, pos);
         ret_rider.extra.mount = Some(ret_boat_id);
         ret_rider.extra.passenger = true;
-        game.common.entities.mobs.push(ret_rider);
-        let removed_boat = game.common.entities.boats.remove(1);
+        game.common.lv.entities.mobs.push(ret_rider);
+        let removed_boat = game.common.lv.entities.boats.remove(1);
         game.retain_removed_vehicle(ret_boat_id, RemovedVehicle::Boat(removed_boat));
 
         // Park Overworld by entering Nether; populate Nether with distinct entities.
         game.enter_command_level(Dim::Nether).unwrap();
-        assert_eq!(game.common.dim, Dim::Nether);
+        assert_eq!(game.common.lv.dim, Dim::Nether);
         let n_stand_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(n_stand_id, pos, 0.0));
         let n_orb_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .orbs
             .push(ExperienceOrb::new(n_orb_id, pos, Vec3::ZERO, 7));
@@ -3315,7 +3436,7 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
             "parked_overworld_while_in_nether",
         );
         assert_eq!(
-            game.common.dim,
+            game.common.lv.dim,
             Dim::Nether,
             "probing parked level must not swap active dimension"
         );
@@ -3366,11 +3487,12 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
             .unwrap();
         for x in -2..=2 {
             for z in -2..=2 {
-                let _ = game.common.world.set(x, 63, z, stone);
+                let _ = game.common.lv.world.set(x, 63, z, stone);
             }
         }
         // Add an extra unloaded-ticket far chunk to verify non-ticking chunk members stay in walk_all.
         game.common
+            .lv
             .world
             .chunks
             .insert((32, 32), Arc::new(Chunk::empty(32, 32)));
@@ -3381,16 +3503,26 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
         game.install_fishing_hook(Hook::remote(hook_id, pos, [60, 61, 62, 63]));
 
         let pig_id = game.take_entity_id();
-        game.common.entities.mobs.push(make_pig(game, pig_id, pos));
+        game.common
+            .lv
+            .entities
+            .mobs
+            .push(make_pig(game, pig_id, pos));
         let item_id = game.take_entity_id();
-        game.common.entities.dropped.push(make_item(item_id, pos));
+        game.common
+            .lv
+            .entities
+            .dropped
+            .push(make_item(item_id, pos));
         let orb_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .orbs
             .push(ExperienceOrb::new(orb_id, pos, Vec3::ZERO, 4));
         let boat_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .boats
             .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
@@ -3398,19 +3530,21 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
         let mut rider = make_sheep(game, rider_id, pos);
         rider.extra.mount = Some(boat_id);
         rider.extra.passenger = true;
-        game.common.entities.mobs.push(rider);
-        game.common.entities.tnts.push(make_tnt(0, pos, 100));
-        game.common
-            .entities
-            .projectiles
-            .push(Projectile::new(ProjectileKind::Snowball, pos, None));
+        game.common.lv.entities.mobs.push(rider);
+        game.common.lv.entities.tnts.push(make_tnt(0, pos, 100));
+        game.common.lv.entities.projectiles.push(Projectile::new(
+            ProjectileKind::Snowball,
+            pos,
+            None,
+        ));
         let stand_id = game.take_entity_id();
         game.common
+            .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(stand_id, pos, 0.0));
         let far_stand_id = game.take_entity_id();
-        game.common.entities.armor_stands.push(ArmorStand::new(
+        game.common.lv.entities.armor_stands.push(ArmorStand::new(
             far_stand_id,
             Vec3::new(512.5, 65.0, 512.5),
             0.0,
@@ -3425,6 +3559,7 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
 
         use sunrise_sim::ticket_levels::{FULL, PortalTicket, Sources};
         game.server
+            .lv
             .chunk_ticking
             .tickets
             .restore_portal(vec![PortalTicket {
@@ -3432,16 +3567,17 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
                 level: i32::from(FULL),
                 ticks_left: 100,
             }]);
-        game.server.chunk_ticking.tickets.update(Some(Sources {
+        game.server.lv.chunk_ticking.tickets.update(Some(Sources {
             players: vec![(0, 0)],
             view_distance: 2,
             simulation_distance: 2,
             ..Sources::default()
         }));
-        assert!(game.common.world.chunks.contains_key(&(32, 32)));
+        assert!(game.common.lv.world.chunks.contains_key(&(32, 32)));
         assert!(
             !game
                 .server
+                .lv
                 .chunk_ticking
                 .tickets
                 .levels()

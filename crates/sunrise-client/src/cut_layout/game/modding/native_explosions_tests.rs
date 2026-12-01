@@ -75,17 +75,19 @@ fn floor(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.load_server_loot();
     game.set_allow_commands(true);
     game.options.dedicated = Some(Vec::new());
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.block_ticks
+    game.lv
+        .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("fill 0 79 0 15 79 15 stone"));
 }
 
 fn name(game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) -> String {
-    let state = game.world.block(pos[0], pos[1], pos[2]);
+    let state = game.lv.world.block(pos[0], pos[1], pos[2]);
     game.res.facts().get(state).name.to_string()
 }
 
@@ -110,7 +112,7 @@ fn mob(
     mob.no_ai = true;
     mob.ground.on_ground = true;
     mob.health = health;
-    game.entities.mobs.push(mob);
+    game.lv.entities.mobs.push(mob);
 }
 
 #[derive(Default)]
@@ -208,6 +210,7 @@ fn kill(
                 assert_eq!(mob_kills(game), expected_kills);
                 // Monster's base reward for an adult zombie with no equipment.
                 let xp: i32 = game
+                    .lv
                     .entities
                     .orbs
                     .iter()
@@ -294,7 +297,7 @@ fn a_player_hit_expires_on_a_living_mob_after_the_last_memory_tick() {
 /// Primed TNT lit by `owner` beside the zombie.
 fn tnt(game: &mut sunrise_gameplay::game::ServerGame<'_>, owner: Option<Who>) -> u32 {
     game.add_primed_tnt(BlockPos::new(4, 80, 4), 0.0, 80, owner, None);
-    game.entities.tnts.last().unwrap().core.id
+    game.lv.entities.tnts.last().unwrap().core.id
 }
 
 /// A summoned entity's id.
@@ -357,7 +360,7 @@ fn a_players_thrown_trident_credits_the_player() {
         "a_players_thrown_trident_credits_the_player",
         |game| {
             let id = summoned(game, "minecraft:trident", "{NoGravity:1b}");
-            game.entities.tridents.for_each_mut(|t| t.owner = 11);
+            game.lv.entities.tridents.for_each_mut(|t| t.owner = 11);
             id
         },
         (11, "minecraft:player_explosion", true),
@@ -371,7 +374,8 @@ fn a_players_firework_rocket_credits_the_player() {
         "a_players_firework_rocket_credits_the_player",
         |game| {
             let id = summoned(game, "minecraft:firework_rocket", "{LifeTime:100}");
-            game.entities
+            game.lv
+                .entities
                 .rockets
                 .for_each_mut(|r| r.owner = Some(Who::Player));
             id
@@ -433,7 +437,7 @@ fn a_mob_blast_breaks_blocks_only_when_its_source_may_grief() {
                     assert_eq!((under.as_str(), floor), ("minecraft:stone", 256));
                 }
                 // The source is spared by its own blast.
-                assert_eq!(game.entities.mobs[0].health, 20.0);
+                assert_eq!(game.lv.entities.mobs[0].health, 20.0);
             });
         }
     });
@@ -455,7 +459,7 @@ fn a_trigger_blast_presses_a_button_and_breaks_nothing() {
                 settings: ExplosionSettings::default(),
             };
             explode(game, blast, Ok(()));
-            let state = game.world.block(6, 80, 4);
+            let state = game.lv.world.block(6, 80, 4);
             let powered = game
                 .pack
                 .assets
@@ -522,7 +526,7 @@ fn an_invalid_source_explodes_nothing() {
                 explode(game, blast, Err(ExplodeError::Unavailable));
             }
             assert_eq!(stone(game), 256);
-            assert_eq!(game.entities.mobs[0].health, 20.0);
+            assert_eq!(game.lv.entities.mobs[0].health, 20.0);
         });
     });
 }
@@ -638,7 +642,7 @@ fn a_mod_damage_type_names_the_death_message_and_is_what_living_damage_hears() {
         let heard = heard.lock().unwrap();
         assert_eq!(heard.starts, ["test:fuel_tank"]);
         assert_eq!(heard.damage, [(44, "test:fuel_tank".to_owned())]);
-        let zombie = game.entities.mobs.remove(0);
+        let zombie = game.lv.entities.mobs.remove(0);
         assert!(zombie.health < 20.0, "{}", zombie.health);
         let death = game.mob_death_message(&zombie, None).component();
         assert_eq!(death["translate"], "death.attack.fuelTank");
@@ -705,7 +709,7 @@ fn a_calculator_that_damages_no_entities_leaves_health_while_blocks_break() {
             };
             explode(game, blast, Ok(()));
             assert!(stone(game) < 256, "blocks break");
-            let health = game.entities.mobs[0].health;
+            let health = game.lv.entities.mobs[0].health;
             if damages_entities {
                 assert!(health < 20.0, "{health}");
             } else {
@@ -740,7 +744,7 @@ fn a_knockback_multiplier_of_zero_leaves_velocity_unchanged() {
                 ..Blast::at([8.5, 80.5, 8.5], 4.0)
             };
             explode(game, blast, Ok(()));
-            let zombie = &game.entities.mobs[0];
+            let zombie = &game.lv.entities.mobs[0];
             assert!(zombie.health < 20.0, "hurt either way");
             if knockback_multiplier.is_some() {
                 assert_eq!(zombie.core.velocity, Vec3::new(0.0, 0.0, 0.0));
@@ -756,10 +760,12 @@ fn a_knockback_multiplier_of_zero_leaves_velocity_unchanged() {
 fn a_radius_of_48_breaks_a_block_40_blocks_from_the_centre() {
     heard(move |game, _| {
         for x in 1..4 {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(x, 0))
                 .unwrap();
         }
@@ -839,7 +845,7 @@ fn refused(settings: ExplosionSettings, refusal: ExplodeError) {
         };
         explode(game, blast, Err(refusal));
         assert_eq!(stone(game), 256, "{refusal:?}");
-        assert_eq!(game.entities.mobs[0].health, 20.0, "{refusal:?}");
+        assert_eq!(game.lv.entities.mobs[0].health, 20.0, "{refusal:?}");
         assert!(heard.lock().unwrap().starts.is_empty(), "{refusal:?}");
     });
 }
@@ -895,7 +901,7 @@ fn primed_tnt_that_went_through_a_portal_spares_a_portal_unless_a_calculator_is_
             portal(game);
             let source = source.then(|| {
                 let id = tnt(game, None);
-                game.entities.tnts.last_mut().unwrap().used_portal = true;
+                game.lv.entities.tnts.last_mut().unwrap().used_portal = true;
                 game.entity(id).unwrap()
             });
             let blast = Blast {
@@ -1059,7 +1065,7 @@ fn unhurt() -> Option<ExplosionCalculator> {
 /// The zombie's and the player's velocity, both stilled again.
 fn pushes(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (Vec3, Vec3) {
     let still = Vec3::new(0.0, 0.0, 0.0);
-    let zombie = std::mem::replace(&mut game.entities.mobs[0].core.velocity, still);
+    let zombie = std::mem::replace(&mut game.lv.entities.mobs[0].core.velocity, still);
     let player = &mut game.player.as_mut().unwrap().velocity;
     (zombie, std::mem::replace(player, still))
 }
@@ -1073,7 +1079,7 @@ fn a_wind_charge_source_damages_neither_a_mob_nor_a_player() {
             explode(game, wind_blast(source, None), Ok(()));
             let player = game.player.as_ref().unwrap().health.health();
             assert_eq!(
-                (game.entities.mobs[0].health, player),
+                (game.lv.entities.mobs[0].health, player),
                 (20.0, 20.0),
                 "{kind:?}"
             );
@@ -1138,14 +1144,14 @@ fn a_passed_calculator_replaces_a_wind_charges_entity_rules() {
         let (plain_zombie, plain_player) = pushes(game);
         assert!(plain_zombie.x > 0.0, "{plain_zombie:?}");
         assert!(plain_player.x < 0.0, "{plain_player:?}");
-        assert_eq!(game.entities.mobs[0].health, 20.0);
+        assert_eq!(game.lv.entities.mobs[0].health, 20.0);
         assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
         let source = wind_charge(game, ProjectileKind::WindCharge);
         let calculator = Some(ExplosionCalculator::default());
         explode(game, wind_blast(source, calculator), Ok(()));
         // The explicit calculator damages both targets and uses the ordinary push multiplier.
         let player_health = game.player.as_ref().unwrap().health.health();
-        assert!(game.entities.mobs[0].health < 20.0);
+        assert!(game.lv.entities.mobs[0].health < 20.0);
         assert!(player_health < 20.0, "{player_health}");
         let (zombie, player) = pushes(game);
         assert_eq!(zombie, plain_zombie, "zombie knockback");
@@ -1159,7 +1165,7 @@ fn unloaded_centre_and_far_coordinates_still_explode_without_loading_chunks() {
     heard(move |game, heard| {
         // Centre in unloaded chunk (-1, 0), beside chunk (0, 0)'s stone floor.
         explode(game, Blast::at([-1.5, 79.5, 8.5], 4.0), Ok(()));
-        assert!(!game.world.chunks.contains_key(&(-1, 0)), "never loaded");
+        assert!(!game.lv.world.chunks.contains_key(&(-1, 0)), "never loaded");
         assert!(
             stone(game) < 256,
             "rays from an unloaded centre still reach adjacent loaded blocks"

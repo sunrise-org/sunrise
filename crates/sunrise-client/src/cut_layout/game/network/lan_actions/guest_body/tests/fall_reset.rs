@@ -212,12 +212,12 @@ pub(crate) fn lethal_landing(totem: bool) {
         assert!(guest.dead);
         assert_eq!(guest.position[1], 100.0);
         assert_eq!(guest.last_death.as_ref().unwrap().1, [12, 100, 12]);
-        let drop = g
-            .entities
-            .dropped
-            .iter()
-            .find(|item| item.stack.item.as_ref() == "minecraft:diamond")
-            .unwrap();
+        let drop =
+            g.lv.entities
+                .dropped
+                .iter()
+                .find(|item| item.stack.item.as_ref() == "minecraft:diamond")
+                .unwrap();
         assert_eq!(
             drop.core.position.y,
             100.0 + guest.eye_height() - f64::from(0.3_f32)

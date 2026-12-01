@@ -77,7 +77,7 @@ pub(crate) fn run_a_falling_block_resting_in_a_moving_piston_cell_stays() {
             let cmd = row["cmd"].as_str().expect("witness cmd");
             if cmd.starts_with("/summon minecraft:falling_block ") {
                 if let Some(prev) = current_id.take() {
-                    game.entities.falling.retain(|f| f.core.id != prev);
+                    game.lv.entities.falling.retain(|f| f.core.id != prev);
                 }
                 let (pos, nbt) = parse_summon(cmd);
                 let target = game
@@ -93,6 +93,7 @@ pub(crate) fn run_a_falling_block_resting_in_a_moving_piston_cell_stays() {
                 let id = current_id.expect("summon before probe");
                 if field == "Pos" {
                     let i = game
+                        .lv
                         .entities
                         .falling
                         .iter()
@@ -114,14 +115,14 @@ pub(crate) fn run_a_falling_block_resting_in_a_moving_piston_cell_stays() {
                 checked += 1;
             } else if cmd == "/execute if block 2 210 2 minecraft:moving_piston" {
                 let expected = row["results"][0][0].as_bool().expect("block check result");
-                let actual = &*game.res.facts().get(game.world.block(2, 210, 2)).name
+                let actual = &*game.res.facts().get(game.lv.world.block(2, 210, 2)).name
                     == "minecraft:moving_piston";
                 assert_eq!(actual, expected, "record {index}: {cmd}");
                 checked += 1;
             } else if cmd.starts_with("/execute if entity @e[type=minecraft:item,") {
                 let expected = row["results"][0][0].as_bool().expect("item check result");
                 assert_eq!(
-                    !game.entities.dropped.is_empty(),
+                    !game.lv.entities.dropped.is_empty(),
                     expected,
                     "record {index}: {cmd}"
                 );

@@ -17,7 +17,7 @@ fn respawn_target(
     let host: &mut dyn ServerHost = game;
     let answer = player.respawn_target(host);
     assert_eq!(
-        game.dim,
+        game.lv.dim,
         Dim::Overworld,
         "the caller's level is back in place"
     );
@@ -54,7 +54,7 @@ fn a_charged_anchor_gives_its_position_and_keeps_the_charge() {
         assert!(!target.missing_respawn_block);
         game.enter_level(Dim::Nether).unwrap();
         assert_eq!(
-            game.world.block(ANCHOR[0], ANCHOR[1], ANCHOR[2]),
+            game.lv.world.block(ANCHOR[0], ANCHOR[1], ANCHOR[2]),
             charged,
             "the anchor keeps its charge"
         );

@@ -262,7 +262,7 @@ pub(crate) mod tests {
         game.handle_packet(run(1, &[block])).unwrap();
         assert_eq!(viewed(&game, 1).unwrap().block(3, 70, 5), AIR);
         assert_eq!(viewed(&game, 1).unwrap().block(3, 71, 5), STONE);
-        assert_eq!(game.world.block(3, 70, 5), STONE);
+        assert_eq!(game.lv.world.block(3, 70, 5), STONE);
     }
 
     /// An `open` makes a world for the level, a `run` fills it, and a `close` drops it and
@@ -456,7 +456,7 @@ pub(crate) mod tests {
         let mut resources = None;
         let mut game = client(&mut resources);
         game.handle_packet(column(0, 0)).unwrap();
-        let (game_time, day_time) = (game.world.game_time, game.world.day_time);
+        let (game_time, day_time) = (game.lv.world.game_time, game.lv.world.day_time);
         game.handle_packet(open(1, "minecraft:the_nether")).unwrap();
         let time = C::SetTime(play::SetTime {
             game_time: 24_000,
@@ -472,11 +472,11 @@ pub(crate) mod tests {
         assert_eq!(nether.game_time, 24_000);
         assert!(nether.weather.raining);
         assert!(nether.chunks.contains_key(&(1, 0)));
-        assert_eq!(game.world.chunks.len(), 1);
-        assert!(!game.world.chunks.contains_key(&(1, 0)));
-        assert_eq!(game.world.game_time, game_time);
-        assert_eq!(game.world.day_time, day_time);
-        assert!(!game.world.weather.raining);
+        assert_eq!(game.lv.world.chunks.len(), 1);
+        assert!(!game.lv.world.chunks.contains_key(&(1, 0)));
+        assert_eq!(game.lv.world.game_time, game_time);
+        assert_eq!(game.lv.world.day_time, day_time);
+        assert!(!game.lv.world.weather.raining);
         assert_eq!(
             game.client.remote.as_ref().unwrap().level,
             "minecraft:overworld"
@@ -495,14 +495,17 @@ pub(crate) mod tests {
             payload(&viewed_levels::far(kept, released))
         };
         game.handle_packet(column(300, 0)).unwrap();
-        assert!(!game.world.chunks.contains_key(&(300, 0)), "past the view");
+        assert!(
+            !game.lv.world.chunks.contains_key(&(300, 0)),
+            "past the view"
+        );
         game.handle_packet(far(&[(300, 0)], &[])).unwrap();
         game.handle_packet(column(300, 0)).unwrap();
-        assert!(game.world.chunks.contains_key(&(300, 0)));
+        assert!(game.lv.world.chunks.contains_key(&(300, 0)));
         let centre = C::SetChunkCacheCenter(play::SetChunkCacheCenter { x: 20, z: 0 });
         game.handle_packet(centre).unwrap();
         assert!(
-            game.world.chunks.contains_key(&(300, 0)),
+            game.lv.world.chunks.contains_key(&(300, 0)),
             "the centre moved"
         );
         let block = C::BlockUpdate(play::BlockUpdate {
@@ -510,10 +513,10 @@ pub(crate) mod tests {
             state: AIR.0 as i32,
         });
         game.handle_packet(block).unwrap();
-        assert_eq!(game.world.block(4803, 70, 5), AIR);
-        assert_eq!(game.world.block(4803, 71, 5), STONE);
+        assert_eq!(game.lv.world.block(4803, 70, 5), AIR);
+        assert_eq!(game.lv.world.block(4803, 71, 5), STONE);
         game.handle_packet(far(&[], &[(300, 0)])).unwrap();
-        assert!(!game.world.chunks.contains_key(&(300, 0)), "released");
+        assert!(!game.lv.world.chunks.contains_key(&(300, 0)), "released");
 
         let many: Vec<_> = (0..viewed_levels::MAX_COLUMNS as i32)
             .map(|x| (1000 + x, 0))
@@ -662,8 +665,8 @@ pub(crate) mod tests {
                             ((false, 0.0, 0.5), &[]),
                         ];
                         for ((shared_rain, rain, thunder), expected) in ticks {
-                            server.world.weather.raining = shared_rain;
-                            server.world.weather.set_levels(rain, thunder);
+                            server.lv.world.weather.raining = shared_rain;
+                            server.lv.world.weather.set_levels(rain, thunder);
                             let _ = hub.tick_level(&mut server.server_ctx(), None);
                             deliver_viewer_packets(game);
                             let view = &viewed(game, 0).unwrap().weather;
@@ -677,17 +680,17 @@ pub(crate) mod tests {
                         hub.finish_level_change(0, change, false, &ctx);
                         deliver_viewer_packets(game);
                         assert_eq!(game.client.remote.as_ref().unwrap().level, VIEWED);
-                        assert_eq!(game.world.weather.rain_level, (0.0, 0.0));
+                        assert_eq!(game.lv.world.weather.rain_level, (0.0, 0.0));
                         // A plain Respawn would have dropped the viewed level's raw thunder.
-                        assert_eq!(game.world.weather.thunder_level, (0.5, 0.5));
+                        assert_eq!(game.lv.world.weather.thunder_level, (0.5, 0.5));
 
                         // Only the viewer is told it is wet; the ordinary send cache never saw it.
                         hub.set_dimension(CLEARED);
                         assert!(hub.guests.iter().all(|guest| guest.dimension != CLEARED));
                         hub.set_viewed_areas(12, "test:portal", vec![area(CLEARED)])
                             .unwrap();
-                        server.world.weather.raining = true;
-                        let level = server.level(server.dim.id()).unwrap();
+                        server.lv.world.weather.raining = true;
+                        let level = server.level(server.lv.dim.id()).unwrap();
                         assert!(level.set_weather_levels(server, 0.75, 0.5));
                         assert!(hub.viewed_pass(&mut server.server_ctx()));
                         deliver_viewer_packets(game);
@@ -706,7 +709,7 @@ pub(crate) mod tests {
                         // Clear the destination with the shared flag still set, then travel
                         // without another viewed pass or an ordinary level sync.
                         assert!(level.set_weather_levels(server, 0.0, 0.0));
-                        assert!(server.world.weather.raining);
+                        assert!(server.lv.world.weather.raining);
                         let ctx = server.server_ctx();
                         let change =
                             hub.begin_level_change(0, [0.5, 64.0, 0.5], 0.0, None, 0, &ctx);
@@ -715,7 +718,7 @@ pub(crate) mod tests {
                         let remote = game.client.remote.as_ref().unwrap();
                         assert_eq!(remote.level, CLEARED);
                         assert_eq!(remote.viewed.slot_of(VIEWED), Some(slot));
-                        let dry = &game.world.weather;
+                        let dry = &game.lv.world.weather;
                         assert!(!dry.raining);
                         assert_eq!(dry.rain_level, (0.0, 0.0));
                         assert_eq!(dry.thunder_level, (0.0, 0.0));
@@ -767,7 +770,7 @@ pub(crate) mod tests {
         assert!(pig.on_ground);
         let r = game.client.remote.as_ref().unwrap();
         assert!(r.tracked_entity(50).is_none(), "not in the player's world");
-        assert!(game.entities.mobs.iter().all(|m| m.core.id != 50));
+        assert!(game.lv.entities.mobs.iter().all(|m| m.core.id != 50));
         let gone = C::RemoveEntities(play::RemoveEntities { ids: vec![50] });
         game.handle_packet(run(1, &[gone])).unwrap();
         let nether = &game

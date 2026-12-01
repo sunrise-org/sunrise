@@ -49,7 +49,8 @@ fn a_mod_takes_the_weather_effects_over() {
             let _server = logged_client(game);
             for cx in -2..=2 {
                 for cz in -2..=2 {
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
                 }
@@ -63,10 +64,10 @@ fn a_mod_takes_the_weather_effects_over() {
                 .unwrap();
             for x in -8..24 {
                 for z in -8..24 {
-                    game.world.set(x, 64, z, stone).unwrap();
+                    game.lv.world.set(x, 64, z, stone).unwrap();
                 }
             }
-            game.world.weather.rain_level = (1.0, 1.0);
+            game.lv.world.weather.rain_level = (1.0, 1.0);
             let mut biomes = Biomes::clone(game.res.biomes());
             biomes.list[0].precipitation = true;
             biomes.list[0].temperature = 0.8;
@@ -87,7 +88,7 @@ fn a_mod_takes_the_weather_effects_over() {
                     .filter(|(options, ..)| options.ty == ParticleType::Rain)
                     .count()
             };
-            game.world.game_time = 700;
+            game.lv.world.game_time = 700;
             assert!(rain(game) > 0, "vanilla's rain splashes");
             *weather.cancel.lock().unwrap() = true;
             let sound_time = game.client.test_rain_sound_time();
@@ -97,7 +98,7 @@ fn a_mod_takes_the_weather_effects_over() {
                 sound_time,
                 "and the rain sound's timing"
             );
-            let dimension = game.dim.id().to_owned();
+            let dimension = game.lv.dim.id().to_owned();
             assert_eq!(
                 *weather.heard.lock().unwrap(),
                 [(dimension.clone(), 701, 1.0), (dimension, 702, 1.0)],

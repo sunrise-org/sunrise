@@ -497,11 +497,11 @@ impl crate::game::ClientGame<'_> {
     /// The client level as item models read it: worked out once a frame (a
     /// screen of items read the same level, its sky sampled once).
     pub(in crate::game::client_side) fn item_level(&self) -> LevelState {
-        let dimension = self.common.dim.id();
+        let dimension = self.common.lv.dim.id();
         let key = (
             self.client.frames,
-            self.common.world.game_time,
-            self.common.world.day_time,
+            self.common.lv.world.game_time,
+            self.common.lv.world.day_time,
             dimension,
         );
         let mut cached = self.client.item_level_cache.borrow_mut();
@@ -518,14 +518,14 @@ impl crate::game::ClientGame<'_> {
         let sky = self
             .dim_environment()
             .sample(&sunrise_level::environment::Sample {
-                day_time: self.common.world.day_time,
+                day_time: self.common.lv.world.day_time,
                 ..Default::default()
             });
         LevelState {
             dimension: dimension.to_owned(),
-            game_time: self.common.world.game_time,
+            game_time: self.common.lv.world.game_time,
             sun_angle: sky.sun_angle,
-            moon_phase: (self.common.world.day_time.div_euclid(24_000)).rem_euclid(8) as i32,
+            moon_phase: (self.common.lv.world.day_time.div_euclid(24_000)).rem_euclid(8) as i32,
             respawn: self.common.spawn.map(|s| GlobalPos {
                 dimension: self
                     .common
@@ -1166,7 +1166,7 @@ impl crate::game::ClientGame<'_> {
     /// World light sampled at a dropped item's eye probe (`ItemEntity::EYE_HEIGHT`), shared by
     /// the item model and its flames (`EntityRenderer.getPackedLightCoords`).
     pub(in crate::game::client_side) fn dropped_item_eye_light(&self, at: [f64; 3]) -> u8 {
-        self.common.world.light(
+        self.common.lv.world.light(
             at[0].floor() as i32,
             (at[1] + sunrise_sim::entities::ItemEntity::EYE_HEIGHT).floor() as i32,
             at[2].floor() as i32,
@@ -1230,7 +1230,7 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
         run: std::ops::Range<usize>,
     ) {
-        let live = self.common.entities.dropped[run]
+        let live = self.common.lv.entities.dropped[run]
             .iter()
             .filter(|item| !self.hides_as_camera(item.core.id))
             .map(|item| {
@@ -1286,7 +1286,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         // `ItemPickupParticleGroup` submits every live pickup without a distance cutoff.
         let skinning = self.skinning();
-        let lights = diffuse_lights(self.common.dim == Dim::Nether);
+        let lights = diffuse_lights(self.common.lv.dim == Dim::Nether);
         for ItemEntityDraw {
             item,
             at,
@@ -2422,6 +2422,7 @@ pub(in crate::game) mod tests {
                 std::sync::Arc::make_mut(&mut chunk.sections[7]).light = Light::Uniform(0x03);
                 std::sync::Arc::make_mut(&mut chunk.sections[8]).light = Light::Uniform(0xB3);
                 game.common
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), std::sync::Arc::new(chunk));
@@ -2518,7 +2519,7 @@ pub(in crate::game) mod tests {
                     0x6827_0001,
                     r#"{id:"minecraft:netherite_sword",count:1}"#,
                 );
-                assert_eq!(game.common.entities.dropped.len(), 1);
+                assert_eq!(game.common.lv.entities.dropped.len(), 1);
                 additive.clear();
                 let (cold_scene, _, _, _) =
                     game.entity_geometry(camera, 0.0, None, Vec::new(), &mut additive);
@@ -2528,7 +2529,7 @@ pub(in crate::game) mod tests {
                     values: vec![(0, serializer::BYTE, Value::Byte(0x01))],
                 }))
                 .unwrap();
-                assert!(!game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                assert!(!game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
                 assert!(lit_levels(game).is_empty());
                 let mut item_verts = Vec::new();
                 game.dropped_item_geometry(camera, 0.0, &mut item_verts, 0..1);
@@ -2537,8 +2538,8 @@ pub(in crate::game) mod tests {
                     |v| (v.light & 0xFF) == eye_sky && ((v.light >> 8) & 0xFF) == ambient_block
                 ));
 
-                game.common.entities.dropped[0].fire_ticks = 80;
-                assert!(!game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                game.common.lv.entities.dropped[0].fire_ticks = 80;
+                assert!(!game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
                 assert!(lit_levels(game).is_empty());
                 item_verts.clear();
                 game.dropped_item_geometry(camera, 0.0, &mut item_verts, 0..1);
@@ -2555,13 +2556,13 @@ pub(in crate::game) mod tests {
 
                 // 2. Replace stack on entity 510 with netherite_sword lacking damage_resistant:
                 //    synced FLAG_ONFIRE alone now lights at 15, emits BURNING, and draws 2 flame quads.
-                game.common.entities.dropped[0].fire_ticks = 0;
+                game.common.lv.entities.dropped[0].fire_ticks = 0;
                 set_stack(
                     game,
                     510,
                     r#"{id:"minecraft:netherite_sword",count:1,components:{"!minecraft:damage_resistant":{}}}"#,
                 );
-                assert!(game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                assert!(game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
                 assert_eq!(lit_levels(game), [BURNING]);
                 item_verts.clear();
                 game.dropped_item_geometry(camera, 0.0, &mut item_verts, 0..1);
@@ -2661,7 +2662,7 @@ pub(in crate::game) mod tests {
                     510,
                     r##"{id:"minecraft:stick",count:1,components:{"minecraft:damage_resistant":{types:"#example:heat"}}}"##,
                 );
-                assert!(!game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                assert!(!game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
                 assert!(lit_levels(game).is_empty());
                 item_verts.clear();
                 game.dropped_item_geometry(camera, 0.0, &mut item_verts, 0..1);
@@ -2684,7 +2685,7 @@ pub(in crate::game) mod tests {
                 game.set_registries(std::sync::Arc::new(dyn_without_heat))
                     .unwrap();
                 assert!(
-                    game.dropped_item_is_on_fire(&game.common.entities.dropped[0]),
+                    game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]),
                     "set_registries replacement must rebuild cached fire_damage immediately"
                 );
 
@@ -2699,7 +2700,7 @@ pub(in crate::game) mod tests {
                         }],
                     }],
                 });
-                assert!(!game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                assert!(!game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
                 game.remote_update_tags(&UpdateTags {
                     registries: vec![RegistryTags {
                         registry: "minecraft:damage_type".into(),
@@ -2709,13 +2710,13 @@ pub(in crate::game) mod tests {
                         }],
                     }],
                 });
-                assert!(game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                assert!(game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
 
                 // 4. Plain combustible stick on entity 510: lights at 15, emits BURNING, and draws
                 //    2 flame quads at eye-probe sky light, both for synced FLAG_ONFIRE (`fire_ticks=0`)
                 //    and for local `fire_ticks=80` with wire bit 0 clear.
                 set_stack(game, 510, r#"{id:"minecraft:stick",count:1}"#);
-                assert!(game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                assert!(game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
                 assert_eq!(lit_levels(game), [BURNING]);
                 item_verts.clear();
                 game.dropped_item_geometry(camera, 0.0, &mut item_verts, 0..1);
@@ -2745,8 +2746,8 @@ pub(in crate::game) mod tests {
                     values: vec![(0, serializer::BYTE, Value::Byte(0x00))],
                 }))
                 .unwrap();
-                game.common.entities.dropped[0].fire_ticks = 80;
-                assert!(game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                game.common.lv.entities.dropped[0].fire_ticks = 80;
+                assert!(game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
                 assert_eq!(lit_levels(game), [BURNING]);
                 let mut local_stick_verts = Vec::new();
                 game.dropped_item_geometry(camera, 0.0, &mut local_stick_verts, 0..1);
@@ -2768,7 +2769,7 @@ pub(in crate::game) mod tests {
                     &local_burning_stick_scene[..ITEM_FLAME_VERTICES],
                     expected_flame_light,
                 );
-                game.common.entities.dropped[0].fire_ticks = 0;
+                game.common.lv.entities.dropped[0].fire_ticks = 0;
                 game.handle_packet(C::SetEntityData(play::SetEntityData {
                     id: 510,
                     values: vec![(0, serializer::BYTE, Value::Byte(0x01))],
@@ -2782,7 +2783,7 @@ pub(in crate::game) mod tests {
                 game.client.settings.render_distance = 16;
                 game.client.settings.entity_distance = 1.0;
                 game.client.remote.as_mut().unwrap().view_distance = 16;
-                let item_pos = game.common.entities.dropped[0].core.position;
+                let item_pos = game.common.lv.entities.dropped[0].core.position;
                 let cam_inside = glam::DVec3::new(item_pos.x, item_pos.y, item_pos.z + 31.0);
                 let mut range_verts = Vec::new();
                 game.dropped_item_geometry(cam_inside, 0.0, &mut range_verts, 0..1);
@@ -2871,7 +2872,7 @@ pub(in crate::game) mod tests {
 
                 game.handle_packet(C::RemoveEntities(play::RemoveEntities { ids: vec![510] }))
                     .unwrap();
-                assert!(game.common.entities.dropped.is_empty());
+                assert!(game.common.lv.entities.dropped.is_empty());
 
                 // Entity pass no longer emits stray pickup flames.
                 additive.clear();
@@ -2880,7 +2881,7 @@ pub(in crate::game) mod tests {
                 assert_eq!(pickup_entity_scene.len(), empty_scene.len());
 
                 // Darken the source cell after capture so re-sampling world light would fail.
-                if let Some(chunk) = game.common.world.chunks.get_mut(&(0, 0)) {
+                if let Some(chunk) = game.common.lv.world.chunks.get_mut(&(0, 0)) {
                     std::sync::Arc::make_mut(&mut std::sync::Arc::make_mut(chunk).sections[8])
                         .light = Light::Uniform(0x00);
                 }
@@ -2928,7 +2929,7 @@ pub(in crate::game) mod tests {
                 // An empty item model installed BEFORE pickup (`TakeItemEntity`) still submits
                 // 0 model vertices and 2 flame quads (`EntityRenderDispatcher.submit` draws fire
                 // independently of `ItemEntityRenderer.submit`).
-                if let Some(chunk) = game.common.world.chunks.get_mut(&(0, 0)) {
+                if let Some(chunk) = game.common.lv.world.chunks.get_mut(&(0, 0)) {
                     std::sync::Arc::make_mut(&mut std::sync::Arc::make_mut(chunk).sections[8])
                         .light = Light::Uniform(0xB3);
                 }
@@ -2985,7 +2986,7 @@ pub(in crate::game) mod tests {
                     values: vec![(0, serializer::BYTE, Value::Byte(0x01))],
                 }))
                 .unwrap();
-                assert!(game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                assert!(game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
                 let epoch = game.common.native_lifecycle.epoch().unwrap();
                 let entity_ref = mod_api::EntityRef::new(epoch, neg_id as u32);
                 assert_eq!(
@@ -3000,7 +3001,7 @@ pub(in crate::game) mod tests {
                     neg_id,
                     r#"{id:"minecraft:stick",count:1,components:{"minecraft:damage_resistant":{types:"minecraft:in_fire"}}}"#,
                 );
-                assert!(!game.dropped_item_is_on_fire(&game.common.entities.dropped[0]));
+                assert!(!game.dropped_item_is_on_fire(&game.common.lv.entities.dropped[0]));
                 assert_eq!(game.entity_is_on_fire(entity_ref), Some(false));
             },
         );

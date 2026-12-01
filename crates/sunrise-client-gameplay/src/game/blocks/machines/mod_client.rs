@@ -36,7 +36,7 @@ impl ClientGame<'_> {
             return (self.common.open_cart_kind() == Some(super::minecarts::CartKind::Hopper))
                 .then_some(Screen::Hopper);
         }
-        let state = self.common.world.block(key.0, key.1, key.2);
+        let state = self.common.lv.world.block(key.0, key.1, key.2);
         match &*self.common.res.facts().get(state).name {
             "minecraft:hopper" => Some(Screen::Hopper),
             "minecraft:dispenser" => Some(Screen::Dispenser),

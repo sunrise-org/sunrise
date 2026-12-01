@@ -22,7 +22,7 @@ fn client_clouds_fog_and_precipitation_follow_the_joined_level() {
 
     let precipitation_at = |game: &sunrise_client_gameplay::game::ClientGame<'_>, x, y, z| {
         sunrise_gameplay_common::game::weather::precipitation_at(
-            &game.world,
+            &game.lv.world,
             world_biomes!(game),
             game.client.streaming.biome_zoom,
             BlockPos::new(x, y, z),
@@ -121,7 +121,7 @@ fn client_clouds_fog_and_precipitation_follow_the_joined_level() {
                         let biomes = world_biomes!(game);
                         let taiga = biomes.id("minecraft:taiga");
                         let desert = biomes.id("minecraft:desert");
-                        let layout = game.world.layout();
+                        let layout = game.lv.world.layout();
                         let mut chunk = Chunk::with_layout(0, 0, layout);
                         for qy in 0..(layout.max_y() - layout.min_y()) / 4 {
                             for qz in 0..4 {
@@ -136,7 +136,7 @@ fn client_clouds_fog_and_precipitation_follow_the_joined_level() {
                             // not the raw quart's taiga (quart x=0).
                             assert_eq!(chunk.biome(3, 100, 5), taiga);
                         }
-                        game.world.chunks.insert((0, 0), Arc::new(chunk));
+                        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                         if index == 0 {
                             assert_eq!(precipitation_at(game, 3, 100, 5), None);
                         }
@@ -160,7 +160,7 @@ fn client_clouds_fog_and_precipitation_follow_the_joined_level() {
                                 sunrise_core::LevelKey::parse(dimension).unwrap(),
                                 0,
                             );
-                            assert_eq!(game.dim.sea_level(), 0);
+                            assert_eq!(game.lv.dim.sea_level(), 0);
                             assert_eq!(game.weather_sea_level(), sea_level);
                             assert_eq!(precipitation_at(game, 13, 170, 10), Some(false));
 

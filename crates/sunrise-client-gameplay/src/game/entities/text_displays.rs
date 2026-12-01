@@ -911,7 +911,7 @@ impl ClientGame<'_> {
         }
         let cx = pos.x.floor() as i32 >> 4;
         let cz = pos.z.floor() as i32 >> 4;
-        self.common.world.chunks.contains_key(&(cx, cz))
+        self.common.lv.world.chunks.contains_key(&(cx, cz))
     }
     pub(in crate::game::client_side) fn client_entity_vehicle(&self, id: u32) -> Option<u32> {
         self.client
@@ -964,23 +964,37 @@ impl ClientGame<'_> {
         if let Some(i) = self
             .common
             .mob_index
-            .find_ref(&self.common.entities.mobs, id)
+            .find_ref(&self.common.lv.entities.mobs, id)
         {
-            let m = &self.common.entities.mobs[i];
+            let m = &self.common.lv.entities.mobs[i];
             return Some(glam::DVec3::new(
                 m.core.position.x,
                 m.core.position.y,
                 m.core.position.z,
             ));
         }
-        if let Some(b) = self.common.entities.boats.iter().find(|b| b.core.id == id) {
+        if let Some(b) = self
+            .common
+            .lv
+            .entities
+            .boats
+            .iter()
+            .find(|b| b.core.id == id)
+        {
             return Some(glam::DVec3::new(
                 b.core.position.x,
                 b.core.position.y,
                 b.core.position.z,
             ));
         }
-        if let Some(c) = self.common.entities.carts.iter().find(|c| c.core.id == id) {
+        if let Some(c) = self
+            .common
+            .lv
+            .entities
+            .carts
+            .iter()
+            .find(|c| c.core.id == id)
+        {
             return Some(glam::DVec3::new(
                 c.core.position.x,
                 c.core.position.y,
@@ -989,6 +1003,7 @@ impl ClientGame<'_> {
         }
         if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1320,7 +1335,7 @@ impl ClientGame<'_> {
                 if !pose.m.into_iter().all(f32::is_finite) {
                     continue;
                 }
-                let light = Self::display_light(&self.common.world, &d, position, on_fire);
+                let light = Self::display_light(&self.common.lv.world, &d, position, on_fire);
                 let outline = self
                     .client
                     .text_displays
@@ -1496,7 +1511,7 @@ impl ClientGame<'_> {
             let valid = pose.m.into_iter().all(f32::is_finite) && !cached.batch.vertices.is_empty();
             if valid {
                 let batch = &cached.batch;
-                let light = Self::display_light(&self.common.world, &d, position, on_fire);
+                let light = Self::display_light(&self.common.lv.world, &d, position, on_fire);
                 // Font.DisplayMode: SEE_THROUGH sorts per submit; POLYGON_OFFSET splits opaque text
                 // (`canRenderAsSolid`) from backgrounds and translucent text.
                 let through = d.flags & 2 != 0;

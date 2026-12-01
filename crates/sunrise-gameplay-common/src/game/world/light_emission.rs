@@ -5,22 +5,22 @@ use sunrise_level::fast_hash::FxHashMap;
 impl crate::game::CommonGame<'_> {
     /// Store one cell's dynamic-light emission in its chunk when the answer changed.
     pub fn store_light_emission(&mut self, key: (i32, i32), cell: u32, emission: Option<u8>) {
-        store_light_emission(&mut self.world, key, cell, emission);
+        store_light_emission(&mut self.lv.world, key, cell, emission);
     }
 
     /// Queue `pos` for a light check (`LevelLightEngine.checkBlock`) at the next light update,
     /// deduplicating repeated checks at the same position before the next ask.
     pub fn queue_light_check(&mut self, pos: [i32; 3]) {
         let [x, y, z] = pos;
-        let edits = &self.world.light_edits;
-        if let Some(&i) = self.world.light_checks.get(&(x, y, z))
+        let edits = &self.lv.world.light_edits;
+        if let Some(&i) = self.lv.world.light_checks.get(&(x, y, z))
             && edits.get(i).is_some_and(|edit| edit.0 == (x, y, z))
         {
             return;
         }
-        self.world.light_checks.insert((x, y, z), edits.len());
-        let state = self.world.block(x, y, z).0;
-        self.world.light_edits.push(((x, y, z), state, state));
+        self.lv.world.light_checks.insert((x, y, z), edits.len());
+        let state = self.lv.world.block(x, y, z).0;
+        self.lv.world.light_edits.push(((x, y, z), state, state));
     }
 }
 
@@ -49,10 +49,11 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.pack.chunk_context.light.any_dynamic() {
             return;
         }
-        for i in 0..self.world.loaded_chunks.len() {
-            let (x, z, _) = self.world.loaded_chunks[i];
+        for i in 0..self.lv.world.loaded_chunks.len() {
+            let (x, z, _) = self.lv.world.loaded_chunks[i];
             let key = (x, z);
             if self
+                .lv
                 .world
                 .chunks
                 .get(&key)
@@ -66,7 +67,7 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Query every dynamic-light cell of resident chunk `key` and apply the answers.
     fn ask_chunk_light_emission(&mut self, key: (i32, i32)) {
         let dimension = self.current_light_emission_dimension();
-        let Some(chunk) = self.world.chunks.get(&key) else {
+        let Some(chunk) = self.lv.world.chunks.get(&key) else {
             return;
         };
         let pending = chunk.dynamic_pending;
@@ -80,25 +81,26 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 answers.insert(cell, emission);
             }
         }
-        apply_chunk_light_emission(&mut self.world, key, pending, answers);
+        apply_chunk_light_emission(&mut self.lv.world, key, pending, answers);
     }
 
     /// Query dynamic-light cells affected by this update's light edits before relighting.
     fn ask_edited_light_emission(&mut self) {
-        self.world.light_checks.clear();
-        if self.world.light_edits.is_empty() || !self.pack.chunk_context.light.any_dynamic() {
+        self.lv.world.light_checks.clear();
+        if self.lv.world.light_edits.is_empty() || !self.pack.chunk_context.light.any_dynamic() {
             return;
         }
         let dimension = self.current_light_emission_dimension();
-        for i in 0..self.world.light_edits.len() {
-            let ((x, y, z), _, _) = self.world.light_edits[i];
-            let state = self.world.block(x, y, z).0;
+        for i in 0..self.lv.world.light_edits.len() {
+            let ((x, y, z), _, _) = self.lv.world.light_edits[i];
+            let state = self.lv.world.block(x, y, z).0;
             if !self.pack.chunk_context.light.is_dynamic(state) {
                 continue;
             }
             let emission = self.ask_light_emission(dimension, x, y, z, state);
             let key = (x >> 4, z >> 4);
             if let Some(cell) = self
+                .lv
                 .world
                 .chunks
                 .get(&key)
@@ -112,7 +114,7 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Dimension of the level in play, including a client's custom dimension.
     fn current_light_emission_dimension(&self) -> LevelDimension {
         self.native_current_level()
-            .map_or_else(|| self.dim.level(), light_emission_dimension)
+            .map_or_else(|| self.lv.dim.level(), light_emission_dimension)
     }
 
     /// Query one cell's dynamic light emission, clamped to 15.

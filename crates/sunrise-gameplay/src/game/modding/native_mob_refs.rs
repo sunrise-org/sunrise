@@ -40,6 +40,7 @@ impl crate::game::ServerGame<'_> {
                 .or_else(|| {
                     let target = self
                         .common
+                        .lv
                         .persist
                         .uuids
                         .iter()
@@ -53,6 +54,7 @@ impl crate::game::ServerGame<'_> {
                 return false;
             };
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -129,6 +131,7 @@ impl crate::game::ServerGame<'_> {
             Target::Mob(id) => {
                 let Some(other) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -209,7 +212,7 @@ impl crate::game::ServerGame<'_> {
         }
         match self.server_resident_entity(id) {
             EntityLookup::Found { location, value }
-                if location.owner.dimension == self.common.dim.key()
+                if location.owner.dimension == self.common.lv.dim.key()
                     && self.warden_valid_target(own_team, value) =>
             {
                 Some((id, value))
@@ -226,7 +229,14 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let (bounds, team) = match target {
             Target::Mob(id) => {
-                let Some(other) = self.common.entities.mobs.iter().find(|m| m.core.id == id) else {
+                let Some(other) = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                else {
                     return false;
                 };
                 let Some(bounds) = warden_mob_target_bounds(other) else {
@@ -251,7 +261,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(g) = self.command_guest(conn) else {
                     return false;
                 };
-                if g.dimension != self.common.dim.id()
+                if g.dimension != self.common.lv.dim.id()
                     || g.dead
                     || g.health <= 0.0
                     || matches!(g.game_mode, 1 | 3)
@@ -287,7 +297,7 @@ impl crate::game::ServerGame<'_> {
         own: Option<&Team>,
         other: Option<&Team>,
     ) -> bool {
-        let border = self.common.border.geometry();
+        let border = self.common.lv.border.geometry();
         !sunrise_game_data::scoreboard::teams_allied(own, other)
             && border.is_within_bounds(bounds.min(Axis::X), bounds.min(Axis::Z), 0.0)
             && border.is_within_bounds(
@@ -306,7 +316,13 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(mob.entity())? else {
             return self.native_dragon_target(mob.entity());
         };
-        let mob = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let mob = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)?;
         if mob.species() == Species::Warden {
             let (id, _) = self.warden_attack_target(mob, None)?;
             return Some(LivingRef::new(EntityRef::new(
@@ -344,7 +360,14 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(mob.entity()) else {
             return self.native_dragon_set_target(mob.entity(), target);
         };
-        let Some(mob_state) = self.common.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some(mob_state) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        else {
             return false;
         };
         if mob_state.refuses_set_target() {
@@ -365,7 +388,14 @@ impl crate::game::ServerGame<'_> {
             let Some(kind) = self.native_entity_target(target.entity()) else {
                 return false;
             };
-            let Some(state) = self.common.entities.mobs.iter().find(|m| m.core.id == id) else {
+            let Some(state) = self
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+            else {
                 return false;
             };
             if !self.native_mob_valid_target(state, kind) {
@@ -377,6 +407,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(mob) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -429,7 +460,7 @@ impl crate::game::ServerGame<'_> {
                 t @ Target::Guest(conn) if self.server.lan_acting_uuid.is_none() => {
                     self.native_player_facts(t)?;
                     let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
-                    if guest.dimension != self.common.dim.id() {
+                    if guest.dimension != self.common.lv.dim.id() {
                         return None;
                     }
                     (Some(Who::Player), Some(conn))
@@ -474,6 +505,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(m) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -491,6 +523,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -508,7 +541,13 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<bool> {
         match self.native_entity_target(mob.entity())? {
             Target::Mob(id) => {
-                let mob = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+                let mob = self
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)?;
                 Some(match flag {
                     MobFlag::Aggressive => mob.ai.aggressive,
                     MobFlag::Persistent => mob.persistent,
@@ -533,6 +572,7 @@ impl crate::game::ServerGame<'_> {
         let slot = match self.native_entity_target(mob.entity()) {
             Some(Target::Mob(id)) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -570,6 +610,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mob = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -586,6 +627,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(mob) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -623,6 +665,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -649,6 +692,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -667,6 +711,7 @@ impl crate::game::ServerGame<'_> {
         };
         Some(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -685,6 +730,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -705,6 +751,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(mob) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -736,6 +783,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -756,6 +804,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -783,6 +832,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -801,6 +851,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -819,6 +870,7 @@ impl crate::game::ServerGame<'_> {
         };
         Some(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -836,6 +888,7 @@ impl crate::game::ServerGame<'_> {
         };
         Some(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -854,6 +907,7 @@ impl crate::game::ServerGame<'_> {
         };
         Some(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -872,6 +926,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -890,6 +945,7 @@ impl crate::game::ServerGame<'_> {
         };
         Some(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -907,6 +963,7 @@ impl crate::game::ServerGame<'_> {
         };
         Some(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -924,6 +981,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -941,6 +999,7 @@ impl crate::game::ServerGame<'_> {
         };
         Some(
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -958,6 +1017,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.common
+            .lv
             .entities
             .mobs
             .iter_mut()

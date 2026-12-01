@@ -31,7 +31,7 @@ impl crate::game::ServerGame<'_> {
         index: usize,
         item: Option<&ItemStack>,
     ) -> bool {
-        let m = &self.common.entities.mobs[index];
+        let m = &self.common.lv.entities.mobs[index];
         if m.species() != Species::Allay || !m.alive() {
             return false;
         }
@@ -44,10 +44,11 @@ impl crate::game::ServerGame<'_> {
         });
         if m.extra.flag && shard && m.extra.egg_time == 0 {
             let pos = at;
-            self.common.entities.mobs[index].extra.egg_time = 6000;
+            self.common.lv.entities.mobs[index].extra.egg_time = 6000;
             if let Some(id) = self.spawn_mob_raw("minecraft:allay", pos, true)
                 && let Some(c) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -56,7 +57,7 @@ impl crate::game::ServerGame<'_> {
                 c.extra.egg_time = 6000;
             }
             // Allay.duplicateAllay: entity event 18, three spawnHeartParticle.
-            let id = self.common.entities.mobs[index].core.id;
+            let id = self.common.lv.entities.mobs[index].core.id;
             self.mob_event_particles(id, 18);
             self.play_allay_sound("minecraft:block.amethyst_block.chime", at, id);
             self.consume_held();
@@ -65,7 +66,7 @@ impl crate::game::ServerGame<'_> {
         let acting = self.acting_uuid();
         let holds = m.extra.main_hand_id().is_some();
         if !holds && let Some(mut given) = item.cloned() {
-            let m = &mut self.common.entities.mobs[index];
+            let m = &mut self.common.lv.entities.mobs[index];
             // `Allay.mobInteract` hands over one item, its components and all.
             given.count = 1;
             m.extra.set_main_hand_stack(Some(given));
@@ -79,7 +80,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Allay.mobInteract takes the item back only through an empty main hand.
         if holds && item.is_none() && self.common.hand == Hand::Main {
-            let m = &mut self.common.entities.mobs[index];
+            let m = &mut self.common.lv.entities.mobs[index];
             // The hand's stack keeps the components (a potion) the items came with.
             let held = m
                 .extra
@@ -93,7 +94,7 @@ impl crate::game::ServerGame<'_> {
             self.play_allay_sound("minecraft:entity.allay.item_taken", at, id);
 
             // Allay.mobInteract ends with swing(MAIN_HAND, ...).
-            self.common.entities.mobs[index].swing();
+            self.common.lv.entities.mobs[index].swing();
             if let Some(stack) = carried {
                 self.spawn_item(stack, at, [0.0, 0.2, 0.0], 40);
             }
@@ -134,7 +135,7 @@ impl AllayLevel for ServerGame<'_> {
             })
     }
     fn dimension_id(&self) -> &'static str {
-        self.common.dim.id()
+        self.common.lv.dim.id()
     }
     fn play_mob_bound_sound(
         &mut self,
@@ -158,8 +159,8 @@ impl AllayLevel for ServerGame<'_> {
     fn with_sight_view<R>(&self, scan: impl FnOnce(SightView<'_>) -> R) -> R {
         let w = self.mob_world_base(&[]);
         scan(SightView {
-            mobs: &self.common.entities.mobs,
-            dropped: &self.common.entities.dropped,
+            mobs: &self.common.lv.entities.mobs,
+            dropped: &self.common.lv.entities.dropped,
             line_of_sight: &|from_eye, to| w.line_of_sight(from_eye, to),
         })
     }

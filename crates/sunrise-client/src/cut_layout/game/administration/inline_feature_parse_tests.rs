@@ -61,11 +61,12 @@ fn game(
     // PlaceCommand.checkLoaded: the chunks around the target.
     for cx in -1..=1 {
         for cz in -1..=1 {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (cx, cz),
                 Arc::new(sunrise_level::chunk::Chunk::empty(cx, cz)),
             );
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(cx, cz))
                 .unwrap();
         }
@@ -159,7 +160,7 @@ fn the_parse_check_is_the_live_feature_codec_and_only_where_it_exists() {
         "the server has it"
     );
     let malformed = "{type:\"minecraft:simple_block\"}";
-    let before = game.world.revision;
+    let before = game.lv.world.revision;
     let (ok, said) = run(&mut game, &format!("place feature {malformed} 7 100 8"));
     assert!(!ok);
     assert!(
@@ -167,7 +168,10 @@ fn the_parse_check_is_the_live_feature_codec_and_only_where_it_exists() {
             .is_some_and(|s| s.starts_with("Failed to parse structure: ")),
         "{said:?}"
     );
-    assert_eq!(game.world.revision, before, "nothing was placed or written");
+    assert_eq!(
+        game.lv.world.revision, before,
+        "nothing was placed or written"
+    );
     // The valid controls still place, and still fail to place, when they run.
     assert_eq!(
         stored(

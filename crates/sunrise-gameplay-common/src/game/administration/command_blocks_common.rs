@@ -13,7 +13,7 @@ impl crate::game::CommonGame<'_> {
     }
 
     pub fn command_block(&self, pos: Pos) -> Option<&CommandBlock> {
-        match self.world.block_entities.get(&pos)? {
+        match self.lv.world.block_entities.get(&pos)? {
             BlockEntity::CommandBlock(c) => Some(c),
             _ => None,
         }
@@ -21,7 +21,7 @@ impl crate::game::CommonGame<'_> {
 
     pub fn block_state_at(&self, pos: Pos) -> Option<&'static BlockState> {
         let registry = self.pack.assets.registry;
-        state_of(registry, self.world.block(pos.0, pos.1, pos.2))
+        state_of(registry, self.lv.world.block(pos.0, pos.1, pos.2))
     }
 
     pub fn edit_command_cart<R>(
@@ -30,10 +30,11 @@ impl crate::game::CommonGame<'_> {
         edit: impl FnOnce(&mut Minecart) -> R,
     ) -> Option<R> {
         let i = self
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id && c.kind == CartKind::CommandBlock)?;
-        Some(self.entities.carts.update(i, edit))
+        Some(self.lv.entities.carts.update(i, edit))
     }
 }

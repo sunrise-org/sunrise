@@ -54,9 +54,9 @@ impl ServerGame<'_> {
             ),
             Environment::ClockTime { clock, time } => {
                 // Only the overworld clock runs in Sunrise.
-                let previous = self.common.world.day_time;
+                let previous = self.common.lv.world.day_time;
                 if clock == "minecraft:overworld" {
-                    self.common.world.day_time = *time;
+                    self.common.lv.world.day_time = *time;
                     self.common.ui.clock.partial = 0.0;
                 }
                 Saved::Clock(previous)
@@ -88,8 +88,8 @@ impl ServerGame<'_> {
             }
             Environment::Timelines => Saved::Unit,
             Environment::Weather(kind) => {
-                let world = if dim == self.dim {
-                    &self.common.world
+                let world = if dim == self.lv.dim {
+                    &self.common.lv.world
                 } else if let Some(world) = self.server.levels.0.parked_world(dim) {
                     world
                 } else {
@@ -122,7 +122,7 @@ impl ServerGame<'_> {
             }
             (Environment::ClockTime { clock, .. }, Saved::Clock(previous)) => {
                 if clock == "minecraft:overworld" {
-                    self.common.world.day_time = previous;
+                    self.common.lv.world.day_time = previous;
                     self.common.ui.clock.partial = 0.0;
                 }
             }
@@ -136,7 +136,7 @@ impl ServerGame<'_> {
             (_, Saved::GameRules(original)) => self.set_environment_rules(&original),
             (_, Saved::Weather(previous)) => {
                 // resetWeatherCycle, then the saved type.
-                let w = &mut self.common.world.weather;
+                let w = &mut self.common.lv.world.weather;
                 w.rain_time = 0;
                 w.raining = false;
                 w.thunder_time = 0;

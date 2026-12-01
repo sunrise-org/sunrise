@@ -40,7 +40,7 @@ pub trait NativeBlockSoundsGameExt1<'__sg>:
         cause: BlockSoundCause,
     ) -> BlockSound {
         let level = FrictionLevel {
-            world: &self.world,
+            world: &self.lv.world,
             registry: self.pack.assets.registry,
             context: &self.loop_context,
             side: self,

@@ -55,7 +55,7 @@ impl ServerGame<'_> {
         } else {
             target
         };
-        let survive = self.common.world.random.next_int_bound(5).unwrap_or(0) > 0;
+        let survive = self.common.lv.world.random.next_int_bound(5).unwrap_or(0) > 0;
         let at = [p.position.x, p.position.y, p.position.z];
         let ctx = self.player_context(None);
         self.post_game_event(
@@ -73,7 +73,7 @@ impl ServerGame<'_> {
             life: 0,
             survive,
         });
-        let r = self.common.world.random.next_float();
+        let r = self.common.lv.world.random.next_float();
         let pitch = 0.33 + r * (0.5 - 0.33);
         self.server_play_sound("minecraft:entity.ender_eye.launch", at, 1.0, pitch);
         // CriteriaTriggers.USED_ENDER_EYE, against the feature's block.
@@ -91,7 +91,12 @@ impl ServerGame<'_> {
         let (_save_lease, shattered) = self.with_lifted_eyes(|game, eyes| {
             let mut shattered = Vec::new();
             eyes.retain_mut(|eye| {
-                crate::game::record_turn!(game.common.dim, eye.id, "minecraft:eye_of_ender", None);
+                crate::game::record_turn!(
+                    game.common.lv.dim,
+                    eye.id,
+                    "minecraft:eye_of_ender",
+                    None
+                );
                 eye.previous = eye.position;
                 let next = eye.position + eye.velocity;
                 eye.velocity = EyeOfEnder::update_delta(eye.velocity, next, eye.target);
@@ -106,8 +111,8 @@ impl ServerGame<'_> {
                 game.server_play_sound("minecraft:entity.ender_eye.death", at, 1.0, 1.0);
                 if eye.survive {
                     // new ItemEntity(level, x, y, z, item): random spread, 0.2 up.
-                    let vx = game.common.world.random.next_double() * 0.2 - 0.1;
-                    let vz = game.common.world.random.next_double() * 0.2 - 0.1;
+                    let vx = game.common.lv.world.random.next_double() * 0.2 - 0.1;
+                    let vz = game.common.lv.world.random.next_double() * 0.2 - 0.1;
                     let stack = ItemStack {
                         item: "minecraft:ender_eye".into(),
                         count: 1,
@@ -119,7 +124,7 @@ impl ServerGame<'_> {
                     shattered.push(at.map(|v| v.floor() as i32));
                 }
                 crate::game::record_departure!(
-                    game.common.dim,
+                    game.common.lv.dim,
                     eye.id,
                     "minecraft:eye_of_ender",
                     Some("discarded")

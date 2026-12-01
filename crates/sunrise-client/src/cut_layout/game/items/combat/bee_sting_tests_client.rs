@@ -15,12 +15,13 @@ fn a_landed_sting_sets_the_stinger_and_poisons_on_normal_and_hard() {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
     let game = fixture.game_mut();
     for (difficulty, poison_ticks) in [(Difficulty::Normal, 200), (Difficulty::Hard, 360)] {
-        game.entities.mobs.clear();
-        game.world.health_rules.difficulty = difficulty;
+        game.lv.entities.mobs.clear();
+        game.lv.world.health_rules.difficulty = difficulty;
         game.start_audio_capture();
         let bee = spawn(game, 41, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));
         let pig = spawn(game, 42, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
         let bee_mob = game
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -31,6 +32,7 @@ fn a_landed_sting_sets_the_stinger_and_poisons_on_normal_and_hard() {
         b.anger_end = 400;
         sting(game, bee, Who::Mob(pig));
         let bee_mob = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -39,6 +41,7 @@ fn a_landed_sting_sets_the_stinger_and_poisons_on_normal_and_hard() {
         assert!(bee::has_stung(bee_mob), "{difficulty:?}");
         assert_eq!(bee::get(bee_mob).unwrap().angry_at, None, "{difficulty:?}");
         let pig_mob = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -71,18 +74,20 @@ fn a_refused_sting_leaves_the_bee_alone() {
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
     let game = fixture.game_mut();
-    game.world.health_rules.difficulty = Difficulty::Normal;
+    game.lv.world.health_rules.difficulty = Difficulty::Normal;
     // `Invulnerable:1b`: `hurtServer` reports no hurt.
     game.start_audio_capture();
     let bee = spawn(game, 41, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));
     let pig = spawn(game, 42, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
-    game.entities
+    game.lv
+        .entities
         .mobs
         .iter_mut()
         .find(|m| m.core.id == pig)
         .unwrap()
         .invulnerable_flag = true;
     let bee_mob = game
+        .lv
         .entities
         .mobs
         .iter_mut()
@@ -93,6 +98,7 @@ fn a_refused_sting_leaves_the_bee_alone() {
     b.anger_end = 400;
     sting(game, bee, Who::Mob(pig));
     let bee_mob = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -102,7 +108,7 @@ fn a_refused_sting_leaves_the_bee_alone() {
     assert_eq!(bee::get(bee_mob).unwrap().angry_at, Some(Who::Mob(pig)));
     assert!(sting_sounds(game).is_empty());
 
-    game.entities.mobs.clear();
+    game.lv.entities.mobs.clear();
     game.start_audio_capture();
     game.creative = true;
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
@@ -110,6 +116,7 @@ fn a_refused_sting_leaves_the_bee_alone() {
     let bee = spawn(game, 43, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));
     sting(game, bee, Who::Player);
     let bee_mob = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -118,7 +125,7 @@ fn a_refused_sting_leaves_the_bee_alone() {
     assert!(!bee::has_stung(bee_mob));
     assert!(sting_sounds(game).is_empty());
 
-    game.entities.mobs.clear();
+    game.lv.entities.mobs.clear();
     game.start_audio_capture();
     game.creative = false;
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
@@ -129,6 +136,7 @@ fn a_refused_sting_leaves_the_bee_alone() {
     let bee = spawn(game, 44, "minecraft:bee", Vec3::new(0.5, 64.0, 2.5));
     sting(game, bee, Who::Player);
     let bee_mob = game
+        .lv
         .entities
         .mobs
         .iter()

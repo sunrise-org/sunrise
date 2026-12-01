@@ -9,7 +9,7 @@ impl crate::game::ServerGame<'_> {
     /// does not bypass; any other puts the dragon in a wall.
     pub fn dragon_check_walls(&mut self) {
         let mut in_wall = false;
-        let Some(d) = self.common.entities.dragon.as_ref() else {
+        let Some(d) = self.common.lv.entities.dragon.as_ref() else {
             return;
         };
         let griefing = self.can_entity_grief(Some(d.id));
@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
             for x in lo.x.floor() as i32..=hi.x.floor() as i32 {
                 for y in lo.y.floor() as i32..=hi.y.floor() as i32 {
                     for z in lo.z.floor() as i32..=hi.z.floor() as i32 {
-                        let state = self.common.world.block(x, y, z);
+                        let state = self.common.lv.world.block(x, y, z);
                         let name = &self.common.res.facts().get(state).name;
                         if self.common.res.facts().is_air(state) || transparent.contains(&**name) {
                             continue;
@@ -59,12 +59,12 @@ impl crate::game::ServerGame<'_> {
             in_wall |= is_immune;
             !is_immune
         });
-        let air = self.common.world.air;
+        let air = self.common.lv.world.air;
         let broke = !removed.is_empty();
         for (p, _) in removed {
             let _ = self.level_set(p, air);
         }
-        if broke && let Some(d) = self.common.entities.dragon.as_ref() {
+        if broke && let Some(d) = self.common.lv.entities.dragon.as_ref() {
             let p = d.parts[0].0;
             // Level event 2008: an explosion puff where a block broke.
             self.server_particle_at(
@@ -73,7 +73,7 @@ impl crate::game::ServerGame<'_> {
                 [0.0; 3],
             );
         }
-        if let Some(d) = self.common.entities.dragon.as_mut() {
+        if let Some(d) = self.common.lv.entities.dragon.as_mut() {
             d.in_wall = in_wall;
         }
     }

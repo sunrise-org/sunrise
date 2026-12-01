@@ -184,7 +184,7 @@ impl crate::game::CommonGame<'_> {
             entity,
             attachments,
             position_data,
-        }) = self.world.block_entities.carried(&(pos.x, pos.y, pos.z))
+        }) = self.lv.world.block_entities.carried(&(pos.x, pos.y, pos.z))
             && let Tag::Compound(map) = &mut tag
         {
             let block = &self.res.facts().get(piston.moved_state).name;
@@ -230,7 +230,7 @@ impl crate::game::CommonGame<'_> {
         piston: MovingPiston,
         saved: Option<&ChunkExtras>,
     ) {
-        self.block_ticks.load_moving_piston(pos, piston);
+        self.lv.block_ticks.load_moving_piston(pos, piston);
         let Some(tag) = saved
             .into_iter()
             .flat_map(|s| &s.block_entities)
@@ -255,7 +255,7 @@ impl crate::game::CommonGame<'_> {
                         None
                     }
                 };
-                self.world.block_entities.hold_carried(
+                self.lv.world.block_entities.hold_carried(
                     (pos.x, pos.y, pos.z),
                     Carried {
                         entity,

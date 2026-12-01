@@ -717,7 +717,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.exec.0 = ExecState::default();
         let source = self.server_source();
-        let now = self.common.world.game_time;
+        let now = self.common.lv.world.game_time;
         loop {
             let due = self
                 .server
@@ -1172,7 +1172,7 @@ impl crate::game::ServerGame<'_> {
             return Err(err("commands.schedule.same_tick", &[]));
         }
         let replace = !ctx.has("append");
-        let tick_time = self.common.world.game_time + i64::from(time);
+        let tick_time = self.common.lv.world.game_time + i64::from(time);
         let schedule_id = match name.strip_prefix('#') {
             // An unknown tag is empty, and scheduling it is allowed.
             Some(_) => name.clone(),
@@ -1677,7 +1677,7 @@ mod tests {
                     game.server.world_root = game.options.game_dir.clone().unwrap();
                     game.build_registries();
                     game.enter_level(Dim::Nether).unwrap();
-                    game.server.streaming.forced.insert((0, 0));
+                    game.server.lv.streaming.forced.insert((0, 0));
                     assert_eq!(game.levels_to_tick(), [Dim::Nether]);
                     assert_eq!(
                         game.server
@@ -1716,13 +1716,13 @@ mod tests {
                     game.tick_server(false).unwrap();
 
                     assert_eq!(game.levels_to_tick(), [Dim::Nether]);
-                    assert_eq!(game.dim, Dim::Nether);
+                    assert_eq!(game.lv.dim, Dim::Nether);
                     let border = game.server.levels.0.parked_border(Dim::Overworld).unwrap();
                     assert_eq!((border.target_size(), border.remaining_ticks()), (20.0, 4));
                     let world = game.server.levels.0.parked_world(Dim::Overworld).unwrap();
                     assert!(world.chunks.is_empty());
                     assert_eq!(world.weather.rain_level, (0.0, 0.01));
-                    assert_eq!(game.world.weather.rain_time, 39);
+                    assert_eq!(game.lv.world.weather.rain_time, 39);
                 });
             },
         );
@@ -1939,7 +1939,7 @@ mod tests {
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 202.0, 4.5)));
             game.creative = true;
             // Supply the synthetic chunk before forceload's synchronous load barrier.
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -2006,7 +2006,7 @@ mod tests {
                     .is_macro()
             );
             assert!(game.run_command("forceload add 0 0 15 15"));
-            assert!(game.world.loaded(4, 4));
+            assert!(game.lv.world.loaded(4, 4));
             assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
             for (n, x) in [(1, 4.5), (2, 8.5)] {
                 assert!(game.run_command(&format!("summon pig {x} 200 4.5 {{UUID:[I;155,2,0,{n}],Tags:[\"h155c\"],NoAI:1b,NoGravity:1b,Health:10f}}")));
@@ -2062,8 +2062,8 @@ mod tests {
             let start = "commands.function.scheduled.single".to_owned();
             let result = "commands.function.result".to_owned();
             let prefix = "execute store result score #r h155c store success score #s h155c as @e[type=pig,tag=h155c,sort=nearest,limit=2] run ";
-            let clock = game.world.game_time;
-            let chunks = game.world.chunks.len();
+            let clock = game.lv.world.game_time;
+            let chunks = game.lv.world.chunks.len();
             for (name, value, success) in [
                 ("zero", Some(0), true),
                 ("five", Some(5), true),
@@ -2233,8 +2233,8 @@ mod tests {
                 assert_eq!(callbacks, vec![(true, 5); 2]);
                 assert_eq!(score(game, "#seen_b"), 5);
             }
-            assert_eq!(game.world.game_time, clock);
-            assert_eq!(game.world.chunks.len(), chunks);
+            assert_eq!(game.lv.world.game_time, clock);
+            assert_eq!(game.lv.world.chunks.len(), chunks);
         });
     }
 
@@ -2249,7 +2249,7 @@ mod tests {
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 202.0, 4.5)));
             game.creative = true;
             // Supply the synthetic chunk before forceload's synchronous load barrier.
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -2307,7 +2307,7 @@ mod tests {
                 );
             }
             assert!(game.run_command("forceload add 0 0 15 15"));
-            assert!(game.world.loaded(4, 4));
+            assert!(game.lv.world.loaded(4, 4));
             assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
             for (n, x) in [(1, 4.5), (2, 8.5)] {
                 assert!(game.run_command(&format!("summon pig {x} 200 4.5 {{UUID:[I;155,1,0,{n}],Tags:[\"h155u\"],NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b,Health:10f}}")));
@@ -2326,8 +2326,8 @@ mod tests {
             assert!(game.run_command("scoreboard players set #pack h155 0"));
             assert!(game.run_command("function h155:admit"));
             assert_eq!(game.score.board.score("#pack", "h155").unwrap().value, 1);
-            let clock = game.world.game_time;
-            let chunks = game.world.chunks.len();
+            let clock = game.lv.world.game_time;
+            let chunks = game.lv.world.chunks.len();
             let mut mismatches = Vec::new();
             for (name, value, success) in [
                 ("zero", Some(0), true),
@@ -2413,8 +2413,8 @@ mod tests {
                 vec![(true, 1), (true, 2)]
             );
             assert_eq!(game.score.board.score("#plain", "h155").unwrap().value, 2);
-            assert_eq!(game.world.game_time, clock);
-            assert_eq!(game.world.chunks.len(), chunks);
+            assert_eq!(game.lv.world.game_time, clock);
+            assert_eq!(game.lv.world.chunks.len(), chunks);
             assert!(
                 mismatches.is_empty(),
                 "actual fork function feedback order mismatches: {mismatches:?}"

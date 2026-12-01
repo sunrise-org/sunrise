@@ -444,7 +444,7 @@ fn start_case(
     // `EnchantingTableBlockEntity.RANDOM`, shared by every table: one stream per case.
     game.client.be_anims.book_random =
         sunrise_core::random::LegacyRandom::new(case["seed"].as_i64().unwrap());
-    game.world.game_time = case["gameTime"].as_i64().unwrap();
+    game.lv.world.game_time = case["gameTime"].as_i64().unwrap();
     // The columns arrive in the order their first block entity is listed, each listing its
     // block entities in the case's order.
     let mut columns: Vec<((i32, i32), Vec<usize>)> = Vec::new();
@@ -468,7 +468,7 @@ fn animation_states(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
 ) -> Vec<serde_json::Value> {
     use serde_json::json;
-    let mut rows: Vec<_> = (&game.world.block_entities)
+    let mut rows: Vec<_> = (&game.lv.world.block_entities)
         .into_iter()
         .filter_map(|(k, e)| {
             let pos = [k.0, k.1, k.2];
@@ -479,7 +479,7 @@ fn animation_states(
                     .map(|(c, h)| json!([c & 0xFF_FFFF, h]))
                     .collect()
             };
-            let ticker = anims.ticker(game.world.block(k.0, k.1, k.2).0);
+            let ticker = anims.ticker(game.lv.world.block(k.0, k.1, k.2).0);
             let [x, y, z] = pos;
             let row = match (e, ticker) {
                 (BlockEntity::Beacon(b), _) => json!([
@@ -616,7 +616,7 @@ fn client_tick_case(
         }
         let events = event_stream(game, particles_at_start);
         // Vec3i.compareTo: y, then z, then x.
-        let mut spins: Vec<_> = (&game.world.block_entities)
+        let mut spins: Vec<_> = (&game.lv.world.block_entities)
             .into_iter()
             .filter_map(|(k, e)| {
                 let (spin, o_spin) = match e {
@@ -640,7 +640,7 @@ fn client_tick_case(
             "states": states,
             "spins": spins.into_iter().map(|(_, s)| s).collect::<Vec<_>>(),
         }));
-        game.world.game_time += 1;
+        game.lv.world.game_time += 1;
     }
     game.client.particles.0.requested = None;
     game.client.audio.0.capture = None;
@@ -687,7 +687,7 @@ fn tick_phase(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) -> Vec<s
     game.tick_remote_block_entities();
     game.tick_particle_engine();
     let events = event_stream(game, start);
-    game.world.game_time += 1;
+    game.lv.world.game_time += 1;
     events
 }
 
@@ -715,7 +715,7 @@ fn a_campfire_lit_before_the_first_ticker_pass_ticks_behind_the_spawner() {
         );
         start_case(game, &case, &mut false);
         let lit = client_tick_entity(game, &campfire_json([1, 64, 1], true)).0;
-        game.world.set(1, 64, 1, lit).unwrap();
+        game.lv.world.set(1, 64, 1, lit).unwrap();
         let (mut spawner_seen, mut campfire_seen) = (0, 0);
         for _ in 0..60 {
             let events = tick_phase(game);
@@ -753,7 +753,7 @@ fn a_geyser_counts_its_eruption_from_the_tick_it_joined_the_level() {
             "block": "minecraft:water" }]);
         let case = case_of(1000, [6.5, 64.0, 2.5], serde_json::json!([sulfur]), water);
         start_case(game, &case, &mut false);
-        game.world.game_time = 1005;
+        game.lv.world.game_time = 1005;
         let mut plumes = Vec::new();
         for time in 1005..1030 {
             if tick_phase(game).iter().any(|e| e[1] == "minecraft:geyser") {
@@ -847,7 +847,7 @@ fn a_decorated_pots_wobble_survives_the_client_ticks() {
         );
         assert_eq!(anim.wobble, wobble);
 
-        for state in [game.world.air, pot] {
+        for state in [game.lv.world.air, pot] {
             game.apply_packet(C::BlockUpdate(play::BlockUpdate {
                 pos,
                 state: state.0 as i32,

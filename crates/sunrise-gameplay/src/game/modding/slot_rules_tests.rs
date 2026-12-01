@@ -217,7 +217,7 @@ fn the_answers_are_bounded_to_one_to_ninety_nine_and_the_items_limit() {
         // stack behind.
         with_guests(|game| {
             let pos = (1, 64, 1);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -227,14 +227,14 @@ fn the_answers_are_bounded_to_one_to_ninety_nine_and_the_items_limit() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(pos.0, pos.1, pos.2, stone).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(pos.0, pos.1, pos.2, stone).unwrap();
+            game.lv.world.block_entities.insert(
                 pos,
                 sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
             );
             let host = game.server.lan.as_mut().unwrap();
             host.hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 12,
                 "minecraft:generic_9x3",
                 sunrise_core::nbt::Tag::String("test".into()),
@@ -260,7 +260,7 @@ fn the_answers_are_bounded_to_one_to_ninety_nine_and_the_items_limit() {
                     carried: None,
                 }),
             );
-            assert!(game.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
+            assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
             assert_eq!(
                 game.server.lan.as_ref().unwrap().hub.guests[0]
                     .carried
@@ -363,7 +363,7 @@ fn a_lan_hub_click_asks_the_same_questions_in_the_same_order() {
     with_mods(vec![ModEntry::new("rules", Box::new(Listener))], || {
         with_guests(|game| {
             let pos = (1, 64, 1);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -373,14 +373,14 @@ fn a_lan_hub_click_asks_the_same_questions_in_the_same_order() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(pos.0, pos.1, pos.2, stone).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(pos.0, pos.1, pos.2, stone).unwrap();
+            game.lv.world.block_entities.insert(
                 pos,
                 sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
             );
             let host = game.server.lan.as_mut().unwrap();
             host.hub.open_container(
-                &game.common.world,
+                &game.common.lv.world,
                 12,
                 "minecraft:generic_9x3",
                 sunrise_core::nbt::Tag::String("test".into()),
@@ -420,7 +420,7 @@ fn a_lan_hub_click_asks_the_same_questions_in_the_same_order() {
             assert_eq!(lan.len(), 2);
             // Both questions on the local route can read the guest through the Host.
             assert_eq!(SAW_GUEST.with(|saw| saw.borrow().clone()), [true, true]);
-            let placed = game.world.block_entities.get(&pos).unwrap().slots()[0]
+            let placed = game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                 .as_ref()
                 .map_or(0, |s| s.count);
             assert_eq!(placed, 8);
@@ -479,7 +479,8 @@ fn nested_menu_reads_use_base_slot_rules() {
             with_mods(vec![ModEntry::new("rules", Box::new(ReadsOwnMenu))], || {
                 with_guests(|game| {
                     let pos = (1, 64, 1);
-                    game.world
+                    game.lv
+                        .world
                         .chunks
                         .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
                     let state = game
@@ -488,13 +489,14 @@ fn nested_menu_reads_use_base_slot_rules() {
                         .registry
                         .default_state("minecraft:chest")
                         .unwrap();
-                    game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-                    game.world
+                    game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+                    game.lv
+                        .world
                         .block_entities
                         .insert(pos, BlockEntity::Chest(vec![None; 27]));
                     let host = game.server.lan.as_mut().unwrap();
                     host.hub.open_container(
-                        &game.common.world,
+                        &game.common.lv.world,
                         12,
                         "minecraft:generic_9x3",
                         sunrise_core::nbt::Tag::String("test".into()),
@@ -639,7 +641,8 @@ fn open_live_rules_fixture(
         .unwrap();
     }
     let pos = (1, 64, 1);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let stone_state = game
@@ -648,9 +651,9 @@ fn open_live_rules_fixture(
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(pos.0, pos.1, pos.2, stone_state).unwrap();
-    let state = game.world.block(pos.0, pos.1, pos.2).0;
-    game.world.block_entities.set_mod_containers(
+    game.lv.world.set(pos.0, pos.1, pos.2, stone_state).unwrap();
+    let state = game.lv.world.block(pos.0, pos.1, pos.2).0;
+    game.lv.world.block_entities.set_mod_containers(
         [(
             state,
             Arc::new(ModContainer {
@@ -668,13 +671,14 @@ fn open_live_rules_fixture(
             ..Default::default()
         },
     );
-    game.world
+    game.lv
+        .world
         .block_entities
         .insert(pos, BlockEntity::Mod(Box::new(entity)));
 
     let host = game.server.lan.as_mut().unwrap();
     host.hub.open_container(
-        &game.common.world,
+        &game.common.lv.world,
         12,
         menu_type.id,
         sunrise_core::nbt::Tag::String("box".into()),
@@ -723,7 +727,7 @@ fn live_slot_queries_read_live_siblings_limits_acting_armor_and_stale_handles() 
                 items[2] = Some(ItemStack::new("minecraft:stone", 7)); // unbound, not a click target
                 open_live_rules_fixture(game, menu_type, items);
                 let linked = (1, 64, 2);
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     linked,
                     BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:oak_planks", 3))]),
                 );
@@ -786,25 +790,26 @@ fn live_slot_queries_read_live_siblings_limits_acting_armor_and_stale_handles() 
                     assert_eq!(moved, (Ok(1), Ok(2), Ok(0), Ok(0)));
                 }
                 assert_eq!(
-                    game.world.block_entities.get(&linked).unwrap().slots()[0]
+                    game.lv.world.block_entities.get(&linked).unwrap().slots()[0]
                         .as_ref()
                         .map(|s| s.count),
                     Some(4)
                 );
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[1]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[1]
                         .as_ref()
                         .map(|s| s.count),
                     Some(55)
                 );
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[2]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                         .as_ref()
                         .map(|s| s.count),
                     Some(7)
                 );
 
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .get_mut(&linked)
                     .unwrap()
@@ -813,7 +818,7 @@ fn live_slot_queries_read_live_siblings_limits_acting_armor_and_stale_handles() 
                 assert_eq!(menu.slot_gives(game, 0), Some(true));
 
                 // Block container_stack_limit caps container slots without capping player slots.
-                game.world.set_container_stack_limit(pos, 2);
+                game.lv.world.set_container_stack_limit(pos, 2);
                 assert_eq!(menu.slot_holds(game, 0, &stone_api), Some(2));
                 assert_eq!(menu.slot_holds(game, 9, &stone_api), Some(64));
 
@@ -821,16 +826,18 @@ fn live_slot_queries_read_live_siblings_limits_acting_armor_and_stale_handles() 
                 // and replacing the menu invalidates the previous handle.
                 let left = (2, 64, 1);
                 let right = (3, 64, 1);
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert(left, BlockEntity::Chest(vec![None; 27]));
-                game.world
+                game.lv
+                    .world
                     .block_entities
                     .insert(right, BlockEntity::Chest(vec![None; 27]));
-                game.world.set_container_stack_limit(left, 5);
-                game.world.set_container_stack_limit(right, 11);
+                game.lv.world.set_container_stack_limit(left, 5);
+                game.lv.world.set_container_stack_limit(right, 11);
                 game.server.lan.as_mut().unwrap().hub.open_container(
-                    &game.common.world,
+                    &game.common.lv.world,
                     12,
                     "minecraft:generic_9x6",
                     sunrise_core::nbt::Tag::String("double".into()),
@@ -946,8 +953,12 @@ fn mod_menu_slot_queries_and_clicks_use_the_same_live_pickup_rule() {
                     carried: None,
                 };
                 for (sibling, gives) in [(2, false), (5, true)] {
-                    game.world.block_entities.get_mut(&pos).unwrap().slots_mut()[1] =
-                        Some(ItemStack::new("minecraft:oak_planks", sibling));
+                    game.lv
+                        .world
+                        .block_entities
+                        .get_mut(&pos)
+                        .unwrap()
+                        .slots_mut()[1] = Some(ItemStack::new("minecraft:oak_planks", sibling));
                     reset(None, false);
                     assert_eq!(menu.slot_gives(game, 0), Some(gives));
                     assert_eq!(asked(), [(0, "minecraft:stone".to_owned(), 8)]);
@@ -961,7 +972,7 @@ fn mod_menu_slot_queries_and_clicks_use_the_same_live_pickup_rule() {
                         1
                     );
                     assert_eq!(
-                        game.world.block_entities.get(&pos).unwrap().slots()[0],
+                        game.lv.world.block_entities.get(&pos).unwrap().slots()[0],
                         (!gives).then_some(stone.clone())
                     );
                 }
@@ -994,7 +1005,7 @@ fn cached_machine_menu_unhides_linked_slot_when_storage_binds() {
         open_live_rules_fixture(game, menu_type, vec![None; 9]);
         let linked_a = (1, 64, 2);
         let linked_b = (1, 64, 3);
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             linked_a,
             BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:oak_planks", 3))]),
         );
@@ -1044,7 +1055,7 @@ fn cached_machine_menu_unhides_linked_slot_when_storage_binds() {
         );
 
         // Bind a second container to slot 2 in the same open window without reopening.
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             linked_b,
             BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:dirt", 4))]),
         );
@@ -1072,7 +1083,7 @@ fn cached_machine_menu_unhides_linked_slot_when_storage_binds() {
             .expect("slot 2 should unhide on the cached machine menu");
         assert_eq!(carried.item.as_ref(), "minecraft:dirt");
         assert_eq!(carried.count, 4);
-        assert!(game.world.block_entities.get(&linked_b).unwrap().slots()[0].is_none());
+        assert!(game.lv.world.block_entities.get(&linked_b).unwrap().slots()[0].is_none());
     });
 }
 
@@ -1164,7 +1175,7 @@ fn quick_move_routes_bound_linked_and_craft_result_slots() {
                 items[2] = Some(ItemStack::new("minecraft:stone", 7));
                 items[3] = Some(ItemStack::new("minecraft:oak_log", 2));
                 open_live_rules_fixture(game, menu_type, items);
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     linked,
                     BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:dirt", 6))]),
                 );
@@ -1204,19 +1215,19 @@ fn quick_move_routes_bound_linked_and_craft_result_slots() {
                 // Bound linked slot: reads and settles to the linked chest, never opener slot 1.
                 assert_eq!(game.lan_machine_click(12, &shift_click(1)), Some(true));
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[0]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                         .as_ref()
                         .map(|s| (s.item.as_ref(), s.count)),
                     Some(("minecraft:dirt", 2))
                 );
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[1]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[1]
                         .as_ref()
                         .map(|s| s.count),
                     Some(55)
                 );
                 assert_eq!(
-                    game.world.block_entities.get(&linked).unwrap().slots()[0]
+                    game.lv.world.block_entities.get(&linked).unwrap().slots()[0]
                         .as_ref()
                         .map(|s| (s.item.as_ref(), s.count)),
                     Some(("minecraft:dirt", 4))
@@ -1225,7 +1236,7 @@ fn quick_move_routes_bound_linked_and_craft_result_slots() {
                 // Unbound linked slot does not fire `menu_quick_move` or touch opener slot 2.
                 assert_eq!(game.lan_machine_click(12, &shift_click(2)), Some(true));
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[2]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[2]
                         .as_ref()
                         .map(|s| s.count),
                     Some(7)
@@ -1235,14 +1246,14 @@ fn quick_move_routes_bound_linked_and_craft_result_slots() {
                 // visible on that grid without writing into the block entity's result slot.
                 assert_eq!(game.lan_machine_click(12, &shift_click(7)), Some(true));
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[8]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[8]
                         .as_ref()
                         .map(|s| (s.item.as_ref(), s.count)),
                     Some(("minecraft:oak_planks", 2))
                 );
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[7].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[7].is_none());
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[3]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[3]
                         .as_ref()
                         .map(|s| s.count),
                     Some(1)
@@ -1259,12 +1270,12 @@ fn quick_move_routes_bound_linked_and_craft_result_slots() {
                 // Handled without taking leaves the grid and `entity.items[7]` untouched.
                 assert_eq!(game.lan_machine_click(12, &shift_click(7)), Some(true));
                 assert_eq!(
-                    game.world.block_entities.get(&pos).unwrap().slots()[3]
+                    game.lv.world.block_entities.get(&pos).unwrap().slots()[3]
                         .as_ref()
                         .map(|s| s.count),
                     Some(1)
                 );
-                assert!(game.world.block_entities.get(&pos).unwrap().slots()[7].is_none());
+                assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[7].is_none());
             });
         },
     );

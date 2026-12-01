@@ -106,7 +106,7 @@ impl crate::game::ClientGame<'_> {
             match self
                 .common
                 .container
-                .and_then(|k| self.common.world.block_entities.get(&k))
+                .and_then(|k| self.common.lv.world.block_entities.get(&k))
             {
                 Some(_) if self.draw_native_screen(batch, ox, oy) => {}
                 Some(BlockEntity::Chest(_)) if self.draw_machine_screen(batch, ox, oy) => {}

@@ -100,7 +100,7 @@ impl crate::game::ServerGame<'_> {
             blast = blast.with_damage_direct(
                 id,
                 self.blast_target_kind(id, target),
-                Self::target_direct_entity(Some(target), &self.common.entities.projectiles),
+                Self::target_direct_entity(Some(target), &self.common.lv.entities.projectiles),
             );
         }
         let done = self.server_explode_from(center, radius, interaction, fire, blast);
@@ -116,6 +116,7 @@ impl crate::game::ServerGame<'_> {
             Target::Tnt(_) => Some("minecraft:tnt"),
             Target::Cart(_) => self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -123,6 +124,7 @@ impl crate::game::ServerGame<'_> {
                 .then_some("minecraft:tnt_minecart"),
             Target::Projectile(_) => self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -277,6 +279,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Projectile(_) => self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -284,6 +287,7 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|p| Some((p.owner?, p.guest))),
             Target::Rocket(_) => self
                 .common
+                .lv
                 .entities
                 .rockets
                 .iter()
@@ -292,6 +296,7 @@ impl crate::game::ServerGame<'_> {
             // A thrown trident's owner is a player: a guest, or the player in place.
             Target::Trident(_) => self
                 .common
+                .lv
                 .entities
                 .tridents
                 .iter()
@@ -330,7 +335,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         match target {
             Target::Projectile(_)
-                if self.common.entities.projectiles.iter().any(|p| {
+                if self.common.lv.entities.projectiles.iter().any(|p| {
                     p.core.id == id
                         && matches!(p.kind, ProjectileKind::WitherSkull { dangerous: true })
                 }) =>
@@ -342,6 +347,7 @@ impl crate::game::ServerGame<'_> {
             Target::Cart(_)
                 if self
                     .common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -356,6 +362,7 @@ impl crate::game::ServerGame<'_> {
             Target::Tnt(_)
                 if self
                     .common
+                    .lv
                     .entities
                     .tnts
                     .iter()
@@ -366,6 +373,7 @@ impl crate::game::ServerGame<'_> {
             Target::Projectile(_) => {
                 let charge = self
                     .common
+                    .lv
                     .entities
                     .projectiles
                     .iter()

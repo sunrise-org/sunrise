@@ -167,7 +167,7 @@ pub(crate) fn apples(room: u32) -> Option<ItemStack> {
 }
 
 pub(crate) fn clear_ground(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    while !game.entities.dropped.is_empty() {
+    while !game.lv.entities.dropped.is_empty() {
         game.remove_dropped(0);
     }
 }
@@ -189,7 +189,7 @@ pub(crate) fn spawn(
     at: [f64; 3],
     case: &Case,
 ) -> u32 {
-    let level = game.level(game.dim.id()).unwrap();
+    let level = game.level(game.lv.dim.id()).unwrap();
     game.level_spawn_item(
         level,
         at[0],
@@ -203,7 +203,8 @@ pub(crate) fn spawn(
 }
 
 pub(crate) fn ground(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> Option<u32> {
-    game.entities
+    game.lv
+        .entities
         .dropped
         .iter()
         .find(|item| item.core.id == id)
@@ -399,7 +400,8 @@ fn ground_state(
     game: &sunrise_gameplay::game::ServerGame<'_>,
     id: u32,
 ) -> Option<(String, u32, i32)> {
-    game.entities
+    game.lv
+        .entities
         .dropped
         .iter()
         .find(|item| item.core.id == id)
@@ -437,7 +439,7 @@ fn pre_pickup_edits_and_removals_match_on_host_and_guest() {
             // The guest fixture reserves network IDs below the pickup entities.
             game.server.next_entity = game.server.next_entity.max(100);
             sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(
-                &mut game.world,
+                &mut game.lv.world,
                 (0, 0),
             );
 

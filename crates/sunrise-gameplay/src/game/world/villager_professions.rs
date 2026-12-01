@@ -148,6 +148,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn install_profession_save_snapshots(&self) {
         let table = self.stations().professions.clone();
         self.server
+            .lv
             .save
             .0
             .install_profession_snapshot(table.clone());

@@ -49,10 +49,12 @@ pub(crate) mod loot_mine_component_tests {
         .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
@@ -77,10 +79,11 @@ pub(crate) mod loot_mine_component_tests {
         let stand = "0000003c-0000-0000-0000-000000000001";
         assert!(game.run_command(&format!("execute as {stand} if entity @s[type=armor_stand,nbt={{UUID:[I;60,0,0,1],Health:20f,NoGravity:1b,Pos:[8.5d,200d,8.5d]}}]")));
         let id = game
+            .lv
             .entities
             .armor_stands
             .iter()
-            .find(|s| game.persist.uuids.get(&s.core.id) == Some(&[60, 0, 0, 1]))
+            .find(|s| game.lv.persist.uuids.get(&s.core.id) == Some(&[60, 0, 0, 1]))
             .unwrap()
             .core
             .id;
@@ -89,7 +92,7 @@ pub(crate) mod loot_mine_component_tests {
             before_stand.get("UUID"),
             Some(&Tag::IntArray(vec![60, 0, 0, 1]))
         );
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         // Unconditional dirt proves both sources really execute the same path.
         for (as_stand, x, expected) in [
             (false, 4, "minecraft:dirt"),
@@ -100,7 +103,7 @@ pub(crate) mod loot_mine_component_tests {
             assert!(game.source_entity().is_none());
             assert!(game.run_command("item replace block 12 200 4 container.0 with emerald 4"));
             let before = slot(&game, 0);
-            let state = game.world.block(x, 200, 4);
+            let state = game.lv.world.block(x, 200, 4);
             let prefix = if as_stand {
                 format!("execute as {stand} run ")
             } else {
@@ -124,12 +127,12 @@ pub(crate) mod loot_mine_component_tests {
                 ("minecraft:diamond", 7)
             );
             assert_eq!(&*slot(&game, 2).item, "minecraft:diamond_shovel");
-            assert_eq!(game.world.block(x, 200, 4), state);
+            assert_eq!(game.lv.world.block(x, 200, 4), state);
             assert_eq!(
                 game.command_target_nbt(Target::Stand(id)).unwrap(),
                 before_stand
             );
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         }
     }
 }
@@ -151,24 +154,30 @@ pub(crate) mod loot_mine_location_tests {
             );
             game.build_registries();
             game.set_allow_commands(true);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
 
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((-1, -1), Arc::new(Chunk::empty(-1, -1)));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((-1, 0), Arc::new(Chunk::empty(-1, 0)));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, -1), Arc::new(Chunk::empty(0, -1)));
             for (x, z) in [(-1, -1), (-1, 0), (0, -1)] {
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(ChunkPos::new(x, z))
                     .unwrap();
             }
@@ -213,7 +222,7 @@ pub(crate) mod loot_mine_location_tests {
             );
             assert!(game.run_command("forceload add -16 -16 15 15"));
             assert!(game.run_command("fill -16 199 -16 15 199 15 stone"));
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let mut differences = Vec::new();
             for (label, x, z, counterpart, expected) in [
                 ("correct", 4, 4, Some("oak_log[axis=x]"), 1),
@@ -232,10 +241,13 @@ pub(crate) mod loot_mine_location_tests {
                     x + 1,
                     counterpart.unwrap_or("air")
                 )));
-                let before = (game.world.block(x, 200, z), game.world.block(x + 1, 200, z));
+                let before = (
+                    game.lv.world.block(x, 200, z),
+                    game.lv.world.block(x + 1, 200, z),
+                );
                 assert!(game.run_command(&format!("setblock {x} 200 10 chest strict")));
                 let Some(BlockEntity::Chest(initial)) =
-                    game.world.block_entities.get(&(x, 200, 10))
+                    game.lv.world.block_entities.get(&(x, 200, 10))
                 else {
                     panic!("real output chest")
                 };
@@ -248,7 +260,8 @@ pub(crate) mod loot_mine_location_tests {
                 assert!(game.run_command(&format!(
                     "{prefix}loot insert {x} 200 10 mine {x} 200 {z} stick"
                 )));
-                let Some(BlockEntity::Chest(output)) = game.world.block_entities.get(&(x, 200, 10))
+                let Some(BlockEntity::Chest(output)) =
+                    game.lv.world.block_entities.get(&(x, 200, 10))
                 else {
                     panic!("actual output")
                 };
@@ -269,11 +282,14 @@ pub(crate) mod loot_mine_location_tests {
                     differences.push((label, diamonds, expected));
                 }
                 assert_eq!(
-                    (game.world.block(x, 200, z), game.world.block(x + 1, 200, z)),
+                    (
+                        game.lv.world.block(x, 200, z),
+                        game.lv.world.block(x + 1, 200, z)
+                    ),
                     before
                 );
             }
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
             assert!(
                 differences.is_empty(),
                 "actual offset block predicate differences: {differences:?}"

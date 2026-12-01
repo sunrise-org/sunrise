@@ -19,14 +19,14 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                 &[("face", "floor")],
             )
             .unwrap();
-        game.world.set(0, 63, 0, stone).unwrap();
+        game.lv.world.set(0, 63, 0, stone).unwrap();
         // A FULL read of this hand-made column (the advancement's block read) finds it ready.
-        std::sync::Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
+        std::sync::Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
         game.set_test_forced_hit(Some(hit()));
         for hand in [Hand::Main, Hand::Off] {
             for case in cases(hand) {
                 let state = if case.lever { lever } else { stone };
-                game.world.set(0, 64, 0, state).unwrap();
+                game.lv.world.set(0, 64, 0, state).unwrap();
                 let held = case.held.then(|| ItemStack::new("minecraft:stick", 1));
                 let other = case
                     .other_held
@@ -55,7 +55,7 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                     assert_eq!(game.swing.attack_hand(), hand);
                 }
                 assert_eq!(
-                    game.world.block(0, 64, 0) != state,
+                    game.lv.world.block(0, 64, 0) != state,
                     case.default_award,
                     "{client:?} {hand:?} {case:?}"
                 );

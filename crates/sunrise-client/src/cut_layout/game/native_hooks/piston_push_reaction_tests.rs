@@ -291,7 +291,7 @@ fn piston_push_reaction_parts_cache_reload_and_replay() {
                     game.native_lifecycle.epoch().unwrap(),
                     DimensionKey::OVERWORLD,
                 ),
-                &game.world,
+                &game.lv.world,
             );
             for facts in [host.block_states(), level.block_states()] {
                 for (state, expected) in [
@@ -564,10 +564,12 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
             use sunrise_items::items::ItemStack;
             use sunrise_level::{chunk::Chunk, containers::BlockEntity};
             game.options.dedicated = Some(vec![]);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
@@ -586,14 +588,15 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 damage: 0,
                 extra: None,
             });
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .insert((3, 64, 2), BlockEntity::Chest(slots.clone()));
             assert!(
-                matches!(game.world.block_entities.get(&(3,64,2)), Some(BlockEntity::Chest(before)) if before == &slots)
+                matches!(game.lv.world.block_entities.get(&(3,64,2)), Some(BlockEntity::Chest(before)) if before == &slots)
             );
-            assert_eq!(game.world.block_entities.iter_mut().count(), 1);
-            assert!(game.entities.dropped.is_empty());
+            assert_eq!(game.lv.world.block_entities.iter_mut().count(), 1);
+            assert!(game.lv.entities.dropped.is_empty());
             game.with_level(|b, level, ticks| {
                 b.client_block_event(
                     level,
@@ -604,8 +607,9 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 );
             });
             if moves {
-                assert_eq!(game.world.block_entities.iter_mut().count(), 0);
+                assert_eq!(game.lv.world.block_entities.iter_mut().count(), 0);
                 let carried = game
+                    .lv
                     .world
                     .block_entities
                     .carried(&(4, 64, 2))
@@ -613,13 +617,13 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 assert!(matches!(&carried.entity, BlockEntity::Chest(during) if during == &slots));
             }
             for _ in 0..4 {
-                game.world.game_time += 1;
+                game.lv.world.game_time += 1;
                 game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
             }
-            assert!(game.block_ticks.moving_pistons.is_empty());
-            assert!(game.world.block_entities.carried(&(4, 64, 2)).is_none());
+            assert!(game.lv.block_ticks.moving_pistons.is_empty());
+            assert!(game.lv.world.block_entities.carried(&(4, 64, 2)).is_none());
             assert_eq!(
-                game.world.block_entities.iter_mut().count(),
+                game.lv.world.block_entities.iter_mut().count(),
                 if popped { 0 } else { 1 }
             );
             if popped {
@@ -629,10 +633,10 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                     "popped never asks the carry hook"
                 );
                 assert_eq!(
-                    game.world.block(4, 64, 2),
+                    game.lv.world.block(4, 64, 2),
                     registry.default_state("minecraft:air").unwrap()
                 );
-                assert!(game.world.block_entities.get(&(3, 64, 2)).is_none());
+                assert!(game.lv.world.block_entities.get(&(3, 64, 2)).is_none());
             } else {
                 if case == "immovable-carry" {
                     assert_eq!(asks.load(Ordering::Relaxed), 0);
@@ -641,11 +645,13 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 }
                 let destination = if moves { (4, 64, 2) } else { (3, 64, 2) };
                 assert_eq!(
-                    game.world
+                    game.lv
+                        .world
                         .block(destination.0, destination.1, destination.2),
                     chest
                 );
-                let Some(BlockEntity::Chest(after)) = game.world.block_entities.get(&destination)
+                let Some(BlockEntity::Chest(after)) =
+                    game.lv.world.block_entities.get(&destination)
                 else {
                     panic!("one intact chest")
                 };
@@ -654,7 +660,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                     "all 27 slots, seven diamonds in slot 4, damage 0 and no extra fields survive"
                 );
                 let other = if moves { (3, 64, 2) } else { (4, 64, 2) };
-                assert!(game.world.block_entities.get(&other).is_none());
+                assert!(game.lv.world.block_entities.get(&other).is_none());
             }
             if case == "push-carry" {
                 let before = asks.load(Ordering::Relaxed);
@@ -672,7 +678,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                     );
                 });
                 for _ in 0..4 {
-                    game.world.game_time += 1;
+                    game.lv.world.game_time += 1;
                     game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
                 }
                 assert_eq!(
@@ -681,11 +687,12 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                     "wrong-direction push only never asks carry"
                 );
                 assert!(
-                    matches!(game.world.block_entities.get(&(4,64,2)), Some(BlockEntity::Chest(after)) if after == &slots)
+                    matches!(game.lv.world.block_entities.get(&(4,64,2)), Some(BlockEntity::Chest(after)) if after == &slots)
                 );
-                assert_eq!(game.world.block_entities.iter_mut().count(), 1);
+                assert_eq!(game.lv.world.block_entities.iter_mut().count(), 1);
             }
             let diamonds: Vec<_> = game
+                .lv
                 .entities
                 .dropped
                 .iter()
@@ -813,10 +820,12 @@ fn piston_push_reaction_unowned_vanilla_data_stays_refused() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             use sunrise_level::chunk::Chunk;
             game.options.dedicated = Some(vec![]);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let registry = game.pack.assets.registry;
@@ -828,7 +837,8 @@ fn piston_push_reaction_unowned_vanilla_data_stays_refused() {
                 level.set_raw(BlockPos::new(1, 64, 2), power);
                 level.set_raw(BlockPos::new(3, 64, 2), comparator);
             });
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .comparator_outputs
                 .insert(BlockPos::new(3, 64, 2), 9);
             game.with_level(|b, level, ticks| {
@@ -840,14 +850,15 @@ fn piston_push_reaction_unowned_vanilla_data_stays_refused() {
                     Direction::East as i32,
                 );
             });
-            assert_eq!(game.world.block(3, 64, 2), comparator);
+            assert_eq!(game.lv.world.block(3, 64, 2), comparator);
             assert_eq!(
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .comparator_outputs
                     .get(&BlockPos::new(3, 64, 2)),
                 Some(&9)
             );
-            assert!(game.block_ticks.moving_pistons.is_empty());
+            assert!(game.lv.block_ticks.moving_pistons.is_empty());
         })
     });
 }

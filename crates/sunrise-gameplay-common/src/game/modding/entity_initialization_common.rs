@@ -47,7 +47,12 @@ impl EntityInitialization {
 impl crate::game::CommonGame<'_> {
     pub fn forget_entity_initialization(&mut self, holder: Holder) {
         if let Holder::Entity(id) = holder
-            && let Some(mob) = self.entities.mobs.iter_mut().find(|mob| mob.core.id == id)
+            && let Some(mob) = self
+                .lv
+                .entities
+                .mobs
+                .iter_mut()
+                .find(|mob| mob.core.id == id)
         {
             mob.accepted_hit = None;
         }

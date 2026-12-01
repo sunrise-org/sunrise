@@ -9,7 +9,8 @@ use sunrise_sim::mobs::Mob;
 #[ignore = "daily"]
 fn wanted_position_moves_and_navigation_replaces_the_wish() {
     with_game(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let stone = game
@@ -20,7 +21,7 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
             .unwrap();
         for x in 0..16 {
             for z in 0..16 {
-                game.world.set(x, 64, z, stone).unwrap();
+                game.lv.world.set(x, 64, z, stone).unwrap();
             }
         }
         let kind = game
@@ -31,7 +32,7 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
             .clone();
         let mut zombie = Mob::new(12, kind, Vec3::new(3.5, 65.0, 3.5), 270.0);
         zombie.ground.on_ground = true;
-        game.entities.mobs.push(zombie);
+        game.lv.entities.mobs.push(zombie);
         let mob = game.mob(game.entity(12).unwrap()).unwrap();
         assert_eq!(
             mob.set_wanted_position(game, [10.5, 65.0, 3.5], 1.0),
@@ -39,7 +40,7 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
         );
         assert_eq!(mob.wanted_position(game), Some([10.5, 65.0, 3.5]));
         assert_eq!(mob.speed_modifier(game), Some(1.0));
-        let mut taken = game.entities.mobs.lift();
+        let mut taken = game.lv.entities.mobs.lift();
         let w = game.mob_world_base(&[]);
         let mut test_level = sunrise_sim::health::TestLevel::new(0);
         let mut level = test_level.level();
@@ -55,10 +56,11 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
             taken[0].core.position
         );
         assert!((10.5 - taken[0].core.position.x).abs() < 6.95);
-        game.entities
+        game.lv
+            .entities
             .mobs
             .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-        let mut taken = game.entities.mobs.lift();
+        let mut taken = game.lv.entities.mobs.lift();
         let w = game.mob_world_base(&[]);
         let mut goal =
             sunrise_sim::mobs::goals::Stroll::new(1.25).position(|_, _| Some([2.5, 65.0, 8.5]));
@@ -74,7 +76,8 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
             },
         );
         taken[0].nav_tick(&w);
-        game.entities
+        game.lv
+            .entities
             .mobs
             .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
         assert_ne!(mob.wanted_position(game), Some([10.5, 65.0, 3.5]));
@@ -87,7 +90,7 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
 fn wanted_position_names_invalid_inputs_and_refuses_unavailable_mobs() {
     with_game(|game| {
         sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
-            &mut game.world,
+            &mut game.lv.world,
             (0, 0),
         );
         let kind = game
@@ -96,7 +99,10 @@ fn wanted_position_names_invalid_inputs_and_refuses_unavailable_mobs() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.entities.mobs.push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+        game.lv
+            .entities
+            .mobs
+            .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
         let mob = game.mob(game.entity(12).unwrap()).unwrap();
         assert_eq!(
             mob.set_wanted_position(game, [10000.0, 80.0, -10000.0], -1.0),
@@ -128,16 +134,17 @@ fn wanted_position_names_invalid_inputs_and_refuses_unavailable_mobs() {
         assert_eq!(mob.set_wanted_position(game, [0.0; 3], 1.0), Ok(false));
         assert_eq!(mob.wanted_position(game), None);
         game.server.held_out.retain(|id| *id != 12);
-        let taken = game.entities.mobs.lift();
+        let taken = game.lv.entities.mobs.lift();
         assert_eq!(mob.set_wanted_position(game, [0.0; 3], 1.0), Ok(false));
         assert_eq!(mob.wanted_position(game), None);
-        game.entities
+        game.lv
+            .entities
             .mobs
             .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
         let mut dragon =
             sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
         dragon.id = 15;
-        game.entities.dragon.replace(dragon);
+        game.lv.entities.dragon.replace(dragon);
         let dragon = game.mob(game.entity(15).unwrap()).unwrap();
         assert_eq!(dragon.set_wanted_position(game, [0.0; 3], 1.0), Ok(false));
         assert_eq!(dragon.wanted_position(game), None);

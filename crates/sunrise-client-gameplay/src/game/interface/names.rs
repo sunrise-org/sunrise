@@ -130,10 +130,10 @@ impl crate::game::ClientGame<'_> {
     /// The other players' models and names: the players a server sends.
     pub(in crate::game::client_side) fn other_players(&self) -> Vec<(&Mob, String)> {
         let mut out = Vec::new();
-        let indices = first_mob_indices(&self.common.entities.mobs);
+        let indices = first_mob_indices(&self.common.lv.entities.mobs);
         for (id, name) in self.remote_player_names() {
             if let Some(&index) = indices.get(&id) {
-                out.push((&self.common.entities.mobs[index], name));
+                out.push((&self.common.lv.entities.mobs[index], name));
             }
         }
         out
@@ -187,14 +187,14 @@ impl crate::game::ClientGame<'_> {
     ) -> Vec<NameTag> {
         let target = self
             .mob_hit()
-            .map(|(i, _, _)| self.common.entities.mobs[i].core.id);
+            .map(|(i, _, _)| self.common.lv.entities.mobs[i].core.id);
         // Asked once a frame: a mod loaded without this hook costs the tags nothing.
         let name_format = hooks && mod_api::__private::listened(mod_api::HookId::PlayerNameFormat);
         let viewer = self.client_player_team();
         let mut tags = Vec::new();
         let players = self.other_players();
         let player_ids = named_by_player_list(&players);
-        let named = self.common.entities.mobs.iter().filter_map(|m| {
+        let named = self.common.lv.entities.mobs.iter().filter_map(|m| {
             // Already named by the player list: a second tag would sit on the
             // first (`named_by_player_list`). A mob a mod's pre hook canceled has none.
             if player_ids.contains(&m.core.id) || self.render_canceled(m.core.id) {
@@ -226,7 +226,7 @@ impl crate::game::ClientGame<'_> {
         // for each tag made this quadratic in the number of loaded entities.
         let local_entity_id = self.client.remote.as_ref().map(|r| r.entity_id as u32);
         let ridden = collect_vehicle_ids(
-            &self.common.entities.mobs,
+            &self.common.lv.entities.mobs,
             self.remote_vehicle_ids(),
             self.common.riding,
             local_entity_id,
@@ -266,6 +266,7 @@ impl crate::game::ClientGame<'_> {
                 Some(name.clone())
             } else {
                 self.common
+                    .lv
                     .persist
                     .uuids
                     .get(&m.core.id)
@@ -326,7 +327,7 @@ impl crate::game::ClientGame<'_> {
             }
             if !visible {
                 if let Some(text) = description {
-                    let l = self.common.world.light(
+                    let l = self.common.lv.world.light(
                         m.core.position.x.floor() as i32,
                         (m.core.position.y + f64::from(m.height())).floor() as i32,
                         m.core.position.z.floor() as i32,
@@ -385,7 +386,7 @@ impl crate::game::ClientGame<'_> {
                 lift = f64::from(9.0f32 * 1.15 * 0.025);
             }
             lines.push((shown, lift));
-            let l = self.common.world.light(
+            let l = self.common.lv.world.light(
                 m.core.position.x.floor() as i32,
                 (m.core.position.y + f64::from(m.height())).floor() as i32,
                 m.core.position.z.floor() as i32,
@@ -405,7 +406,7 @@ impl crate::game::ClientGame<'_> {
         drop(player_ids);
         // Armor stands name themselves: an invisible one with a visible name
         // is a hologram (its model is skipped, its name tag is not).
-        for a in &self.common.entities.armor_stands {
+        for a in &self.common.lv.entities.armor_stands {
             if self.hides_as_camera(a.core.id) {
                 continue;
             }
@@ -481,6 +482,7 @@ impl crate::game::ClientGame<'_> {
             let mut lift = 0.0;
             let holder = self
                 .common
+                .lv
                 .persist
                 .uuids
                 .get(&a.core.id)
@@ -494,7 +496,7 @@ impl crate::game::ClientGame<'_> {
             lines.push((shown, lift));
             // The tag rides with the body, between last tick's position and this one's.
             let at = a.render_position(alpha);
-            let l = self.common.world.light(
+            let l = self.common.lv.world.light(
                 at.x.floor() as i32,
                 (at.y + height).floor() as i32,
                 at.z.floor() as i32,
@@ -521,12 +523,12 @@ impl crate::game::ClientGame<'_> {
             })
             .map(|(index, _)| index);
         let frames = if hooks {
-            0..self.common.entities.item_frames.len()
+            0..self.common.lv.entities.item_frames.len()
         } else {
             targeted_frame.map_or(0..0, |index| index..index + 1)
         };
         for index in frames {
-            let frame = &self.common.entities.item_frames[index];
+            let frame = &self.common.lv.entities.item_frames[index];
             let name = frame.item.as_ref().and_then(|item| item.custom_name());
             if !hooks && name.is_none() {
                 continue;
@@ -574,7 +576,7 @@ impl crate::game::ClientGame<'_> {
                         Text::untrusted(text.or(name).unwrap_or_default()).resolve_legacy(),
                         0.0,
                     )],
-                    light: self.common.world.light(
+                    light: self.common.lv.world.light(
                         center.x.floor() as i32,
                         center.y.floor() as i32,
                         center.z.floor() as i32,
@@ -635,7 +637,7 @@ impl crate::game::ClientGame<'_> {
             let shown = text
                 .map(|text| Text::untrusted(text).resolve_legacy())
                 .unwrap_or(shown);
-            let light = display.packed_light(&self.common.world, at);
+            let light = display.packed_light(&self.common.lv.world, at);
             // Display is sized (0, 0): NAME_TAG attachment is (0, 0, 0), lifted 0.5 by submitNameTag.
             tags.push(NameTag {
                 at: glam::DVec3::new(at.x, at.y + 0.5, at.z),

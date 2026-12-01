@@ -27,7 +27,7 @@ impl ServerGame<'_> {
         visit: &mut dyn FnMut(PlayerRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
         let target = self.native_server_entity_target(entity)?;
-        if self.target_level(target).key() != self.common.dim.key() {
+        if self.target_level(target).key() != self.common.lv.dim.key() {
             return Err(EntityReadError::Unavailable);
         }
         let id = entity.id() as i32;

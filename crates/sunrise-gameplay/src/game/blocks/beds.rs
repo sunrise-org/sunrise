@@ -38,7 +38,7 @@ impl crate::game::ServerGame<'_> {
     pub fn set_bed_occupied(&mut self, head: [i32; 3], occupied: bool) {
         let registry = &self.common.pack.assets.registry;
         let Some(mut state) = registry
-            .state(self.common.world.block(head[0], head[1], head[2]))
+            .state(self.common.lv.world.block(head[0], head[1], head[2]))
             .cloned()
         else {
             return;
@@ -60,8 +60,12 @@ impl crate::game::ServerGame<'_> {
     /// a guest during its turn): the bed it lies in is occupied.
     pub(in crate::game::server_side) fn occupy_bed(&mut self, head: [i32; 3]) {
         self.set_bed_occupied(head, true);
-        if !self.server.player_beds.contains(&(self.common.dim, head)) {
-            self.server.player_beds.push((self.common.dim, head));
+        if !self
+            .server
+            .player_beds
+            .contains(&(self.common.lv.dim, head))
+        {
+            self.server.player_beds.push((self.common.lv.dim, head));
         }
     }
 
@@ -72,7 +76,7 @@ impl crate::game::ServerGame<'_> {
                 h.hub
                     .guests
                     .iter()
-                    .any(|g| g.bed == Some(head) && g.dimension == self.common.dim.id())
+                    .any(|g| g.bed == Some(head) && g.dimension == self.common.lv.dim.id())
             })
     }
 
@@ -81,7 +85,7 @@ impl crate::game::ServerGame<'_> {
     /// level's tick, after the players' packets and sleep ticks, never inside
     /// a guest's turn.
     pub fn free_left_beds(&mut self) {
-        let dim = self.common.dim;
+        let dim = self.common.lv.dim;
         let left: Vec<[i32; 3]> = self
             .server
             .player_beds
@@ -94,7 +98,7 @@ impl crate::game::ServerGame<'_> {
             self.set_bed_occupied(head, false);
             // AbstractBedBlock.onStopSleeping: the Overworld's straw_bed_rule
             // has destroy_on_leave, so a straw bed breaks when its sleeper gets up.
-            let bed = self.common.world.block(head[0], head[1], head[2]);
+            let bed = self.common.lv.world.block(head[0], head[1], head[2]);
             let straw = &*self.common.res.facts().get(bed).name == "minecraft:straw_bed";
             if straw
                 && self
@@ -123,11 +127,11 @@ impl crate::game::ServerGame<'_> {
         if self.server.player_beds.is_empty() {
             return Ok(());
         }
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         for (dim, head) in std::mem::take(&mut self.server.player_beds) {
             self.enter_level(dim)?;
             // A client holds no other levels (`enter_level`).
-            if self.common.dim == dim {
+            if self.common.lv.dim == dim {
                 self.set_bed_occupied(head, false);
             }
         }

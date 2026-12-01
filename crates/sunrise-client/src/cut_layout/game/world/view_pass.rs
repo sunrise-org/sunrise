@@ -188,7 +188,7 @@ pub(crate) mod tests {
                 .all(|c| world.chunks[c].postprocess.is_empty()),
             "postprocessed by the view pass"
         );
-        assert_eq!(world.game_time, game.world.game_time);
+        assert_eq!(world.game_time, game.lv.world.game_time);
         let times = all.times;
         assert!(times.len() >= 2, "a game time every 20 ticks: {times:?}");
         assert!(
@@ -480,7 +480,7 @@ pub(crate) mod tests {
                     assert_eq!(level.set_connection_group(game, AT, Some(730)), Ok(true));
                     ((), true)
                 });
-                let expected = game.world.block(AT[0], AT[1], AT[2]).0 as i32;
+                let expected = game.lv.world.block(AT[0], AT[1], AT[2]).0 as i32;
                 game.enter_level(Dim::Overworld).unwrap();
                 game.tick_server(false).unwrap();
                 let packets = decode_ordered(out());
@@ -522,7 +522,7 @@ pub(crate) mod tests {
                     assert_eq!(level.set_connection_group(game, AT, Some(730)), Ok(true));
                     ((), true)
                 });
-                game.world.bulk_log.insert(COLUMN);
+                game.lv.world.bulk_log.insert(COLUMN);
                 game.enter_level(Dim::Overworld).unwrap();
                 game.tick_server(false).unwrap();
                 let packets = decode_ordered(out());

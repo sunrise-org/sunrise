@@ -143,7 +143,7 @@ fn check_actor_sources(ctx: &ActorCtx<'_, '_, '_>) -> Result<(), WalkError> {
     let acting = ctx.game.server.lan_acting;
     check_hook(
         &ctx.game.common.hook,
-        ctx.game.common.dim == ctx.dim,
+        ctx.game.common.lv.dim == ctx.dim,
         acting,
     )?;
     if let Some(host) = ctx.game.server.lan.as_ref() {

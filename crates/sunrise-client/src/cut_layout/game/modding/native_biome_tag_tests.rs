@@ -5,7 +5,7 @@ use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 fn biome_tag_forwarder_distinguishes_unknown_tags_from_unknown_biomes() {
     with_game(|game| {
         game.install_live_features();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         assert_eq!(
             game.level_biome_in_tag(level, "minecraft:plains", "carry:undefined"),
             Some(false)

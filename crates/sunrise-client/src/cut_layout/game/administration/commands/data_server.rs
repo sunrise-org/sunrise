@@ -28,7 +28,7 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn merging_display_nbt_keeps_the_uuid_and_forces_the_start_delay() {
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             let mut raw = Compound::new();
             raw.insert(
                 "Pos".into(),
@@ -42,9 +42,9 @@ pub(crate) mod tests {
             let display = game
                 .read_display_nbt("minecraft:block_display", &raw)
                 .map(std::sync::Arc::new);
-            game.persist.raw.insert(12, raw);
-            game.persist.uuids.insert(12, [1, 2, 3, 4]);
-            game.server.others.0.push(
+            game.lv.persist.raw.insert(12, raw);
+            game.lv.persist.uuids.insert(12, [1, 2, 3, 4]);
+            game.server.lv.others.0.push(
                 sunrise_gameplay_common::game::commands_common::OtherEntity {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
@@ -75,10 +75,13 @@ pub(crate) mod tests {
             game.apply_entity_nbt(Target::Other(12), Tag::Compound(merge))
                 .unwrap();
             assert_eq!(game.uuid_for(12), [1, 2, 3, 4]);
-            assert_eq!(game.persist.forced_meta.get(&12), Some(&[1 << 8, 0, 0, 0]));
+            assert_eq!(
+                game.lv.persist.forced_meta.get(&12),
+                Some(&[1 << 8, 0, 0, 0])
+            );
             let entity = game.entity(12).unwrap();
             assert_eq!(game.display(entity).unwrap().view_range(game), Some(2.5));
-            assert!(game.persist.raw[&12].get("view_range").is_none());
+            assert!(game.lv.persist.raw[&12].get("view_range").is_none());
             game.spend_forced_meta();
             let ctx = sunrise_command::Context {
                 root: 0,
@@ -100,7 +103,10 @@ pub(crate) mod tests {
                         .unwrap(),
                     1
                 );
-                assert_eq!(game.persist.forced_meta.get(&12), Some(&[1 << 8, 0, 0, 0]));
+                assert_eq!(
+                    game.lv.persist.forced_meta.get(&12),
+                    Some(&[1 << 8, 0, 0, 0])
+                );
                 game.spend_forced_meta();
             }
         });
@@ -117,11 +123,12 @@ pub(crate) mod tests {
     }
 
     fn push_display(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32) {
-        game.persist
+        game.lv
+            .persist
             .raw
             .insert(id, Tag::compound([("Pos", at_tag())]));
-        game.persist.uuids.insert(id, [1, 2, 3, 4]);
-        game.server.others.0.push(
+        game.lv.persist.uuids.insert(id, [1, 2, 3, 4]);
+        game.server.lv.others.0.push(
             sunrise_gameplay_common::game::commands_common::OtherEntity {
                 size_answer: None,
                 attachment_lifetime: Default::default(),
@@ -152,8 +159,9 @@ pub(crate) mod tests {
             None,
         )
         .unwrap();
-        let id = game.entities.mobs.last().unwrap().core.id;
+        let id = game.lv.entities.mobs.last().unwrap().core.id;
         let pig = game
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -184,7 +192,7 @@ pub(crate) mod tests {
             return;
         }
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             push_display(game, DISPLAY);
             load_pig_on(game, DISPLAY);
             let tag = game.command_target_nbt(Target::Other(DISPLAY)).unwrap();
@@ -215,7 +223,7 @@ pub(crate) mod tests {
             return;
         }
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             push_display(game, DISPLAY);
             load_pig_on(game, DISPLAY);
             let ctx = sunrise_command::Context {
@@ -238,9 +246,9 @@ pub(crate) mod tests {
                 1
             );
             assert!(
-                game.persist.raw[&DISPLAY].get("Passengers").is_none(),
+                game.lv.persist.raw[&DISPLAY].get("Passengers").is_none(),
                 "a merge must not save the live riders: {:?}",
-                game.persist.raw[&DISPLAY]
+                game.lv.persist.raw[&DISPLAY]
             );
             let tag = game.command_target_nbt(Target::Other(DISPLAY)).unwrap();
             let passengers = passengers(&tag);
@@ -269,7 +277,7 @@ pub(crate) mod tests {
             return;
         }
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             game.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(AT[0], AT[1], AT[2]),
@@ -308,7 +316,7 @@ pub(crate) mod tests {
             game.set_allow_commands(true);
             game.options.dedicated = Some(Vec::new());
             game.native_lifecycle.world_open_ready().unwrap();
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -321,7 +329,10 @@ pub(crate) mod tests {
                 .registry
                 .default_state("minecraft:nether_portal")
                 .unwrap();
-            game.world.set(entry.x, entry.y, entry.z, portal).unwrap();
+            game.lv
+                .world
+                .set(entry.x, entry.y, entry.z, portal)
+                .unwrap();
             game.send_through_portal(DISPLAY, entry);
             assert_eq!(game.server.portals.arrivals.len(), 1);
             let tag = &game.server.portals.arrivals[0].tag;
@@ -329,9 +340,9 @@ pub(crate) mod tests {
                 tag.get("Passengers").is_none(),
                 "a lone traveller must not carry a copied rider: {tag:?}"
             );
-            assert!(game.server.others.0.iter().all(|o| o.id != DISPLAY));
+            assert!(game.server.lv.others.0.iter().all(|o| o.id != DISPLAY));
             assert!(
-                game.entities.mobs.iter().any(|m| m.core.id == pig),
+                game.lv.entities.mobs.iter().any(|m| m.core.id == pig),
                 "the rider stays in the level"
             );
         });
@@ -350,7 +361,7 @@ pub(crate) mod tests {
             return;
         }
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             game.build_registries();
             game.set_allow_commands(true);
             let created = Tag::compound([
@@ -379,7 +390,7 @@ pub(crate) mod tests {
             let uuid = game.uuid_for(id);
             // A thrown lingering potion's cloud is live state the command
             // snapshot never wrote back: effects, owner and recent victims.
-            game.entities.breath_clouds.update(0, |c| {
+            game.lv.entities.breath_clouds.update(0, |c| {
                 let potion = c.potion.as_mut().unwrap();
                 potion.owner = Some(Who::Player);
                 potion.guest = Some(7);
@@ -392,6 +403,7 @@ pub(crate) mod tests {
                 "an Age/Radius merge"
             );
             let c = game
+                .lv
                 .entities
                 .breath_clouds
                 .iter()
@@ -424,6 +436,7 @@ pub(crate) mod tests {
 
             // `Entity.load` keeps the current position when Pos is absent.
             let before = game
+                .lv
                 .entities
                 .breath_clouds
                 .iter()
@@ -432,6 +445,7 @@ pub(crate) mod tests {
                 .at;
             assert!(game.run_command(&format!("data remove entity {} Pos", uuid_text(uuid))));
             let c = game
+                .lv
                 .entities
                 .breath_clouds
                 .iter()
@@ -448,6 +462,7 @@ pub(crate) mod tests {
             // An out-of-bounds saved position is clamped, not copied.
             assert!(game.run_command(&format!("{cloud}{{Pos:[40000000d,64d,-40000000d]}}")));
             let c = game
+                .lv
                 .entities
                 .breath_clouds
                 .iter()
@@ -470,7 +485,7 @@ pub(crate) mod tests {
             return;
         }
         with_game(|game| {
-            fixture_resident_column(&mut game.world, (0, 0));
+            fixture_resident_column(&mut game.lv.world, (0, 0));
             game.build_registries();
             game.set_allow_commands(true);
             let add = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -479,8 +494,8 @@ pub(crate) mod tests {
                        radius: f32,
                        uuid: [i32; 4]| {
                 let id = game.take_entity_id();
-                game.persist.uuids.insert(id, uuid);
-                game.entities.breath_clouds.push(Breath {
+                game.lv.persist.uuids.insert(id, uuid);
+                game.lv.entities.breath_clouds.push(Breath {
                     attachment_lifetime: Default::default(),
                     join: Default::default(),
                     id,
@@ -509,6 +524,7 @@ pub(crate) mod tests {
             }
             for (id, from_dragon) in [(flame, true), (fireball, false)] {
                 let c = game
+                    .lv
                     .entities
                     .breath_clouds
                     .iter()
@@ -523,19 +539,22 @@ pub(crate) mod tests {
             // fireball's cloud grows after its wait, the flame's radius does not.
             game.tick_potion_clouds();
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .breath_clouds
                     .iter()
                     .all(|c| c.age == 30 && c.potion.is_none())
             );
             game.tick_breath();
             let flame = game
+                .lv
                 .entities
                 .breath_clouds
                 .iter()
                 .find(|c| c.id == flame)
                 .unwrap();
             let fireball = game
+                .lv
                 .entities
                 .breath_clouds
                 .iter()
@@ -624,7 +643,7 @@ pub(crate) mod modern_literal_tests {
             ),
             ("plain", "plain", r#""plain""#, Tag::String("plain".into())),
         ];
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         let mut differences = Vec::new();
         for (name, modern, plain, expected) in &cases {
             for route in ["merge", "modify"] {
@@ -675,7 +694,7 @@ pub(crate) mod modern_literal_tests {
                 assert_eq!(game.score.storage.get(&target).get("v"), Some(expected));
             }
         }
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         assert!(differences.is_empty(), "{}", differences.join("\n"));
     }
 }
@@ -697,12 +716,13 @@ pub(crate) mod falling_live_adoption_tests {
                 "execute as {uuid} if entity @s[type=falling_block]"
             )));
             let index = game
+                .lv
                 .entities
                 .falling
                 .iter()
-                .position(|f| game.persist.uuid_of(f.core.id) == Some([980, 0, 0, 1]))
+                .position(|f| game.lv.persist.uuid_of(f.core.id) == Some([980, 0, 0, 1]))
                 .unwrap();
-            game.entities.falling.update(index, |falling| {
+            game.lv.entities.falling.update(index, |falling| {
                 falling.start_pos = BlockPos::new(9, 201, 11);
                 falling.stuck = Vec3::new(0.2, 0.3, 0.4);
                 falling.portal.cooldown = 17;
@@ -712,20 +732,20 @@ pub(crate) mod falling_live_adoption_tests {
                     inside: true,
                 });
             });
-            let before = game.entities.falling[index].clone();
+            let before = game.lv.entities.falling[index].clone();
             assert!(before.core.join.is_joined());
             assert_eq!((before.age, before.drop_item), (5, true));
             let next_id = game.server.next_entity;
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             assert!(!game.run_command(&format!("data merge entity {uuid} {{Time:5}}")));
             assert!(
                 game.run_command(&format!("data merge entity {uuid} {{Time:12}}")),
                 "valid Time update must reach model"
             );
-            assert_eq!(game.entities.falling[index].age, 12);
+            assert_eq!(game.lv.entities.falling[index].age, 12);
             assert!(game.run_command(&format!("data merge entity {uuid} {{DropItem:0b}}")));
-            assert!(!game.entities.falling[index].drop_item);
-            let f = &game.entities.falling[index];
+            assert!(!game.lv.entities.falling[index].drop_item);
+            let f = &game.lv.entities.falling[index];
             assert_eq!(
                 (f.core.id, f.core.join, f.start_pos, f.stuck),
                 (
@@ -761,7 +781,7 @@ pub(crate) mod falling_live_adoption_tests {
             let (a, b) = (f.portal.process.unwrap(), before.portal.process.unwrap());
             assert_eq!((a.entry, a.time, a.inside), (b.entry, b.time, b.inside));
             assert_eq!(f.saved.as_ref().unwrap().0, [980, 0, 0, 1]);
-            assert_eq!(game.persist.uuid_of(f.core.id), Some([980, 0, 0, 1]));
+            assert_eq!(game.lv.persist.uuid_of(f.core.id), Some([980, 0, 0, 1]));
             let saved = game.command_target_nbt(Target::Falling(f.core.id)).unwrap();
             assert_eq!(saved.get("Time"), Some(&Tag::Int(12)));
             assert_eq!(saved.get("DropItem"), Some(&Tag::Byte(0)));
@@ -774,9 +794,9 @@ pub(crate) mod falling_live_adoption_tests {
                 Some(&Tag::List(vec![Tag::String("keep".into())]))
             );
             assert_eq!(saved.get("Silent"), Some(&Tag::Byte(1)));
-            assert_eq!(game.entities.falling.len(), 1);
+            assert_eq!(game.lv.entities.falling.len(), 1);
             assert_eq!(game.server.next_entity, next_id);
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
 }

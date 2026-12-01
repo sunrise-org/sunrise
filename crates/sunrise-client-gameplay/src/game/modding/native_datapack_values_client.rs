@@ -92,7 +92,7 @@ impl<'g> DatapackValuesSide<'g> for ClientGame<'g> {
         position: [i32; 3],
     ) -> Result<bool, PlacementQueryError> {
         let (cell, mut obstructs) = datapack_cell_and_blocker(position);
-        let is_active = std::ptr::eq(world, &self.common.world);
+        let is_active = std::ptr::eq(world, &self.common.lv.world);
 
         if is_active
             && !self.common.spectator()

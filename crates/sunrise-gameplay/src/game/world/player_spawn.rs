@@ -21,8 +21,9 @@ impl crate::game::ServerGame<'_> {
         }
         let feet = if let Some(p) = saved {
             let (cx, cz) = ((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4);
-            self.server.streaming.center = (cx, cz);
-            if !(-1..=1).all(|dz| (-1..=1).all(|dx| self.server.streaming.is_lit(cx + dx, cz + dz)))
+            self.server.lv.streaming.center = (cx, cz);
+            if !(-1..=1)
+                .all(|dz| (-1..=1).all(|dx| self.server.lv.streaming.is_lit(cx + dx, cz + dz)))
             {
                 return Ok(());
             }
@@ -46,8 +47,9 @@ impl crate::game::ServerGame<'_> {
         } else {
             let s = self.common.spawn.unwrap_or_default();
             let (cx, cz) = ((s.x.floor() as i32) >> 4, (s.z.floor() as i32) >> 4);
-            self.server.streaming.center = (cx, cz);
-            if !(-1..=1).all(|dz| (-1..=1).all(|dx| self.server.streaming.is_lit(cx + dx, cz + dz)))
+            self.server.lv.streaming.center = (cx, cz);
+            if !(-1..=1)
+                .all(|dz| (-1..=1).all(|dx| self.server.lv.streaming.is_lit(cx + dx, cz + dz)))
             {
                 return Ok(());
             }

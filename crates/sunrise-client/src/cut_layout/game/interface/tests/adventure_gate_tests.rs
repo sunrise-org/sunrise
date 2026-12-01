@@ -70,7 +70,7 @@ fn client_game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.world.chunks.insert(
+    game.lv.world.chunks.insert(
         (0, 0),
         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
     );
@@ -145,7 +145,7 @@ fn an_adventure_click_primes_tnt_only_with_a_can_break_that_names_it() {
                     .registry
                     .default_state("minecraft:tnt")
                     .unwrap();
-                game.world.set(pos[0], pos[1], pos[2], tnt).unwrap();
+                game.lv.world.set(pos[0], pos[1], pos[2], tnt).unwrap();
                 game.set_mode(GameMode::Adventure);
                 let air = game.res.facts().air;
 
@@ -158,10 +158,10 @@ fn an_adventure_click_primes_tnt_only_with_a_can_break_that_names_it() {
                     "TntBlock.useItemOn's SUCCESS still ends the click"
                 );
                 assert!(
-                    game.entities.tnts.is_empty(),
+                    game.lv.entities.tnts.is_empty(),
                     "an adventure player without can_break primes nothing"
                 );
-                assert_eq!(game.world.block(pos[0], pos[1], pos[2]), tnt);
+                assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), tnt);
                 assert_eq!(game.held().map(|s| s.damage), Some(0));
                 assert!(events.is_empty(), "no game event, got {events:?}");
 
@@ -173,8 +173,8 @@ fn an_adventure_click_primes_tnt_only_with_a_can_break_that_names_it() {
                     "minecraft:tnt",
                 ));
                 let events = click(game, pos).1;
-                assert_eq!(game.entities.tnts.len(), 1);
-                assert_eq!(game.world.block(pos[0], pos[1], pos[2]), air);
+                assert_eq!(game.lv.entities.tnts.len(), 1);
+                assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), air);
                 assert_eq!(game.held().map(|s| s.damage), Some(1));
                 assert_eq!(
                     events,
@@ -205,8 +205,9 @@ fn an_adventure_placement_is_predicted_when_can_place_on_names_the_clicked_block
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+                game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
                 game.common
+                    .lv
                     .world
                     .set(pos[0], pos[1] + 1, pos[2], game.common.res.facts().air)
                     .unwrap();
@@ -237,7 +238,7 @@ fn an_adventure_placement_is_predicted_when_can_place_on_names_the_clicked_block
                     .expect("an allowed placement is predicted");
                 assert_eq!([preview.pos.x, preview.pos.y, preview.pos.z], [2, 5, 2]);
                 assert_eq!(
-                    game.world.block(pos[0], pos[1] + 1, pos[2]),
+                    game.lv.world.block(pos[0], pos[1] + 1, pos[2]),
                     game.res.facts().air,
                     "the prediction is dry"
                 );

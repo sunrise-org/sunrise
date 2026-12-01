@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|&id| id != 0),
             Target::Guest(conn) => self
                 .command_guest(conn)
-                .filter(|g| g.dimension == self.common.dim.id())
+                .filter(|g| g.dimension == self.common.lv.dim.id())
                 .map(|g| g.entity_id as u32),
             _ => None,
         }
@@ -65,6 +65,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mob = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -119,6 +120,7 @@ impl crate::game::ServerGame<'_> {
             };
         if !self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -128,6 +130,7 @@ impl crate::game::ServerGame<'_> {
         }
         let riders: Vec<(u32, u32)> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -188,7 +191,7 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(low[0], low[1], low[2]),
             Vec3::new(high[0], high[1], high[2]),
         );
-        let m = &mut self.common.entities.mobs[index];
+        let m = &mut self.common.lv.entities.mobs[index];
         let offset = riders::vehicle_attachment(m, width);
         m.seated(vehicle, offset, player_box);
         m.previous = m.core.position;
@@ -253,7 +256,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player => self.common.player.as_ref().map(|_| Target::Player),
             Target::Guest(conn) => self
                 .command_guest(conn)
-                .filter(|g| g.dimension == self.common.dim.id())
+                .filter(|g| g.dimension == self.common.lv.dim.id())
                 .map(|_| Target::Guest(conn)),
             _ => None,
         }

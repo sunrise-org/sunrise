@@ -20,6 +20,7 @@ pub(crate) fn use_on_wolf(
     });
     game.interact_mob(target).unwrap();
     let wolf = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -34,7 +35,7 @@ pub(crate) fn use_on_wolf(
 fn the_collars_own_dye_leaves_a_wolf_as_it_was() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    let red = game.entities.mobs[0].extra.color;
+    let red = game.lv.entities.mobs[0].extra.color;
     assert_eq!(
         sunrise_level::dyes::DYE_NAMES[usize::from(red)],
         "red",

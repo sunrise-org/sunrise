@@ -82,12 +82,13 @@ fn frame_adoption(glow_first: bool) {
         ]);
         game.load_item_frame(tag, Some([317, 1, 0, n]));
     }
-    let mut ids: Vec<_> = game.entities.item_frames.iter().map(|f| f.id).collect();
+    let mut ids: Vec<_> = game.lv.entities.item_frames.iter().map(|f| f.id).collect();
     if glow_first {
         ids.reverse();
     }
     for &id in &ids {
         let frame = game
+            .lv
             .entities
             .item_frames
             .iter()
@@ -111,6 +112,7 @@ fn frame_adoption(glow_first: bool) {
     for &id in &ids {
         for change in ["rotation", "unchanged", "components", "count", "empty"] {
             let frame = game
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -119,7 +121,7 @@ fn frame_adoption(glow_first: bool) {
                 .clone();
             let mut tag = sunrise_sim::entity_nbt::item_frame_to_nbt(
                 &frame,
-                *game.persist.uuids.get(&id).unwrap(),
+                *game.lv.persist.uuids.get(&id).unwrap(),
                 None,
                 &Default::default(),
             );
@@ -151,6 +153,7 @@ fn frame_adoption(glow_first: bool) {
             }
             game.apply_entity_nbt(Target::Frame(id), tag).unwrap();
             let adopted = game
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -184,6 +187,7 @@ fn frame_adoption(glow_first: bool) {
             assert!(map.frames.iter().any(|f| f.entity_id == other as i32));
             // Re-establish the actual production map association for the next independent write.
             let frame = game
+                .lv
                 .entities
                 .item_frames
                 .iter_mut()

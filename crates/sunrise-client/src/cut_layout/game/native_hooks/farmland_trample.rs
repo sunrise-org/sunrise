@@ -291,8 +291,9 @@ pub(crate) mod tests {
                 let (common, server) =
                     sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                 server
+                    .lv
                     .streaming
-                    .insert_remote(&mut common.world, Chunk::empty(0, 0));
+                    .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
                 let reg = game.pack.assets.registry;
                 let [farmland, dirt, wheat, air] = [
                     "minecraft:farmland",
@@ -302,8 +303,8 @@ pub(crate) mod tests {
                 ]
                 .map(|name| reg.default_state(name).unwrap());
                 let [x, y, z] = FIELD;
-                game.world.set(x, y, z, farmland).unwrap();
-                game.world.set(x, y + 1, z, wheat).unwrap();
+                game.lv.world.set(x, y, z, farmland).unwrap();
+                game.lv.world.set(x, y + 1, z, wheat).unwrap();
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let initial_health = if let Body::Guest { sneaking } = body {
                     let mut player = guest(1);
@@ -368,7 +369,7 @@ pub(crate) mod tests {
                     mob.fall_distance = 6.0;
                     mob.core.velocity.y = -0.5;
                     let health = mob.health;
-                    game.entities.mobs.push(mob);
+                    game.lv.entities.mobs.push(mob);
                     game.entity_section_joined(LANDING, [1.5, 64.125, 1.5]);
                     health
                 };
@@ -380,10 +381,10 @@ pub(crate) mod tests {
                         0.0,
                     );
                     other.no_ai = true;
-                    game.entities.mobs.push(other);
+                    game.lv.entities.mobs.push(other);
                     game.entity_section_joined(id, [x, LANDING_Y, 1.5]);
                 }
-                let drops = game.entities.dropped.len();
+                let drops = game.lv.entities.dropped.len();
                 if player {
                     game.tick_lan_packets();
                     let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
@@ -407,16 +408,18 @@ pub(crate) mod tests {
                     game.tick_creature_entities().unwrap();
                 }
                 if choice == Choice::Cancel {
-                    assert_eq!(game.entities.dropped.len(), drops);
+                    assert_eq!(game.lv.entities.dropped.len(), drops);
                 } else if choice == Choice::CancelAndBreakCrop {
                     assert!(
-                        game.entities.dropped.len() > drops,
+                        game.lv.entities.dropped.len() > drops,
                         "destroying the crop in a cancelling trample listener spawns its drops"
                     );
                     assert!(
-                        game.entities.dropped[drops..]
-                            .iter()
-                            .any(|item| item.stack.item.as_ref() == "minecraft:wheat_seeds")
+                        game.lv.entities.dropped[drops..].iter().any(|item| item
+                            .stack
+                            .item
+                            .as_ref()
+                            == "minecraft:wheat_seeds")
                     );
                 }
                 let (landing_y, health) = if player {
@@ -435,11 +438,11 @@ pub(crate) mod tests {
                     farmland
                 };
                 let y_after = if converted { 64.0 } else { LANDING_Y };
-                assert_eq!(game.world.block(x, y, z), floor);
+                assert_eq!(game.lv.world.block(x, y, z), floor);
                 if choice == Choice::CancelAndBreakCrop {
-                    assert_eq!(game.world.block(x, y + 1, z), air);
+                    assert_eq!(game.lv.world.block(x, y + 1, z), air);
                 } else if !converted {
-                    assert_eq!(game.world.block(x, y + 1, z), wheat);
+                    assert_eq!(game.lv.world.block(x, y + 1, z), wheat);
                 }
                 let [wx, wy, wz] = LISTENER_WRITE;
                 let expected_write =
@@ -449,14 +452,14 @@ pub(crate) mod tests {
                         air
                     };
                 assert_eq!(
-                    game.world.block(wx, wy, wz),
+                    game.lv.world.block(wx, wy, wz),
                     expected_write,
                     "completed listener writes stay; trapped writes roll back"
                 );
                 if choice == Choice::Trap {
                     let [wx, wy, wz] = HEALTHY_WRITE;
                     assert_eq!(
-                        game.world.block(wx, wy, wz),
+                        game.lv.world.block(wx, wy, wz),
                         stone,
                         "the later listener's successful write still commits"
                     );
@@ -780,8 +783,9 @@ pub(crate) mod tests {
                         let (common, server) =
                             sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                         server
+                            .lv
                             .streaming
-                            .insert_remote(&mut common.world, Chunk::empty(0, 0));
+                            .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
                         let reg = game.pack.assets.registry;
                         let [farmland, dirt, stone, wheat] = [
                             "minecraft:farmland",
@@ -791,8 +795,8 @@ pub(crate) mod tests {
                         ]
                         .map(|name| reg.default_state(name).unwrap());
                         let [x, y, z] = FIELD;
-                        game.world.set(x, y, z, farmland).unwrap();
-                        game.world.set(x, y + 1, z, wheat).unwrap();
+                        game.lv.world.set(x, y, z, farmland).unwrap();
+                        game.lv.world.set(x, y + 1, z, wheat).unwrap();
                         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                         let mut mob = sunrise_sim::mobs::Mob::new(
                             LANDING,
@@ -805,7 +809,7 @@ pub(crate) mod tests {
                         mob.fall_distance = 6.0;
                         mob.core.velocity.y = -0.5;
                         let initial_health = mob.health;
-                        game.entities.mobs.push(mob);
+                        game.lv.entities.mobs.push(mob);
                         game.entity_section_joined(LANDING, [1.5, 64.125, 1.5]);
 
                         game.tick_creature_entities().unwrap();
@@ -826,9 +830,9 @@ pub(crate) mod tests {
                             0
                         );
                         assert!(ItemsHost::built_creative_tabs(game).unwrap().is_some());
-                        assert_eq!(game.world.block(x, y, z), dirt);
+                        assert_eq!(game.lv.world.block(x, y, z), dirt);
                         let [wx, wy, wz] = LISTENER_WRITE;
-                        assert_eq!(game.world.block(wx, wy, wz), stone);
+                        assert_eq!(game.lv.world.block(wx, wy, wz), stone);
                         let landed = game.mob_object(LANDING).unwrap();
                         assert_eq!(landed.core.position.y, 64.0);
                         assert_eq!(landed.health, initial_health - 3.0);

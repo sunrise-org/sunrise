@@ -55,22 +55,23 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.world
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
             let air = registry.default_state("minecraft:air").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
 
             game.carrier_assemble(7, &[BlockPos::new(4, 64, 4)])
                 .unwrap();
 
             // The cell is air and the fence is lifted.
-            assert_eq!(game.world.block(4, 64, 4), air);
-            assert!(!game.world.carrier_fences.locks_cell(&[4, 64, 4]));
-            assert!(!game.world.carrier_fences.locks_carrier(7));
+            assert_eq!(game.lv.world.block(4, 64, 4), air);
+            assert!(!game.lv.world.carrier_fences.locks_cell(&[4, 64, 4]));
+            assert!(!game.lv.world.carrier_fences.locks_carrier(7));
 
             // One owner: the chest lives in the carrier file, and only
             // there — the op file is gone and the journal committed.
@@ -100,16 +101,17 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn fenced_cells_refuse_every_route_at_its_chokepoint() {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let fenced = [4, 64, 4];
-            game.world.carrier_fences.lock_cell(fenced);
-            game.world.carrier_fences.lock_carrier(7);
+            game.lv.world.carrier_fences.lock_cell(fenced);
+            game.lv.world.carrier_fences.lock_carrier(7);
             // The carrier is fenced too: its inventory and motion have
             // no route of their own until slice 4, so the fence read is
             // the seam that will refuse them.
-            assert!(game.world.carrier_fences.locks_carrier(7));
+            assert!(game.lv.world.carrier_fences.locks_carrier(7));
 
             // Breaking.
             assert!(game.break_block(fenced).is_err());
@@ -127,11 +129,11 @@ pub(crate) mod tests {
             // The block entity's container does not open.
             assert!(game.refuse_locked_container((4, 64, 4), "minecraft:chest"));
             // Every mod write through the level gate refuses.
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert!(!game.native_level_write_allowed(level, fenced));
 
             // No operation, no refusals: the checks cost one set load.
-            game.world.carrier_fences.unlock_cell(fenced);
+            game.lv.world.carrier_fences.unlock_cell(fenced);
             assert!(game.native_level_write_allowed(level, fenced));
             assert!(!game.refuse_locked_container((4, 64, 4), "minecraft:chest"));
         });
@@ -155,18 +157,19 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
             game.carrier_assemble(52, &[BlockPos::new(4, 64, 4)])
                 .unwrap();
             // A translation that overflows i32 on add refuses.
@@ -194,19 +197,20 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let furnace = registry.default_state("minecraft:furnace").unwrap();
-            game.world.set(4, 64, 4, furnace).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(4, 64, 4, furnace).unwrap();
+            game.lv.world.block_entities.insert(
                 (4, 64, 4),
                 sunrise_level::chunk::block_entity::BlockEntity::Furnace(
                     sunrise_level::chunk::block_entity::Furnace {
@@ -227,8 +231,8 @@ pub(crate) mod tests {
             }
             // The world is untouched: the block and its entity remain,
             // and no store was created for this transfer.
-            assert_eq!(game.world.block(4, 64, 4), furnace);
-            assert!(game.world.block_entities.contains_key(&(4, 64, 4)));
+            assert_eq!(game.lv.world.block(4, 64, 4), furnace);
+            assert!(game.lv.world.block_entities.contains_key(&(4, 64, 4)));
             assert!(
                 !root
                     .join(format!("data/sunrise_carrier_{:032x}-1.nbt", 53_u128))
@@ -248,22 +252,23 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
             // Eight live index entries are allowed; tombstones have their
             // own independent section bound.
-            game.world.carrier_fences.capacity_override = Some(8);
+            game.lv.world.carrier_fences.capacity_override = Some(8);
             for i in 0..10u32 {
-                game.world.set(4, 64, 4, chest).unwrap();
+                game.lv.world.set(4, 64, 4, chest).unwrap();
                 game.carrier_assemble(1000 + i as u128, &[BlockPos::new(4, 64, 4)])
                     .unwrap_or_else(|e| panic!("cycle {i}: {e}"));
                 game.carrier_disassemble(
@@ -301,25 +306,26 @@ pub(crate) mod tests {
         let root = transfer_root("admission");
         with_game(|game| {
             game.server.world_root = root.clone();
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.carrier_fences.capacity_override = Some(0);
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.carrier_fences.capacity_override = Some(0);
+            game.lv.world.set(4, 64, 4, chest).unwrap();
             let error = game
                 .carrier_assemble(7, &[BlockPos::new(4, 64, 4)])
                 .unwrap_err();
             assert!(error.to_string().contains("CarrierCapacityReopenNeeded"));
-            assert_eq!(game.world.block(4, 64, 4), chest);
-            assert!(!game.world.carrier_fences.locks_cell(&[4, 64, 4]));
+            assert_eq!(game.lv.world.block(4, 64, 4), chest);
+            assert!(!game.lv.world.carrier_fences.locks_cell(&[4, 64, 4]));
             let sunrise_sim::save::carrier::Opened::Live(store) =
                 Store::open_with_capacity(&root, 0).unwrap()
             else {
@@ -337,19 +343,20 @@ pub(crate) mod tests {
         let root = transfer_root("saved-tag");
         with_game(|game| {
             game.server.world_root = root.clone();
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
             let air = registry.default_state("minecraft:air").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
             let entity = sunrise_level::chunk::block_entity::BlockEntity::Chest(vec![
                 None,
                 Some(sunrise_items::items::ItemStack {
@@ -365,22 +372,22 @@ pub(crate) mod tests {
                 "minecraft:chest",
                 &Default::default(),
             );
-            spill_common::put_saved_entity(&mut game.world, [4, 64, 4], tag.clone());
+            spill_common::put_saved_entity(&mut game.lv.world, [4, 64, 4], tag.clone());
             assert!(matches!(
                 game.carrier_assemble(7, &[BlockPos::new(4, 64, 4)]),
                 Err(TransferError::SavedBlockEntity([4, 64, 4]))
             ));
-            assert_eq!(game.world.block(4, 64, 4), chest);
+            assert_eq!(game.lv.world.block(4, 64, 4), chest);
             assert!(
                 std::fs::read_dir(root.join("data"))
                     .unwrap()
                     .next()
                     .is_none()
             );
-            Arc::make_mut(game.world.chunks.get_mut(&(0, 0)).unwrap()).saved = None;
+            Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).saved = None;
             game.carrier_assemble(7, &[BlockPos::new(4, 64, 4)])
                 .unwrap();
-            spill_common::put_saved_entity(&mut game.world, [4, 64, 4], tag.clone());
+            spill_common::put_saved_entity(&mut game.lv.world, [4, 64, 4], tag.clone());
             assert!(matches!(
                 game.carrier_disassemble(7, 1, [4, 64, 4], [1.0, 0.0, 0.0, 0.0]),
                 Err(TransferError::SavedBlockEntity([4, 64, 4]))
@@ -403,9 +410,9 @@ pub(crate) mod tests {
                 game.revalidate_destinations(&images),
                 Err(TransferError::SavedBlockEntity([4, 64, 4]))
             ));
-            assert_eq!(game.world.block(4, 64, 4), air);
+            assert_eq!(game.lv.world.block(4, 64, 4), air);
             assert_eq!(
-                spill_common::saved_entity(&game.world, [4, 64, 4]),
+                spill_common::saved_entity(&game.lv.world, [4, 64, 4]),
                 Some(tag)
             );
         });
@@ -417,18 +424,19 @@ pub(crate) mod tests {
         let root = transfer_root("assembly-revalidation-saved-tag");
         with_game(|game| {
             game.server.world_root = root.clone();
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
             let entity = sunrise_level::chunk::block_entity::BlockEntity::Chest(vec![
                 None,
                 Some(sunrise_items::items::ItemStack {
@@ -444,7 +452,7 @@ pub(crate) mod tests {
                 "minecraft:chest",
                 &Default::default(),
             );
-            spill_common::put_saved_entity(&mut game.world, [4, 64, 4], tag.clone());
+            spill_common::put_saved_entity(&mut game.lv.world, [4, 64, 4], tag.clone());
             let images = [sunrise_sim::save::carrier::OperationCell {
                 world: [4, 64, 4],
                 local: [0, 0, 0],
@@ -463,9 +471,9 @@ pub(crate) mod tests {
                 game.revalidate_cells(&images, registry),
                 Err(TransferError::SavedBlockEntity([4, 64, 4]))
             ));
-            assert_eq!(game.world.block(4, 64, 4), chest);
+            assert_eq!(game.lv.world.block(4, 64, 4), chest);
             assert_eq!(
-                spill_common::saved_entity(&game.world, [4, 64, 4]),
+                spill_common::saved_entity(&game.lv.world, [4, 64, 4]),
                 Some(tag)
             );
         });
@@ -483,18 +491,19 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
             game.carrier_assemble(61, &[BlockPos::new(4, 64, 4)])
                 .unwrap();
             game.carrier_disassemble(61, 1, [4, 64, 4], [1.0, 0.0, 0.0, 0.0])
@@ -537,19 +546,20 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
             for pos in sparse {
-                game.world.set(pos.x, pos.y, pos.z, stone).unwrap();
+                game.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
             }
             // Forward order.
             game.carrier_assemble(31, &sparse).unwrap();
@@ -570,7 +580,7 @@ pub(crate) mod tests {
             // The same selection in reverse order (a second UUID):
             // the cells decode to the identical geometry.
             for pos in sparse {
-                game.world.set(pos.x, pos.y, pos.z, stone).unwrap();
+                game.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
             }
             let mut reversed = sparse.to_vec();
             reversed.reverse();
@@ -601,13 +611,14 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
@@ -638,20 +649,20 @@ pub(crate) mod tests {
                     .any(|(k, v)| { default_props.get(k).is_some_and(|dv| dv != v) }),
                 "south/top must differ from the default stairs state"
             );
-            game.world.set(4, 64, 4, stairs).unwrap();
+            game.lv.world.set(4, 64, 4, stairs).unwrap();
             let air = registry.default_state("minecraft:air").unwrap();
             game.carrier_assemble(41, &[BlockPos::new(4, 64, 4)])
                 .unwrap();
-            assert_eq!(game.world.block(4, 64, 4), air);
+            assert_eq!(game.lv.world.block(4, 64, 4), air);
             game.carrier_disassemble(41, 1, [4, 64, 4], [1.0, 0.0, 0.0, 0.0])
                 .unwrap();
             // The exact state came back, not the default.
             assert_eq!(
-                game.world.block(4, 64, 4),
+                game.lv.world.block(4, 64, 4),
                 stairs,
                 "the non-default state survives the round trip"
             );
-            let restored = registry.state(game.world.block(4, 64, 4)).unwrap();
+            let restored = registry.state(game.lv.world.block(4, 64, 4)).unwrap();
             assert_eq!(restored.name, "minecraft:oak_stairs");
             assert_eq!(
                 restored.properties.get("facing").map(String::as_str),
@@ -677,25 +688,26 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
             let air = registry.default_state("minecraft:air").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
-            game.world.set(6, 64, 4, chest).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(6, 64, 4, chest).unwrap();
+            game.lv.world.block_entities.insert(
                 (4, 64, 4),
                 sunrise_level::chunk::block_entity::BlockEntity::Chest(Vec::new()),
             );
-            game.world.block_entities.insert(
+            game.lv.world.block_entities.insert(
                 (6, 64, 4),
                 sunrise_level::chunk::block_entity::BlockEntity::Chest(vec![
                     None,
@@ -709,7 +721,7 @@ pub(crate) mod tests {
             );
 
             // Crash after prepared.
-            game.world.carrier_fences.fail_flush = true;
+            game.lv.world.carrier_fences.fail_flush = true;
             assert!(
                 game.carrier_assemble(21, &[BlockPos::new(4, 64, 4), BlockPos::new(6, 64, 4)])
                     .is_err()
@@ -734,7 +746,7 @@ pub(crate) mod tests {
 
             // The source cells are empty.
             for x in [4, 6] {
-                assert_eq!(game.world.block(x, 64, 4), air);
+                assert_eq!(game.lv.world.block(x, 64, 4), air);
             }
 
             // The cargo lives in the published carrier: both cells, the
@@ -775,28 +787,29 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
 
             // The writer's barrier fails after prepared.
-            game.world.carrier_fences.fail_flush = true;
+            game.lv.world.carrier_fences.fail_flush = true;
             assert!(
                 game.carrier_assemble(7, &[BlockPos::new(4, 64, 4)])
                     .is_err()
             );
             // The fences hold and the world refuses further transfers.
-            assert!(game.world.carrier_fences.locks_cell(&[4, 64, 4]));
-            assert!(game.world.carrier_fences.is_broken());
+            assert!(game.lv.world.carrier_fences.locks_cell(&[4, 64, 4]));
+            assert!(game.lv.world.carrier_fences.is_broken());
             assert!(
                 game.carrier_assemble(8, &[BlockPos::new(6, 64, 6)])
                     .is_err()
@@ -850,21 +863,22 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
 
             // The writer's barrier fails after prepared.
-            game.world.carrier_fences.fail_flush = true;
+            game.lv.world.carrier_fences.fail_flush = true;
             assert!(
                 game.carrier_assemble(9, &[BlockPos::new(4, 64, 4)])
                     .is_err()
@@ -875,7 +889,7 @@ pub(crate) mod tests {
             assert!(game.error.is_some(), "the failed commit stops the session");
 
             // A further edit of the fenced cell refuses.
-            assert!(game.world.carrier_fences.locks_cell(&[4, 64, 4]));
+            assert!(game.lv.world.carrier_fences.locks_cell(&[4, 64, 4]));
             assert!(game.break_block([4, 64, 4]).is_err());
 
             // Every save refuses — the autosave's and the exit path's
@@ -918,18 +932,19 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.world
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
             let air = registry.default_state("minecraft:air").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
 
             game.carrier_assemble(9, &[BlockPos::new(4, 64, 4)])
                 .unwrap();
-            assert_eq!(game.world.block(4, 64, 4), air);
+            assert_eq!(game.lv.world.block(4, 64, 4), air);
             let carrier_bytes =
                 std::fs::read(root.join(format!("data/sunrise_carrier_{:032x}-1.nbt", 9_u128)))
                     .unwrap();
@@ -937,7 +952,7 @@ pub(crate) mod tests {
 
             game.carrier_disassemble(9, 1, [4, 64, 4], [1.0, 0.0, 0.0, 0.0])
                 .unwrap();
-            assert_eq!(game.world.block(4, 64, 4), chest);
+            assert_eq!(game.lv.world.block(4, 64, 4), chest);
             // The carrier file is gone: one owner, the world.
             assert!(
                 !root
@@ -957,18 +972,19 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.world
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
             game.carrier_assemble(5, &[BlockPos::new(4, 64, 4)])
                 .unwrap();
             // A second chest occupies the destination cell.
-            game.world.set(10, 64, 10, chest).unwrap();
-            game.world.block_entities.insert(
+            game.lv.world.set(10, 64, 10, chest).unwrap();
+            game.lv.world.block_entities.insert(
                 (10, 64, 10),
                 sunrise_level::chunk::block_entity::BlockEntity::Chest(Vec::new()),
             );
@@ -993,13 +1009,14 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.world
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
             game.carrier_assemble(6, &[BlockPos::new(4, 64, 4)])
                 .unwrap();
 
@@ -1028,13 +1045,14 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn revalidation_refuses_a_changed_cell_without_touching_the_world() {
         with_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
             let descriptor = registry.state(chest).unwrap();
             let properties = descriptor
                 .properties
@@ -1056,13 +1074,13 @@ pub(crate) mod tests {
                 },
             }];
             assert!(game.revalidate_cells(&images, registry).is_ok());
-            game.world.set(4, 64, 4, stone).unwrap();
+            game.lv.world.set(4, 64, 4, stone).unwrap();
             match game.revalidate_cells(&images, registry) {
                 Err(TransferError::Revalidation(pos)) => assert_eq!(pos, [4, 64, 4]),
                 other => panic!("expected a revalidation refusal, got {other:?}"),
             }
             // The world keeps the changed cell; nothing was lifted.
-            assert_eq!(game.world.block(4, 64, 4), stone);
+            assert_eq!(game.lv.world.block(4, 64, 4), stone);
         });
     }
     /// A Nether transfer that crashed after `prepared`, recovered by a
@@ -1081,24 +1099,25 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
+            game.lv.world.carrier_data_existed_at_open = true;
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
 
             // The transfer happens in the Nether, opened on demand.
             game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
-            assert_eq!(game.dim, crate::game::Dim::Nether);
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            assert_eq!(game.lv.dim, crate::game::Dim::Nether);
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/the_nether"),
                 sunrise_sim::save::LevelShape::NETHER,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.world.set(4, 64, 4, chest).unwrap();
-            game.world.carrier_fences.fail_flush = true;
+            game.lv.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.carrier_fences.fail_flush = true;
             let failed = game.carrier_assemble(11, &[BlockPos::new(4, 64, 4)]);
             assert!(failed.is_err(), "the injected flush must fail: {failed:?}");
             let why = failed.unwrap_err().to_string();
@@ -1109,10 +1128,10 @@ pub(crate) mod tests {
 
             // The world reopens in the Overworld: recovery enters the
             // Nether itself, replays there and returns.
-            game.world.carrier_fences.fail_flush = false;
+            game.lv.world.carrier_fences.fail_flush = false;
             game.enter_level(sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap();
-            assert_eq!(game.dim, crate::game::Dim::Overworld);
+            assert_eq!(game.lv.dim, crate::game::Dim::Overworld);
             // A fresh open holds no parked level: drop the Nether so
             // recovery has to open it from disk, as at world load.
             game.server
@@ -1130,7 +1149,7 @@ pub(crate) mod tests {
             );
             game.carrier_recover_all_levels().unwrap();
             assert_eq!(
-                game.dim,
+                game.lv.dim,
                 crate::game::Dim::Overworld,
                 "the player stays in the level the world opened in"
             );
@@ -1175,7 +1194,7 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
+            game.lv.world.carrier_data_existed_at_open = true;
             // A prepared operation whose journal names minecraft:nope.
             let mut store = sunrise_sim::save::carrier::Store::first_use(&root, true).unwrap();
             store
@@ -1188,7 +1207,7 @@ pub(crate) mod tests {
                 .unwrap();
             drop(store);
 
-            let back = game.dim;
+            let back = game.lv.dim;
             let refused = game.carrier_world_opened();
             match refused {
                 Err(error) => {
@@ -1204,8 +1223,8 @@ pub(crate) mod tests {
             assert!(game.admit_level_save().is_err());
             // No level was touched: the game still holds the level it
             // opened in, with nothing parked.
-            assert_eq!(game.dim, back);
-            assert!(!game.world.carrier_fences.locks_carrier(12));
+            assert_eq!(game.lv.dim, back);
+            assert!(!game.lv.world.carrier_fences.locks_carrier(12));
         });
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1226,7 +1245,7 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
+            game.lv.world.carrier_data_existed_at_open = true;
             let save = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
@@ -1282,13 +1301,14 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.world
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
 
             // Under the obligation — the transfer's own state between
             // acquire and release — every route refuses.
@@ -1296,11 +1316,11 @@ pub(crate) mod tests {
                 let _lease = sunrise_sim::join_seq::visibility::PassLease::enter();
                 assert!(game.save_game_with(true).is_err(), "autosave");
                 assert!(game.save_level(true).is_err(), "save-all");
-                game.server.levels.0.request_save(game.dim);
+                game.server.levels.0.request_save(game.lv.dim);
                 game.run_requested_saves();
                 // The requested save was refused while lifted and stays
                 // queued for the next tick, as #2488 defines.
-                assert!(game.server.levels.0.save_pending(game.dim));
+                assert!(game.server.levels.0.save_pending(game.lv.dim));
             }
             // Committed: the routes admit again (the full save writes
             // the harness's throwaway world, which is allowed here).
@@ -1321,18 +1341,19 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.join("dimensions/minecraft/overworld"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let chest = registry.default_state("minecraft:chest").unwrap();
-            game.world.set(4, 64, 4, chest).unwrap();
+            game.lv.world.set(4, 64, 4, chest).unwrap();
             game.carrier_assemble(14, &[BlockPos::new(4, 64, 4)])
                 .unwrap();
 
@@ -1394,14 +1415,15 @@ pub(crate) mod tests {
             game.server.world_root = root.clone();
             // The fixture world pre-exists with its data folder, as an
             // opened world would.
-            game.world.carrier_data_existed_at_open = true;
-            game.world
+            game.lv.world.carrier_data_existed_at_open = true;
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
-            game.world.set(4, 64, 4, stone).unwrap();
-            assert!(!game.world.carrier_fences.locks_cell(&[4, 64, 4]));
+            game.lv.world.set(4, 64, 4, stone).unwrap();
+            assert!(!game.lv.world.carrier_fences.locks_cell(&[4, 64, 4]));
             let names: Vec<String> = std::fs::read_dir(root.join("data"))
                 .unwrap()
                 .map(|e| e.unwrap().file_name().to_str().unwrap().to_string())

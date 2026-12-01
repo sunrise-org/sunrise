@@ -954,8 +954,8 @@ impl crate::game::CommonGame<'_> {
     /// on the title screen.
     pub fn clock(&self) -> Option<mod_api::Clock> {
         self.player.is_some().then_some(mod_api::Clock {
-            game_time: self.world.game_time,
-            day_time: self.world.day_time,
+            game_time: self.lv.world.game_time,
+            day_time: self.lv.world.day_time,
         })
     }
     /// The instance (game) folder, which its players share: `saves/`,

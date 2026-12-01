@@ -363,14 +363,15 @@ fn native_console_delivers_delayed_game_test_summary_and_closes() {
             with_guests(|game| {
                 game.build_registries();
                 game.reload_datapacks(false, &[]).unwrap();
-                let layout = game.world.layout();
+                let layout = game.lv.world.layout();
                 for cx in -2..=2 {
                     for cz in -2..=2 {
-                        game.world.chunks.insert(
+                        game.lv.world.chunks.insert(
                             (cx, cz),
                             Arc::new(sunrise_client::chunk::Chunk::with_layout(cx, cz, layout)),
                         );
                         let _ = game
+                            .lv
                             .block_ticks
                             .add_empty_chunk(sunrise_core::position::ChunkPos::new(cx, cz));
                     }
@@ -540,8 +541,8 @@ fn native_console_runs_in_world_spawn_level_and_restores_dimension() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        let overworld_layout = game.world.layout();
-        game.world.chunks.insert(
+        let overworld_layout = game.lv.world.layout();
+        game.lv.world.chunks.insert(
             (0, 0),
             Arc::new(sunrise_client::chunk::Chunk::with_layout(
                 0,
@@ -550,12 +551,13 @@ fn native_console_runs_in_world_spawn_level_and_restores_dimension() {
             )),
         );
         let _ = game
+            .lv
             .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0));
 
         game.enter_command_level(Dim::Nether).unwrap();
-        let nether_layout = game.world.layout();
-        game.world.chunks.insert(
+        let nether_layout = game.lv.world.layout();
+        game.lv.world.chunks.insert(
             (0, 0),
             Arc::new(sunrise_client::chunk::Chunk::with_layout(
                 0,
@@ -564,9 +566,10 @@ fn native_console_runs_in_world_spawn_level_and_restores_dimension() {
             )),
         );
         let _ = game
+            .lv
             .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0));
-        assert_eq!(game.dim, Dim::Nether);
+        assert_eq!(game.lv.dim, Dim::Nether);
 
         let (send, receive) = std::sync::mpsc::channel();
         assert!(Commands::run_command_with_feedback(
@@ -574,9 +577,13 @@ fn native_console_runs_in_world_spawn_level_and_restores_dimension() {
             "setblock 1 64 1 minecraft:stone",
             send,
         ));
-        assert_eq!(game.dim, Dim::Nether, "previous dimension must be restored");
+        assert_eq!(
+            game.lv.dim,
+            Dim::Nether,
+            "previous dimension must be restored"
+        );
         assert_ne!(
-            game.world.block(1, 64, 1),
+            game.lv.world.block(1, 64, 1),
             stone,
             "nether must stay untouched"
         );
@@ -594,7 +601,7 @@ fn native_console_runs_in_world_spawn_level_and_restores_dimension() {
 
         game.enter_command_level(Dim::Overworld).unwrap();
         assert_eq!(
-            game.world.block(1, 64, 1),
+            game.lv.world.block(1, 64, 1),
             stone,
             "command must run in the world spawn level"
         );

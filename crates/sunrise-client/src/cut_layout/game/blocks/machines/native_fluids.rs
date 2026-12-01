@@ -99,7 +99,8 @@ pub(crate) mod tests {
                     .to_path_buf();
             with_game_at(root, |game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let level = game.level("minecraft:overworld").unwrap();
@@ -207,7 +208,7 @@ pub(crate) mod tests {
                     .unwrap()
                 };
                 let at = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                    game.world.block(pos[0], pos[1], pos[2])
+                    game.lv.world.block(pos[0], pos[1], pos[2])
                 };
                 // A drain takes whole levels: 1500 mB asked takes one level, 999 none, and the
                 // last level leaves an empty cauldron.

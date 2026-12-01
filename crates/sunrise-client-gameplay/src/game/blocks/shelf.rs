@@ -19,16 +19,16 @@ impl crate::game::ClientGame<'_> {
         let _items = sunrise_level::spans::raw_flight_guard("block_entity_items");
         let reach = Reach::Default;
         sunrise_level::spans::note_block_entity_item_visits(|| {
-            self.common.world.block_entities.len() as u64
+            self.common.lv.world.block_entities.len() as u64
         });
-        for (key, entity) in &self.common.world.block_entities {
+        for (key, entity) in &self.common.lv.world.block_entities {
             let BlockEntity::Shelf(shelf) = entity else {
                 continue;
             };
             if !reach.should_render([key.0, key.1, key.2], camera, 0) {
                 continue;
             }
-            let block = self.common.world.block(key.0, key.1, key.2);
+            let block = self.common.lv.world.block(key.0, key.1, key.2);
             let facing = self
                 .common
                 .pack
@@ -47,7 +47,7 @@ impl crate::game::ClientGame<'_> {
             };
             let packed = BlockPos::new(key.0, key.1, key.2).pack() as u64;
             let seed = (packed ^ (packed >> 32)) as i32;
-            let light = vertex_light(self.common.world.light(key.0, key.1, key.2));
+            let light = vertex_light(self.common.lv.world.light(key.0, key.1, key.2));
             let owner = super::item_draw::owner_at(
                 [
                     f64::from(key.0) + 0.5,

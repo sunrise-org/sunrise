@@ -22,6 +22,7 @@ mod tests {
         // The shared fixture does not open a server or register a ticking chunk.
         game.options.dedicated = Some(Vec::new());
         let _ = game
+            .lv
             .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0));
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
@@ -36,10 +37,10 @@ mod tests {
     }
     fn place(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3], block: &str) {
         let state = game.pack.assets.registry.default_state(block).unwrap();
-        game.world.set(pos[0], pos[1], pos[2], state).unwrap();
+        game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
     }
     fn block(game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) -> String {
-        let state = game.world.block(pos[0], pos[1], pos[2]);
+        let state = game.lv.world.block(pos[0], pos[1], pos[2]);
         game.res.facts().get(state).name.to_string()
     }
     fn carried(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> u32 {
@@ -47,7 +48,11 @@ mod tests {
         held.filter(|s| &*s.item == item).map(|s| s.count).sum()
     }
     fn popped(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> bool {
-        game.entities.dropped.iter().any(|e| &*e.stack.item == item)
+        game.lv
+            .entities
+            .dropped
+            .iter()
+            .any(|e| &*e.stack.item == item)
     }
 
     /// Stone broken with a diamond pickaxe drops cobblestone, wears the
@@ -57,7 +62,7 @@ mod tests {
     #[ignore = "daily"]
     fn a_mod_breaks_stone_as_the_player_with_their_pickaxe() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -82,7 +87,7 @@ mod tests {
     #[ignore = "daily"]
     fn harvesting_uses_the_selected_slot_and_iron_doors_need_no_tool() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -95,7 +100,7 @@ mod tests {
                 popped(game, "minecraft:iron_block"),
                 "selected pickaxe harvests"
             );
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
             game.common.inventory[game.common.selected] = None;
             game.offhand = Some(pickaxe.clone());
             game.hand = sunrise_sim::first_person_sim::Hand::Off;
@@ -129,7 +134,7 @@ mod tests {
                             .collect(),
                         })
                         .unwrap();
-                    game.world.set(pos[0], pos[1], pos[2], state).unwrap();
+                    game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
                 };
             door(game, "lower", lower);
             door(game, "upper", upper);
@@ -144,7 +149,7 @@ mod tests {
             );
             assert!(popped(game, "minecraft:iron_door"));
 
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
             game.common.inventory[game.common.selected] = None;
             game.offhand = Some(pickaxe);
             game.hand = sunrise_sim::first_person_sim::Hand::Off;
@@ -168,7 +173,7 @@ mod tests {
     #[ignore = "daily"]
     fn drops_go_into_the_inventory_rolled_for_the_tools_enchantments() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -186,7 +191,7 @@ mod tests {
             place(game, ore, "minecraft:diamond_ore");
             assert!(game.player_destroy_block(player, ore, true));
             assert_eq!(carried(game, "minecraft:diamond"), 1);
-            assert!(!game.entities.orbs.is_empty(), "the ore's experience");
+            assert!(!game.lv.entities.orbs.is_empty(), "the ore's experience");
         });
     }
 
@@ -196,7 +201,7 @@ mod tests {
     #[ignore = "daily"]
     fn the_players_checks_hold() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -222,7 +227,7 @@ mod tests {
                 Some(ItemStack::new("minecraft:diamond_sword", 1));
             assert!(!game.player_destroy_block(player, stone, false));
             assert_eq!(block(game, stone), "minecraft:stone");
-            assert!(game.entities.dropped.is_empty());
+            assert!(game.lv.entities.dropped.is_empty());
         });
     }
 
@@ -230,7 +235,7 @@ mod tests {
     #[ignore = "daily"]
     fn a_direct_break_ignores_spawn_protection_range_and_mining_progress() {
         with_game(|game| {
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -239,7 +244,7 @@ mod tests {
             place(game, pos, "minecraft:bedrock");
             game.level.world_spawn = Some(pos);
             game.server.lan_acting_spawn_protection = Some(1);
-            assert!(game.spawn_protects(1, game.dim.id(), pos));
+            assert!(game.spawn_protects(1, game.lv.dim.id(), pos));
             assert!(game.player_destroy_block(player, pos, false));
             assert_eq!(block(game, pos), "minecraft:air");
         });
@@ -342,7 +347,7 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -366,7 +371,7 @@ mod tests {
                     (0..3).all(|i| (at[i] - (f64::from(origin[i]) + 0.5)).abs() <= by)
                 };
                 let mut stacks: Vec<(String, u32)> = Vec::new();
-                for item in game.entities.dropped.iter() {
+                for item in game.lv.entities.dropped.iter() {
                     let at = [
                         item.core.position.x,
                         item.core.position.y,
@@ -385,12 +390,12 @@ mod tests {
                     ]
                 );
                 // Each diamond ore gives 3 to 7 points, all of them awarded at the origin.
-                let points: u32 = game.entities.orbs.iter().map(|o| o.points()).sum();
+                let points: u32 = game.lv.entities.orbs.iter().map(|o| o.points()).sum();
                 assert!(
                     (3 * ores as u32..=7 * ores as u32).contains(&points),
                     "{points}"
                 );
-                assert!(game.entities.orbs.iter().all(|o| {
+                assert!(game.lv.entities.orbs.iter().all(|o| {
                     let p = o.core.position;
                     near([p.x, p.y, p.z], 0.01)
                 }));
@@ -436,7 +441,7 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -451,7 +456,8 @@ mod tests {
                 assert_eq!(game.held().unwrap().damage, 10);
                 assert_eq!(carried(game, "minecraft:cobblestone"), 1);
                 assert_eq!(
-                    game.entities
+                    game.lv
+                        .entities
                         .dropped
                         .iter()
                         .filter(|item| &*item.stack.item == "minecraft:cobblestone")
@@ -513,7 +519,7 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -556,7 +562,7 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -590,7 +596,7 @@ mod tests {
             vec![mod_api::ModEntry::new("refuse", Box::new(RefuseHarvest))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -633,7 +639,7 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -674,7 +680,7 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -687,9 +693,12 @@ mod tests {
                     registry.resolve(&state).unwrap()
                 };
                 let nest = [6, 64, 4];
-                game.world.set(nest[0], nest[1], nest[2], egg(3)).unwrap();
+                game.lv
+                    .world
+                    .set(nest[0], nest[1], nest[2], egg(3))
+                    .unwrap();
                 assert!(!game.player_destroy_block(player, nest, false));
-                assert_eq!(game.world.block(nest[0], nest[1], nest[2]), egg(2));
+                assert_eq!(game.lv.world.block(nest[0], nest[1], nest[2]), egg(2));
                 assert_eq!(game.held().unwrap().damage, 1);
                 assert_eq!(game.stats.get("mined", "minecraft:turtle_egg"), 1);
 
@@ -760,7 +769,7 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
@@ -876,7 +885,7 @@ mod tests {
         let mods: mod_api::Mods = vec![mod_api::ModEntry::new("warden", Box::new(Warden))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );

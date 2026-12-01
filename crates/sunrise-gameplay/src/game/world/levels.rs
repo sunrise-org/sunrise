@@ -13,10 +13,10 @@ use super::entity_residency::{define_resident_access, resident_owners};
 #[cfg(any(test, feature = "state-digest"))]
 use super::resident_walk::MembershipSources;
 use super::{
-    Dim, Mob,
+    Dim, Mob, ServerShared,
     creaking::CreakingLevelState,
     entity_memory::{
-        EntityMemory, ExceptionalMembership, OffLevel, exceptional_location, mob_membership_subtype,
+        ExceptionalMembership, OffLevel, exceptional_location, mob_membership_subtype,
     },
     minecarts,
     nether_portal::PortalLevelState,
@@ -34,13 +34,12 @@ use std::{
     time::{Duration, Instant},
 };
 use sunrise_game_data::Result;
-use sunrise_gameplay_common::game::GameGameExt3;
 use sunrise_gameplay_common::game::commands_common::{OtherEntity, Target};
 use sunrise_gameplay_common::game::end_state::EndLevelState;
 use sunrise_gameplay_common::game::entity::EntityLists;
-use sunrise_gameplay_common::game::entity_store::EntityStore;
 use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
+use sunrise_gameplay_common::game::{CommonLevel, GameGameExt3};
 use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_level::spans::time as span;
 use sunrise_level::world::World;
@@ -59,7 +58,7 @@ use sunrise_sim::{
     ticket_levels::{ChunkTickets, PortalTicket},
     vanillagen::VanillaTerrain,
 };
-use sunrise_world::level::{LevelEvent, Ticks};
+use sunrise_world::level::Ticks;
 
 #[cfg(feature = "test-support")]
 pub trait LevelScopeTestExt {
@@ -185,52 +184,51 @@ pub struct LanEventLevelState {
     pub(in crate::game::server_side) critical_hits: Vec<(Option<u32>, i32, bool)>,
 }
 
-/// A level that is not in place: every per-level field of `Game`.
-pub struct Parked {
-    pub world: World,
+/// The server's half of a level: what `ServerState` holds per level.
+pub struct ServerLevel {
     pub streaming: ChunkStreamer,
-    end: EndLevelState,
-    pub save: Arc<SaveDir>,
     // Release streaming and the save reference before retiring entity bodies.
-    pub entities: EntityStore,
-    block_ticks: Ticks,
-    tick_chunks: TickChunkMembership,
-    pub(in crate::game) chunk_ticking: ChunkTickingLevelState,
-    level_events: Vec<LevelEvent>,
+    pub save: ServerShared<Arc<SaveDir>>,
+    pub tick_chunks: TickChunkMembership,
+    pub chunk_ticking: ChunkTickingLevelState,
+    pub others: ServerShared<sunrise_sim::join_seq::ResidentList<OtherEntity>>,
+    pub hoppers: HashMap<(i32, i32, i32), HopperState>,
+    pub knot_state: KnotLevelState,
+    pub(in crate::game::server_side) lectern_pulses: Vec<((i32, i32, i32), i32)>,
+    pub lid_openers: HashMap<(i32, i32, i32), i32>,
+    pub(in crate::game::server_side) lid_opener_entities: HashMap<(i32, i32, i32), u64>,
+    pub lan_events: Vec<super::QueuedLevelEvent>,
+    pub lan_queues: LanEventLevelState,
+    pub(in crate::game) chunk_spawn_enemies: bool,
+    /// Natural spawning's candidate cache: each level keeps its own players' squares.
+    pub(in crate::game::server_side) spawn_scratch: super::natural_spawning::SpawnScratch,
+}
+
+/// A level that is not in place: the two boxes `swap_level` exchanges, and the rest of its level.
+pub struct Parked {
+    pub server: Box<ServerLevel>,
+    pub lv: Box<CommonLevel>,
+    end: EndLevelState,
     /// Entity portal processes and cooldowns belong to this level's entities.
     pub portal_states: PortalLevelState,
-    others: sunrise_sim::join_seq::ResidentList<OtherEntity>,
-    hoppers: HashMap<(i32, i32, i32), HopperState>,
-    knot_state: KnotLevelState,
-    persist: EntityMemory,
-    lectern_pulses: Vec<((i32, i32, i32), i32)>,
-    lid_openers: HashMap<(i32, i32, i32), i32>,
-    lid_opener_entities: HashMap<(i32, i32, i32), u64>,
-    lan_events: Vec<super::QueuedLevelEvent>,
-    lan_queues: LanEventLevelState,
     /// The hub's tracked entities of this level (`LanHost::states`), as its last tick described
     /// them: what its players' moves are checked against before this tick describes them again.
     lan_states: sunrise_sim::lan::entity::States,
     /// Only the per-level parts of these are used (`swap_level`).
     anims: BlockEntityLevelTicks,
     pub raiding: RaidLevelState,
-    chunk_spawn_enemies: bool,
     sculk: SculkLevelState,
     creaking: CreakingLevelState,
-    /// Natural spawning's candidate cache: each level keeps its own players' squares.
-    spawn_scratch: super::natural_spawning::SpawnScratch,
-    /// The level's own world border (`ServerLevel.getWorldBorder`).
-    pub(in crate::game) border: sunrise_level::worldborder::WorldBorder,
 }
 
 impl Parked {
     /// The parked level's ticket levels, for its readiness to send (`lan::hub::LevelNow`).
     pub(in crate::game) fn ticket_levels(&self) -> sunrise_sim::ticket_levels::Levels {
-        self.chunk_ticking.tickets.levels()
+        self.server.chunk_ticking.tickets.levels()
     }
     #[cfg(test)]
     pub(in crate::game::server_side) fn replace_save_for_test(&mut self, save: Arc<SaveDir>) {
-        self.save = save;
+        self.server.save.0 = save;
     }
 
     #[inline(always)]
@@ -252,7 +250,7 @@ impl Parked {
                 exceptional_location(source.key(), kind, join),
                 id,
                 IdentityDetails {
-                    known_uuid: self.persist.uuids.get(&id.get()).copied(),
+                    known_uuid: self.lv.persist.uuids.get(&id.get()).copied(),
                     subtype,
                 },
                 Some(exceptional_location(
@@ -262,16 +260,16 @@ impl Parked {
                 )),
             )
         });
-        ExceptionalMembership::publish(self.persist.membership_journal(), record)
+        ExceptionalMembership::publish(self.lv.persist.membership_journal(), record)
     }
 
     #[inline(always)]
     fn extract_mob_passenger_for_transfer(&mut self, id: u32) -> Option<Mob> {
-        if let Some(index) = self.entities.mobs.iter().position(|m| m.core.id == id) {
-            Some(self.entities.mobs.remove_for_transfer(index))
+        if let Some(index) = self.lv.entities.mobs.iter().position(|m| m.core.id == id) {
+            Some(self.lv.entities.mobs.remove_for_transfer(index))
         } else {
             // Boats and carts are only roots, which the caller takes.
-            match self.persist.take_refused_object(id) {
+            match self.lv.persist.take_refused_object(id) {
                 Some(OffLevel::Mob(mob)) => Some(mob),
                 _ => None,
             }
@@ -285,11 +283,11 @@ impl Parked {
         join: sunrise_sim::join_seq::JoinSeq,
     ) -> Option<(&Mob, Option<mod_api::EntityTags<'_>>)> {
         let mob = if join.is_joined() {
-            &self.entities.mobs[self.entities.mobs.locate(join)?]
+            &self.lv.entities.mobs[self.lv.entities.mobs.locate(join)?]
         } else {
-            self.persist.off_level.get(&id)?.as_mob()?
+            self.lv.persist.off_level.get(&id)?.as_mob()?
         };
-        let tags = match self.persist.raw.get(&id).and_then(|tag| tag.get("Tags")) {
+        let tags = match self.lv.persist.raw.get(&id).and_then(|tag| tag.get("Tags")) {
             Some(sunrise_core::nbt::Tag::List(tags)) => tags.as_slice(),
             _ => &[],
         };
@@ -306,11 +304,13 @@ impl Parked {
         mut obstructs: impl FnMut(sunrise_core::geometry::Aabb) -> bool,
     ) -> bool {
         if self
+            .lv
             .entities
             .mobs
             .iter()
             .any(|m| !m.removed && obstructs(m.bounds()))
             || self
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -319,28 +319,32 @@ impl Parked {
             return true;
         }
         let entities = EntityLists {
-            mobs: &self.entities.mobs,
-            dropped: &self.entities.dropped,
-            boats: &self.entities.boats,
-            carts: &self.entities.carts,
-            armor_stands: &self.entities.armor_stands,
-            tnts: &self.entities.tnts,
-            falling: &self.entities.falling,
-            orbs: &self.entities.orbs,
-            projectiles: &self.entities.projectiles,
-            rockets: &self.entities.rockets,
-            tridents: &self.entities.tridents,
-            general: &self.entities.general.rows,
+            mobs: &self.lv.entities.mobs,
+            dropped: &self.lv.entities.dropped,
+            boats: &self.lv.entities.boats,
+            carts: &self.lv.entities.carts,
+            armor_stands: &self.lv.entities.armor_stands,
+            tnts: &self.lv.entities.tnts,
+            falling: &self.lv.entities.falling,
+            orbs: &self.lv.entities.orbs,
+            projectiles: &self.lv.entities.projectiles,
+            rockets: &self.lv.entities.rockets,
+            tridents: &self.lv.entities.tridents,
+            general: &self.lv.entities.general.rows,
         };
         entities
             .non_mob_building_blocker_boxes(
-                self.entities.carts.iter().map(minecarts::Minecart::bounds),
-                &self.entities.crystals,
+                self.lv
+                    .entities
+                    .carts
+                    .iter()
+                    .map(minecarts::Minecart::bounds),
+                &self.lv.entities.crystals,
             )
             .any(obstructs)
     }
 
-    resident_owners!(define_resident_access, self, others);
+    resident_owners!(define_resident_access, self, (lv.entities), server.others.0);
 }
 
 impl crate::game::ServerGame<'_> {
@@ -376,7 +380,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::join_seq::residency::Kind::Player
                 | sunrise_sim::join_seq::residency::Kind::Hook
         ) {
-            if *dimension != self.common.dim.key() {
+            if *dimension != self.common.lv.dim.key() {
                 let dim = match *dimension {
                     DimensionKey::OVERWORLD => Dim::Overworld,
                     DimensionKey::NETHER => Dim::Nether,
@@ -389,7 +393,7 @@ impl crate::game::ServerGame<'_> {
             }
             return self.with_specialized_resident_slot(location, visit);
         }
-        if *dimension == self.common.dim.key() {
+        if *dimension == self.common.lv.dim.key() {
             self.with_resident_owner_slot(location, visit)
         } else {
             let dim = match *dimension {
@@ -422,12 +426,12 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         match value {
-            Target::Mob(_) => (parked.entities.mobs.locate(location.join))
-                .is_some_and(|i| parked.entities.mobs[i].alive()),
-            Target::Stand(_) => (parked.entities.armor_stands.locate(location.join))
-                .is_some_and(|i| parked.entities.armor_stands[i].health > 0.0),
+            Target::Mob(_) => (parked.lv.entities.mobs.locate(location.join))
+                .is_some_and(|i| parked.lv.entities.mobs[i].alive()),
+            Target::Stand(_) => (parked.lv.entities.armor_stands.locate(location.join))
+                .is_some_and(|i| parked.lv.entities.armor_stands[i].health > 0.0),
             Target::Dragon(id) => {
-                (parked.entities.dragon.as_ref()).is_some_and(|d| d.id == id && d.health > 0.0)
+                (parked.lv.entities.dragon.as_ref()).is_some_and(|d| d.id == id && d.health > 0.0)
             }
             _ => false,
         }
@@ -461,7 +465,10 @@ impl crate::game::ServerGame<'_> {
     /// `PersistentEntitySectionManager.isLoaded(UUID)` for the destination level in place,
     /// including the in-place player and any guests in this level, independently of command visibility.
     pub(in crate::game) fn is_loaded_uuid_in_level(&self, uuid: [i32; 4]) -> bool {
-        if self.level_target_by_uuid(self.common.dim, uuid).is_some() {
+        if self
+            .level_target_by_uuid(self.common.lv.dim, uuid)
+            .is_some()
+        {
             return true;
         }
         if self
@@ -483,7 +490,7 @@ impl crate::game::ServerGame<'_> {
             .any(|g| {
                 g.placed
                     && !g.released
-                    && Dim::from_id(&g.dimension) == self.common.dim
+                    && Dim::from_id(&g.dimension) == self.common.lv.dim
                     && sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == uuid
             })
     }
@@ -523,14 +530,15 @@ impl crate::game::ServerGame<'_> {
         let journal = table.producer();
         self.bind_resident_owners(
             &journal,
-            self.common.dim.key(),
+            self.common.lv.dim.key(),
             self.common.is_logical_server(),
         );
         self.bind_specialized_resident_owners(&journal);
         if self.common.is_logical_server() {
             self.common
+                .lv
                 .persist
-                .bind_exceptional_membership(&journal, self.common.dim.key());
+                .bind_exceptional_membership(&journal, self.common.lv.dim.key());
             for arrival in &mut self.common.end.arrivals {
                 arrival.bind_membership(&journal);
             }
@@ -543,6 +551,7 @@ impl crate::game::ServerGame<'_> {
         for (dim, parked) in &mut self.server.levels.0.parked {
             parked.bind_resident_owners(&journal, dim.key(), true);
             parked
+                .lv
                 .persist
                 .bind_exceptional_membership(&journal, dim.key());
         }
@@ -556,11 +565,11 @@ impl crate::game::ServerGame<'_> {
     pub fn parked_membership_sources(&self, dim: Dim) -> Option<MembershipSources<'_>> {
         let parked = self.server.levels.0.parked.get(&dim)?;
         Some(MembershipSources {
-            entities: &parked.entities,
-            others: &parked.others,
-            persist: &parked.persist,
-            world: &parked.world,
-            tickets: &parked.chunk_ticking.tickets,
+            entities: &parked.lv.entities,
+            others: &parked.server.others.0,
+            persist: &parked.lv.persist,
+            world: &parked.lv.world,
+            tickets: &parked.server.chunk_ticking.tickets,
             transactions: &self.common.transactions,
             native_lifecycle: &self.common.native_lifecycle,
         })
@@ -584,7 +593,7 @@ impl crate::game::ServerGame<'_> {
                     source
                 });
         }
-        if at.owner.dimension == self.common.dim.key() {
+        if at.owner.dimension == self.common.lv.dim.key() {
             // An open transaction's removal reads as gone already.
             return self.locate_resident_owner(at).map(|mut source| {
                 source.value.1 &= !self.removal_pending(&source.value.0);
@@ -819,8 +828,8 @@ impl Levels {
     pub(in crate::game) fn parked_target_visible(&self, dim: Dim, target: &Target) -> Option<bool> {
         let parked = self.parked.get(&dim)?;
         Some(
-            !parked.persist.removals.contains(target)
-                && !parked.persist.destroying_vehicles.contains(target),
+            !parked.lv.persist.removals.contains(target)
+                && !parked.lv.persist.destroying_vehicles.contains(target),
         )
     }
 
@@ -887,17 +896,17 @@ impl Levels {
 
     pub(in crate::game::server_side) fn abort_parked_generation(&mut self) {
         for level in self.parked.values_mut() {
-            level.streaming.abort_generation();
+            level.server.streaming.abort_generation();
         }
     }
 
     pub(in crate::game::server_side) fn parked_save_dir(&self, dim: Dim) -> Option<&Arc<SaveDir>> {
-        self.parked.get(&dim).map(|level| &level.save)
+        self.parked.get(&dim).map(|level| &level.server.save.0)
     }
 
     /// A parked level, without opening or loading it.
     pub fn parked_world(&self, dim: Dim) -> Option<&World> {
-        self.parked.get(&dim).map(|level| &level.world)
+        self.parked.get(&dim).map(|level| &level.lv.world)
     }
 
     /// The world of the level not in place whose dimension is `dimension`
@@ -906,7 +915,7 @@ impl Levels {
         self.parked
             .iter()
             .find(|(dim, _)| dim.id() == dimension)
-            .map(|(_, level)| &level.world)
+            .map(|(_, level)| &level.lv.world)
     }
 
     /// Block ticks belonging to an open level that is not currently in place.
@@ -914,14 +923,15 @@ impl Levels {
         self.parked
             .iter()
             .find(|(dim, _)| dim.id() == dimension)
-            .map(|(_, level)| &level.block_ticks)
+            .map(|(_, level)| &level.lv.block_ticks)
     }
 
     pub(in crate::game) fn parked_lid_openers_of(
         &self,
         dimension: &str,
     ) -> Option<&HashMap<(i32, i32, i32), i32>> {
-        self.parked_of(dimension).map(|level| &level.lid_openers)
+        self.parked_of(dimension)
+            .map(|level| &level.server.lid_openers)
     }
 
     /// The world of the level not in place whose dimension is `dimension`, to
@@ -930,7 +940,7 @@ impl Levels {
         self.parked
             .iter_mut()
             .find(|(dim, _)| dim.id() == dimension)
-            .map(|(_, level)| &mut level.world)
+            .map(|(_, level)| &mut level.lv.world)
     }
 
     /// The streaming of the level not in place whose dimension is `dimension`.
@@ -938,7 +948,7 @@ impl Levels {
         self.parked
             .iter()
             .find(|(dim, _)| dim.id() == dimension)
-            .map(|(_, level)| &level.streaming)
+            .map(|(_, level)| &level.server.streaming)
     }
 
     /// A parked level's existing generator query worker, without switching levels.
@@ -957,7 +967,7 @@ impl Levels {
         self.parked
             .iter_mut()
             .find(|(dim, _)| dim.id() == dimension)
-            .map(|(_, level)| &mut level.streaming)
+            .map(|(_, level)| &mut level.server.streaming)
     }
 
     /// `ServerChunkCache.tick` of the parked levels that `tick` names: their `UNKNOWN` tickets
@@ -971,9 +981,9 @@ impl Levels {
         for (&dim, level) in &mut self.parked {
             if tick(dim) {
                 if purge {
-                    level.streaming.purge_unknown_tickets();
+                    level.server.streaming.purge_unknown_tickets();
                 }
-                level.streaming.clear_full_lookups();
+                level.server.streaming.clear_full_lookups();
             }
         }
     }
@@ -990,8 +1000,9 @@ impl Levels {
         let level = self.parked_mut_of(dimension)?;
         Some(
             level
+                .server
                 .streaming
-                .set_forced_loaded(&mut level.world, x, z, forced),
+                .set_forced_loaded(&mut level.lv.world, x, z, forced),
         )
     }
 
@@ -1002,7 +1013,7 @@ impl Levels {
     /// The worlds of the levels not in place.
     /// A parked level's world border.
     pub fn parked_border(&self, dim: Dim) -> Option<&sunrise_level::worldborder::WorldBorder> {
-        self.parked.get(&dim).map(|level| &level.border)
+        self.parked.get(&dim).map(|level| &level.lv.border)
     }
 
     pub(in crate::game::server_side) fn install_profession_save_snapshots(
@@ -1010,7 +1021,11 @@ impl Levels {
         table: Arc<sunrise_sim::mobs::villager::ResolvedProfessions>,
     ) {
         for level in self.parked.values() {
-            level.save.install_profession_snapshot(table.clone());
+            level
+                .server
+                .save
+                .0
+                .install_profession_snapshot(table.clone());
         }
     }
 
@@ -1019,7 +1034,7 @@ impl Levels {
         codec: sunrise_mod_runtime::attachments::SharedCodecContext,
     ) {
         for level in self.parked.values() {
-            level.save.install_codec_context(codec.clone());
+            level.server.save.0.install_codec_context(codec.clone());
         }
     }
 
@@ -1033,14 +1048,14 @@ impl Levels {
     }
 
     pub(in crate::game::server_side) fn parked_worlds(&self) -> impl Iterator<Item = &World> {
-        self.parked.values().map(|level| &level.world)
+        self.parked.values().map(|level| &level.lv.world)
     }
 
     /// The streamers of the levels not in place.
     pub(in crate::game::server_side) fn parked_streamings(
         &self,
     ) -> impl Iterator<Item = &ChunkStreamer> {
-        self.parked.values().map(|level| &level.streaming)
+        self.parked.values().map(|level| &level.server.streaming)
     }
 
     /// The level not in place, in `dim`.
@@ -1075,6 +1090,7 @@ impl Levels {
     ) -> bool {
         self.parked.get(&dim).is_some_and(|parked| {
             parked
+                .lv
                 .entities
                 .general
                 .rows
@@ -1087,26 +1103,26 @@ impl Levels {
     pub(in crate::game::server_side) fn parked_entity_count(&self, dim: Dim) -> Option<usize> {
         let l = self.parked.get(&dim)?;
         Some(
-            l.entities.mobs.iter().filter(|m| !m.removed).count()
-                + l.entities.dropped.len()
-                + l.entities.orbs.len()
-                + l.entities.projectiles.len()
-                + l.entities.carts.len()
-                + l.entities.boats.len()
-                + l.entities.falling.len()
-                + l.entities.paintings.len()
-                + l.entities.item_frames.len()
-                + l.entities.armor_stands.len()
-                + l.entities.cushions.len()
-                + l.entities.tridents.len()
-                + l.entities.rockets.len()
-                + l.entities.tnts.len(),
+            l.lv.entities.mobs.iter().filter(|m| !m.removed).count()
+                + l.lv.entities.dropped.len()
+                + l.lv.entities.orbs.len()
+                + l.lv.entities.projectiles.len()
+                + l.lv.entities.carts.len()
+                + l.lv.entities.boats.len()
+                + l.lv.entities.falling.len()
+                + l.lv.entities.paintings.len()
+                + l.lv.entities.item_frames.len()
+                + l.lv.entities.armor_stands.len()
+                + l.lv.entities.cushions.len()
+                + l.lv.entities.tridents.len()
+                + l.lv.entities.rockets.len()
+                + l.lv.entities.tnts.len(),
         )
     }
 
     /// The mobs of a parked level.
     pub(in crate::game::server_side) fn parked_mobs(&self, dim: Dim) -> Option<&[Mob]> {
-        self.parked.get(&dim).map(|level| &*level.entities.mobs)
+        self.parked.get(&dim).map(|level| &*level.lv.entities.mobs)
     }
 
     pub(in crate::game::server_side) fn parked_perf_views(
@@ -1115,8 +1131,8 @@ impl Levels {
         self.parked.iter().map(|(&dim, level)| {
             (
                 dim,
-                &level.world,
-                entity_count_view!(level.entities, &level.others),
+                &level.lv.world,
+                entity_count_view!(level.lv.entities, &level.server.others.0),
             )
         })
     }
@@ -1129,11 +1145,11 @@ impl Levels {
     ) -> Option<[usize; 5]> {
         self.parked.get(&dim).map(|l| {
             [
-                l.entities.dropped.len(),
-                l.entities.orbs.len(),
-                l.entities.projectiles.len(),
-                l.entities.carts.len(),
-                l.entities.boats.len(),
+                l.lv.entities.dropped.len(),
+                l.lv.entities.orbs.len(),
+                l.lv.entities.projectiles.len(),
+                l.lv.entities.carts.len(),
+                l.lv.entities.boats.len(),
             ]
         })
     }
@@ -1148,6 +1164,7 @@ impl Levels {
 /// `make_streaming` decodes worldgen density graphs.
 #[inline(never)]
 fn box_parked(
+    dim: Dim,
     world: World,
     streaming: ChunkStreamer,
     locator: Option<Arc<VanillaTerrain>>,
@@ -1155,35 +1172,60 @@ fn box_parked(
     seed: i64,
     border: sunrise_level::worldborder::WorldBorder,
 ) -> Box<Parked> {
+    // Keep this order: the defaults draw thread-local RandomStates.
+    let end = EndLevelState::new(locator);
+    let entities = Default::default();
+    let block_ticks = Ticks::new(seed as i32);
+    let tick_chunks = Default::default();
+    let chunk_ticking = Default::default();
+    let portal_states = Default::default();
+    let others = Default::default();
+    let hoppers = HashMap::new();
+    let knot_state = Default::default();
+    let persist = Default::default();
+    let lid_openers = HashMap::new();
+    let lid_opener_entities = HashMap::new();
+    let lan_queues = Default::default();
+    let lan_states = Default::default();
+    let anims = Default::default();
+    let raiding = Default::default();
+    // Run SculkState's HashSet defaults in order so thread-local RandomState stays aligned.
+    let sculk = SculkState::default().level;
+    let creaking = Default::default();
+    let spawn_scratch = Default::default();
     Box::new(Parked {
-        world,
-        streaming,
-        end: EndLevelState::new(locator),
-        save,
-        entities: Default::default(),
-        block_ticks: Ticks::new(seed as i32),
-        tick_chunks: Default::default(),
-        chunk_ticking: Default::default(),
-        level_events: Vec::new(),
-        portal_states: Default::default(),
-        others: Default::default(),
-        hoppers: HashMap::new(),
-        chunk_spawn_enemies: true,
-        knot_state: Default::default(),
-        persist: Default::default(),
-        lectern_pulses: Vec::new(),
-        lid_openers: HashMap::new(),
-        lid_opener_entities: HashMap::new(),
-        lan_events: Vec::new(),
-        lan_queues: Default::default(),
-        lan_states: Default::default(),
-        anims: Default::default(),
-        raiding: Default::default(),
-        // Run SculkState's HashSet defaults in order so thread-local RandomState stays aligned.
-        sculk: SculkState::default().level,
-        creaking: Default::default(),
-        spawn_scratch: Default::default(),
-        border,
+        server: Box::new(ServerLevel {
+            streaming,
+            save: ServerShared::new(save),
+            tick_chunks,
+            chunk_ticking,
+            others: ServerShared::new(others),
+            hoppers,
+            knot_state,
+            lectern_pulses: Vec::new(),
+            lid_openers,
+            lid_opener_entities,
+            lan_events: Vec::new(),
+            lan_queues,
+            chunk_spawn_enemies: true,
+            spawn_scratch,
+        }),
+        lv: Box::new(CommonLevel {
+            world,
+            entities,
+            dim,
+            block_ticks,
+            level_events: Vec::new(),
+            persist,
+            border,
+        }),
+        end,
+        portal_states,
+        lan_states,
+        anims,
+        raiding,
+        sculk,
+        creaking,
     })
 }
 
@@ -1228,8 +1270,8 @@ impl crate::game::ServerGame<'_> {
             biomes.clone(),
             &overrides,
             generate,
-            self.server.save.0.chunk_reports().clone(),
-            self.server.save.0.save_failure_reporter().clone(),
+            self.server.lv.save.0.chunk_reports().clone(),
+            self.server.lv.save.0.save_failure_reporter().clone(),
         )?;
         self.bind_chunk_disk_worker(&save, dim);
         self.install_save_codec_context(&save);
@@ -1244,7 +1286,7 @@ impl crate::game::ServerGame<'_> {
         world.shape = self.server.level_shapes.get(dim.id());
         world
             .weather
-            .copy_parameters_from(self.common.world.weather);
+            .copy_parameters_from(self.common.lv.world.weather);
         if world.shape.can_have_weather(dim == Dim::End) && world.weather.raining {
             world.weather.rain_level.1 = 1.0;
             if world.weather.thundering {
@@ -1256,7 +1298,9 @@ impl crate::game::ServerGame<'_> {
         world.infiniburn = Some(self.resolve_level_infiniburn(self.common.dimension_type_of(dim)));
         world.golem_heads = Some(self.resolve_golem_heads());
         let border = self.load_border(dim);
-        Ok(box_parked(world, streaming, locator, save, seed, border))
+        Ok(box_parked(
+            dim, world, streaming, locator, save, seed, border,
+        ))
     }
 
     /// Every loaded server level in `MinecraftServer.levels` creation order.
@@ -1272,7 +1316,7 @@ impl crate::game::ServerGame<'_> {
             // Isolated Game fixtures can populate level storage without running createLevels.
             let mut dims = self.server.levels.0.order.clone();
             let mut unannounced: Vec<_> = (!self.server.levels.0.active_closed)
-                .then_some(self.common.dim)
+                .then_some(self.common.lv.dim)
                 .into_iter()
                 .chain(self.server.levels.0.parked.keys().copied())
                 .filter(|dim| !dims.contains(dim))
@@ -1289,14 +1333,14 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_client() {
             return Ok(());
         }
-        let starting_dim = self.common.dim;
+        let starting_dim = self.common.lv.dim;
         // World preparation can build the owner's starting level before the
         // Overworld. Keep it out of both the current and parked slots until
         // its registry turn, so earlier `level_load` listeners cannot see it.
         let mut starting_level = if starting_dim != Dim::Overworld {
             let mut overworld = self.open_level(Dim::Overworld)?;
             self.replace_level(Dim::Overworld, &mut overworld);
-            self.server.streaming.radius =
+            self.server.lv.streaming.radius =
                 sunrise_gameplay_common::game::streaming_radius::streaming_radius_for(
                     self.server.settings.render_distance,
                     None,
@@ -1322,7 +1366,7 @@ impl crate::game::ServerGame<'_> {
                 let mut level = self.open_level(dim)?;
                 let left = self.replace_level(dim, &mut level);
                 self.server.levels.0.parked.insert(left, level);
-                self.server.streaming.radius =
+                self.server.lv.streaming.radius =
                     sunrise_gameplay_common::game::streaming_radius::streaming_radius_for(
                         self.server.settings.render_distance,
                         None,
@@ -1340,9 +1384,9 @@ impl crate::game::ServerGame<'_> {
 
         let rules = &self.common.ui.rules;
         let spawn_enemies = rules.bool_at(SPAWN_MOBS) && rules.bool_at(SPAWN_MONSTERS);
-        self.server.chunk_spawn_enemies = spawn_enemies;
+        self.server.lv.chunk_spawn_enemies = spawn_enemies;
         for level in self.server.levels.0.parked.values_mut() {
-            level.chunk_spawn_enemies = spawn_enemies;
+            level.server.chunk_spawn_enemies = spawn_enemies;
         }
     }
 
@@ -1351,14 +1395,14 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_client() {
             return Ok(());
         }
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         let dims = self.loaded_level_order();
         for &dim in &dims {
             self.enter_level(dim)?;
             Self::load_saved_level_tickets(
-                &self.server.save.0,
-                &mut self.server.streaming,
-                &mut self.server.chunk_ticking.tickets,
+                &self.server.lv.save.0,
+                &mut self.server.lv.streaming,
+                &mut self.server.lv.chunk_ticking.tickets,
             );
             self.validate_mod_chunk_tickets(dim);
         }
@@ -1392,9 +1436,9 @@ impl crate::game::ServerGame<'_> {
     pub fn open_runtime_level(&self, dim: Dim) -> Result<Box<Parked>> {
         let mut level = self.open_level(dim)?;
         Self::load_saved_level_tickets(
-            &level.save,
-            &mut level.streaming,
-            &mut level.chunk_ticking.tickets,
+            &level.server.save.0,
+            &mut level.server.streaming,
+            &mut level.server.chunk_ticking.tickets,
         );
         Ok(level)
     }
@@ -1408,14 +1452,14 @@ impl crate::game::ServerGame<'_> {
         // radius can become ticking chunks: those are waited for.
         let portal = self.portal_ticket_areas();
         for area in &portal {
-            if !self.server.streaming.extra.contains(area) {
-                self.server.streaming.extra.push(*area);
+            if !self.server.lv.streaming.extra.contains(area) {
+                self.server.lv.streaming.extra.push(*area);
             }
         }
         loop {
             self.update_chunk_tickets();
-            let levels = self.server.chunk_ticking.tickets.levels();
-            let streaming = &self.server.streaming;
+            let levels = self.server.lv.chunk_ticking.tickets.levels();
+            let streaming = &self.server.lv.streaming;
             let ready = streaming
                 .forced
                 .iter()
@@ -1425,7 +1469,7 @@ impl crate::game::ServerGame<'_> {
                     (cz - reach..=cz + reach).all(|z| {
                         (cx - reach..=cx + reach).all(|x| {
                             !levels.loaded_ticking(x, z)
-                                || super::ticking_chunk(&self.common.world, x, z)
+                                || super::ticking_chunk(&self.common.lv.world, x, z)
                         })
                     })
                 });
@@ -1437,72 +1481,49 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             self.server_update_world();
-            self.server.streaming.wait(Duration::from_millis(5));
+            self.server.lv.streaming.wait(Duration::from_millis(5));
         }
     }
 
     /// Exchange the level in place with `p`.
     fn swap_level(&mut self, p: &mut Parked) {
-        use std::mem::swap;
         // Caches registered while this level was in place must re-check once it is parked.
         self.common
+            .lv
             .world
             .capability_generations
             .invalidate_all_listeners();
-        swap(&mut self.common.world, &mut p.world);
+        std::mem::swap(&mut self.common.lv, &mut p.lv);
         // The carrier first-use gate belongs to the world, not the
         // level: a level swap keeps it.
-        self.common.world.carrier_data_existed_at_open = p.world.carrier_data_existed_at_open;
-        swap(&mut self.server.streaming, &mut p.streaming);
+        self.common.lv.world.carrier_data_existed_at_open = p.lv.world.carrier_data_existed_at_open;
         self.common.end.swap_level(&mut p.end);
         self.share_spawn_conditions();
-        swap(&mut self.server.save.0, &mut p.save);
-        swap(&mut self.common.block_ticks, &mut p.block_ticks);
-        swap(&mut self.server.tick_chunks, &mut p.tick_chunks);
-        swap(&mut self.server.chunk_ticking, &mut p.chunk_ticking);
-        swap(&mut self.common.level_events, &mut p.level_events);
+        std::mem::swap(&mut self.server.lv, &mut p.server);
         self.server.portals.swap_level(&mut p.portal_states);
-        swap(&mut self.common.entities, &mut p.entities);
-        swap(&mut self.server.others.0, &mut p.others);
-        swap(&mut self.server.hoppers, &mut p.hoppers);
-        swap(&mut self.server.knot_state, &mut p.knot_state);
-        swap(&mut self.common.persist, &mut p.persist);
-        swap(&mut self.server.lectern_pulses, &mut p.lectern_pulses);
-        swap(&mut self.server.lid_openers, &mut p.lid_openers);
-        swap(
-            &mut self.server.lid_opener_entities,
-            &mut p.lid_opener_entities,
-        );
-        swap(&mut self.server.lan_events, &mut p.lan_events);
-        swap(&mut self.server.lan_queues, &mut p.lan_queues);
         self.server.be_anims.swap_level(&mut p.anims);
         self.server.raiding.0.swap_level(&mut p.raiding);
         self.server.sculk.swap_level(&mut p.sculk);
         self.server.creaking.swap_level(&mut p.creaking);
-        swap(
-            &mut self.server.chunk_spawn_enemies,
-            &mut p.chunk_spawn_enemies,
-        );
-        swap(&mut self.server.spawn_scratch, &mut p.spawn_scratch);
-        swap(&mut self.common.border, &mut p.border);
     }
 
     /// Swap the level in place without publishing the one just left.
     fn replace_level(&mut self, target: Dim, p: &mut Parked) -> Dim {
-        p.world.game_time = self.common.world.game_time;
+        p.lv.world.game_time = self.common.lv.world.game_time;
         // The level's day time is its default clock's; a level without one follows the
         // Overworld's.
         let clock = self.common.level_clock_name(target);
-        p.world.day_time = self.common.switch_clock(&clock);
-        p.world.end_clock = self.common.world.end_clock;
-        p.world
+        p.lv.world.day_time = self.common.switch_clock(&clock);
+        p.lv.world.end_clock = self.common.lv.world.end_clock;
+        p.lv.world
             .weather
-            .copy_parameters_from(self.common.world.weather);
+            .copy_parameters_from(self.common.lv.world.weather);
         // The game rules and the difficulty are the server's, not a
         // level's: natural regeneration holds in every dimension.
-        p.world.health_rules = self.common.world.health_rules;
+        p.lv.world.health_rules = self.common.lv.world.health_rules;
         // The sculk tables' watched blocks are built once per game.
-        p.world.watched = std::mem::take(&mut self.common.world.watched);
+        p.lv.world.watched = std::mem::take(&mut self.common.lv.world.watched);
+        p.lv.dim = target;
         self.swap_level(p);
         // The tracked entities go with their level: a level's moves, read before its tick
         // describes its entities again, would otherwise meet the last level's (a move
@@ -1510,7 +1531,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(h) = self.server.lan.as_mut() {
             std::mem::swap(&mut h.states, &mut p.lan_states);
         }
-        std::mem::replace(&mut self.common.dim, target)
+        p.lv.dim
     }
 
     /// Activate the target level and park the previous one while keeping shared clocks and weather parameters.
@@ -1519,7 +1540,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_client() {
             return Ok(());
         }
-        if target != self.common.dim {
+        if target != self.common.lv.dim {
             let (mut p, opened) = match self.server.levels.0.parked.remove(&target) {
                 Some(p) => (p, false),
                 None => (self.open_runtime_level(target)?, true),
@@ -1527,7 +1548,7 @@ impl crate::game::ServerGame<'_> {
             let left = self.replace_level(target, &mut p);
             self.server.levels.0.parked.insert(left, p);
             if opened {
-                self.server.streaming.radius =
+                self.server.lv.streaming.radius =
                     sunrise_gameplay_common::game::streaming_radius::streaming_radius_for(
                         self.server.settings.render_distance,
                         None,
@@ -1554,31 +1575,31 @@ impl crate::game::ServerGame<'_> {
         mut id: u32,
     ) -> Option<u32> {
         let p = self.server.levels.0.parked.get(&from)?;
-        for _ in 0..=p.entities.mobs.len() + p.persist.off_level.len() + 1 {
-            let mob = p
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .or_else(|| p.persist.off_level.get(&id).and_then(OffLevel::as_mob))
-                .filter(|m| !m.removed);
+        for _ in 0..=p.lv.entities.mobs.len() + p.lv.persist.off_level.len() + 1 {
+            let mob =
+                p.lv.entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                    .or_else(|| p.lv.persist.off_level.get(&id).and_then(OffLevel::as_mob))
+                    .filter(|m| !m.removed);
             if let Some(parent) = mob.and_then(|m| m.extra.mount) {
                 id = parent;
                 continue;
             }
             let present = mob.is_some()
-                || p.entities.boats.iter().any(|b| b.core.id == id)
-                || p.entities.carts.iter().any(|c| c.core.id == id);
-            let removed = p
-                .persist
-                .removals
-                .iter()
-                .chain(p.persist.destroying_vehicles.iter())
-                .any(|target| {
-                    matches!(
-                        target, Target::Mob(n) | Target::Boat(n) | Target::Cart(n) if *n == id
-                    )
-                });
+                || p.lv.entities.boats.iter().any(|b| b.core.id == id)
+                || p.lv.entities.carts.iter().any(|c| c.core.id == id);
+            let removed =
+                p.lv.persist
+                    .removals
+                    .iter()
+                    .chain(p.lv.persist.destroying_vehicles.iter())
+                    .any(|target| {
+                        matches!(
+                            target, Target::Mob(n) | Target::Boat(n) | Target::Cart(n) if *n == id
+                        )
+                    });
             return (present && !removed).then_some(id);
         }
         None
@@ -1595,14 +1616,14 @@ impl crate::game::ServerGame<'_> {
         let Some(p) = self.server.levels.0.parked.get_mut(&from) else {
             return Vec::new();
         };
-        let mut edges: Vec<_> = p
-            .entities
-            .mobs
-            .iter()
-            .chain(p.persist.off_level.values().filter_map(OffLevel::as_mob))
-            .filter(|mob| !mob.removed)
-            .map(|mob| (mob.extra.mount, mob.extra.vehicle_order, mob.core.id))
-            .collect();
+        let mut edges: Vec<_> =
+            p.lv.entities
+                .mobs
+                .iter()
+                .chain(p.lv.persist.off_level.values().filter_map(OffLevel::as_mob))
+                .filter(|mob| !mob.removed)
+                .map(|mob| (mob.extra.mount, mob.extra.vehicle_order, mob.core.id))
+                .collect();
         edges.sort_by_key(|&(_, order, id)| (order, id));
         let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
         for (parent, _, id) in edges {
@@ -1630,7 +1651,7 @@ impl crate::game::ServerGame<'_> {
         let mut moved = Vec::new();
         let mut transfers = Vec::new();
         for id in ordered {
-            p.persist.move_object_to(id, &mut self.common.persist);
+            p.lv.persist.move_object_to(id, &mut self.common.lv.persist);
             if id == root {
                 continue;
             }
@@ -1643,11 +1664,11 @@ impl crate::game::ServerGame<'_> {
                         exceptional_location(from.key(), Kind::Mob, mob.core.join),
                         id,
                         IdentityDetails {
-                            known_uuid: self.common.persist.uuids.get(&id.get()).copied(),
+                            known_uuid: self.common.lv.persist.uuids.get(&id.get()).copied(),
                             subtype: mob_membership_subtype(&mob),
                         },
                         Some(exceptional_location(
-                            self.common.dim.key(),
+                            self.common.lv.dim.key(),
                             Kind::Mob,
                             JoinSeq::UNJOINED,
                         )),
@@ -1655,13 +1676,13 @@ impl crate::game::ServerGame<'_> {
                 });
                 transfers.push((
                     id,
-                    ExceptionalMembership::publish(p.persist.membership_journal(), record),
+                    ExceptionalMembership::publish(p.lv.persist.membership_journal(), record),
                 ));
                 mob.core.join = JoinSeq::UNJOINED;
                 moved.push(mob);
             }
         }
-        self.common.persist.passenger_transfers.extend(transfers);
+        self.common.lv.persist.passenger_transfers.extend(transfers);
         moved
     }
 
@@ -1684,16 +1705,16 @@ impl crate::game::ServerGame<'_> {
             }
         };
         self.common.journal_arrival(id);
-        let level = self.common.dim;
+        let level = self.common.lv.dim;
         self.common.entity_attachments.move_collider(id, level);
-        if self.uuid_admission_refused(self.common.persist.uuids.get(&id).copied()) {
+        if self.uuid_admission_refused(self.common.lv.persist.uuids.get(&id).copied()) {
             self.retain_refused_admission(id, object);
             return;
         }
         match object {
-            OffLevel::Mob(mob) => self.common.entities.mobs.push(mob),
-            OffLevel::Boat(boat) => self.common.entities.boats.push(boat),
-            OffLevel::Cart(cart) => self.common.entities.carts.push(cart),
+            OffLevel::Mob(mob) => self.common.lv.entities.mobs.push(mob),
+            OffLevel::Boat(boat) => self.common.lv.entities.boats.push(boat),
+            OffLevel::Cart(cart) => self.common.lv.entities.carts.push(cart),
         }
     }
 
@@ -1702,10 +1723,10 @@ impl crate::game::ServerGame<'_> {
     /// nobody is in it; returns the level to put back afterwards. Only a
     /// server holds other levels.
     pub fn enter_command_level(&mut self, dim: Dim) -> Option<Dim> {
-        if self.common.options.execution_role.is_client() || dim == self.common.dim {
+        if self.common.options.execution_role.is_client() || dim == self.common.lv.dim {
             return None;
         }
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         match self.enter_level(dim) {
             Ok(()) => Some(back),
             Err(e) => {
@@ -1722,7 +1743,7 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
         f: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        if dim == self.dim {
+        if dim == self.lv.dim {
             return Some(f(self));
         }
         let back = self.enter_command_level(dim)?;
@@ -1865,7 +1886,7 @@ impl crate::game::ServerGame<'_> {
             }
             // ServerChunkCache.tick's purge, before the update that may unload the columns.
             if running == Some(true) {
-                self.server.streaming.purge_unknown_tickets();
+                self.server.lv.streaming.purge_unknown_tickets();
             }
             sunrise_level::spans::time("dedicated_streaming", || {
                 self.update_dedicated_streaming();
@@ -1875,7 +1896,7 @@ impl crate::game::ServerGame<'_> {
             // The end of ServerChunkCache.tick, after its unloads: `clearCache`. A paused or held
             // server ticks no level.
             if running.is_some() {
-                self.server.streaming.clear_full_lookups();
+                self.server.lv.streaming.clear_full_lookups();
             }
             let tick_span = sunrise_level::spans::guard("level_tick");
             // This level's moving colliders, solid to its movers for this tick only.
@@ -1962,7 +1983,7 @@ impl crate::game::ServerGame<'_> {
             self.update_parked_light(&order);
         }
         if let Some(&first) = order.first()
-            && self.common.dim != first
+            && self.common.lv.dim != first
         {
             let _ = self.enter_level(first);
         }
@@ -2156,10 +2177,15 @@ impl crate::game::ServerGame<'_> {
 
     fn should_tick_level(&self, dim: Dim) -> bool {
         // `/forceload`ed chunks, or a native mod's tickets.
-        let streaming = if dim == self.common.dim {
-            Some(&self.server.streaming)
+        let streaming = if dim == self.common.lv.dim {
+            Some(&self.server.lv.streaming)
         } else {
-            self.server.levels.0.parked.get(&dim).map(|p| &p.streaming)
+            self.server
+                .levels
+                .0
+                .parked
+                .get(&dim)
+                .map(|p| &p.server.streaming)
         };
         streaming.is_some_and(|s| !s.forced.is_empty())
             || self.server.lan.as_ref().is_some_and(|h| {
@@ -2192,34 +2218,37 @@ impl crate::game::ServerGame<'_> {
         }) {
             return true;
         }
-        if dim == self.common.dim {
+        if dim == self.common.lv.dim {
             self.server
+                .lv
                 .chunk_ticking
                 .tickets
                 .spawn_areas()
                 .next()
                 .is_some()
         } else {
-            self.server
-                .levels
-                .0
-                .parked
-                .get(&dim)
-                .is_some_and(|p| p.chunk_ticking.tickets.spawn_areas().next().is_some())
+            self.server.levels.0.parked.get(&dim).is_some_and(|p| {
+                p.server
+                    .chunk_ticking
+                    .tickets
+                    .spawn_areas()
+                    .next()
+                    .is_some()
+            })
         }
     }
 
     /// The portal tickets of `dim`'s level (`placePortalTicket`, or saved).
     pub(in crate::game) fn portal_tickets_in(&self, dim: Dim) -> &[PortalTicket] {
-        if dim == self.common.dim {
-            self.server.chunk_ticking.tickets.portal_tickets()
+        if dim == self.common.lv.dim {
+            self.server.lv.chunk_ticking.tickets.portal_tickets()
         } else {
             self.server
                 .levels
                 .0
                 .parked
                 .get(&dim)
-                .map_or(&[], |p| p.chunk_ticking.tickets.portal_tickets())
+                .map_or(&[], |p| p.server.chunk_ticking.tickets.portal_tickets())
         }
     }
 
@@ -2231,6 +2260,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn portal_ticket_areas(&self) -> Vec<((i32, i32), i32)> {
         let block_ticking = i32::from(sunrise_sim::ticket_levels::BLOCK_TICKING);
         self.server
+            .lv
             .chunk_ticking
             .tickets
             .portal_tickets()
@@ -2256,15 +2286,15 @@ impl crate::game::ServerGame<'_> {
             .filter_map(|(&dim, parked)| {
                 (!ticked.contains(&dim)
                     && !(viewed_active && self.needs_view_pass(dim))
-                    && !parked.streaming.paused
-                    && parked.streaming.has_pending_light(&parked.world))
+                    && !parked.server.streaming.paused
+                    && parked.server.streaming.has_pending_light(&parked.lv.world))
                 .then_some(dim)
             })
             .collect();
         for dim in pending {
             self.ask_edited_light_emission(dim);
             if let Some(parked) = self.server.levels.0.parked.get_mut(&dim) {
-                parked.streaming.update_light(&mut parked.world);
+                parked.server.streaming.update_light(&mut parked.lv.world);
             }
         }
     }
@@ -2288,8 +2318,8 @@ impl crate::game::ServerGame<'_> {
             let dim = self.server.levels.0.order[index];
             if dim == Dim::Overworld
                 || !self.server.levels.0.parked.get(&dim).is_some_and(|p| {
-                    (!p.world.chunks.is_empty() || !p.persist.uuids.is_empty())
-                        && !p.streaming.has_unknown_tickets()
+                    (!p.lv.world.chunks.is_empty() || !p.lv.persist.uuids.is_empty())
+                        && !p.server.streaming.has_unknown_tickets()
                 })
                 || self.should_tick_level(dim)
                 || self.needs_view_pass(dim)
@@ -2308,19 +2338,19 @@ impl crate::game::ServerGame<'_> {
         if self.saving_disabled() {
             return Ok(());
         }
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         self.enter_level(dim)?;
-        let prev_radius = self.server.streaming.radius;
-        let prev_paused = self.server.streaming.paused;
-        let prev_extra = std::mem::take(&mut self.server.streaming.extra);
-        self.server.streaming.radius = -1;
-        self.server.streaming.paused = false;
-        self.server.streaming.force_unload_sweep();
+        let prev_radius = self.server.lv.streaming.radius;
+        let prev_paused = self.server.lv.streaming.paused;
+        let prev_extra = std::mem::take(&mut self.server.lv.streaming.extra);
+        self.server.lv.streaming.radius = -1;
+        self.server.lv.streaming.paused = false;
+        self.server.lv.streaming.force_unload_sweep();
         let evicted = self.server_update_world_with_eviction(true);
         self.rebuild_chunk_tickets(false);
-        self.server.streaming.radius = prev_radius;
-        self.server.streaming.paused = prev_paused;
-        self.server.streaming.extra = prev_extra;
+        self.server.lv.streaming.radius = prev_radius;
+        self.server.lv.streaming.paused = prev_paused;
+        self.server.lv.streaming.extra = prev_extra;
         self.enter_level(back)?;
         evicted
     }
@@ -2331,19 +2361,20 @@ impl crate::game::ServerGame<'_> {
             !dim.is_builtin(),
             "built-in levels stay open until server shutdown"
         );
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         self.enter_level(dim)?;
         // Vanilla saves the level's chunks before their unload hooks.
         self.native_chunks_loaded();
         self.abort_abandoned_transactions(0);
         for key in self
             .server
+            .lv
             .streaming
-            .columns_with_outstanding_light(&self.common.world)
+            .columns_with_outstanding_light(&self.common.lv.world)
         {
-            if let Some(chunk) = self.common.world.chunks.get_mut(&key) {
+            if let Some(chunk) = self.common.lv.world.chunks.get_mut(&key) {
                 Arc::make_mut(chunk).lit = false;
-                self.common.world.dirty_light.insert(key);
+                self.common.lv.world.dirty_light.insert(key);
             }
         }
         if let Err(why) = self.save_level(true) {
@@ -2351,12 +2382,12 @@ impl crate::game::ServerGame<'_> {
             self.enter_level(back)?;
             return Err(why);
         }
-        let chunks: Vec<_> = self.common.world.chunks.values().cloned().collect();
+        let chunks: Vec<_> = self.common.lv.world.chunks.values().cloned().collect();
         self.native_chunks_unloaded(&chunks);
         // Save and unload listeners can leave frames open; undo them before dropping the level.
         self.abort_abandoned_transactions(0);
         // Its entities' attachments are saved with them; they leave memory too.
-        for id in self.common.persist.uuids.keys() {
+        for id in self.common.lv.persist.uuids.keys() {
             self.common.entity_attachments.remove(id);
             self.common.entity_attachments.remove_collider(*id);
         }
@@ -2371,21 +2402,23 @@ impl crate::game::ServerGame<'_> {
         if self.common.is_logical_server() {
             self.open_level_fight(dim);
         }
-        if dim == self.common.dim {
+        if dim == self.common.lv.dim {
             self.server.levels.0.active_closed = false;
         }
         if !self.common.is_logical_server() || self.server.levels.0.order.contains(&dim) {
             return;
         }
         let journal = self.common.resident_entities.table.borrow().producer();
-        if dim == self.common.dim {
+        if dim == self.common.lv.dim {
             self.bind_resident_owners(&journal, dim.key(), true);
             self.common
+                .lv
                 .persist
                 .bind_exceptional_membership(&journal, dim.key());
         } else if let Some(parked) = self.server.levels.0.parked.get_mut(&dim) {
             parked.bind_resident_owners(&journal, dim.key(), true);
             parked
+                .lv
                 .persist
                 .bind_exceptional_membership(&journal, dim.key());
         }
@@ -2413,8 +2446,8 @@ impl crate::game::ServerGame<'_> {
             self.server.levels.0.order.remove(index);
         }
         self.server.levels.0.close_incarnation(dim);
-        if dim == self.common.dim {
-            self.common.world.water_tickets.clear();
+        if dim == self.common.lv.dim {
+            self.common.lv.world.water_tickets.clear();
         } else if let Some(world) = self.server.levels.0.parked_world_mut_of(dim.id()) {
             world.water_tickets.clear();
         }
@@ -2432,13 +2465,13 @@ impl crate::game::ServerGame<'_> {
     pub fn close_loaded_levels_for_stop(&mut self) {
         let dims = self.loaded_level_order();
         for dim in dims {
-            if dim == self.common.dim {
+            if dim == self.common.lv.dim {
                 if self.server.levels.0.active_closed {
                     continue;
                 }
-                match self.server.save.0.flush() {
+                match self.server.lv.save.0.flush() {
                     Ok(()) => {
-                        self.server.streaming.abort_generation();
+                        self.server.lv.streaming.abort_generation();
                         self.native_level_closed(dim);
                         self.server.levels.0.active_closed = true;
                     }
@@ -2447,9 +2480,9 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             } else if let Some(parked) = self.server.levels.0.parked.get_mut(&dim) {
-                match parked.save.flush() {
+                match parked.server.save.0.flush() {
                     Ok(()) => {
-                        parked.streaming.abort_generation();
+                        parked.server.streaming.abort_generation();
                         self.native_level_closed(dim);
                         self.server.levels.0.parked.remove(&dim);
                     }
@@ -2472,7 +2505,7 @@ impl crate::game::ServerGame<'_> {
         if requested.is_empty() || !self.common.is_logical_server() {
             return;
         }
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         for dim in requested {
             if let Err(e) = self.enter_level(dim).and_then(|()| self.save_level(true)) {
                 log::error!("saving {} on a mod's request failed: {e}", dim.id());
@@ -2487,7 +2520,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn save_all_levels(&mut self, wait: bool) -> Result<()> {
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         let dims = self.loaded_level_order();
         let mut saved = Ok(());
         for dim in dims {
@@ -2496,7 +2529,7 @@ impl crate::game::ServerGame<'_> {
                 break;
             }
         }
-        let restored = if self.common.dim != back {
+        let restored = if self.common.lv.dim != back {
             self.enter_level(back)
         } else {
             Ok(())
@@ -2581,10 +2614,10 @@ impl crate::game::ServerGame<'_> {
         parked: Option<&str>,
     ) -> Option<(&mut ChunkStreamer, &mut World)> {
         match parked {
-            None => Some((&mut self.server.streaming, &mut self.common.world)),
+            None => Some((&mut self.server.lv.streaming, &mut self.common.lv.world)),
             Some(id) => {
                 let level = self.server.levels.0.parked_mut_of(id)?;
-                Some((&mut level.streaming, &mut level.world))
+                Some((&mut level.server.streaming, &mut level.lv.world))
             }
         }
     }
@@ -2639,7 +2672,7 @@ impl crate::game::ServerGame<'_> {
         if !slot.is_bound() {
             return;
         }
-        let Some(level) = self.level(self.common.dim.id()) else {
+        let Some(level) = self.level(self.common.lv.dim.id()) else {
             return;
         };
         let Some(map) = self.common.entity_attachments.get_mut(&id) else {
@@ -2649,7 +2682,7 @@ impl crate::game::ServerGame<'_> {
             map,
             self.common
                 .attachment_indexes
-                .entry(self.common.dim)
+                .entry(self.common.lv.dim)
                 .or_default(),
             mod_api::AttachmentHolder::Entity(mod_api::EntityRef::new(level.epoch(), id)),
         );
@@ -2686,8 +2719,8 @@ impl crate::game::ServerGame<'_> {
         self.common.ticks += 1;
         span("mods_inventory_ticks", || self.native_inventory_ticks());
         if running {
-            self.tick_level_environment(self.common.dim);
-            self.common.world.game_time += 1;
+            self.tick_level_environment(self.common.lv.dim);
+            self.common.lv.world.game_time += 1;
             #[cfg(feature = "net-trace")]
             if let Some(host) = self.server.lan.as_ref() {
                 host.hub
@@ -2699,7 +2732,7 @@ impl crate::game::ServerGame<'_> {
             // Under `SUNRISE_STILL` a frozen world's rain and thunder sit at their levels, as a
             // shader pack's smoothed values do, so `/weather rain` shows full rain without
             // stepping the world (and its mobs) through the fade.
-            self.common.world.weather.settle_levels();
+            self.common.lv.world.weather.settle_levels();
         }
         // ClientLevel.tick: the sky flash fades in a frozen level too.
         self.tick_weather_effects();
@@ -2753,9 +2786,9 @@ mod tests {
     use super::*;
 
     fn dirty_test_chunk(game: &mut crate::game::ServerGame<'_>) {
-        let chunk = sunrise_level::chunk::Chunk::with_layout(0, 0, game.world.layout());
-        game.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.world.modified.insert((0, 0));
+        let chunk = sunrise_level::chunk::Chunk::with_layout(0, 0, game.lv.world.layout());
+        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        game.lv.world.modified.insert((0, 0));
     }
 
     fn queue_unencodable_entity_record(save: &SaveDir) {
@@ -2775,7 +2808,7 @@ mod tests {
             with_game(|game| {
                 let root = tempfile::tempdir().unwrap();
                 game.server.world_root = root.path().to_path_buf();
-                game.server.save.0 = Arc::new(SaveDir::new(
+                game.server.lv.save.0 = Arc::new(SaveDir::new(
                     game.server.world_root.clone(),
                     LevelShape::OVERWORLD,
                     Some(Default::default()),
@@ -2787,19 +2820,19 @@ mod tests {
                     dirty_test_chunk(game);
                     folders.push((
                         dim,
-                        game.server.save.0.root.clone(),
-                        game.server.save.0.shape,
+                        game.server.lv.save.0.root.clone(),
+                        game.server.lv.save.0.shape,
                     ));
                     if dim != Dim::End {
-                        queue_unencodable_entity_record(&game.server.save.0);
+                        queue_unencodable_entity_record(&game.server.lv.save.0);
                     }
                 }
                 assert_eq!(
                     game.save_all_reply().translation_key(),
                     Some("commands.save.success")
                 );
-                assert_eq!(game.server.save.0.record_save_failures(), 2);
-                assert_eq!(game.dim, Dim::Overworld);
+                assert_eq!(game.server.lv.save.0.record_save_failures(), 2);
+                assert_eq!(game.lv.dim, Dim::Overworld);
                 assert_eq!(
                     Level::read(root.path()).unwrap().name,
                     "saved despite two refused records"
@@ -2830,7 +2863,7 @@ mod tests {
                     with_game(|game| {
                         let root = tempfile::tempdir().unwrap();
                         game.server.world_root = root.path().to_path_buf();
-                        game.server.save.0 = Arc::new(SaveDir::new(
+                        game.server.lv.save.0 = Arc::new(SaveDir::new(
                             game.server.world_root.clone(),
                             LevelShape::OVERWORLD,
                             Some(Default::default()),
@@ -2844,17 +2877,17 @@ mod tests {
                         let custom = Dim::extra(id).unwrap();
                         game.enter_level(custom).unwrap();
                         dirty_test_chunk(game);
-                        queue_unencodable_entity_record(&game.server.save.0);
+                        queue_unencodable_entity_record(&game.server.lv.save.0);
                         let disk = SaveDir::new(
-                            game.server.save.0.root.clone(),
-                            game.server.save.0.shape,
+                            game.server.lv.save.0.root.clone(),
+                            game.server.lv.save.0.shape,
                             None,
                         );
                         game.enter_level(Dim::Overworld).unwrap();
                         game.close_parked_level(custom).unwrap();
-                        assert_eq!(game.dim, Dim::Overworld);
+                        assert_eq!(game.lv.dim, Dim::Overworld);
                         assert!(!game.server.levels.0.parked.contains_key(&custom));
-                        assert_eq!(game.server.save.0.record_save_failures(), 1);
+                        assert_eq!(game.server.lv.save.0.record_save_failures(), 1);
                         assert!(disk.raw_chunk(0, 0).is_some());
                     });
                 });
@@ -2916,9 +2949,9 @@ mod tests {
                     game.server.world_root = root.path().to_owned();
                     game.enter_level(Dim::Nether).unwrap();
                     for (x, item) in [(0, "minecraft:diamond"), (1, "minecraft:gold_ingot")] {
-                        let chunk = Arc::new(Chunk::with_layout(x, 0, game.world.layout()));
-                        game.world.chunks.insert((x, 0), chunk);
-                        game.world.modified.insert((x, 0));
+                        let chunk = Arc::new(Chunk::with_layout(x, 0, game.lv.world.layout()));
+                        game.lv.world.chunks.insert((x, 0), chunk);
+                        game.lv.world.modified.insert((x, 0));
                         game.spawn_item(
                             ItemStack {
                                 item: item.into(),
@@ -2933,6 +2966,7 @@ mod tests {
                     }
                     let previous = Tag::compound([("marker", Tag::Int(47))]);
                     game.server
+                        .lv
                         .save
                         .0
                         .save_entities(vec![((0, 0), vec![previous.clone()])])
@@ -2941,20 +2975,20 @@ mod tests {
                         .fold(Tag::Int(0), |nested, _| Tag::List(vec![nested]));
                     game.spawn_loaded_entity((0, 0), invalid, None);
                     let disk = SaveDir::new(
-                        game.server.save.0.root.clone(),
-                        game.server.save.0.shape,
+                        game.server.lv.save.0.root.clone(),
+                        game.server.lv.save.0.shape,
                         None,
                     );
                     game.enter_level(Dim::Overworld).unwrap();
                     game.evict_idle_level_chunks(Dim::Nether).unwrap();
                     game.enter_level(Dim::Nether).unwrap();
-                    assert!(game.world.chunks.contains_key(&(0, 0)));
-                    assert!(game.world.modified.contains(&(0, 0)));
-                    assert!(!game.world.chunks.contains_key(&(1, 0)));
-                    assert!(!game.world.modified.contains(&(1, 0)));
-                    assert_eq!(game.entities.dropped.len(), 1);
+                    assert!(game.lv.world.chunks.contains_key(&(0, 0)));
+                    assert!(game.lv.world.modified.contains(&(0, 0)));
+                    assert!(!game.lv.world.chunks.contains_key(&(1, 0)));
+                    assert!(!game.lv.world.modified.contains(&(1, 0)));
+                    assert_eq!(game.lv.entities.dropped.len(), 1);
                     assert_eq!(
-                        game.entities.dropped[0].stack.item.as_ref(),
+                        game.lv.entities.dropped[0].stack.item.as_ref(),
                         "minecraft:diamond"
                     );
                     assert_eq!(disk.load_entities(0, 0).unwrap(), [previous]);
@@ -2988,7 +3022,7 @@ mod tests {
                 [0.0; 3],
                 0,
             );
-            let id = game.common.entities.dropped[0].core.id;
+            let id = game.common.lv.entities.dropped[0].core.id;
             let uuid = game.uuid_for(id);
             let sections = game.entity_chunks(&HashSet::from([(0, 0)]), true);
             assert_eq!(sections.len(), 1);
@@ -2996,8 +3030,8 @@ mod tests {
             assert_eq!(*chunk, (0, 0));
             assert_eq!(records.len(), 1);
             assert_eq!(sunrise_sim::entity_nbt::uuid(&records[0]), Some(uuid));
-            assert!(game.common.entities.dropped.is_empty());
-            assert!(!game.common.persist.uuids.contains_key(&id));
+            assert!(game.common.lv.entities.dropped.is_empty());
+            assert!(!game.common.lv.persist.uuids.contains_key(&id));
         });
     }
 
@@ -3190,6 +3224,76 @@ mod tests {
 
     #[test]
     #[ignore = "daily"]
+    fn entering_a_level_and_back_moves_two_boxes_and_leaves_every_field() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use sunrise_sim::save::LevelShape;
+
+        mod_platform::testing::with_mods(Vec::new().into(), || {
+            with_game(|game| {
+                let root = tempfile::tempdir().unwrap();
+                game.server.world_root = root.path().to_path_buf();
+                game.server.lv.save.0 = Arc::new(SaveDir::new(
+                    game.server.world_root.clone(),
+                    LevelShape::OVERWORLD,
+                    Some(Default::default()),
+                ));
+                game.server.lv.lectern_pulses.push(((1, 2, 3), 4));
+                game.server.lv.lid_openers.insert((1, 2, 3), 5);
+                game.server.lv.chunk_spawn_enemies = false;
+                game.common.lv.persist.transient.insert(7);
+                let overworld = (
+                    &*game.common.lv as *const CommonLevel,
+                    &*game.server.lv as *const ServerLevel,
+                );
+
+                game.enter_level(Dim::Nether).unwrap();
+                let nether = (
+                    &*game.common.lv as *const CommonLevel,
+                    &*game.server.lv as *const ServerLevel,
+                );
+                assert_ne!(nether, overworld);
+                assert_eq!(game.common.lv.dim, Dim::Nether);
+                let parked = &game.server.levels.0.parked[&Dim::Overworld];
+                assert_eq!(
+                    (
+                        &*parked.lv as *const CommonLevel,
+                        &*parked.server as *const ServerLevel
+                    ),
+                    overworld
+                );
+                assert_eq!(parked.lv.dim, Dim::Overworld);
+                assert!(game.server.lv.lectern_pulses.is_empty());
+                assert!(game.server.lv.lid_openers.is_empty());
+                assert!(game.server.lv.chunk_spawn_enemies);
+                assert!(game.common.lv.persist.transient.is_empty());
+
+                game.enter_level(Dim::Overworld).unwrap();
+                assert_eq!(
+                    (
+                        &*game.common.lv as *const CommonLevel,
+                        &*game.server.lv as *const ServerLevel
+                    ),
+                    overworld
+                );
+                let parked = &game.server.levels.0.parked[&Dim::Nether];
+                assert_eq!(
+                    (
+                        &*parked.lv as *const CommonLevel,
+                        &*parked.server as *const ServerLevel
+                    ),
+                    nether
+                );
+                assert_eq!(game.common.lv.dim, Dim::Overworld);
+                assert_eq!(game.server.lv.lectern_pulses.len(), 1);
+                assert_eq!(game.server.lv.lid_openers.get(&(1, 2, 3)), Some(&5));
+                assert!(!game.server.lv.chunk_spawn_enemies);
+                assert!(game.common.lv.persist.transient.contains(&7));
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
     fn production_level_swap_exchanges_all_six_subsystems_and_keeps_siblings() {
         use crate::game::native_entity_refs::tests::{run_fresh_cases, with_game};
         use std::rc::Rc;
@@ -3248,7 +3352,7 @@ mod tests {
             with_game(|game| {
                 let root = tempfile::tempdir().unwrap();
                 game.server.world_root = root.path().to_path_buf();
-                game.server.save.0 = Arc::new(SaveDir::new(
+                game.server.lv.save.0 = Arc::new(SaveDir::new(
                     game.server.world_root.clone(),
                     LevelShape::OVERWORLD,
                     Some(Default::default()),
@@ -3264,30 +3368,31 @@ mod tests {
                     .default_state("minecraft:grass_block")
                     .unwrap()
                     .0;
-                let mut chunk_ow = Chunk::with_layout(-7, -8, game.common.world.layout());
+                let mut chunk_ow = Chunk::with_layout(-7, -8, game.common.lv.world.layout());
                 chunk_ow.set(0, 64, 0, grass);
                 let chunk_ow = Arc::new(chunk_ow);
-                game.server.chunk_ticking.tickets.add_portal((-2, -3));
+                game.server.lv.chunk_ticking.tickets.add_portal((-2, -3));
                 game.server
+                    .lv
                     .chunk_ticking
                     .tickets
                     .add_spawn((-4, -5), SpawnTicketKind::Player);
                 let mask_ow = built_mask(
-                    &mut game.server.chunk_ticking.random_tick_sections,
+                    &mut game.server.lv.chunk_ticking.random_tick_sections,
                     (-7, -8),
                     &chunk_ow,
                     game.common.res.facts(),
                     game.common.res.behaviours(),
                 );
-                game.server.knot_state.knot_ids = [([-1, 70, -2], 402)].into_iter().collect();
-                game.server.knot_state.broken_knots = vec![[-3, 71, -4]];
-                let ow_broken_ptr = game.server.knot_state.broken_knots.as_ptr();
-                game.server.lan_queues.block_events = vec![([-5, 72, -6], 4, 5, 6)];
-                let ow_block_events_ptr = game.server.lan_queues.block_events.as_ptr();
-                game.server.lan_queues.entity_events = vec![(602, 7)];
-                let ow_entity_events_ptr = game.server.lan_queues.entity_events.as_ptr();
-                game.server.lan_queues.critical_hits = vec![(None, 602, false)];
-                let ow_crit_ptr = game.server.lan_queues.critical_hits.as_ptr();
+                game.server.lv.knot_state.knot_ids = [([-1, 70, -2], 402)].into_iter().collect();
+                game.server.lv.knot_state.broken_knots = vec![[-3, 71, -4]];
+                let ow_broken_ptr = game.server.lv.knot_state.broken_knots.as_ptr();
+                game.server.lv.lan_queues.block_events = vec![([-5, 72, -6], 4, 5, 6)];
+                let ow_block_events_ptr = game.server.lv.lan_queues.block_events.as_ptr();
+                game.server.lv.lan_queues.entity_events = vec![(602, 7)];
+                let ow_entity_events_ptr = game.server.lv.lan_queues.entity_events.as_ptr();
+                game.server.lv.lan_queues.critical_hits = vec![(None, 602, false)];
+                let ow_crit_ptr = game.server.lv.lan_queues.critical_hits.as_ptr();
 
                 // Lazy-open Nether from Overworld and verify locator parking, raid load,
                 // and default bundle state on the newly opened level.
@@ -3295,11 +3400,12 @@ mod tests {
                 let terrain_nether = make_flat_terrain(game, 22222);
                 game.common.end.set_locator(Some(terrain_ow.clone()));
                 game.enter_level(Dim::Nether).unwrap();
-                assert_eq!(game.dim, Dim::Nether);
+                assert_eq!(game.lv.dim, Dim::Nether);
                 assert_eq!(game.server.raiding.0.level.loaded, Some(Dim::Nether));
                 assert!(game.server.levels.0.order.contains(&Dim::Nether));
                 assert!(
                     game.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .portal_tickets()
@@ -3307,6 +3413,7 @@ mod tests {
                 );
                 assert!(
                     game.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .spawn_areas()
@@ -3315,6 +3422,7 @@ mod tests {
                 );
                 assert!(
                     game.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .levels()
@@ -3322,7 +3430,7 @@ mod tests {
                         .is_none()
                 );
                 let fresh_nether_mask = built_mask(
-                    &mut game.server.chunk_ticking.random_tick_sections,
+                    &mut game.server.lv.chunk_ticking.random_tick_sections,
                     (-7, -8),
                     &chunk_ow,
                     game.common.res.facts(),
@@ -3330,14 +3438,15 @@ mod tests {
                 );
                 assert!(!Rc::ptr_eq(&fresh_nether_mask, &mask_ow));
                 game.server
+                    .lv
                     .chunk_ticking
                     .random_tick_sections
                     .remove(&(-7, -8));
-                assert!(game.server.knot_state.knot_ids.is_empty());
-                assert!(game.server.knot_state.broken_knots.is_empty());
-                assert!(game.server.lan_queues.block_events.is_empty());
-                assert!(game.server.lan_queues.entity_events.is_empty());
-                assert!(game.server.lan_queues.critical_hits.is_empty());
+                assert!(game.server.lv.knot_state.knot_ids.is_empty());
+                assert!(game.server.lv.knot_state.broken_knots.is_empty());
+                assert!(game.server.lv.lan_queues.block_events.is_empty());
+                assert!(game.server.lv.lan_queues.entity_events.is_empty());
+                assert!(game.server.lv.lan_queues.critical_hits.is_empty());
                 assert!(Arc::ptr_eq(
                     &game
                         .server
@@ -3349,30 +3458,31 @@ mod tests {
                 ));
 
                 // Populate active (Nether) level bundles with distinct payloads.
-                let mut chunk_n = Chunk::with_layout(3, 4, game.common.world.layout());
+                let mut chunk_n = Chunk::with_layout(3, 4, game.common.lv.world.layout());
                 chunk_n.set(0, 64, 0, grass);
                 let chunk_n = Arc::new(chunk_n);
-                game.server.chunk_ticking.tickets.add_portal((6, 7));
+                game.server.lv.chunk_ticking.tickets.add_portal((6, 7));
                 game.server
+                    .lv
                     .chunk_ticking
                     .tickets
                     .add_spawn((8, 9), SpawnTicketKind::Search);
                 let mask_n = built_mask(
-                    &mut game.server.chunk_ticking.random_tick_sections,
+                    &mut game.server.lv.chunk_ticking.random_tick_sections,
                     (3, 4),
                     &chunk_n,
                     game.common.res.facts(),
                     game.common.res.behaviours(),
                 );
-                game.server.knot_state.knot_ids = [([1, 64, 2], 301)].into_iter().collect();
-                game.server.knot_state.broken_knots = vec![[3, 65, 4]];
-                let n_broken_ptr = game.server.knot_state.broken_knots.as_ptr();
-                game.server.lan_queues.block_events = vec![([5, 66, 6], 1, 2, 3)];
-                let n_block_events_ptr = game.server.lan_queues.block_events.as_ptr();
-                game.server.lan_queues.entity_events = vec![(501, 2)];
-                let n_entity_events_ptr = game.server.lan_queues.entity_events.as_ptr();
-                game.server.lan_queues.critical_hits = vec![(Some(9), 501, true)];
-                let n_crit_ptr = game.server.lan_queues.critical_hits.as_ptr();
+                game.server.lv.knot_state.knot_ids = [([1, 64, 2], 301)].into_iter().collect();
+                game.server.lv.knot_state.broken_knots = vec![[3, 65, 4]];
+                let n_broken_ptr = game.server.lv.knot_state.broken_knots.as_ptr();
+                game.server.lv.lan_queues.block_events = vec![([5, 66, 6], 1, 2, 3)];
+                let n_block_events_ptr = game.server.lv.lan_queues.block_events.as_ptr();
+                game.server.lv.lan_queues.entity_events = vec![(501, 2)];
+                let n_entity_events_ptr = game.server.lv.lan_queues.entity_events.as_ptr();
+                game.server.lv.lan_queues.critical_hits = vec![(Some(9), 501, true)];
+                let n_crit_ptr = game.server.lv.lan_queues.critical_hits.as_ptr();
 
                 // Populate active (Nether) per-level fields and unswapped siblings.
                 game.server.creaking.level.scanned = [(10, 11)].into_iter().collect();
@@ -3619,7 +3729,7 @@ mod tests {
 
                 // First transition: Nether -> Overworld through production enter_level / swap_level.
                 game.enter_level(Dim::Overworld).unwrap();
-                assert_eq!(game.dim, Dim::Overworld);
+                assert_eq!(game.lv.dim, Dim::Overworld);
                 check_siblings(game);
 
                 assert_eq!(game.server.creaking.level.scanned.len(), 1);
@@ -3670,6 +3780,7 @@ mod tests {
                 assert!(game.server.sculk.level.known.contains(&(-4, -5)));
                 assert_eq!(
                     game.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .portal_tickets()
@@ -3680,6 +3791,7 @@ mod tests {
                 );
                 assert_eq!(
                     game.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .spawn_areas()
@@ -3688,7 +3800,7 @@ mod tests {
                     vec![(-4, -5)]
                 );
                 let ow_after_first = built_mask(
-                    &mut game.server.chunk_ticking.random_tick_sections,
+                    &mut game.server.lv.chunk_ticking.random_tick_sections,
                     (-7, -8),
                     &chunk_ow,
                     game.common.res.facts(),
@@ -3696,30 +3808,36 @@ mod tests {
                 );
                 assert!(Rc::ptr_eq(&ow_after_first, &mask_ow));
                 assert_eq!(
-                    game.server.knot_state.knot_ids.get(&[-1, 70, -2]),
+                    game.server.lv.knot_state.knot_ids.get(&[-1, 70, -2]),
                     Some(&402)
                 );
-                assert_eq!(game.server.knot_state.knot_ids.len(), 1);
-                assert_eq!(game.server.knot_state.broken_knots, vec![[-3, 71, -4]]);
-                assert_eq!(game.server.knot_state.broken_knots.as_ptr(), ow_broken_ptr);
+                assert_eq!(game.server.lv.knot_state.knot_ids.len(), 1);
+                assert_eq!(game.server.lv.knot_state.broken_knots, vec![[-3, 71, -4]]);
                 assert_eq!(
-                    game.server.lan_queues.block_events,
+                    game.server.lv.knot_state.broken_knots.as_ptr(),
+                    ow_broken_ptr
+                );
+                assert_eq!(
+                    game.server.lv.lan_queues.block_events,
                     vec![([-5, 72, -6], 4, 5, 6)]
                 );
                 assert_eq!(
-                    game.server.lan_queues.block_events.as_ptr(),
+                    game.server.lv.lan_queues.block_events.as_ptr(),
                     ow_block_events_ptr
                 );
-                assert_eq!(game.server.lan_queues.entity_events, vec![(602, 7)]);
+                assert_eq!(game.server.lv.lan_queues.entity_events, vec![(602, 7)]);
                 assert_eq!(
-                    game.server.lan_queues.entity_events.as_ptr(),
+                    game.server.lv.lan_queues.entity_events.as_ptr(),
                     ow_entity_events_ptr
                 );
                 assert_eq!(
-                    game.server.lan_queues.critical_hits,
+                    game.server.lv.lan_queues.critical_hits,
                     vec![(None, 602, false)]
                 );
-                assert_eq!(game.server.lan_queues.critical_hits.as_ptr(), ow_crit_ptr);
+                assert_eq!(
+                    game.server.lv.lan_queues.critical_hits.as_ptr(),
+                    ow_crit_ptr
+                );
 
                 {
                     let parked_n = game.server.levels.0.parked.get(&Dim::Nether).unwrap();
@@ -3770,6 +3888,7 @@ mod tests {
                     assert!(parked_n.sculk.known.contains(&(2, 3)));
                     assert_eq!(
                         parked_n
+                            .server
                             .chunk_ticking
                             .tickets
                             .portal_tickets()
@@ -3780,6 +3899,7 @@ mod tests {
                     );
                     assert_eq!(
                         parked_n
+                            .server
                             .chunk_ticking
                             .tickets
                             .spawn_areas()
@@ -3787,33 +3907,42 @@ mod tests {
                             .collect::<Vec<_>>(),
                         vec![(8, 9)]
                     );
-                    assert_eq!(parked_n.knot_state.knot_ids.get(&[1, 64, 2]), Some(&301));
-                    assert_eq!(parked_n.knot_state.knot_ids.len(), 1);
-                    assert_eq!(parked_n.knot_state.broken_knots, vec![[3, 65, 4]]);
-                    assert_eq!(parked_n.knot_state.broken_knots.as_ptr(), n_broken_ptr);
                     assert_eq!(
-                        parked_n.lan_queues.block_events,
+                        parked_n.server.knot_state.knot_ids.get(&[1, 64, 2]),
+                        Some(&301)
+                    );
+                    assert_eq!(parked_n.server.knot_state.knot_ids.len(), 1);
+                    assert_eq!(parked_n.server.knot_state.broken_knots, vec![[3, 65, 4]]);
+                    assert_eq!(
+                        parked_n.server.knot_state.broken_knots.as_ptr(),
+                        n_broken_ptr
+                    );
+                    assert_eq!(
+                        parked_n.server.lan_queues.block_events,
                         vec![([5, 66, 6], 1, 2, 3)]
                     );
                     assert_eq!(
-                        parked_n.lan_queues.block_events.as_ptr(),
+                        parked_n.server.lan_queues.block_events.as_ptr(),
                         n_block_events_ptr
                     );
-                    assert_eq!(parked_n.lan_queues.entity_events, vec![(501, 2)]);
+                    assert_eq!(parked_n.server.lan_queues.entity_events, vec![(501, 2)]);
                     assert_eq!(
-                        parked_n.lan_queues.entity_events.as_ptr(),
+                        parked_n.server.lan_queues.entity_events.as_ptr(),
                         n_entity_events_ptr
                     );
                     assert_eq!(
-                        parked_n.lan_queues.critical_hits,
+                        parked_n.server.lan_queues.critical_hits,
                         vec![(Some(9), 501, true)]
                     );
-                    assert_eq!(parked_n.lan_queues.critical_hits.as_ptr(), n_crit_ptr);
+                    assert_eq!(
+                        parked_n.server.lan_queues.critical_hits.as_ptr(),
+                        n_crit_ptr
+                    );
                 }
 
                 // Return transition: Overworld -> Nether restores both sides completely.
                 game.enter_level(Dim::Nether).unwrap();
-                assert_eq!(game.dim, Dim::Nether);
+                assert_eq!(game.lv.dim, Dim::Nether);
                 check_siblings(game);
 
                 assert_eq!(game.server.creaking.level.scanned.len(), 1);
@@ -3865,6 +3994,7 @@ mod tests {
                 assert!(game.server.sculk.level.known.contains(&(2, 3)));
                 assert_eq!(
                     game.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .portal_tickets()
@@ -3875,6 +4005,7 @@ mod tests {
                 );
                 assert_eq!(
                     game.server
+                        .lv
                         .chunk_ticking
                         .tickets
                         .spawn_areas()
@@ -3883,35 +4014,41 @@ mod tests {
                     vec![(8, 9)]
                 );
                 let n_after_return = built_mask(
-                    &mut game.server.chunk_ticking.random_tick_sections,
+                    &mut game.server.lv.chunk_ticking.random_tick_sections,
                     (3, 4),
                     &chunk_n,
                     game.common.res.facts(),
                     game.common.res.behaviours(),
                 );
                 assert!(Rc::ptr_eq(&n_after_return, &mask_n));
-                assert_eq!(game.server.knot_state.knot_ids.get(&[1, 64, 2]), Some(&301));
-                assert_eq!(game.server.knot_state.knot_ids.len(), 1);
-                assert_eq!(game.server.knot_state.broken_knots, vec![[3, 65, 4]]);
-                assert_eq!(game.server.knot_state.broken_knots.as_ptr(), n_broken_ptr);
                 assert_eq!(
-                    game.server.lan_queues.block_events,
+                    game.server.lv.knot_state.knot_ids.get(&[1, 64, 2]),
+                    Some(&301)
+                );
+                assert_eq!(game.server.lv.knot_state.knot_ids.len(), 1);
+                assert_eq!(game.server.lv.knot_state.broken_knots, vec![[3, 65, 4]]);
+                assert_eq!(
+                    game.server.lv.knot_state.broken_knots.as_ptr(),
+                    n_broken_ptr
+                );
+                assert_eq!(
+                    game.server.lv.lan_queues.block_events,
                     vec![([5, 66, 6], 1, 2, 3)]
                 );
                 assert_eq!(
-                    game.server.lan_queues.block_events.as_ptr(),
+                    game.server.lv.lan_queues.block_events.as_ptr(),
                     n_block_events_ptr
                 );
-                assert_eq!(game.server.lan_queues.entity_events, vec![(501, 2)]);
+                assert_eq!(game.server.lv.lan_queues.entity_events, vec![(501, 2)]);
                 assert_eq!(
-                    game.server.lan_queues.entity_events.as_ptr(),
+                    game.server.lv.lan_queues.entity_events.as_ptr(),
                     n_entity_events_ptr
                 );
                 assert_eq!(
-                    game.server.lan_queues.critical_hits,
+                    game.server.lv.lan_queues.critical_hits,
                     vec![(Some(9), 501, true)]
                 );
-                assert_eq!(game.server.lan_queues.critical_hits.as_ptr(), n_crit_ptr);
+                assert_eq!(game.server.lv.lan_queues.critical_hits.as_ptr(), n_crit_ptr);
 
                 let parked_ow = game.server.levels.0.parked.get(&Dim::Overworld).unwrap();
                 assert_eq!(parked_ow.creaking.scanned.len(), 1);
@@ -3956,6 +4093,7 @@ mod tests {
                 assert!(parked_ow.sculk.known.contains(&(-4, -5)));
                 assert_eq!(
                     parked_ow
+                        .server
                         .chunk_ticking
                         .tickets
                         .portal_tickets()
@@ -3966,6 +4104,7 @@ mod tests {
                 );
                 assert_eq!(
                     parked_ow
+                        .server
                         .chunk_ticking
                         .tickets
                         .spawn_areas()
@@ -3973,25 +4112,37 @@ mod tests {
                         .collect::<Vec<_>>(),
                     vec![(-4, -5)]
                 );
-                assert_eq!(parked_ow.knot_state.knot_ids.get(&[-1, 70, -2]), Some(&402));
-                assert_eq!(parked_ow.knot_state.knot_ids.len(), 1);
-                assert_eq!(parked_ow.knot_state.broken_knots, vec![[-3, 71, -4]]);
-                assert_eq!(parked_ow.knot_state.broken_knots.as_ptr(), ow_broken_ptr);
                 assert_eq!(
-                    parked_ow.lan_queues.block_events,
+                    parked_ow.server.knot_state.knot_ids.get(&[-1, 70, -2]),
+                    Some(&402)
+                );
+                assert_eq!(parked_ow.server.knot_state.knot_ids.len(), 1);
+                assert_eq!(parked_ow.server.knot_state.broken_knots, vec![[-3, 71, -4]]);
+                assert_eq!(
+                    parked_ow.server.knot_state.broken_knots.as_ptr(),
+                    ow_broken_ptr
+                );
+                assert_eq!(
+                    parked_ow.server.lan_queues.block_events,
                     vec![([-5, 72, -6], 4, 5, 6)]
                 );
                 assert_eq!(
-                    parked_ow.lan_queues.block_events.as_ptr(),
+                    parked_ow.server.lan_queues.block_events.as_ptr(),
                     ow_block_events_ptr
                 );
-                assert_eq!(parked_ow.lan_queues.entity_events, vec![(602, 7)]);
+                assert_eq!(parked_ow.server.lan_queues.entity_events, vec![(602, 7)]);
                 assert_eq!(
-                    parked_ow.lan_queues.entity_events.as_ptr(),
+                    parked_ow.server.lan_queues.entity_events.as_ptr(),
                     ow_entity_events_ptr
                 );
-                assert_eq!(parked_ow.lan_queues.critical_hits, vec![(None, 602, false)]);
-                assert_eq!(parked_ow.lan_queues.critical_hits.as_ptr(), ow_crit_ptr);
+                assert_eq!(
+                    parked_ow.server.lan_queues.critical_hits,
+                    vec![(None, 602, false)]
+                );
+                assert_eq!(
+                    parked_ow.server.lan_queues.critical_hits.as_ptr(),
+                    ow_crit_ptr
+                );
             });
         });
     }
@@ -4013,16 +4164,18 @@ mod departure_order_tests {
         with_resident_game(|game| {
             let saves = tempfile::tempdir().unwrap();
             game.server.world_root = saves.path().to_owned();
-            let earlier = game.common.dim;
-            let layout = game.common.world.layout();
+            let earlier = game.common.lv.dim;
+            let layout = game.common.lv.world.layout();
             for x in -1..=1 {
                 for z in -1..=1 {
                     game.server
+                        .lv
                         .streaming
-                        .insert_remote(&mut game.common.world, Chunk::with_layout(x, z, layout));
+                        .insert_remote(&mut game.common.lv.world, Chunk::with_layout(x, z, layout));
                 }
             }
             game.common
+                .lv
                 .world
                 .loaded_entities
                 .push(((5, 5), vec![Tag::Int(17).into()]));
@@ -4031,14 +4184,14 @@ mod departure_order_tests {
             let boat = game.take_entity_id();
             let rider = game.take_entity_id();
             let at = Vec3::new(0.5, 64.0, 0.5);
-            game.common.entities.boats.push(
+            game.common.lv.entities.boats.push(
                 sunrise_gameplay_common::game::boats_common::Boat::new(boat, "oak".into(), at, 0.0),
             );
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             let mut mob = Mob::new(rider, kind, at, 0.0);
             mob.extra.mount = Some(boat);
             mob.extra.passenger = true;
-            game.common.entities.mobs.push(mob);
+            game.common.lv.entities.mobs.push(mob);
             let tag = game.vehicle_tree_nbt_for(boat, true).unwrap();
             let state = game.capture_vehicle_tree_state(boat).unwrap();
             game.remove_portal_vehicle_tree(boat);
@@ -4053,19 +4206,19 @@ mod departure_order_tests {
 
             assert!(game.land_arrivals_in_earlier_levels(&[earlier]));
 
-            assert_eq!(game.common.dim, earlier);
+            assert_eq!(game.common.lv.dim, earlier);
             assert!(game.server.portals.arrivals.is_empty());
-            assert_eq!(game.common.world.loaded_entities.len(), 1);
-            assert_eq!(game.common.world.loaded_entities[0].0, (5, 5));
+            assert_eq!(game.common.lv.world.loaded_entities.len(), 1);
+            assert_eq!(game.common.lv.world.loaded_entities[0].0, (5, 5));
             assert_eq!(
                 (
-                    game.common.entities.boats.len(),
-                    game.common.entities.mobs.len()
+                    game.common.lv.entities.boats.len(),
+                    game.common.lv.entities.mobs.len()
                 ),
                 (1, 1)
             );
-            let boat = &game.common.entities.boats[0];
-            let rider = &game.common.entities.mobs[0];
+            let boat = &game.common.lv.entities.boats[0];
+            let rider = &game.common.lv.entities.mobs[0];
             assert_eq!(rider.extra.mount, Some(boat.core.id));
             assert!(rider.core.join < boat.core.join);
             assert!(rider.core.id < boat.core.id);

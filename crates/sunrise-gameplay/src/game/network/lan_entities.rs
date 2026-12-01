@@ -333,7 +333,7 @@ impl ServerGame<'_> {
         for &(vehicle, guest) in guests {
             riding.add(vehicle as i32, guest);
         }
-        for m in self.common.entities.mobs.iter().filter(|m| !m.removed) {
+        for m in self.common.lv.entities.mobs.iter().filter(|m| !m.removed) {
             if let Some(vehicle) = m.extra.mount {
                 riding.add(vehicle as i32, m.core.id as i32);
             }
@@ -346,6 +346,7 @@ impl ServerGame<'_> {
             }
             if let Some(driver) = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -359,10 +360,11 @@ impl ServerGame<'_> {
             }
         }
         let mut mixed = sunrise_level::fast_hash::FxHashSet::default();
-        for row in &self.common.entities.general.rows {
+        for row in &self.common.lv.entities.general.rows {
             if let Some(vehicle) = row.mount
                 && !self
                     .common
+                    .lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::General(row.core.id))
@@ -371,10 +373,11 @@ impl ServerGame<'_> {
                 mixed.insert(vehicle);
             }
         }
-        for b in &self.common.entities.bolts {
+        for b in &self.common.lv.entities.bolts {
             if let Some(vehicle) = b.mount
                 && !self
                     .common
+                    .lv
                     .persist
                     .removals
                     .contains(&super::commands::Target::Bolt(b.id))
@@ -409,6 +412,7 @@ impl ServerGame<'_> {
             .collect();
         for b in self
             .common
+            .lv
             .entities
             .boats
             .iter()
@@ -452,7 +456,7 @@ impl ServerGame<'_> {
             e.defaults.push((13, serializer::INT, Value::Int(0)));
         }
         let improvements = self.minecart_improvements();
-        self.common.entities.carts.for_each_mut(|c| {
+        self.common.lv.entities.carts.for_each_mut(|c| {
             if c.core.id <= after {
                 return;
             }
@@ -518,6 +522,7 @@ impl ServerGame<'_> {
         });
         for a in self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -598,6 +603,7 @@ impl ServerGame<'_> {
         }
         for f in self
             .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -644,6 +650,7 @@ impl ServerGame<'_> {
         }
         for (p, &id) in self
             .server
+            .lv
             .knot_state
             .knot_ids
             .iter()
@@ -661,6 +668,7 @@ impl ServerGame<'_> {
         }
         for p in self
             .common
+            .lv
             .entities
             .paintings
             .iter()
@@ -694,6 +702,7 @@ impl ServerGame<'_> {
         }
         for c in self
             .common
+            .lv
             .entities
             .cushions
             .iter()
@@ -717,6 +726,7 @@ impl ServerGame<'_> {
         // DATA_ITEM, `ItemStack.EMPTY` by default.
         for o in self
             .common
+            .lv
             .entities
             .ominous_spawners
             .iter()
@@ -744,7 +754,7 @@ impl ServerGame<'_> {
         }
         self.lan_projectile_states(out, after);
         self.collect_lan_general_states(out, after);
-        for o in self.server.others.0.iter().filter(|o| o.id > after) {
+        for o in self.server.lv.others.0.iter().filter(|o| o.id > after) {
             let p = o.position;
             let e = add_state(out, o.id, &o.kind, [p.x, p.y, p.z], o.yaw, false);
             e.pitch = o.pitch;
@@ -769,16 +779,16 @@ impl ServerGame<'_> {
         for e in states.as_mut_slice().iter_mut().filter(|e| !e.bare) {
             let id = e.id as u32;
             e.uuid = ints_uuid(self.uuid_for(id));
-            if !self.common.persist.sync_body_position.is_empty() {
-                e.sync_position |= self.common.persist.sync_body_position.contains(&id);
+            if !self.common.lv.persist.sync_body_position.is_empty() {
+                e.sync_position |= self.common.lv.persist.sync_body_position.contains(&id);
             }
-            if !self.common.persist.needs_sync_entities.is_empty() {
-                e.needs_sync |= self.common.persist.needs_sync_entities.contains(&id);
+            if !self.common.lv.persist.needs_sync_entities.is_empty() {
+                e.needs_sync |= self.common.lv.persist.needs_sync_entities.contains(&id);
             }
-            if !self.common.persist.sync_velocity_entities.is_empty() {
-                e.sync_velocity |= self.common.persist.sync_velocity_entities.contains(&id);
+            if !self.common.lv.persist.sync_velocity_entities.is_empty() {
+                e.sync_velocity |= self.common.lv.persist.sync_velocity_entities.contains(&id);
             }
-            if let Some(bits) = self.common.persist.forced_meta.get(&id) {
+            if let Some(bits) = self.common.lv.persist.forced_meta.get(&id) {
                 e.forced_meta = *bits;
             }
         }
@@ -788,25 +798,27 @@ impl ServerGame<'_> {
     /// SteppedInterpolationTracker.updateTracking clears syncPosition: once the states for the
     /// tracking pass are taken.
     pub(in crate::game::server_side) fn lan_syncs_looked(&mut self) {
-        self.common.persist.sync_body_position.clear();
-        self.common.persist.needs_sync_entities.clear();
-        self.common.persist.sync_velocity_entities.clear();
-        for m in &mut self.common.entities.mobs {
+        self.common.lv.persist.sync_body_position.clear();
+        self.common.lv.persist.needs_sync_entities.clear();
+        self.common.lv.persist.sync_velocity_entities.clear();
+        for m in &mut self.common.lv.entities.mobs {
             m.needs_sync = false;
             m.sync_position = false;
         }
-        self.common.entities.projectiles.for_each_mut(|p| {
+        self.common.lv.entities.projectiles.for_each_mut(|p| {
             p.needs_sync = false;
             p.sync_velocity = false;
         });
         self.common
+            .lv
             .entities
             .falling
             .for_each_mut(|f| f.sync_velocity = false);
-        for d in &mut self.common.entities.dropped {
+        for d in &mut self.common.lv.entities.dropped {
             d.needs_sync = false;
         }
         self.common
+            .lv
             .entities
             .tridents
             .iter_mut()
@@ -822,32 +834,32 @@ impl ServerGame<'_> {
         self.forget_untied_knots();
         let next = &mut self.server.next_entity;
         use super::entity_residency::{assign_resident_core_ids, assign_resident_ids};
-        assign_resident_core_ids!(self.common.entities.tnts, t, next, None);
+        assign_resident_core_ids!(self.common.lv.entities.tnts, t, next, None);
         assign_resident_core_ids!(
-            self.common.entities.falling,
+            self.common.lv.entities.falling,
             f,
             next,
             Some(&f.attachment_lifetime)
         );
         assign_resident_core_ids!(
-            self.common.entities.projectiles,
+            self.common.lv.entities.projectiles,
             p,
             next,
             Some(&p.attachment_lifetime)
         );
-        assign_resident_core_ids!(self.common.entities.tridents, t, next, None);
-        assign_resident_core_ids!(self.common.entities.rockets, r, next, None);
-        assign_resident_ids!(self.common.entities.crystals, c, next, None);
+        assign_resident_core_ids!(self.common.lv.entities.tridents, t, next, None);
+        assign_resident_core_ids!(self.common.lv.entities.rockets, r, next, None);
+        assign_resident_ids!(self.common.lv.entities.crystals, c, next, None);
         assign_resident_ids!(
-            self.common.entities.bolts,
+            self.common.lv.entities.bolts,
             b,
             next,
             Some(&b.attachment_lifetime)
         );
-        assign_resident_ids!(self.common.entities.ominous_spawners, o, next, None);
+        assign_resident_ids!(self.common.lv.entities.ominous_spawners, o, next, None);
         assign_thrown_potion_ids(next, &mut self.common.potions);
         assign_thrown_eye_ids(next, &mut self.common.end);
-        assign_resident_ids!(self.common.entities.breath_clouds, b, next, None);
+        assign_resident_ids!(self.common.lv.entities.breath_clouds, b, next, None);
     }
 
     /// A mod's general entity rows (#792), as the tracker reads them. Their type key is no
@@ -857,7 +869,7 @@ impl ServerGame<'_> {
     /// is no row and is tracked as an unknown kind (never paired).
     fn collect_lan_general_states(&self, out: &mut States, after: u32) {
         let catalog = super::general::general_type_catalog();
-        let rows = self.common.entities.general.rows.iter();
+        let rows = self.common.lv.entities.general.rows.iter();
         for row in rows.filter(|row| row.core.id > after) {
             let kind = catalog.key(row.type_slot);
             let e = out.add(
@@ -870,6 +882,7 @@ impl ServerGame<'_> {
             e.velocity = [v.x, v.y, v.z];
             e.sync_velocity = self
                 .common
+                .lv
                 .persist
                 .sync_velocity_entities
                 .contains(&row.core.id);
@@ -926,7 +939,7 @@ impl ServerGame<'_> {
             return;
         };
         let hub = &mut host.hub;
-        let chunks = &self.common.world.chunks;
+        let chunks = &self.common.lv.world.chunks;
         let owner = |who: Option<sunrise_sim::mobs::Who>| match who {
             Some(sunrise_sim::mobs::Who::Mob(id)) => id as i32,
             Some(sunrise_sim::mobs::Who::Player) | None => 0,
@@ -934,6 +947,7 @@ impl ServerGame<'_> {
         let at = |p: sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
         for f in self
             .common
+            .lv
             .entities
             .fangs
             .list
@@ -946,7 +960,14 @@ impl ServerGame<'_> {
             }
         }
         // LightningBolt: each client draws and flashes its own; sync inherited Entity data.
-        for b in self.common.entities.bolts.iter().filter(|b| b.id > after) {
+        for b in self
+            .common
+            .lv
+            .entities
+            .bolts
+            .iter()
+            .filter(|b| b.id > after)
+        {
             let e = add_state(
                 out,
                 b.id,
@@ -997,7 +1018,7 @@ impl ServerGame<'_> {
                 .push((5, serializer::BOOLEAN, Value::Bool(false)));
             e.defaults.push((7, serializer::INT, Value::Int(0)));
         }
-        let default_tnt = (!self.common.entities.tnts.is_empty())
+        let default_tnt = (!self.common.lv.entities.tnts.is_empty())
             .then(|| {
                 self.common
                     .pack
@@ -1008,6 +1029,7 @@ impl ServerGame<'_> {
             .flatten();
         for t in self
             .common
+            .lv
             .entities
             .tnts
             .iter()
@@ -1029,6 +1051,7 @@ impl ServerGame<'_> {
         }
         for f in self
             .common
+            .lv
             .entities
             .falling
             .iter()
@@ -1056,6 +1079,7 @@ impl ServerGame<'_> {
         }
         for p in self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -1196,6 +1220,7 @@ impl ServerGame<'_> {
         }
         for t in self
             .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -1235,6 +1260,7 @@ impl ServerGame<'_> {
         }
         for r in self
             .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -1287,6 +1313,7 @@ impl ServerGame<'_> {
         }
         for c in self
             .common
+            .lv
             .entities
             .crystals
             .iter()
@@ -1324,6 +1351,7 @@ impl ServerGame<'_> {
         );
         for b in self
             .common
+            .lv
             .entities
             .breath_clouds
             .iter()
@@ -1572,18 +1600,23 @@ mod tests {
             journal.drain_into(&mut events);
             events.clear();
             game.common
+                .lv
                 .entities
                 .dragon
                 .replace(Dragon::new(Vec3::ZERO, 0.0, 7));
             game.common
+                .lv
                 .entities
                 .crystals
                 .push(Crystal::new(0, Vec3::ZERO, false, 0));
-            let dragon_join = game.common.entities.dragon.as_ref().unwrap().join;
-            let crystal_join = game.common.entities.crystals[0].join;
+            let dragon_join = game.common.lv.entities.dragon.as_ref().unwrap().join;
+            let crystal_join = game.common.lv.entities.crystals[0].join;
             game.assign_dragon_and_crystal_ids();
-            assert_eq!(game.common.entities.dragon.as_ref().unwrap().id, next + 1);
-            assert_eq!(game.common.entities.crystals[0].id, next + 10);
+            assert_eq!(
+                game.common.lv.entities.dragon.as_ref().unwrap().id,
+                next + 1
+            );
+            assert_eq!(game.common.lv.entities.crystals[0].id, next + 10);
             assert_eq!(game.server.next_entity, next + 10);
             journal.drain_into(&mut events);
             let spawned: Vec<_> = events
@@ -1623,7 +1656,7 @@ mod tests {
             journal.drain_into(&mut events);
             events.clear();
 
-            game.common.entities.tnts.push(PrimedTnt {
+            game.common.lv.entities.tnts.push(PrimedTnt {
                 size_answer: None,
                 attachment_lifetime: Default::default(),
                 rotation: [0.0; 2],
@@ -1642,12 +1675,12 @@ mod tests {
                 used_portal: false,
                 block_state: None,
             });
-            game.common.entities.falling.push(FallingBlock {
+            game.common.lv.entities.falling.push(FallingBlock {
                 size_answer: None,
                 attachment_lifetime: Default::default(),
                 rotation: [0.0; 2],
                 core: sunrise_sim::entity_core::EntityCore::new(0, Vec3::ZERO, Vec3::ZERO),
-                state: game.common.world.air,
+                state: game.common.lv.world.air,
                 blocks_building: false,
                 start_pos: Default::default(),
                 previous: Vec3::ZERO,
@@ -1663,24 +1696,28 @@ mod tests {
                 damage: Default::default(),
                 saved: None,
             });
-            game.common.entities.projectiles.push(Projectile::new(
+            game.common.lv.entities.projectiles.push(Projectile::new(
                 ProjectileKind::Snowball,
                 Vec3::ZERO,
                 None,
             ));
             game.common
+                .lv
                 .entities
                 .tridents
                 .push(ThrownTrident::remote(0, Vec3::ZERO, 0.0, 0.0));
             game.common
+                .lv
                 .entities
                 .rockets
                 .push(Rocket::remote(0, Vec3::ZERO, Vec3::ZERO));
             game.common
+                .lv
                 .entities
                 .crystals
                 .push(Crystal::new(0, Vec3::ZERO, false, 0));
             game.common
+                .lv
                 .entities
                 .bolts
                 .push(Bolt::new(0, [0.0; 3], false).0);
@@ -1700,7 +1737,7 @@ mod tests {
                 random: LegacyRandom::new(0),
             });
             game.common.end.add_remote_eye(0, [0.0; 3], [0.0; 3]);
-            game.common.entities.breath_clouds.push(Breath {
+            game.common.lv.entities.breath_clouds.push(Breath {
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
                 id: 0,
@@ -1722,17 +1759,17 @@ mod tests {
             let next = game.server.next_entity;
             game.lan_assign_ids();
             let ids = [
-                game.common.entities.tnts[0].core.id,
-                game.common.entities.falling[0].core.id,
-                game.common.entities.projectiles[0].core.id,
-                game.common.entities.tridents[0].core.id,
-                game.common.entities.rockets[0].core.id,
-                game.common.entities.crystals[0].id,
-                game.common.entities.bolts[0].id,
-                game.common.entities.ominous_spawners[0].id,
+                game.common.lv.entities.tnts[0].core.id,
+                game.common.lv.entities.falling[0].core.id,
+                game.common.lv.entities.projectiles[0].core.id,
+                game.common.lv.entities.tridents[0].core.id,
+                game.common.lv.entities.rockets[0].core.id,
+                game.common.lv.entities.crystals[0].id,
+                game.common.lv.entities.bolts[0].id,
+                game.common.lv.entities.ominous_spawners[0].id,
                 game.common.potions.thrown[0].id,
                 game.common.end.eyes_tracked().next().unwrap().0,
-                game.common.entities.breath_clouds[0].id,
+                game.common.lv.entities.breath_clouds[0].id,
             ];
             assert_eq!(ids, std::array::from_fn(|index| next + index as u32 + 1));
             assert_eq!(game.server.next_entity, next + 11);
@@ -1801,10 +1838,10 @@ mod tests {
                 let next = game.server.next_entity;
                 assert!(game.place_item_frame(&hit, &ItemStack::new("minecraft:item_frame", 1)));
                 assert_eq!(game.server.next_entity, next);
-                assert!(game.common.entities.item_frames.is_empty());
+                assert!(game.common.lv.entities.item_frames.is_empty());
                 assert!(game.place_painting(&hit, &ItemStack::new("minecraft:painting", 1)));
                 assert_eq!(game.server.next_entity, next + 1);
-                assert!(game.common.entities.paintings.is_empty());
+                assert!(game.common.lv.entities.paintings.is_empty());
                 assert_eq!(
                     &*heard.lock().unwrap(),
                     &["minecraft:item_frame", "minecraft:painting"]
@@ -1944,6 +1981,7 @@ mod tests {
             assert!(game.place_armor_stand(&hit, &stack));
             assert_eq!(
                 game.common
+                    .lv
                     .persist
                     .raw
                     .get(&(next + 1))
@@ -1954,8 +1992,8 @@ mod tests {
             game.dispense_armor_stand((8, 70, 5), Direction::East, stack);
             assert_eq!(game.server.next_entity, next + 2);
             let [placed, dispensed] = [
-                &game.common.entities.armor_stands[0],
-                &game.common.entities.armor_stands[1],
+                &game.common.lv.entities.armor_stands[0],
+                &game.common.lv.entities.armor_stands[1],
             ];
             assert_eq!((placed.core.id, dispensed.core.id), (next + 1, next + 2));
             assert!(placed.core.join < dispensed.core.join);
@@ -1965,7 +2003,7 @@ mod tests {
                     stand.custom_name.as_ref().unwrap().plain(),
                     "Configured stand"
                 );
-                assert!(game.common.persist.uuids.contains_key(&stand.core.id));
+                assert!(game.common.lv.persist.uuids.contains_key(&stand.core.id));
             }
         });
     }
@@ -2007,7 +2045,7 @@ mod tests {
             let at = [3.0, 64.0, 5.0];
             let mut stand = ArmorStand::new(40, Vec3::new(at[0], at[1], at[2]), 45.0);
             stand.head_yaw = 90.0;
-            game.entities.armor_stands.push(stand);
+            game.lv.entities.armor_stands.push(stand);
             let packet = track_stands(game, &mut Entities::default(), &mut Tracker::default())
                 .into_iter()
                 .find_map(|packet| match packet {
@@ -2082,7 +2120,7 @@ mod tests {
         let case = std::env::var("SUNRISE_STAND_COMMAND_YAW_TEST").unwrap();
         crate::game::native_guest_turn_tests::with_guests(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -2112,7 +2150,8 @@ mod tests {
                 "teleport" => ("teleport @e[tag=turn_me,limit=1] 4 64 5 135 0", [96, 96]),
                 "teleport_without_rotation" => {
                     // The head can be turned independently of view before /tp.
-                    game.entities
+                    game.lv
+                        .entities
                         .armor_stands
                         .iter_mut()
                         .next()
@@ -2346,7 +2385,7 @@ mod tests {
         ]);
         crate::game::native_guest_turn_tests::with_guests_at(root, |game| {
             game.options.dedicated = Some(Vec::new());
-            game.common.world.chunks.insert(
+            game.common.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -2386,7 +2425,7 @@ mod tests {
                 None,
                 None,
             );
-            let blasted_wire_id = game.common.entities.tnts.last().unwrap().core.id as i32;
+            let blasted_wire_id = game.common.lv.entities.tnts.last().unwrap().core.id as i32;
             let plain = game
                 .summon_with_nbt("minecraft:tnt", [5.0, 64.0, 5.0], "{}")
                 .unwrap();
@@ -2672,7 +2711,7 @@ mod vehicle_meta_tests {
                 );
                 rocket.attached = true;
                 rocket.guest = Some(conn);
-                game.common.entities.rockets.push(rocket);
+                game.common.lv.entities.rockets.push(rocket);
             }
             let mut states = States::default();
             game.lan_object_states(&mut states, false, 0);

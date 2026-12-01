@@ -376,6 +376,7 @@ pub(crate) fn entity_data_validation_inline_painting_and_pre_login_bundle_case(c
                         .unwrap()
                 );
                 let painting = game
+                    .lv
                     .entities
                     .paintings
                     .iter()
@@ -538,6 +539,7 @@ pub(crate) fn entity_data_validation_inline_painting_and_pre_login_bundle_case(c
                 .unwrap();
                 wait_pong_in_game(game, &mut peer, 2);
                 let before = game
+                    .lv
                     .entities
                     .paintings
                     .iter()
@@ -555,6 +557,7 @@ pub(crate) fn entity_data_validation_inline_painting_and_pre_login_bundle_case(c
                 wait_pong_in_game(game, &mut peer, 3);
 
                 let painting = game
+                    .lv
                     .entities
                     .paintings
                     .iter()
@@ -593,6 +596,7 @@ pub(crate) fn entity_data_validation_inline_painting_and_pre_login_bundle_case(c
                 .unwrap();
                 wait_pong_in_game(game, &mut peer, 4);
                 let spawned = game
+                    .lv
                     .entities
                     .paintings
                     .iter()

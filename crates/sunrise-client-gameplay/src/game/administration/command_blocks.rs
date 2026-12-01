@@ -56,6 +56,7 @@ impl crate::game::ClientGame<'_> {
         match s.cart {
             Some(id) => self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()

@@ -317,15 +317,16 @@ impl crate::game::CommonGame<'_> {
     pub fn column_height(&self, kind: HeightmapType, x: i32, z: i32) -> i32 {
         let properties = &self.pack.assets.properties;
         let surface = self
+            .lv
             .world
             .world_surface(x, z, |s| properties.heightmap_state(s).is_air());
         if kind == HeightmapType::WorldSurface {
             return surface;
         }
-        (self.world.bottom_y()..surface)
+        (self.lv.world.bottom_y()..surface)
             .rev()
-            .find(|&y| kind.is_opaque(properties.heightmap_state(self.world.block(x, y, z))))
-            .map_or(self.world.bottom_y(), |y| y + 1)
+            .find(|&y| kind.is_opaque(properties.heightmap_state(self.lv.world.block(x, y, z))))
+            .map_or(self.lv.world.bottom_y(), |y| y + 1)
     }
 
     /// The engine-side rule values (block behaviour and health).
@@ -351,24 +352,24 @@ impl crate::game::CommonGame<'_> {
 
     /// Apply rules mirrored in other state (natural regeneration, difficulty).
     pub fn sync_rules(&mut self) {
-        self.world.health_rules.natural_regeneration = self
+        self.lv.world.health_rules.natural_regeneration = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::NATURAL_HEALTH_REGENERATION);
         // Player.isInvulnerableTo: the damage-type rules.
-        self.world.health_rules.drowning_damage = self
+        self.lv.world.health_rules.drowning_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::DROWNING_DAMAGE);
-        self.world.health_rules.fall_damage = self
+        self.lv.world.health_rules.fall_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::FALL_DAMAGE);
-        self.world.health_rules.fire_damage = self
+        self.lv.world.health_rules.fire_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::FIRE_DAMAGE);
-        self.world.health_rules.freeze_damage = self
+        self.lv.world.health_rules.freeze_damage = self
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::FREEZE_DAMAGE);
@@ -378,7 +379,7 @@ impl crate::game::CommonGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES),
         );
         use sunrise_world::food::Difficulty;
-        self.world.health_rules.difficulty = match self.ui.difficulty {
+        self.lv.world.health_rules.difficulty = match self.ui.difficulty {
             0 => Difficulty::Peaceful,
             1 => Difficulty::Easy,
             3 => Difficulty::Hard,

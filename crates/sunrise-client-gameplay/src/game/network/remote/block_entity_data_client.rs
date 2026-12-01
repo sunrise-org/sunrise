@@ -33,13 +33,13 @@ impl crate::game::ClientGame<'_> {
                     full.insert(k.into(), Tag::Int(v));
                 }
                 sunrise_gameplay_common::game::spill_common::put_saved_entity(
-                    &mut self.common.world,
+                    &mut self.common.lv.world,
                     pos,
                     Tag::Compound(full),
                 );
                 // The section is drawn again with the pot's sherds.
-                let state = self.common.world.block(pos[0], pos[1], pos[2]);
-                let _ = self.common.world.set(pos[0], pos[1], pos[2], state);
+                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+                let _ = self.common.lv.world.set(pos[0], pos[1], pos[2], state);
             }
             return;
         }
@@ -48,8 +48,8 @@ impl crate::game::ClientGame<'_> {
         };
         // Only the declared type on one of its valid blocks accepts an update tag.
         // Nothing is drawn from it yet, so its section stays as it is.
-        let block = self.common.world.block(pos[0], pos[1], pos[2]);
-        if let Some(BlockEntity::Mod(m)) = self.common.world.block_entities.get_mut(&key) {
+        let block = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+        if let Some(BlockEntity::Mod(m)) = self.common.lv.world.block_entities.get_mut(&key) {
             if m.id() == name
                 && sunrise_game_data::block_entity_types::valid(
                     &self.common.res.facts().get(block).name,
@@ -63,7 +63,7 @@ impl crate::game::ClientGame<'_> {
             }
             return;
         }
-        let Some(entity) = self.common.world.block_entities.get(&key) else {
+        let Some(entity) = self.common.lv.world.block_entities.get(&key) else {
             return;
         };
         if entity.id() != name {
@@ -72,12 +72,12 @@ impl crate::game::ClientGame<'_> {
         if fields.is_empty() && !matches!(entity, BlockEntity::Conduit(_)) {
             if source == BlockEntityDataSource::UpdatePacket
                 && let Some(BlockEntity::TrialSpawner(s)) =
-                    self.common.world.block_entities.get_mut(&key)
+                    self.common.lv.world.block_entities.get_mut(&key)
             {
                 s.next_spawn_data = None;
                 self.side_update_spawner_display(key);
-                let state = self.common.world.block(pos[0], pos[1], pos[2]);
-                let _ = self.common.world.set(pos[0], pos[1], pos[2], state);
+                let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+                let _ = self.common.lv.world.set(pos[0], pos[1], pos[2], state);
             }
             return;
         }
@@ -88,16 +88,16 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some((_, mut loaded)) = sunrise_sim::save::decode_block_entity(&Tag::Compound(full))
         {
-            keep_client_state(self.common.world.block_entities.get(&key), &mut loaded);
+            keep_client_state(self.common.lv.world.block_entities.get(&key), &mut loaded);
             let command_block = matches!(loaded, BlockEntity::CommandBlock(_));
-            self.common.world.block_entities.insert(key, loaded);
+            self.common.lv.world.block_entities.insert(key, loaded);
             if source == BlockEntityDataSource::Chunk {
                 sunrise_level::spans::note_block_entity_loads(1);
             }
             self.side_update_spawner_display(key);
             // The section is drawn again with what the block entity shows.
-            let state = self.common.world.block(pos[0], pos[1], pos[2]);
-            let _ = self.common.world.set(pos[0], pos[1], pos[2], state);
+            let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let _ = self.common.lv.world.set(pos[0], pos[1], pos[2], state);
             if command_block {
                 self.command_block_data_arrived(key);
             }
@@ -141,9 +141,9 @@ impl crate::game::ClientGame<'_> {
         // State-aware factories decide creation only. A valid same-block
         // instance survives even when the new state would create none.
         if !other_block
-            && self.common.world.block_entities.stateful_entity(state.0)
+            && self.common.lv.world.block_entities.stateful_entity(state.0)
             && matches!(
-                self.world.block_entities.get(&pos),
+                self.lv.world.block_entities.get(&pos),
                 Some(BlockEntity::Mod(_))
             )
         {
@@ -155,11 +155,17 @@ impl crate::game::ClientGame<'_> {
                 // PotentSulfurBlockEntity.setLevel: the eruption clock starts as it joins the
                 // level, not at its first tick.
                 if let BlockEntity::PotentSulfur(sulfur) = &mut entity {
-                    sulfur.eruption_tick = self.common.world.game_time;
+                    sulfur.eruption_tick = self.common.lv.world.game_time;
                 }
-                let same = self.common.world.block_entities.get(&pos).is_some_and(|e| {
-                    e.id() == entity.id() && !(other_block && matches!(e, BlockEntity::Mod(_)))
-                });
+                let same = self
+                    .common
+                    .lv
+                    .world
+                    .block_entities
+                    .get(&pos)
+                    .is_some_and(|e| {
+                        e.id() == entity.id() && !(other_block && matches!(e, BlockEntity::Mod(_)))
+                    });
                 if same {
                     return;
                 }
@@ -167,9 +173,9 @@ impl crate::game::ClientGame<'_> {
                 if previous.is_none() {
                     sunrise_level::spans::note_block_entity_loads(1);
                 }
-                self.common.world.block_entities.replace(pos, entity)
+                self.common.lv.world.block_entities.replace(pos, entity)
             }
-            None => self.common.world.block_entities.remove(&pos),
+            None => self.common.lv.world.block_entities.remove(&pos),
         };
         if let Some(previous) = previous {
             self.retire_client_block_entity([pos.0, pos.1, pos.2], previous, removed);

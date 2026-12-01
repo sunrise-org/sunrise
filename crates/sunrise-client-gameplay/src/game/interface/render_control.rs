@@ -37,7 +37,7 @@ impl ClientGame<'_> {
         match words[0] {
             "setblock" => {
                 let state = self.parse_state(words.get(4).ok_or("missing state")?)?;
-                self.common.world.set(int(1)?, int(2)?, int(3)?, state)?;
+                self.common.lv.world.set(int(1)?, int(2)?, int(3)?, state)?;
                 Ok(Some(json!({ "ok": true, "state": state.0 })))
             }
             "fill" => {
@@ -47,7 +47,7 @@ impl ClientGame<'_> {
                 for x in a[0].min(b[0])..=a[0].max(b[0]) {
                     for y in a[1].min(b[1])..=a[1].max(b[1]) {
                         for z in a[2].min(b[2])..=a[2].max(b[2]) {
-                            self.common.world.set(x, y, z, state)?;
+                            self.common.lv.world.set(x, y, z, state)?;
                             count += 1;
                         }
                     }
@@ -101,12 +101,13 @@ impl ClientGame<'_> {
             }
             "signedit" => {
                 let key = (int(1)?, int(2)?, int(3)?);
-                let state = self.common.world.block(key.0, key.1, key.2);
+                let state = self.common.lv.world.block(key.0, key.1, key.2);
                 let entity = self
                     .new_block_entity_for_state(state)
                     .filter(|e| matches!(e, sunrise_level::containers::BlockEntity::Sign(_)))
                     .ok_or("no sign there")?;
                 self.common
+                    .lv
                     .world
                     .block_entities
                     .get_or_insert_with(key, || entity);

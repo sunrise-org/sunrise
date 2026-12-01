@@ -80,12 +80,16 @@ pub fn prepare_entity_ticking_neighborhood(
 ) {
     for z in center.z - 2..=center.z + 2 {
         for x in center.x - 2..=center.x + 2 {
-            if !game.world.chunks.contains_key(&(x, z)) {
+            if !game.lv.world.chunks.contains_key(&(x, z)) {
                 let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
                 // A ticking column is lit (`ChunkMap.prepareTickingChunk`); `forceload` waits for it.
                 chunk.lit = true;
-                game.world.chunks.insert((x, z), std::sync::Arc::new(chunk));
-                game.block_ticks
+                game.lv
+                    .world
+                    .chunks
+                    .insert((x, z), std::sync::Arc::new(chunk));
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, z))
                     .unwrap();
             }
@@ -136,7 +140,7 @@ pub fn bind_acting_guest(game: &mut crate::game::ServerGame<'_>) {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.dim.id().to_owned(),
+            dimension: game.lv.dim.id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 2,
@@ -263,7 +267,7 @@ fn with_fixture_game(
     game.install_root_block_transformers();
     // The title's save folder is under the working directory: give each test its own, so a
     // test that saves leaves the checkout clean and parallel tests don't share files.
-    game.server.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+    game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
         saves.path().to_path_buf(),
         sunrise_sim::save::LevelShape::OVERWORLD,
         Some(Default::default()),
@@ -453,7 +457,8 @@ pub fn lever_on(game: &mut crate::game::ServerGame<'_>, support: &str) {
     use sunrise_level::chunk::Chunk;
 
     game.options.dedicated = Some(Vec::new());
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     let registry = game.pack.assets.registry;
@@ -467,8 +472,8 @@ pub fn lever_on(game: &mut crate::game::ServerGame<'_>, support: &str) {
                 .collect(),
         })
         .unwrap();
-    game.world.set(5, 64, 5, support).unwrap();
-    game.world.set(6, 64, 5, lever).unwrap();
+    game.lv.world.set(5, 64, 5, support).unwrap();
+    game.lv.world.set(6, 64, 5, lever).unwrap();
 }
 
 /// A plain piston pushing east at (5, `y`, 5) with `block` at (6, `y`, 5) and `above` on top

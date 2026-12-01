@@ -63,15 +63,15 @@ impl LifecycleFixture {
                         }
                     };
                 }
-                lookup!(game.server.others.0);
-                lookup!(game.entities.fangs.list);
-                lookup!(game.entities.ominous_spawners);
-                lookup!(game.entities.breath_clouds);
-                if let Some(dragon) = game.entities.dragon.as_ref() {
+                lookup!(game.server.lv.others.0);
+                lookup!(game.lv.entities.fangs.list);
+                lookup!(game.lv.entities.ominous_spawners);
+                lookup!(game.lv.entities.breath_clouds);
+                if let Some(dragon) = game.lv.entities.dragon.as_ref() {
                     assert!(dragon.join.is_joined());
                     assert!(dragon.join < sunrise_sim::join_seq::JoinSeq::upcoming());
                     assert!(unique.insert(dragon.join));
-                    assert_eq!(game.entities.dragon.locate(dragon.join), Some(0));
+                    assert_eq!(game.lv.entities.dragon.locate(dragon.join), Some(0));
                 }
                 (self.ids)(game)
             };
@@ -193,12 +193,12 @@ fn lifecycle_scratch_is_removed_when_an_assertion_unwinds() {
 fn lifecycle_fixture_walks_fangs_owners() {
     LifecycleFixture {
         seed: |game, entries| {
-            game.entities.fangs.list.clear();
+            game.lv.entities.fangs.list.clear();
             for &(id, at) in entries {
                 game.insert_fangs(id, at, 0.0, 0, 0);
             }
         },
-        ids: |game| game.entities.fangs.list.iter().map(|f| f.id).collect(),
+        ids: |game| game.lv.entities.fangs.list.iter().map(|f| f.id).collect(),
         target: sunrise_gameplay_common::game::commands_common::Target::Fangs,
         unloads_with_chunk: true,
         remote: None,
@@ -212,9 +212,9 @@ fn lifecycle_fixture_walks_fangs_owners() {
 fn lifecycle_fixture_walks_other_owners() {
     LifecycleFixture {
         seed: |game, entries| {
-            game.server.others.0.clear();
+            game.server.lv.others.0.clear();
             for &(id, at) in entries {
-                game.server.others.0.push(
+                game.server.lv.others.0.push(
                     sunrise_gameplay_common::game::commands_common::OtherEntity {
                         size_answer: None,
                         attachment_lifetime: Default::default(),
@@ -234,6 +234,7 @@ fn lifecycle_fixture_walks_other_owners() {
         },
         ids: |game| {
             game.server
+                .lv
                 .others
                 .0
                 .iter()
@@ -260,12 +261,13 @@ fn data_merge_preserves_two_distinct_other_joins_for_every_runtime_kind() {
             "text_display",
             "interaction",
         ] {
-            game.server.others.0.clear();
+            game.server.lv.others.0.clear();
             for (tag, x) in [("first", 1), ("second", 8)] {
                 assert!(game.run_command(&format!("summon {kind} {x} 80 1 {{Tags:[\"{tag}\"]}}")));
             }
             let expected: Vec<_> = game
                 .server
+                .lv
                 .others
                 .0
                 .iter()
@@ -281,6 +283,7 @@ fn data_merge_preserves_two_distinct_other_joins_for_every_runtime_kind() {
             }
             assert_eq!(
                 game.server
+                    .lv
                     .others
                     .0
                     .iter()
@@ -291,7 +294,7 @@ fn data_merge_preserves_two_distinct_other_joins_for_every_runtime_kind() {
             );
             for (id, join) in expected {
                 assert_eq!(
-                    game.server.others.0[game.server.others.0.locate(join).unwrap()].id,
+                    game.server.lv.others.0[game.server.lv.others.0.locate(join).unwrap()].id,
                     id
                 );
             }
@@ -316,15 +319,17 @@ fn mob_tick_restores_spawn_buffer_before_multiple_survivors_without_renumbering(
                 0.0,
             );
             mob.no_ai = true;
-            game.entities.mobs.push(mob);
+            game.lv.entities.mobs.push(mob);
         }
     }
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         seed(game, 71..=73, 1.5);
         let original: Vec<_> = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -337,7 +342,8 @@ fn mob_tick_restores_spawn_buffer_before_multiple_survivors_without_renumbering(
             || game.tick_creature_entities().unwrap(),
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .map(|m| m.core.id)
@@ -345,7 +351,8 @@ fn mob_tick_restores_spawn_buffer_before_multiple_survivors_without_renumbering(
             [81, 82, 71, 72, 73]
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .skip(2)
@@ -354,10 +361,16 @@ fn mob_tick_restores_spawn_buffer_before_multiple_survivors_without_renumbering(
             original
         );
         assert_eq!(
-            game.entities.mobs.iter().map(|m| m.age).collect::<Vec<_>>(),
+            game.lv
+                .entities
+                .mobs
+                .iter()
+                .map(|m| m.age)
+                .collect::<Vec<_>>(),
             [0, 0, 1, 1, 1]
         );
         let all: Vec<_> = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -365,7 +378,8 @@ fn mob_tick_restores_spawn_buffer_before_multiple_survivors_without_renumbering(
             .collect();
         game.tick_creature_entities().unwrap();
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .map(|m| (m.core.id, m.core.join))
@@ -373,7 +387,12 @@ fn mob_tick_restores_spawn_buffer_before_multiple_survivors_without_renumbering(
             all
         );
         assert_eq!(
-            game.entities.mobs.iter().map(|m| m.age).collect::<Vec<_>>(),
+            game.lv
+                .entities
+                .mobs
+                .iter()
+                .map(|m| m.age)
+                .collect::<Vec<_>>(),
             [1, 1, 2, 2, 2]
         );
     });

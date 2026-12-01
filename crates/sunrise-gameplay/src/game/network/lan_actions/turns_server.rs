@@ -717,6 +717,7 @@ impl crate::game::ServerGame<'_> {
             swap_player(&mut self.common.potions, &mut g.effects, &mut play.potions);
             if let Some(key) = host_ender {
                 self.common
+                    .lv
                     .world
                     .block_entities
                     .insert(key, BlockEntity::Chest(self.server.ender_items.clone()));
@@ -827,7 +828,7 @@ impl crate::game::ServerGame<'_> {
             host.hub.set_game_mode(
                 conn,
                 new_mode,
-                &self.common.world,
+                &self.common.lv.world,
                 Some(self.common.collision),
             );
         }
@@ -1026,7 +1027,7 @@ impl crate::game::ServerGame<'_> {
         let result = f(
             self.server.lan.as_mut()?,
             server_world_items!(self),
-            &self.common.world,
+            &self.common.lv.world,
         );
         swap_inventory(self);
         result
@@ -1061,21 +1062,24 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         f: impl FnOnce(&mut Self) -> R,
     ) -> Result<R, TurnRefused> {
-        let (result, exit_fault) = self.with_guest_swap_at(gi, conn, self.common.dim, |game| {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let dimension = (game.server.serving.is_some() || game.options.dedicated.is_some())
-                    .then_some(game.dim.id());
-                let result = sunrise_sim::block_contact::in_level(game.tick, dimension, || f(game));
-                game.drain_entity_inside();
+        let (result, exit_fault) =
+            self.with_guest_swap_at(gi, conn, self.common.lv.dim, |game| {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let dimension = (game.server.serving.is_some()
+                        || game.options.dedicated.is_some())
+                    .then_some(game.lv.dim.id());
+                    let result =
+                        sunrise_sim::block_contact::in_level(game.tick, dimension, || f(game));
+                    game.drain_entity_inside();
+                    result
+                }));
+                // The restore clears the acting marker, so teardown learns of all interrupted turns
+                // from the record (#2704).
+                if result.is_err() {
+                    game.record_open_turns();
+                }
                 result
-            }));
-            // The restore clears the acting marker, so teardown learns of all interrupted turns
-            // from the record (#2704).
-            if result.is_err() {
-                game.record_open_turns();
-            }
-            result
-        })?;
+            })?;
         // The guest's progress and the outer player were restored before propagating a panic.
         // When the body and the turn's exit work both unwound, the body's fault is the one
         // that propagates, as it would without the exit work.

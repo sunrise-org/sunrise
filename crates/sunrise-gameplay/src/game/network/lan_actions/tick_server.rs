@@ -45,7 +45,7 @@ impl crate::game::ServerGame<'_> {
     pub fn guest_body_ticks(&self, g: &sunrise_sim::lan::guest::Guest) -> bool {
         !g.spectator()
             || !touching_unloaded_chunk(g.position, g.dimensions(), |x, z| {
-                self.common.world.chunks.contains_key(&(x, z))
+                self.common.lv.world.chunks.contains_key(&(x, z))
             })
     }
     /// `handlePlayerPositionChange` jumps from the pre-move position and yaw.
@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
                 side: &side,
                 entities: &[],
                 player,
-                scene: &mut game.common.world,
+                scene: &mut game.common.lv.world,
                 assets: &game.common.pack.assets,
                 collision_binding: game.common.collision,
                 resources: game.common.motion,
@@ -123,6 +123,7 @@ impl crate::game::ServerGame<'_> {
             swept,
             riding,
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -525,7 +526,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 continue;
             };
-            if !across_levels && dim != self.common.dim {
+            if !across_levels && dim != self.common.lv.dim {
                 continue;
             }
             if active_level != Some(dim) {
@@ -536,7 +537,7 @@ impl crate::game::ServerGame<'_> {
                         spans.sync.add_wall_sample(sample);
                         drop(collision.take());
                     }
-                    if self.common.dim != dim {
+                    if self.common.lv.dim != dim {
                         self.enter_level(dim)?;
                     }
                     collision = Some((
@@ -691,7 +692,7 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 }
                 crate::game::record_turn!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     entity_id,
                     sunrise_gameplay_common::game::native_ticks::PLAYER,
                     self.server
@@ -726,7 +727,7 @@ impl crate::game::ServerGame<'_> {
                             .common
                             .res
                             .facts()
-                            .is_air(self.common.world.block(pos[0], pos[1], pos[2]))
+                            .is_air(self.common.lv.world.block(pos[0], pos[1], pos[2]))
                         && let Some(play) = host.play.get_mut(&conn)
                     {
                         play.digging = None;

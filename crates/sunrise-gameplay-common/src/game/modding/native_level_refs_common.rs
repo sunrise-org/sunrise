@@ -159,8 +159,8 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.level_handle_current(level) {
             return Err(mod_api::LevelReadError::Stale);
         }
-        if level.dimension() == self.dim.key() {
-            return Ok(&self.world);
+        if level.dimension() == self.lv.dim.key() {
+            return Ok(&self.lv.world);
         }
         <Self::State as crate::game::side_ops::world::SideOps>::side_parked_world(
             self.side_state(),
@@ -191,7 +191,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if level.dimension() != self.native_level_key() {
             return Err(mod_api::LevelReadError::Unavailable);
         }
-        Ok(&self.world)
+        Ok(&self.lv.world)
     }
 
     /// The world a handle names for a read that works on both sides: the
@@ -268,7 +268,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.level_handle_current(level) {
             return Err(mod_api::LevelReadError::Stale);
         }
-        if level.dimension() == self.dim.key() {
+        if level.dimension() == self.lv.dim.key() {
             return Ok(crate::game::Side::streaming_state(self.side_state()));
         }
         <Self::State as crate::game::side_ops::world::SideOps>::side_parked_chunk_state(
@@ -287,7 +287,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.level_in_place(at.level) {
             return Err(mod_api::LevelReadError::Unavailable);
         }
-        let view = super::native_level_signals::ReadLevel::new(self, at.level, &self.world);
+        let view = super::native_level_signals::ReadLevel::new(self, at.level, &self.lv.world);
         let Some(site) = view.capability_site(at) else {
             return Err(mod_api::LevelReadError::Unavailable);
         };
@@ -341,7 +341,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn level_in_place(&self, level: LevelRef) -> bool {
         self.is_logical_server()
             && self.level_handle_current(level)
-            && self.dim.key() == level.dimension()
+            && self.lv.dim.key() == level.dimension()
     }
 
     /// Whether `pos` is inside the world's height and its chunk is loaded
@@ -419,7 +419,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// level as in vanilla. API 381.
     fn level_game_time(&self, level: LevelRef) -> Option<i64> {
         self.native_level_read_world(level)?;
-        Some(self.world.game_time)
+        Some(self.lv.world.game_time)
     }
 
     /// The time of day in ticks (`Level.getOverworldClockTime`), shared by

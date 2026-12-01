@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
         let Some(shears) = held.filter(|s| self.stack_shears(s, ability::SHEARS_CARVE)) else {
             return Ok(false);
         };
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if &*self.common.res.facts().get(state).name != "minecraft:pumpkin" {
             return Ok(false);
         }
@@ -63,7 +63,7 @@ impl crate::game::ServerGame<'_> {
                 f64::from(pos[1]) + 0.1,
                 f64::from(pos[2]) + 0.5 + dz * 0.65,
             ];
-            let r = &mut self.common.world.random;
+            let r = &mut self.common.lv.world.random;
             let vx = 0.05 * dx + r.next_double() * 0.02;
             let vz = 0.05 * dz + r.next_double() * 0.02;
             self.spawn_item(seeds, at, [vx, 0.05, vz], 0);

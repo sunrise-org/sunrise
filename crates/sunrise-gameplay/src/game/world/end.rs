@@ -53,8 +53,8 @@ impl crate::game::ServerGame<'_> {
         let ticking = self.entity_ticking_area();
         let mut shattered = Vec::new();
         #[cfg(feature = "state-digest")]
-        let dim = self.common.dim;
-        self.server.others.0.retain_mut(|o| {
+        let dim = self.common.lv.dim;
+        self.server.lv.others.0.retain_mut(|o| {
             let Some(eye) = o.eye.as_mut() else {
                 return true;
             };
@@ -94,8 +94,12 @@ impl crate::game::ServerGame<'_> {
         }
         let registry = self.common.pack.assets.registry;
         let target = self.pick().and_then(|hit| {
-            let state =
-                registry.state(self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))?;
+            let state = registry.state(
+                self.common
+                    .lv
+                    .world
+                    .block(hit.pos[0], hit.pos[1], hit.pos[2]),
+            )?;
             (state.name == "minecraft:end_portal_frame").then(|| (hit, state.clone()))
         });
         let Some((hit, state)) = target else {
@@ -186,7 +190,7 @@ impl crate::game::ServerGame<'_> {
             let c = [frame[0] - ox, frame[1], frame[2] - oz];
             for inward in [true, false] {
                 let ok = ring.iter().all(|&([dx, dz], facing)| {
-                    let id = self.common.world.block(c[0] + dx, c[1], c[2] + dz);
+                    let id = self.common.lv.world.block(c[0] + dx, c[1], c[2] + dz);
                     let Some(s) = registry.state(id) else {
                         return false;
                     };
@@ -246,7 +250,7 @@ impl crate::game::ServerGame<'_> {
                         && hi[1] > f64::from(y) + 0.375
                     {
                         portal = true;
-                    } else if &*name == "minecraft:end_gateway" && self.common.dim == Dim::End {
+                    } else if &*name == "minecraft:end_gateway" && self.common.lv.dim == Dim::End {
                         gateway = Some([x, y, z]);
                     }
                 }
@@ -339,7 +343,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(c) = self
             .server
             .respawn_config
-            .filter(|c| c.dim == self.common.dim)
+            .filter(|c| c.dim == self.common.lv.dim)
         {
             if let Some((at, yaw, pitch)) = self.find_respawn_and_use(c, false)? {
                 return Ok(Some((at, [Some(yaw), Some(pitch)])));
@@ -390,7 +394,7 @@ impl crate::game::ServerGame<'_> {
     /// scanState and spawnExitPortal, only while the fight has no exit portal
     /// location: a podium that is later broken stays broken.
     pub(in crate::game::server_side) fn ensure_exit_portal(&mut self) -> Result<()> {
-        if !(-1..=0).all(|cz| (-1..=0).all(|cx| self.server.streaming.is_lit(cx, cz)))
+        if !(-1..=0).all(|cz| (-1..=0).all(|cx| self.server.lv.streaming.is_lit(cx, cz)))
             || !self.fight_ready()
         {
             return Ok(());
@@ -406,7 +410,7 @@ impl crate::game::ServerGame<'_> {
         if self.exit_portal().is_some() {
             // The gateway may have been out of range when it was placed.
             if won
-                && self.common.world.loaded(gateway[0], gateway[2])
+                && self.common.lv.world.loaded(gateway[0], gateway[2])
                 && &*self.block_name(gateway) != "minecraft:end_gateway"
                 && &*self.block_name([gateway[0], gateway[1] + 2, gateway[2]])
                     != "minecraft:bedrock"
@@ -423,7 +427,7 @@ impl crate::game::ServerGame<'_> {
                     .common
                     .res
                     .facts()
-                    .get(self.common.world.block(0, y, 0));
+                    .get(self.common.lv.world.block(0, y, 0));
                 (f.full_collision || f.fluid != sunrise_items::blocks::Fluid::None)
                     && !f.name.ends_with("_leaves")
             })
@@ -434,7 +438,7 @@ impl crate::game::ServerGame<'_> {
         let origin = [0, y.max(1), 0];
         self.set_exit_portal(origin);
         self.place_podium(origin, won)?;
-        if won && self.common.world.loaded(gateway[0], gateway[2]) {
+        if won && self.common.lv.world.loaded(gateway[0], gateway[2]) {
             self.place_gateway(gateway)?;
         }
         Ok(())
@@ -580,6 +584,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         self.common
+            .lv
             .world
             .block_entities
             .get_or_insert_with((origin[0], origin[1], origin[2]), || {
@@ -596,7 +601,7 @@ impl crate::game::ServerGame<'_> {
         exact: bool,
     ) -> Result<()> {
         let chunk = (gateway[0] >> 4, gateway[2] >> 4);
-        if !self.common.world.chunks.contains_key(&chunk) {
+        if !self.common.lv.world.chunks.contains_key(&chunk) {
             return Err("gateway source chunk is not loaded".into());
         }
         // A gateway removed while an entity waits for the destination stays removed.
@@ -605,6 +610,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let BlockEntity::EndGateway(g) = self
             .common
+            .lv
             .world
             .block_entities
             .get_or_insert_with((gateway[0], gateway[1], gateway[2]), || {
@@ -613,7 +619,7 @@ impl crate::game::ServerGame<'_> {
         {
             g.exit_portal = Some(exit);
             g.exact_teleport = exact;
-            self.common.world.modified.insert(chunk);
+            self.common.lv.world.modified.insert(chunk);
         }
         Ok(())
     }
@@ -624,6 +630,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<([i32; 3], bool)> {
         match self
             .common
+            .lv
             .world
             .block_entities
             .get(&(gateway[0], gateway[1], gateway[2]))
@@ -643,6 +650,7 @@ impl crate::game::ServerGame<'_> {
         let job = GatewayJob::for_gateway(
             gateway,
             self.common
+                .lv
                 .world
                 .block_entities
                 .get(&(gateway[0], gateway[1], gateway[2])),
@@ -651,7 +659,7 @@ impl crate::game::ServerGame<'_> {
             && !self.common.end.areas.contains(&c)
         {
             self.common.end.areas.push(c);
-            self.server.streaming.extra.push((c, 1));
+            self.server.lv.streaming.extra.push((c, 1));
         }
         let destination = match job {
             GatewayJob::Known { exit, .. } => Vec3::new(
@@ -672,6 +680,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn chunk_empty(&self, x: f64, z: f64) -> Option<bool> {
         let chunk = self
             .common
+            .lv
             .world
             .chunks
             .get(&((x / 16.0).floor() as i32, (z / 16.0).floor() as i32))?;
@@ -685,7 +694,7 @@ impl crate::game::ServerGame<'_> {
         dist: i32,
         allow_bedrock: bool,
     ) -> [i32; 3] {
-        self.tallest_block_in(&self.common.world, around, dist, allow_bedrock)
+        self.tallest_block_in(&self.common.lv.world, around, dist, allow_bedrock)
     }
     /// [`Self::tallest_block`] in the loaded level `world`.
     pub(in crate::game) fn tallest_block_in(
@@ -736,6 +745,7 @@ impl crate::game::ServerGame<'_> {
             GatewayJob::Find { gateway, exact } => {
                 if !self
                     .common
+                    .lv
                     .world
                     .chunks
                     .contains_key(&(gateway[0] >> 4, gateway[2] >> 4))
@@ -775,13 +785,13 @@ impl crate::game::ServerGame<'_> {
                                     .common
                                     .res
                                     .facts()
-                                    .get(self.common.world.block(x, y + 1, z))
+                                    .get(self.common.lv.world.block(x, y + 1, z))
                                     .full_collision
                                 || self
                                     .common
                                     .res
                                     .facts()
-                                    .get(self.common.world.block(x, y + 2, z))
+                                    .get(self.common.lv.world.block(x, y + 2, z))
                                     .full_collision
                             {
                                 continue;
@@ -859,16 +869,22 @@ impl crate::game::ServerGame<'_> {
     /// entities in entity-ticking chunks: one past the simulation distance
     /// enters none (and costs nothing here, however many lie there).
     pub fn find_end_gateway_portals(&mut self) {
-        if !self.common.is_logical_server() || self.common.dim != Dim::End {
+        if !self.common.is_logical_server() || self.common.lv.dim != Dim::End {
             return;
         }
         let is_gateway = |game: &Self, p: BlockPos| {
-            &*game.res.facts().get(game.world.block(p.x, p.y, p.z)).name == "minecraft:end_gateway"
+            &*game
+                .res
+                .facts()
+                .get(game.lv.world.block(p.x, p.y, p.z))
+                .name
+                == "minecraft:end_gateway"
         };
         let ticking = self.entity_ticking_area();
         let ticks = |at: Vec3| ticking(at.x.floor() as i32, at.z.floor() as i32);
         let items: Vec<(u32, Vec3, f32, f32)> = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -877,6 +893,7 @@ impl crate::game::ServerGame<'_> {
             .collect();
         let mobs: Vec<(u32, Vec3, f32, f32)> = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -884,6 +901,7 @@ impl crate::game::ServerGame<'_> {
             .map(|m| (m.core.id, m.core.position, m.width(), m.height()))
             .chain(
                 self.common
+                    .lv
                     .entities
                     .boats
                     .iter()
@@ -899,6 +917,7 @@ impl crate::game::ServerGame<'_> {
             )
             .chain(
                 self.common
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -926,6 +945,7 @@ impl crate::game::ServerGame<'_> {
         // A pearl's move this tick, from where it started it.
         let pearls: Vec<(u32, Option<Who>, Option<u32>, BlockPos)> = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -971,7 +991,7 @@ impl crate::game::ServerGame<'_> {
         guest: Option<u32>,
         pos: BlockPos,
     ) {
-        let state = self.common.world.block(pos.x, pos.y, pos.z);
+        let state = self.common.lv.world.block(pos.x, pos.y, pos.z);
         let Some(conn) = guest else {
             self.trigger_enter_block(state);
             return;
@@ -998,7 +1018,7 @@ impl crate::game::ServerGame<'_> {
     pub fn handle_end_gateway_portals_phase(&mut self, after_move: bool) {
         // Nobody in a gateway: nothing to look up.
         if !self.common.is_logical_server()
-            || self.common.dim != Dim::End
+            || self.common.lv.dim != Dim::End
             || self.common.end.gateways.is_empty()
         {
             return;
@@ -1009,25 +1029,26 @@ impl crate::game::ServerGame<'_> {
         let ticks = |at: Vec3| ticking(at.x.floor() as i32, at.z.floor() as i32);
         let ids: Vec<(u32, bool, bool)> = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
             .map(|e| (e.core.id, true, ticks(e.core.position)))
-            .chain(self.common.entities.mobs.iter().map(|m| {
+            .chain(self.common.lv.entities.mobs.iter().map(|m| {
                 (
                     m.core.id,
                     self.mob_portal_eligible(m),
                     ticks(m.core.position),
                 )
             }))
-            .chain(self.common.entities.boats.iter().map(|b| {
+            .chain(self.common.lv.entities.boats.iter().map(|b| {
                 (
                     b.core.id,
                     self.vehicle_can_use_portal(b.core.id),
                     ticks(b.core.position),
                 )
             }))
-            .chain(self.common.entities.carts.iter().map(|c| {
+            .chain(self.common.lv.entities.carts.iter().map(|c| {
                 (
                     c.core.id,
                     self.vehicle_can_use_portal(c.core.id),
@@ -1036,6 +1057,7 @@ impl crate::game::ServerGame<'_> {
             }))
             .chain(
                 self.common
+                    .lv
                     .entities
                     .projectiles
                     .iter()
@@ -1066,6 +1088,7 @@ impl crate::game::ServerGame<'_> {
             }
             let is_pearl = self
                 .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -1120,16 +1143,17 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(i) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
             .position(|p| p.core.id == id)
         {
-            let pearl = Box::new(self.common.entities.projectiles.remove(i));
+            let pearl = Box::new(self.common.lv.entities.projectiles.remove(i));
             let location =
-                exceptional_location(self.common.dim.key(), Kind::Projectile, pearl.core.join);
+                exceptional_location(self.common.lv.dim.key(), Kind::Projectile, pearl.core.join);
             let membership = ExceptionalMembership::publish(
-                self.common.persist.membership_journal(),
+                self.common.lv.persist.membership_journal(),
                 std::num::NonZeroU32::new(id).map(|id| {
                     MembershipRecord::transferred(
                         location,
@@ -1137,7 +1161,7 @@ impl crate::game::ServerGame<'_> {
                         IdentityDetails {
                             known_uuid: pearl
                                 .uuid
-                                .or_else(|| self.common.persist.uuids.get(&id.get()).copied()),
+                                .or_else(|| self.common.lv.persist.uuids.get(&id.get()).copied()),
                             ..IdentityDetails::default()
                         },
                         Some(location),
@@ -1162,7 +1186,7 @@ impl crate::game::ServerGame<'_> {
     /// The entities that reached a gateway's exit: they land where the
     /// gateway leads, once its chunks have loaded.
     pub(in crate::game::server_side) fn resolve_end_gateway_arrivals(&mut self) -> Result<()> {
-        if !self.common.is_logical_server() || self.common.dim != Dim::End {
+        if !self.common.is_logical_server() || self.common.lv.dim != Dim::End {
             return Ok(());
         }
         for arrival in std::mem::take(&mut self.common.end.arrivals) {
@@ -1183,13 +1207,14 @@ impl crate::game::ServerGame<'_> {
         let chunk = |at: Vec3| ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4);
         if !self
             .common
+            .lv
             .world
             .chunks
             .contains_key(&chunk(arrival.target))
             || arrival
                 .job
                 .source_chunk()
-                .is_some_and(|c| !self.common.world.chunks.contains_key(&c))
+                .is_some_and(|c| !self.common.lv.world.chunks.contains_key(&c))
         {
             return Some(arrival);
         }
@@ -1210,7 +1235,7 @@ impl crate::game::ServerGame<'_> {
                     self.teleport_to_in_level(target, [at.x, at.y, at.z], None, [false; 3], false);
                     self.set_portal_cooldown(id);
                     if let Some(level) =
-                        crate::game::server_side::levels::LevelId::loaded(self, self.common.dim)
+                        crate::game::server_side::levels::LevelId::loaded(self, self.common.lv.dim)
                     {
                         self.place_portal_ticket(level, key);
                     }
@@ -1233,12 +1258,13 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn keep_gateway_destinations(&mut self) {
         let areas = &self.common.end.areas;
         self.server
+            .lv
             .streaming
             .extra
             .retain(|&(c, r)| !(r == 1 && areas.contains(&c)));
         // The pearls' portal tickets hold End chunks, and run out there
         // (TicketType.PORTAL's timeout).
-        let in_end = self.common.dim == Dim::End;
+        let in_end = self.common.lv.dim == Dim::End;
         if in_end {
             self.common.end.tickets.retain_mut(|(_, ticks)| {
                 *ticks = ticks.saturating_sub(1);
@@ -1266,7 +1292,7 @@ impl crate::game::ServerGame<'_> {
         {
             if !areas.contains(&c) {
                 areas.push(c);
-                self.server.streaming.extra.push((c, 1));
+                self.server.lv.streaming.extra.push((c, 1));
             }
         }
         self.common.end.areas = areas;
@@ -1332,7 +1358,7 @@ pub(in crate::game) mod tests {
             game.enter_level(Dim::End).unwrap();
             let platform = [END_SPAWN[0], END_SPAWN[1] - 2, END_SPAWN[2]];
             let chunk = (platform[0] >> 4, platform[2] >> 4);
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 chunk,
                 Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
             );
@@ -1361,7 +1387,7 @@ pub(in crate::game) mod tests {
                 Vec3::ZERO,
                 None,
             ));
-            let id = game.entities.projectiles[0].core.id;
+            let id = game.lv.entities.projectiles[0].core.id;
             let pearl = game.entity(id).unwrap();
             assert_eq!(pearl.portal_cooldown(game), Some(0));
             // The write refuses a pearl by name: its cooldown is the End

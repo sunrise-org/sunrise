@@ -690,6 +690,7 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
 
     fn mob_added_to_level(&self, mob: &Mob) -> bool {
         self.common
+            .lv
             .persist
             .live
             .binary_search_by_key(&mob.core.id, |entry| entry.0)

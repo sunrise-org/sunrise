@@ -325,7 +325,7 @@ pub(crate) mod tests {
                     for z in -1..=1 {
                         let mut chunk = Chunk::empty(x, z);
                         chunk.lit = true;
-                        game.world.chunks.insert((x, z), Arc::new(chunk));
+                        game.lv.world.chunks.insert((x, z), Arc::new(chunk));
                     }
                 }
                 let state = game
@@ -334,7 +334,7 @@ pub(crate) mod tests {
                     .registry
                     .default_state("inert_test:machine")
                     .unwrap();
-                game.world.set(POS.x, POS.y, POS.z, state).unwrap();
+                game.lv.world.set(POS.x, POS.y, POS.z, state).unwrap();
                 test(game, state, &probe);
             });
         });
@@ -346,7 +346,7 @@ pub(crate) mod tests {
         with_inert_block(
             "cut_layout::game::server_side::disabled_block_tests::tests::reenabled_owner_resumes_held_scheduled_tick",
             |game, state, probe| {
-                game.server.chunk_ticking.tickets.update(Some(
+                game.server.lv.chunk_ticking.tickets.update(Some(
                     sunrise_sim::ticket_levels::Sources {
                         forced: vec![(0, 0)],
                         ..Default::default()
@@ -370,7 +370,7 @@ pub(crate) mod tests {
                         } else {
                             game.with_level(|b, level, ticks| b.tick_scheduled(level, ticks));
                         }
-                        assert_eq!(game.world.block(POS.x, POS.y, POS.z), state);
+                        assert_eq!(game.lv.world.block(POS.x, POS.y, POS.z), state);
                     };
                     for (part, prefix_enabled) in [true, false].into_iter().enumerate() {
                         assert!(mod_api::__private::set_mod_enabled(
@@ -433,7 +433,7 @@ pub(crate) mod tests {
                         level.block_state(POS)
                     })
                 };
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let at = [POS.x, POS.y, POS.z];
                 assert!(level.set_weather_levels(game, 0.0, 0.0));
 
@@ -468,14 +468,14 @@ pub(crate) mod tests {
                 game.install_live_features();
                 let plains = game.res.biomes().id("minecraft:plains");
                 let mut chunk = Chunk::empty(0, 0);
-                for qy in 0..game.world.shape.height / 4 {
+                for qy in 0..game.lv.world.shape.height / 4 {
                     for qx in 0..4 {
                         for qz in 0..4 {
                             chunk.set_biome_cell(qx, qy, qz, plains);
                         }
                     }
                 }
-                game.world.chunks.insert((0, 0), Arc::new(chunk));
+                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 assert!(level.set_weather_levels(game, 1.0, 0.0));
                 assert_eq!(
                     level.is_raining_at(game, [POS.x, POS.y + 1, POS.z]),
@@ -530,7 +530,7 @@ pub(crate) mod tests {
                 .map(|(block, source, target)| {
                     (target, state(block), state(source), state(target))
                 });
-                game.server.chunk_ticking.tickets.update(Some(
+                game.server.lv.chunk_ticking.tickets.update(Some(
                     sunrise_sim::ticket_levels::Sources {
                         forced: vec![(0, 0)],
                         ..Default::default()
@@ -683,14 +683,14 @@ pub(crate) mod tests {
                 ];
                 assert!(mod_api::__private::set_mod_enabled("inert_test", false));
                 assert!(!game.use_block_transformer(&axe, &hit).unwrap());
-                assert_eq!(game.world.block(POS.x, POS.y, POS.z), state);
+                assert_eq!(game.lv.world.block(POS.x, POS.y, POS.z), state);
                 {
                     let mut tool = probe.tool.lock().unwrap();
                     assert_eq!(std::mem::take(&mut tool.candidates), candidates);
                     tool.replacement = Some(replacement.try_into_api().unwrap());
                 }
                 assert!(game.use_block_transformer(&axe, &hit).unwrap());
-                assert_eq!(game.world.block(POS.x, POS.y, POS.z), replacement);
+                assert_eq!(game.lv.world.block(POS.x, POS.y, POS.z), replacement);
                 assert_eq!(probe.tool.lock().unwrap().candidates, candidates);
             },
         );

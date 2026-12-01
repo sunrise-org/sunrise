@@ -46,12 +46,12 @@ pub(crate) mod item_toss_tests {
                     sunrise_core::geometry::Vec3::ZERO,
                 ));
                 let eye = [0.5, 65.0, 0.5];
-                let before = game.entities.dropped.len();
+                let before = game.lv.entities.dropped.len();
                 let stone = ItemStack::new("minecraft:stone", 1);
                 assert!(game.throw_from_eyes(stone, eye, false, true).is_none());
                 assert_eq!(*heard.lock().unwrap(), 1);
                 assert_eq!(
-                    game.entities.dropped.len(),
+                    game.lv.entities.dropped.len(),
                     before,
                     "a canceled toss leaves no item"
                 );
@@ -59,6 +59,7 @@ pub(crate) mod item_toss_tests {
                 let id = game.throw_from_eyes(dirt, eye, false, true).unwrap();
                 assert_eq!(*heard.lock().unwrap(), 2);
                 let thrown = game
+                    .lv
                     .entities
                     .dropped
                     .iter()
@@ -171,13 +172,25 @@ pub(crate) mod item_toss_tests {
                 assert!(!joins.contains(&tossed), "the canceled toss never joins");
                 assert!(joins.contains(&spawned), "the listener's item joins");
                 assert!(!probe.leaves.lock().unwrap().contains(&tossed));
-                assert!(game.entities.dropped.iter().all(|d| d.core.id != tossed));
+                assert!(game.lv.entities.dropped.iter().all(|d| d.core.id != tossed));
                 if veto_join {
                     assert_eq!(*probe.order.lock().unwrap(), ["join"]);
-                    assert!(game.entities.dropped.iter().all(|d| d.core.id != spawned));
+                    assert!(
+                        game.lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .all(|d| d.core.id != spawned)
+                    );
                 } else {
                     assert_eq!(*probe.order.lock().unwrap(), ["join", "spawn"]);
-                    assert!(game.entities.dropped.iter().any(|d| d.core.id == spawned));
+                    assert!(
+                        game.lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .any(|d| d.core.id == spawned)
+                    );
                 }
             });
         });

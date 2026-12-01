@@ -34,7 +34,7 @@ impl crate::game::ClientGame<'_> {
             return reacts;
         }
         let [x, y, z] = hit.pos;
-        let state = self.common.world.block(x, y, z);
+        let state = self.common.lv.world.block(x, y, z);
         let (result, changes) = self.remote_block_template(hit, state, held, None, asks_mods);
         (result.unwrap_or(InteractionResult::Pass), changes)
     }
@@ -288,7 +288,7 @@ impl crate::game::ClientGame<'_> {
         let options = self.item_particle(&ItemStack::new(item, 1));
         let mut spawned = Vec::new();
         sunrise_level::particle_options::item_use_particles(
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             pitch,
             yaw,
             at,
@@ -547,7 +547,11 @@ impl crate::game::ClientGame<'_> {
             return true;
         };
         let face = face_direction(hit.face);
-        let state = self.common.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let state = self
+            .common
+            .lv
+            .world
+            .block(hit.pos[0], hit.pos[1], hit.pos[2]);
         if self.common.res.facts().is_air(state) {
             return true;
         }
@@ -610,7 +614,7 @@ impl crate::game::ClientGame<'_> {
                 .filter(|r| r.is_destroying)
                 .and_then(|r| r.destroying);
             if let Some((old, _, _)) = aborted {
-                let old_state = self.common.world.block(old[0], old[1], old[2]);
+                let old_state = self.common.lv.world.block(old[0], old[1], old[2]);
                 self.tutorial_destroy(old_state, -1.0);
                 self.send(S::PlayerAction(play::PlayerAction {
                     action: 2,

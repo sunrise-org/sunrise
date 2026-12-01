@@ -38,8 +38,9 @@ fn stack(input: &str) -> ItemStack {
 
 fn prepare(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.options.dedicated = Some(Vec::new());
-    game.world = World::new(game.res.facts().air, 1);
-    game.world
+    game.lv.world = World::new(game.res.facts().air, 1);
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 70.0, 8.5)));
@@ -53,7 +54,7 @@ fn drop_stack(
     position: [f64; 3],
 ) -> u32 {
     game.spawn_item(stack(input), position, [0.0; 3], 100);
-    let item = game.entities.dropped.last_mut().unwrap();
+    let item = game.lv.entities.dropped.last_mut().unwrap();
     item.no_gravity = true;
     let id = item.core.id;
     game.server.ticked_entities_through = game.server.next_entity;
@@ -68,7 +69,7 @@ fn lava(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .default_state("minecraft:lava")
         .unwrap();
     for y in 64..=68 {
-        game.world.set(4, y, 4, lava).unwrap();
+        game.lv.world.set(4, y, 4, lava).unwrap();
     }
 }
 
@@ -131,13 +132,19 @@ fn removed_netherite_resistance_dies_on_the_second_lava_hurt() {
         prepare(game);
         lava(game);
         let id = drop_stack(game, "netherite_sword[!damage_resistant]", [4.5, 64.0, 4.5]);
-        assert_eq!(game.entities.dropped[0].health, 5);
+        assert_eq!(game.lv.entities.dropped[0].health, 5);
         game.tick_items();
-        assert_eq!(game.entities.dropped[0].core.id, id);
-        assert_eq!(game.entities.dropped[0].health, 1);
-        assert_eq!(game.entities.dropped[0].age, 1);
+        assert_eq!(game.lv.entities.dropped[0].core.id, id);
+        assert_eq!(game.lv.entities.dropped[0].health, 1);
+        assert_eq!(game.lv.entities.dropped[0].age, 1);
         game.tick_items();
-        assert!(game.entities.dropped.iter().all(|item| item.core.id != id));
+        assert!(
+            game.lv
+                .entities
+                .dropped
+                .iter()
+                .all(|item| item.core.id != id)
+        );
     });
 }
 
@@ -154,10 +161,10 @@ fn environmental_tag_stone_keeps_five_health_for_forty_lava_ticks() {
         );
         for _ in 0..40 {
             game.tick_items();
-            assert_eq!(game.entities.dropped[0].core.id, id);
-            assert_eq!(game.entities.dropped[0].health, 5);
+            assert_eq!(game.lv.entities.dropped[0].core.id, id);
+            assert_eq!(game.lv.entities.dropped[0].health, 5);
         }
-        assert_eq!(game.entities.dropped[0].age, 40);
+        assert_eq!(game.lv.entities.dropped[0].age, 40);
     });
 }
 
@@ -173,21 +180,23 @@ fn tnt_destroys_an_unprotected_star_and_spares_an_explosion_resistant_diamond() 
             [4.5, 64.0, 4.5],
         );
         game.spawn_primed_tnt(BlockPos::new(4, 64, 4), false, None, None);
-        game.entities.tnts[0].fuse = 1;
-        game.entities.tnts[0].no_gravity = true;
-        game.entities.tnts[0].core.velocity = Vec3::ZERO;
+        game.lv.entities.tnts[0].fuse = 1;
+        game.lv.entities.tnts[0].no_gravity = true;
+        game.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
         game.tick_one_tnt(0, &[]).unwrap();
         assert!(
-            game.entities.tnts.is_empty(),
+            game.lv.entities.tnts.is_empty(),
             "the primed TNT actually detonated"
         );
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .all(|item| item.core.id != star)
         );
         let survivor = game
+            .lv
             .entities
             .dropped
             .iter()
@@ -243,28 +252,28 @@ fn a_mod_items_default_cactus_resistance_keeps_five_health_for_ten_ticks() {
             .registry
             .default_state("minecraft:cactus")
             .unwrap();
-        game.world.set(4, 64, 4, cactus).unwrap();
+        game.lv.world.set(4, 64, 4, cactus).unwrap();
         drop_stack(game, "minecraft:stone", [5.08, 64.0, 4.5]);
         game.tick_items();
         assert_eq!(
-            game.entities.dropped[0].health, 4,
+            game.lv.entities.dropped[0].health, 4,
             "the tick really touches cactus"
         );
-        game.entities.dropped.clear();
+        game.lv.entities.dropped.clear();
         let id = drop_stack(game, "fixture:cactus_item", [5.08, 64.0, 4.5]);
         assert!(
-            game.entities.dropped[0].stack.data().is_none(),
+            game.lv.entities.dropped[0].stack.data().is_none(),
             "resistance comes from defaults"
         );
         for _ in 0..10 {
             // Keep the item touching the cactus block while outside its inset collision box.
-            game.entities.dropped[0].core.position = Vec3::new(5.08, 64.0, 4.5);
-            game.entities.dropped[0].core.velocity = Vec3::ZERO;
+            game.lv.entities.dropped[0].core.position = Vec3::new(5.08, 64.0, 4.5);
+            game.lv.entities.dropped[0].core.velocity = Vec3::ZERO;
             game.tick_items();
-            assert_eq!(game.entities.dropped[0].core.id, id);
-            assert_eq!(game.entities.dropped[0].health, 5);
+            assert_eq!(game.lv.entities.dropped[0].core.id, id);
+            assert_eq!(game.lv.entities.dropped[0].health, 5);
         }
-        assert_eq!(game.entities.dropped[0].age, 10);
+        assert_eq!(game.lv.entities.dropped[0].age, 10);
     });
 }
 
@@ -290,13 +299,13 @@ fn damage_command_uses_effective_item_resistance() {
                 5,
             ),
         ] {
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
             drop_stack(game, input, [4.5, 64.0, 4.5]);
             let command = format!("damage @e[type=minecraft:item,limit=1] 4 minecraft:{damage}");
             let success = game.as_console(|game| game.run_command(&command));
             assert_eq!(success, expected_health == 1, "{input}: {command}");
             assert_eq!(
-                game.entities.dropped[0].health, expected_health,
+                game.lv.entities.dropped[0].health, expected_health,
                 "{input}: {command}"
             );
         }
@@ -334,13 +343,13 @@ fn dropped_item_hurt_uses_default_and_stack_fire_resistance() {
             ),
             ("stone", "hot_floor", 1),
         ] {
-            game.entities.dropped.clear();
+            game.lv.entities.dropped.clear();
             drop_stack(game, input, [4.5, 64.0, 4.5]);
             let command = format!("damage @e[type=minecraft:item,limit=1] 4 minecraft:{damage}");
             let success = game.as_console(|game| game.run_command(&command));
             assert_eq!(success, expected_health == 1, "{input}: {command}");
             assert_eq!(
-                game.entities.dropped[0].health, expected_health,
+                game.lv.entities.dropped[0].health, expected_health,
                 "{input}: {command}"
             );
         }

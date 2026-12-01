@@ -9,17 +9,17 @@ impl crate::game::CommonGame<'_> {
     /// the right half (`ChestBlock.getConnectedDirection`).
     pub fn chest_partner(&self, key: (i32, i32, i32)) -> Option<((i32, i32, i32), bool)> {
         let registry = self.pack.assets.registry;
-        let state = registry.state(self.world.block(key.0, key.1, key.2))?;
+        let state = registry.state(self.lv.world.block(key.0, key.1, key.2))?;
         if !is_chest_block(&state.name) {
             return None;
         }
         let own = chest_half(state)?;
         let (dx, dz) = own.connected_step()?;
         let other = (key.0 + dx, key.1, key.2 + dz);
-        let other_state = registry.state(self.world.block(other.0, other.1, other.2))?;
+        let other_state = registry.state(self.lv.world.block(other.0, other.1, other.2))?;
         let paired = own.pairs_with(&chest_half(other_state)?)
             && matches!(
-                self.world.block_entities.get(&other),
+                self.lv.world.block_entities.get(&other),
                 Some(BlockEntity::Chest(items)) if items.len() == 27
             );
         paired.then_some((other, own.kind == "right"))
@@ -34,7 +34,7 @@ impl crate::game::CommonGame<'_> {
         let Some(key) = self.container else {
             return Vec::new();
         };
-        let Some(entity) = self.world.block_entities.get(&key) else {
+        let Some(entity) = self.lv.world.block_entities.get(&key) else {
             return Vec::new();
         };
         let own = (key, entity.slots().len());

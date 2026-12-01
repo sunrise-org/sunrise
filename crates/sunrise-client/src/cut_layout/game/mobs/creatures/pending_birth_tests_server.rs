@@ -75,12 +75,12 @@ fn panicking_spawn_listeners_lose_cancellation_but_keep_direct_child_edits() {
             let mut dying = cube(game, "minecraft:slime", 4, SEED);
             game.split_cube_children(&mut dying);
             assert_eq!(
-                game.common.entities.mobs.len(),
+                game.common.lv.entities.mobs.len(),
                 2,
                 "the cancellation was not applied"
             );
-            assert_eq!(game.common.entities.mobs[0].yaw, 1.0);
-            assert_eq!(game.common.entities.mobs[1].yaw, YAWS[2]);
+            assert_eq!(game.common.lv.entities.mobs[0].yaw, 1.0);
+            assert_eq!(game.common.lv.entities.mobs[1].yaw, YAWS[2]);
         },
     );
     with_baby(
@@ -127,7 +127,7 @@ fn breeding_spawns_after_parent_host_edit_and_cancel_resets_both_parents() {
             Flow::Continue
         },
         |game| {
-            fixture_resident_column(&mut game.common.world, (0, 0));
+            fixture_resident_column(&mut game.common.lv.world, (0, 0));
             let (parent, partner, child) = breed_pair(game, "minecraft:cow");
             let baby = find(game, child.expect("parent host edit must not abort birth"));
             assert_eq!(baby.kind.id, "minecraft:cow");
@@ -156,11 +156,16 @@ fn breeding_spawns_after_parent_host_edit_and_cancel_resets_both_parents() {
             Flow::Cancel
         },
         |game| {
-            fixture_resident_column(&mut game.common.world, (0, 0));
+            fixture_resident_column(&mut game.common.lv.world, (0, 0));
             let (parent, partner, child) = breed_pair(game, "minecraft:cow");
             assert_eq!(child, None);
             assert!(
-                game.common.entities.mobs.iter().all(|m| m.extra.age >= 0),
+                game.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .all(|m| m.extra.age >= 0),
                 "no baby joined"
             );
             for id in [parent, partner] {
@@ -184,7 +189,7 @@ fn cancelled_split_spawns_nothing_but_keeps_the_construction_draws() {
             let next_id = game.server.next_entity;
             game.split_cube_children(&mut dying);
             assert!(
-                game.common.entities.mobs.is_empty(),
+                game.common.lv.entities.mobs.is_empty(),
                 "a cancelled split spawns no child"
             );
             assert_eq!(

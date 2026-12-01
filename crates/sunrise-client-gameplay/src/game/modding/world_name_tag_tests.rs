@@ -605,7 +605,7 @@ impl Hooks for Native {
 /// The world pass and see-through pass receive the scene's labels.
 fn scene_frame(game: &mut crate::game::ClientGame<'_>) -> ([Vec<Vertex>; 2], Vec<u32>) {
     face_south(game);
-    game.common.world.game_time = scene::SCENE_TIME;
+    game.common.lv.world.game_time = scene::SCENE_TIME;
     game.client.see_through_vertices.clear();
     let mut draw = WorldGeometry::default();
     let mut entities = Vec::new();

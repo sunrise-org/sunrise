@@ -55,7 +55,8 @@ fn with_game<R>(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>) -> R
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
     Some(f(&mut game))
@@ -89,12 +90,12 @@ fn place_shelf(
         );
     }
     let id = registry.id(&state).unwrap();
-    game.world.set(POS[0], POS[1], POS[2], id).unwrap();
+    game.lv.world.set(POS[0], POS[1], POS[2], id).unwrap();
     let mut shelf = ChiseledBookshelf::default();
     for &slot in books {
         shelf.items[slot] = Some(ItemStack::new("minecraft:book", 1));
     }
-    game.world.block_entities.insert(
+    game.lv.world.block_entities.insert(
         (POS[0], POS[1], POS[2]),
         BlockEntity::ChiseledBookshelf(Box::new(shelf)),
     );
@@ -104,14 +105,15 @@ fn place_shelf(
 /// one, as a comparator beside the shelf reads it.
 fn signal(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
     let registry = game.pack.assets.registry;
-    let state = game.world.block(POS[0], POS[1], POS[2]);
+    let state = game.lv.world.block(POS[0], POS[1], POS[2]);
     let at = BlockPos::new(POS[0], POS[1], POS[2]);
-    shelf_signal(&game.world, registry, state, at, Direction::South).expect("a chiseled bookshelf")
+    shelf_signal(&game.lv.world, registry, state, at, Direction::South)
+        .expect("a chiseled bookshelf")
 }
 
 /// The slot `updateState` last stored.
 fn last_slot(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
-    match game.world.block_entities.get(&(POS[0], POS[1], POS[2])) {
+    match game.lv.world.block_entities.get(&(POS[0], POS[1], POS[2])) {
         Some(BlockEntity::ChiseledBookshelf(b)) => b.last_slot,
         other => panic!("no chiseled bookshelf: {other:?}"),
     }
@@ -172,7 +174,7 @@ fn an_empty_slot_clicked_as_occupied_still_plays_the_pickup() {
         let sounds = std::mem::take(&mut game.server.pending_sounds);
         game.stop_audio_capture();
         assert!(
-            game.entities.dropped.is_empty(),
+            game.lv.entities.dropped.is_empty(),
             "an empty stack drops nothing"
         );
         assert_eq!(last_slot(game), -1, "nothing came out of the slot");

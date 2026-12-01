@@ -181,7 +181,7 @@ macro_rules! server_ctx {
         let spawn = $s.world_spawn_position();
         let clock_rate = $s.network_clock_rate();
         TickCtx {
-            world: &mut $s.common.world,
+            world: &mut $s.common.lv.world,
             entities: &[],
             next_entity: &mut $s.server.next_entity,
             spawn,
@@ -200,9 +200,9 @@ macro_rules! server_ctx {
             tick_frozen: $s.common.clock.frozen(),
             tick_steps: $s.common.clock.step_state(),
             collision: Some($s.common.collision),
-            border: &$s.common.border,
-            streaming: Some(&$s.server.streaming),
-            ticking: Some($s.server.chunk_ticking.tickets.levels()),
+            border: &$s.common.lv.border,
+            streaming: Some(&$s.server.lv.streaming),
+            ticking: Some($s.server.lv.chunk_ticking.tickets.levels()),
         }
     }};
 }
@@ -309,7 +309,7 @@ impl crate::game::ServerGame<'_> {
         self.server
             .server_trips
             .iter()
-            .filter(|t| t.dim == self.common.dim)
+            .filter(|t| t.dim == self.common.lv.dim)
             .filter_map(|t| t.gateway.and_then(GatewayJob::source_chunk))
             .collect()
     }
@@ -323,7 +323,7 @@ impl crate::game::ServerGame<'_> {
             (target.x.floor() as i32) >> 4,
             (target.z.floor() as i32) >> 4,
         );
-        if (-2..=2).all(|dz| (-2..=2).all(|dx| self.server.streaming.is_lit(cx + dx, cz + dz))) {
+        if (-2..=2).all(|dz| (-2..=2).all(|dx| self.server.lv.streaming.is_lit(cx + dx, cz + dz))) {
             return;
         }
         self.server.server_trips.push(Trip {
@@ -331,8 +331,8 @@ impl crate::game::ServerGame<'_> {
             arrival_level: None,
             departure_level: None,
             conn,
-            dim: self.common.dim,
-            source: self.common.dim,
+            dim: self.common.lv.dim,
+            source: self.common.lv.dim,
             target,
             end: false,
             entering: false,
@@ -355,12 +355,12 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let level = self.common.dim.id();
+        let level = self.common.lv.dim.id();
         let moved: Vec<(u32, Vec3)> = self
             .server
             .server_trips
             .iter()
-            .filter(|t| t.hold && t.dim == self.common.dim)
+            .filter(|t| t.hold && t.dim == self.common.lv.dim)
             .filter_map(|t| {
                 let g = host.hub.guests.iter().find(|g| g.conn == t.conn)?;
                 let at = Vec3::new(g.position[0], g.position[1], g.position[2]);
@@ -511,7 +511,7 @@ impl crate::game::ServerGame<'_> {
         let at = Vec3::new(g.position[0], g.position[1], g.position[2]);
         let seen_credits = g.seen_credits;
         let actor = if name == "end_portal" {
-            LevelId::loaded(self, self.common.dim).map(|level| ActorInLevel {
+            LevelId::loaded(self, self.common.lv.dim).map(|level| ActorInLevel {
                 player: PlayerId::guest(g),
                 level,
             })
@@ -522,6 +522,7 @@ impl crate::game::ServerGame<'_> {
         let gateway_ok = name != "end_gateway"
             || self
                 .common
+                .lv
                 .world
                 .block_entities
                 .get(&(pos[0], pos[1], pos[2]))
@@ -572,7 +573,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             "end_portal" => {
-                let from_end = self.common.dim == Dim::End;
+                let from_end = self.common.lv.dim == Dim::End;
                 // Entity.canTeleport: out of the End only after the credits.
                 if from_end {
                     if seen_credits {
@@ -585,8 +586,11 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             _ => {
-                if self.server_player_travel_allowed(conn, self.common.dim, TravelCause::EndGateway)
-                {
+                if self.server_player_travel_allowed(
+                    conn,
+                    self.common.lv.dim,
+                    TravelCause::EndGateway,
+                ) {
                     self.start_gateway_trip(conn, pos);
                 }
             }
@@ -597,7 +601,7 @@ impl crate::game::ServerGame<'_> {
     /// Whether an exit portal already stands in the plan's dimension
     /// (`PortalForcer.findClosestPortalPosition`), searched without building.
     fn spectator_exit_exists(&mut self, plan: &Plan) -> bool {
-        let source = self.common.dim;
+        let source = self.common.lv.dim;
         if self.enter_level(plan.dim).is_err() {
             return false;
         }
@@ -711,6 +715,7 @@ impl crate::game::ServerGame<'_> {
             if self.entity_is_passenger(rider) == Some(false)
                 && !self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -752,7 +757,7 @@ impl crate::game::ServerGame<'_> {
         let (end_portal, gateway) = self.inside_end_portals(at, WIDTH, HEIGHT);
         if end_portal && !riding {
             // EndPortalBlock.entityInside: the first exit from the End shows the credits.
-            if self.common.dim == Dim::End && !seen_credits {
+            if self.common.lv.dim == Dim::End && !seen_credits {
                 self.remove_old_player_for_clone(conn, false);
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
@@ -772,7 +777,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             if self.guest_portal_cooldown(conn) == 0 {
-                if self.common.dim == Dim::End {
+                if self.common.lv.dim == Dim::End {
                     // Entity.handlePortal sets the cooldown before resolving its destination.
                     self.set_guest_portal_cooldown(conn);
                     self.queue_spawn_trip(conn, SpawnAction::EndExit);
@@ -814,7 +819,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 if !self.server_player_travel_allowed(
                     conn,
-                    self.common.dim,
+                    self.common.lv.dim,
                     TravelCause::EndGateway,
                 ) {
                     return;
@@ -861,7 +866,7 @@ impl crate::game::ServerGame<'_> {
     /// it and ride it again on arrival (`Entity.teleportCrossDimension`), so
     /// a rider never waits for its own portal delay.
     pub fn carry_riders_through_portals(&mut self) {
-        for (vehicle, entry) in self.take_carrying(self.common.dim) {
+        for (vehicle, entry) in self.take_carrying(self.common.lv.dim) {
             let Some(plan) = self.vehicle_plan(vehicle, entry) else {
                 continue;
             };
@@ -885,7 +890,7 @@ impl crate::game::ServerGame<'_> {
             // Entity.canTeleport: out of the End, every rider has seen the
             // credits.
             if plan.end
-                && self.common.dim == Dim::End
+                && self.common.lv.dim == Dim::End
                 && riders
                     .iter()
                     .any(|c| !host.hub.guest(*c).is_some_and(|g| g.seen_credits))
@@ -938,7 +943,7 @@ impl crate::game::ServerGame<'_> {
     /// The player moves to `target`'s level at the approximate exit while its chunks load.
     pub fn start_server_trip(&mut self, conn: u32, target: Dim, plan: Option<Plan>) {
         // A player changing level carries no mob a mod seated on it: it gets off here.
-        if target != self.common.dim
+        if target != self.common.lv.dim
             && let Some(carrier) = self
                 .server
                 .lan
@@ -951,11 +956,11 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        if target != self.common.dim {
+        if target != self.common.lv.dim {
             #[cfg(feature = "state-digest")]
             if let Some(hook) = host.play.get(&conn).and_then(|play| play.hook.as_ref()) {
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     hook.id,
                     "minecraft:fishing_bobber",
                     Some("changed_dimension")
@@ -975,12 +980,24 @@ impl crate::game::ServerGame<'_> {
         let direct_vehicle = g.vehicle;
         let vehicle = direct_vehicle.filter(|id| {
             self.common.mob_object(*id).is_some_and(|mob| !mob.removed)
-                || self.common.entities.boats.iter().any(|b| b.core.id == *id)
-                || self.common.entities.carts.iter().any(|c| c.core.id == *id)
+                || self
+                    .common
+                    .lv
+                    .entities
+                    .boats
+                    .iter()
+                    .any(|b| b.core.id == *id)
+                || self
+                    .common
+                    .lv
+                    .entities
+                    .carts
+                    .iter()
+                    .any(|c| c.core.id == *id)
         });
         let player =
             (target == Dim::End && plan.is_none() && g.spectator()).then(|| PlayerId::guest(g));
-        let source = self.common.dim;
+        let source = self.common.lv.dim;
         let departure_level = LevelId::loaded(self, source);
         let source_level = player.and(departure_level);
         let end = plan.is_none();
@@ -1166,7 +1183,7 @@ impl crate::game::ServerGame<'_> {
                 false,
             )
         };
-        let return_to = self.common.dim;
+        let return_to = self.common.lv.dim;
         if let Err(e) = self.enter_level(dim) {
             log::error!("could not open {} for player spawn search: {e}", dim.id());
             return;
@@ -1214,16 +1231,16 @@ impl crate::game::ServerGame<'_> {
 
     fn trip_destination_ready(&self, trip: &Trip) -> bool {
         let (cx, cz) = Self::chunk_of(trip.target);
-        (-2..=2).all(|dz| (-2..=2).all(|dx| self.server.streaming.is_lit(cx + dx, cz + dz)))
+        (-2..=2).all(|dz| (-2..=2).all(|dx| self.server.lv.streaming.is_lit(cx + dx, cz + dz)))
             && trip
                 .spawn_search
                 .as_ref()
                 .and_then(|search| search.waiting_for)
-                .is_none_or(|(x, z)| self.server.streaming.is_lit(x, z))
+                .is_none_or(|(x, z)| self.server.lv.streaming.is_lit(x, z))
     }
 
     fn resolve_spawn_trip(&mut self, mut trip: Trip, action: SpawnAction) -> Option<Trip> {
-        let before = self.common.dim;
+        let before = self.common.lv.dim;
         let consume = matches!(action, SpawnAction::Replace { was_death: true });
         let legacy_personal_point = trip
             .spawn_search
@@ -1368,8 +1385,8 @@ impl crate::game::ServerGame<'_> {
             arrival_level: None,
             departure_level: None,
             conn,
-            dim: self.common.dim,
-            source: self.common.dim,
+            dim: self.common.lv.dim,
+            source: self.common.lv.dim,
             target: destination,
             end: false,
             entering: false,
@@ -1409,12 +1426,12 @@ impl crate::game::ServerGame<'_> {
                     g.tp_held = true;
                 });
             }
-            if trip.dim != self.common.dim
+            if trip.dim != self.common.lv.dim
                 || !self.trip_destination_ready(trip)
                 || trip
                     .gateway
                     .and_then(GatewayJob::source_chunk)
-                    .is_some_and(|c| !self.common.world.chunks.contains_key(&c))
+                    .is_some_and(|c| !self.common.lv.world.chunks.contains_key(&c))
             {
                 k += 1;
                 continue;
@@ -1554,7 +1571,7 @@ impl crate::game::ServerGame<'_> {
     /// [`Self::arrive_vehicle`] for the levels now installed and parked as `source`.
     pub fn adapter_installed_arrive_vehicle(&mut self, source: Dim, id: u32, at: Vec3, yaw: f32) {
         if let Some((departure, arrival)) =
-            LevelId::loaded(self, source).zip(LevelId::loaded(self, self.common.dim))
+            LevelId::loaded(self, source).zip(LevelId::loaded(self, self.common.lv.dim))
         {
             self.arrive_vehicle(departure, arrival, id, at, yaw);
         }
@@ -1593,6 +1610,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let before = parked
+            .lv
             .entities
             .boats
             .iter()
@@ -1600,6 +1618,7 @@ impl crate::game::ServerGame<'_> {
             .map(|body| (body.core.position, [body.yaw, 0.0]))
             .or_else(|| {
                 parked
+                    .lv
                     .entities
                     .carts
                     .iter()
@@ -1608,6 +1627,7 @@ impl crate::game::ServerGame<'_> {
             })
             .or_else(|| {
                 parked
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -1620,7 +1640,7 @@ impl crate::game::ServerGame<'_> {
         // Keep the root out of both levels until its passengers have been
         // admitted: teleportCrossDimension copies passengers before the root.
         let (vehicle, source_join) = if let Some((body, join)) =
-            extract_vehicle_root_for_transfer(&mut parked.entities.boats, id, at, yaw, motion)
+            extract_vehicle_root_for_transfer(&mut parked.lv.entities.boats, id, at, yaw, motion)
         {
             crate::game::record_departure!(
                 source,
@@ -1630,12 +1650,12 @@ impl crate::game::ServerGame<'_> {
             );
             (OffLevel::Boat(body), join)
         } else if let Some((body, join)) =
-            extract_vehicle_root_for_transfer(&mut parked.entities.carts, id, at, yaw, motion)
+            extract_vehicle_root_for_transfer(&mut parked.lv.entities.carts, id, at, yaw, motion)
         {
             crate::game::record_departure!(source, id, body.kind.id(), Some("changed_dimension"));
             (OffLevel::Cart(body), join)
         } else if let Some((body, join)) =
-            extract_vehicle_root_for_transfer(&mut parked.entities.mobs, id, at, yaw, motion)
+            extract_vehicle_root_for_transfer(&mut parked.lv.entities.mobs, id, at, yaw, motion)
         {
             crate::game::record_departure!(
                 source,
@@ -1657,7 +1677,7 @@ impl crate::game::ServerGame<'_> {
         // All object-owned metadata moves, including rejected intermediate bodies;
         // ordinary destination queries still expose only admitted objects.
         let passengers = self.move_entity_memory(source, id);
-        let mut transfers = std::mem::take(&mut self.common.persist.passenger_transfers);
+        let mut transfers = std::mem::take(&mut self.common.lv.persist.passenger_transfers);
         for mut mob in passengers {
             let destination =
                 super::vehicle_teleport::passenger_destination(from, at, mob.core.position);
@@ -1732,7 +1752,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn apply_level_teleport(&mut self, t: LevelTeleport, kind: LevelTeleportKind) {
-        let back = self.common.dim;
+        let back = self.common.lv.dim;
         let Some(player) = self.command_guest(t.conn) else {
             return;
         };
@@ -1905,7 +1925,7 @@ impl crate::game::ServerGame<'_> {
                 .end
                 .locator()
                 .map_or(63, |terrain| terrain.sea_level()),
-            world: &mut self.common.world,
+            world: &mut self.common.lv.world,
             entities: &[],
             next_entity: &mut self.server.next_entity,
             spawn,
@@ -1919,9 +1939,9 @@ impl crate::game::ServerGame<'_> {
             tick_frozen: self.common.clock.frozen(),
             tick_steps: self.common.clock.step_state(),
             collision: Some(self.common.collision),
-            border: &self.common.border,
-            streaming: Some(&self.server.streaming),
-            ticking: Some(self.server.chunk_ticking.tickets.levels()),
+            border: &self.common.lv.border,
+            streaming: Some(&self.server.lv.streaming),
+            ticking: Some(self.server.lv.chunk_ticking.tickets.levels()),
         }
     }
 }
@@ -2045,8 +2065,9 @@ pub mod credits_respawn_tests {
         for x in -2..=2 {
             for z in -2..=2 {
                 game.server
+                    .lv
                     .streaming
-                    .insert_remote(&mut game.common.world, Chunk::empty(x, z));
+                    .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
             }
         }
     }
@@ -2058,7 +2079,7 @@ pub mod credits_respawn_tests {
         value.properties.insert("charges".into(), "1".into());
         let charged = registry.resolve(&value).unwrap();
         let [x, y, z] = ANCHOR;
-        game.world.set(x, y, z, charged).unwrap();
+        game.lv.world.set(x, y, z, charged).unwrap();
         charged
     }
 }

@@ -18,6 +18,6 @@ impl crate::game::ClientGame<'_> {
                 .map_err(BlockExtraModelsError::Model)?;
         }
         let [x, y, z] = pos;
-        self.common.world.set_extra_models(x, y, z, models)
+        self.common.lv.world.set_extra_models(x, y, z, models)
     }
 }

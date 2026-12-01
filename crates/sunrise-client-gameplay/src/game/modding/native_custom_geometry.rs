@@ -47,7 +47,7 @@ impl<'a, 'g> GameWorldStageDriver<'a, 'g> {
             camera,
             game.world_camera_entity_eye(),
             alpha as f32,
-            game.common.world.game_time,
+            game.common.lv.world.game_time,
             game.animation_time(),
             oit_on,
             sections,
@@ -266,13 +266,13 @@ impl ClientGame<'_> {
         draw.set_model_cut(entities.len() as u32);
         // Seconds of game time, wrapping every hour (72,000 ticks) so f32 keeps sub-tick steps.
         draw.set_time(
-            ((self.common.world.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
+            ((self.common.lv.world.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
         );
         let view = mod_api::WorldRenderView::new(
             frame_camera,
             self.world_camera_entity_eye(),
             alpha as f32,
-            self.common.world.game_time,
+            self.common.lv.world.game_time,
             self.animation_time(),
             oit_on,
             sections,
@@ -2745,7 +2745,7 @@ mod tests {
             };
             // Air has no model, and a state past the registry's table is not a panic.
             assert_eq!(
-                slot(game.common.world.air.0),
+                slot(game.common.lv.world.air.0),
                 Err(mod_api::ModelError::UnknownModel)
             );
             assert_eq!(slot(u32::MAX), Err(mod_api::ModelError::UnknownModel));
@@ -4229,7 +4229,7 @@ mod tests {
             let model = grass(game);
             sunrise_client::gfx::cap_prepared_instance_slots(16);
             game.client.view_frustum = None;
-            game.common.world.game_time = 12_345;
+            game.common.lv.world.game_time = 12_345;
             *PREPARE_MODEL.lock().unwrap() = Some(model);
             *PREPARE_GROUP.lock().unwrap() = None;
             PREPARE_EVENTS.lock().unwrap().clear();

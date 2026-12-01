@@ -9,7 +9,7 @@ use sunrise_world::registry::BlockStateId;
 impl ClientGame<'_> {
     /// Queue and replay level event `id` at `pos` on the client.
     pub fn client_level_event_at(&mut self, id: i32, pos: [i32; 3], data: i32) {
-        self.common.level_events.push(LevelEvent::LevelEvent {
+        self.common.lv.level_events.push(LevelEvent::LevelEvent {
             id,
             pos: BlockPos::new(pos[0], pos[1], pos[2]),
             data,
@@ -20,7 +20,7 @@ impl ClientGame<'_> {
     /// `BoneMealItem.addGrowthParticles` (event 1505) on a block or its neighbours.
     pub(in crate::game::client_side) fn growth_particles(&mut self, pos: BlockPos, count: i32) {
         let p = [pos.x, pos.y, pos.z];
-        let state = self.common.world.block(p[0], p[1], p[2]);
+        let state = self.common.lv.world.block(p[0], p[1], p[2]);
         let facts = self.common.res.facts();
         let (at, count, xz, height, floating) =
             match self.common.res.behaviours().bone_meal_spreads(state) {
@@ -53,7 +53,7 @@ impl ClientGame<'_> {
     /// `BlockState.getShape(..).max(Y)` of the block at `at`, 1.0 for air.
     pub(in crate::game::client_side) fn block_shape_top(&self, at: [i32; 3]) -> f64 {
         let facts = self.common.res.facts();
-        let inside = self.common.world.block(at[0], at[1], at[2]);
+        let inside = self.common.lv.world.block(at[0], at[1], at[2]);
         if facts.is_air(inside) {
             1.0
         } else {
@@ -89,7 +89,7 @@ impl ClientGame<'_> {
     }
     /// `ClientLevel.addBreakingBlockEffects`: hit sound and mining crumb on the hit face.
     pub fn breaking_block_effects(&mut self, pos: [i32; 3], face: [i32; 3], play_sound: bool) {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if self.common.res.facts().is_air(state) {
             return;
         }
@@ -162,7 +162,7 @@ impl ClientGame<'_> {
         }
         if data == 1 {
             let at = [pos.x, pos.y, pos.z].map(|v| f64::from(v) + 0.5);
-            let pitch = self.common.world.random.next_float() * 0.1 + 0.9;
+            let pitch = self.common.lv.world.random.next_float() * 0.1 + 0.9;
             self.play_audio(
                 "minecraft:entity.dragon_fireball.explode",
                 Some(at),
@@ -175,7 +175,7 @@ impl ClientGame<'_> {
     /// the tip `pos`. The fluid above the stalactite's root picks the drip;
     /// with none, the dimension's default (lava in the Nether).
     pub(in crate::game) fn dripstone_drip_particle(&mut self, pos: BlockPos) {
-        let tip_state = self.common.world.block(pos.x, pos.y, pos.z);
+        let tip_state = self.common.lv.world.block(pos.x, pos.y, pos.z);
         if !self.is_stalactite(tip_state) {
             return;
         }
@@ -184,10 +184,10 @@ impl ClientGame<'_> {
         let mut root = None;
         for step in 1..11 {
             let y = pos.y + step;
-            if !(self.common.world.bottom_y()..self.common.world.top_y()).contains(&y) {
+            if !(self.common.lv.world.bottom_y()..self.common.lv.world.top_y()).contains(&y) {
                 break;
             }
-            let state = self.common.world.block(pos.x, y, pos.z);
+            let state = self.common.lv.world.block(pos.x, y, pos.z);
             if self.common.res.facts().get(state).name != tip_name {
                 root = Some(y);
                 break;
@@ -199,7 +199,7 @@ impl ClientGame<'_> {
         let Some(root_y) = root else {
             return;
         };
-        let above = self.common.world.block(pos.x, root_y + 1, pos.z);
+        let above = self.common.lv.world.block(pos.x, root_y + 1, pos.z);
         let above_facts = self.common.res.facts().get(above);
         let evaporates = self.dimension_type().water_evaporates;
         let fluid = if &*above_facts.name == "minecraft:mud" && !evaporates {
@@ -414,7 +414,7 @@ impl ClientGame<'_> {
                     .common
                     .res
                     .facts()
-                    .is_air(self.common.world.block(below[0], below[1], below[2]))
+                    .is_air(self.common.lv.world.block(below[0], below[1], below[2]))
             {
                 self.client.particles.0.add(&options, [x, y, z], v);
             }

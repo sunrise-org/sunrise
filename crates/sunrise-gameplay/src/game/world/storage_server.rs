@@ -15,13 +15,14 @@ impl ServerGame<'_> {
         };
         // The items go back to the player: an `EnderChestBlockEntity` holds none, so
         // nothing of theirs stays in the chunk or in `/data get block`.
-        if let Some(BlockEntity::Chest(items)) = self.common.world.block_entities.get_mut(&key) {
+        if let Some(BlockEntity::Chest(items)) = self.common.lv.world.block_entities.get_mut(&key) {
             self.server.ender_items = std::mem::replace(items, vec![None; 27]);
         }
     }
     /// Opening an ender chest shows the player's ender inventory in its place.
     pub fn open_ender_chest(&mut self, key: (i32, i32, i32)) {
         self.common
+            .lv
             .world
             .block_entities
             .insert(key, BlockEntity::Chest(self.server.ender_items.clone()));
@@ -46,7 +47,7 @@ impl ServerGame<'_> {
             .common
             .res
             .facts()
-            .get(self.common.world.block(pos[0], pos[1], pos[2]))
+            .get(self.common.lv.world.block(pos[0], pos[1], pos[2]))
             .name
             .clone();
         let container = is_shulker_box(&name)
@@ -73,6 +74,7 @@ impl ServerGame<'_> {
         // ServerPlayer.openMenu sends the refused spectator a red action bar.
         if self
             .common
+            .lv
             .world
             .chunks
             .get(&(key.0 >> 4, key.2 >> 4))
@@ -89,6 +91,7 @@ impl ServerGame<'_> {
             return;
         };
         self.common
+            .lv
             .world
             .block_entities
             .get_or_insert_with(key, || entity);
@@ -190,7 +193,7 @@ impl ServerGame<'_> {
         let (Some(pos), Some(eye)) = (self.server.craft_table, self.common.eye_position()) else {
             return;
         };
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let table = &*self.common.res.facts().get(state).name == "minecraft:crafting_table";
         // `CraftingMenu.stillValid` asks the live block interaction range too (#6828).
         let range = self
@@ -213,6 +216,7 @@ impl ServerGame<'_> {
         // container does not open while the operation runs.
         if self
             .common
+            .lv
             .world
             .carrier_fences
             .locks_cell(&[key.0, key.1, key.2])
@@ -271,7 +275,7 @@ impl ServerGame<'_> {
 
     /// The block above `key` is a redstone conductor.
     pub(in crate::game::server_side) fn conductor_above(&self, key: (i32, i32, i32)) -> bool {
-        let above = self.common.world.block(key.0, key.1 + 1, key.2);
+        let above = self.common.lv.world.block(key.0, key.1 + 1, key.2);
         self.common.res.behaviours().facts(above).flags
             & sunrise_world::level::data::state_flags::CONDUCTOR
             != 0
@@ -281,7 +285,7 @@ impl ServerGame<'_> {
     /// a cat sitting on it.
     pub(in crate::game::server_side) fn chest_blocked_at(&self, key: (i32, i32, i32)) -> bool {
         self.conductor_above(key)
-            || super::machines::cat_sitting_above(&self.common.entities.mobs, key)
+            || super::machines::cat_sitting_above(&self.common.lv.entities.mobs, key)
     }
 
     /// `ChestBlock.getMenuProvider` (`combine(.., false)`) and
@@ -346,7 +350,7 @@ impl ServerGame<'_> {
                 .pack
                 .assets
                 .registry
-                .state(self.common.world.block(key.0, key.1, key.2))
+                .state(self.common.lv.world.block(key.0, key.1, key.2))
             && let Some(facing) = state.properties.get("facing")
         {
             let (dx, dy, dz) = match facing.as_str() {
@@ -363,14 +367,14 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn play_container_sound(&mut self, sound: &str, at: [f64; 3]) {
-        let pitch = self.common.world.random.next_float() * 0.1 + 0.9;
+        let pitch = self.common.lv.world.random.next_float() * 0.1 + 0.9;
         self.server_play_sound(sound, at, 0.5, pitch);
     }
 
     /// Play the current block's sound when its opener count crosses zero
     /// (`ContainerOpenersCounter.onOpen` / `onClose`).
     pub fn container_edge_sound(&mut self, key: (i32, i32, i32), open: bool) {
-        let state = self.common.world.block(key.0, key.1, key.2);
+        let state = self.common.lv.world.block(key.0, key.1, key.2);
         let name = &self.common.res.facts().get(state).name;
         if let Some((sound, at)) = self.resolve_container_sound(key, name, open) {
             self.play_container_sound(sound, at);

@@ -59,7 +59,7 @@ fn water_column(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
         .default_state("minecraft:water")
         .unwrap();
     for y in 64..=66 {
-        game.world.set(4, y, 4, water).unwrap();
+        game.lv.world.set(4, y, 4, water).unwrap();
     }
 }
 
@@ -103,7 +103,7 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     remote.level_load.finish();
                     game.client
                         .streaming
-                        .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
                     water_column(game);
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 64.5, 4.5));
                     player.entity_id = 42;
@@ -168,7 +168,7 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     let p = game.player.as_mut().unwrap();
                     p.swimming = false;
                     p.set_sprinting(true).unwrap();
-                    game.entities.boats.push(
+                    game.lv.entities.boats.push(
                         sunrise_gameplay_common::game::boats_common::Boat::new(
                             71,
                             "oak".into(),
@@ -208,8 +208,9 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                 with_game(|game| {
                     open_to_lan(game);
                     game.server
+                        .lv
                         .streaming
-                        .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+                        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
                     water_column(game);
                     let mut ids = Vec::new();
                     for (conn, position, boots) in [

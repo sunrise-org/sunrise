@@ -308,7 +308,8 @@ pub(in crate::game) fn run_culling_near_plane_uses_max_of_fov_and_option_fov_26_
     with_client_game(|game| {
         // Bottom stone_slab at [1,65,0] uses NEAR_PLANE_INTERSECTS_OUTLINE: 70-deg hits, 7-deg misses.
         let _server = setup_remote_overworld(game, 1, [0.99, 63.6, 0.5], true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(make_chunk(0, 0, 0, 0xF0)));
         let slab = game
@@ -317,7 +318,7 @@ pub(in crate::game) fn run_culling_near_plane_uses_max_of_fov_and_option_fov_26_
             .registry
             .default_state("minecraft:stone_slab")
             .unwrap();
-        game.world.set(1, 65, 0, slab).unwrap();
+        game.lv.world.set(1, 65, 0, slab).unwrap();
 
         game.yaw = 0.0;
         game.pitch = 0.0;
@@ -622,6 +623,7 @@ pub(in crate::game) fn run_spectated_rider_mount_attributes_26_3() {
             // Pin exact unquantized yaw/pitch to match the oracle's (45.0, 22.5).
             let pos = Vec3::new(at[0], at[1], at[2]);
             if let Some(m) = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -632,6 +634,7 @@ pub(in crate::game) fn run_spectated_rider_mount_attributes_26_3() {
                 (m.head_pitch, m.previous_head_pitch) = (22.5, 22.5);
             }
             if let Some(a) = game
+                .lv
                 .entities
                 .armor_stands
                 .iter_mut()
@@ -640,7 +643,7 @@ pub(in crate::game) fn run_spectated_rider_mount_attributes_26_3() {
                 (a.core.position, a.previous) = (pos, pos);
                 (a.yaw, a.previous_yaw, a.pitch) = (45.0, 45.0, 22.5);
             }
-            game.entities.boats.for_each_mut(|b| {
+            game.lv.entities.boats.for_each_mut(|b| {
                 if b.core.id == rider_id as u32 {
                     (b.core.position, b.previous, b.yaw, b.previous_yaw, b.pitch) =
                         (pos, pos, 45.0, 45.0, 22.5);

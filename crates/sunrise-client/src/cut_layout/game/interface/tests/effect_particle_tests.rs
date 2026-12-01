@@ -107,7 +107,7 @@ fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_
         crate::game::profile_resolver,
     )
     .unwrap();
-    g.world = World::new(g.res.facts().air, 1);
+    g.lv.world = World::new(g.res.facts().air, 1);
     test(&mut g);
 }
 

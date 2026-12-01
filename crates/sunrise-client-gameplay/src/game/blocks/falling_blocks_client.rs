@@ -34,7 +34,7 @@ impl crate::game::ClientGame<'_> {
             f.core.velocity = Vec3::ZERO;
         }
         let scene = collisions::SceneCollisions {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             binding: self.common.collision,
             subject: Some(collisions::PowderSnowSubject {
                 fall_distance: f.fall_distance,
@@ -56,7 +56,7 @@ impl crate::game::ClientGame<'_> {
             blocks: scene,
             entities: &[],
             border: Some((
-                self.common.border.geometry(),
+                self.common.lv.border.geometry(),
                 [f.core.position.x, f.core.position.z],
             )),
         };
@@ -80,7 +80,7 @@ impl crate::game::ClientGame<'_> {
         let from = f.core.position;
         f.core.position = next;
         let body = sunrise_sim::motion::BodyMotion {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             collision: self.common.collision,
             facts: self.common.res.facts(),
             blocks: Some(&self.common.res.motion().blocks),
@@ -133,7 +133,7 @@ impl crate::game::ClientGame<'_> {
         );
         let moved = movement.length_squared();
         let recorded = moved > 1.0e-7 || wanted.length_squared() - moved < 1.0e-7;
-        let world = &self.common.world;
+        let world = &self.common.lv.world;
         let facts = self.common.res.facts();
         let (registry, collision) = (self.common.pack.assets.registry, self.common.collision);
         let mut tops = Vec::new();

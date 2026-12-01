@@ -14,13 +14,13 @@ impl crate::game::ServerGame<'_> {
 
     /// `BaseCommandBlock.performCommand` for the cart: false when it already ran this game tick.
     pub fn perform_cart_command(&mut self, id: u32) -> bool {
-        let game_time = self.common.world.game_time;
+        let game_time = self.common.lv.world.game_time;
         let rules_work = self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCKS_WORK);
-        let dimension = self.common.dim;
+        let dimension = self.common.lv.dim;
         let Some(prepared) = self.common.edit_command_cart(id, |c| {
             use std::ops::ControlFlow::{Break, Continue};
             if c.command.last_execution == game_time {

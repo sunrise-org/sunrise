@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
             PlayerRead::Acting { .. } => match self
                 .server
                 .ender_open
-                .and_then(|key| self.common.world.block_entities.get(&key))
+                .and_then(|key| self.common.lv.world.block_entities.get(&key))
             {
                 Some(sunrise_level::containers::BlockEntity::Chest(items)) => items,
                 _ => &self.server.ender_items,
@@ -170,7 +170,7 @@ impl crate::game::ServerGame<'_> {
             let opened = host
                 .hub
                 .open_menu_window(
-                    &game.common.world,
+                    &game.common.lv.world,
                     conn,
                     MENU,
                     title,

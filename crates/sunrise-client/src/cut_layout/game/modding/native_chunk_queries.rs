@@ -27,7 +27,8 @@ mod tests {
             replaced.set(100, id(ore));
             replaced.set(100, 0);
             assert_eq!(replaced.get(100), 0);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((3, 4), std::sync::Arc::new(column));
             let level = game.level("minecraft:overworld").unwrap();
@@ -48,9 +49,9 @@ mod tests {
         with_game(|game| {
             game.level.seed = 0;
             let level = game.level("minecraft:overworld").unwrap();
-            let before = game.world.chunks.len();
+            let before = game.lv.world.chunks.len();
             let far = (100_000, -100_000);
-            assert!(!game.world.chunks.contains_key(&far));
+            assert!(!game.lv.world.chunks.contains_key(&far));
             // Independent Java LCG calculation for seed 0: the first nextInt(10)
             // draws are 7, 1 and 0 respectively. Int terms wrap before widening;
             // the 48-bit LCG uses multiplier 0x5deece66d and addend 11.
@@ -63,8 +64,8 @@ mod tests {
                 assert_eq!(chunk.is_slime_chunk(game), Some(expected));
                 assert_eq!(chunk.is_slime_chunk(game), Some(expected));
             }
-            assert_eq!(game.world.chunks.len(), before);
-            assert!(!game.world.chunks.contains_key(&far));
+            assert_eq!(game.lv.world.chunks.len(), before);
+            assert!(!game.lv.world.chunks.contains_key(&far));
             let invalid = ChunkRef::new(level, [i32::MAX, 0]);
             assert_eq!(invalid.is_slime_chunk(game), None);
             let unopened = LevelRef::new(level.epoch(), DimensionKey::NETHER);
@@ -76,9 +77,9 @@ mod tests {
             let parked = ChunkRef::new(level, [-17, 29]);
             assert_eq!(parked.is_slime_chunk(game), Some(false));
             let active = ChunkRef::new(nether, [100_000, -100_000]);
-            assert!(!game.world.chunks.contains_key(&far));
+            assert!(!game.lv.world.chunks.contains_key(&far));
             assert_eq!(active.is_slime_chunk(game), Some(true));
-            assert!(!game.world.chunks.contains_key(&far));
+            assert!(!game.lv.world.chunks.contains_key(&far));
             // These handles are still current: refusal must be due to client role.
             game.options.execution_role =
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;

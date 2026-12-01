@@ -171,10 +171,10 @@ mod tests {
                 assert!(nether.set_world_border_damage(game, -0.5, -3.0));
                 assert!(!nether.set_world_border_damage(game, 7.0, f64::NAN));
                 assert!(nether.set_world_border_warning(game, -1, -2));
-                assert_eq!(game.dim, Dim::Overworld);
+                assert_eq!(game.lv.dim, Dim::Overworld);
                 assert_eq!(overworld.world_border(game), Some([-7.5, -14.5, 12.5, 5.5]));
                 assert_eq!(
-                    (game.border.damage_per_block, game.border.safe_zone),
+                    (game.lv.border.damage_per_block, game.lv.border.safe_zone),
                     (2.0, 3.0)
                 );
                 let parked = game.server.levels.0.parked_border(Dim::Nether).unwrap();
@@ -246,7 +246,7 @@ mod tests {
                 );
                 game.tick_server(false).unwrap();
                 game.tick_server(false).unwrap();
-                assert_eq!(game.dim, Dim::Overworld);
+                assert_eq!(game.lv.dim, Dim::Overworld);
                 assert_eq!(game.levels_to_tick(), [Dim::Overworld]);
                 assert_eq!(
                     *heard.lock().unwrap(),

@@ -11,7 +11,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         vanilla: bool,
     ) -> bool {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if !sunrise_gameplay_common::game::api_values::block_state::block_listens(
             mod_api::HookId::CanEntityDestroy,
             state,
@@ -40,6 +40,7 @@ impl crate::game::ServerGame<'_> {
         }
         let Some(kind) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -52,7 +53,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Asks the mods whether the entity `id` of type `kind` may destroy the block at `pos`.
     pub(in crate::game) fn may_destroy(&mut self, id: u32, kind: &str, pos: [i32; 3]) -> bool {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let mut cancel = false;
         self.native_living_destroy_block(id, kind, pos, state, &mut cancel);
         !cancel

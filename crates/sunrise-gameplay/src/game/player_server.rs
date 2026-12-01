@@ -115,6 +115,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_known_player_movement(&self) -> Vec3 {
         if let Some(i) = self.common.riding.and_then(|v| {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -214,7 +215,7 @@ impl crate::game::ServerGame<'_> {
         let _ = self.common.resident_entities.local_player.bind(
             &journal,
             Owner {
-                dimension: self.common.dim.key(),
+                dimension: self.common.lv.dim.key(),
                 kind: Kind::Player,
             },
             id,
@@ -252,65 +253,66 @@ impl crate::game::ServerGame<'_> {
                 visit(id, raw_bb, radius);
             }
         };
-        for m in self.common.entities.mobs.iter() {
+        for m in self.common.lv.entities.mobs.iter() {
             if m.is_pickable() {
                 emit(m.core.id, m.bounds(), 0.0);
             }
         }
-        for b in self.common.entities.boats.iter() {
+        for b in self.common.lv.entities.boats.iter() {
             emit(b.core.id, b.bounds(), 0.0);
         }
-        for c in self.common.entities.carts.iter() {
+        for c in self.common.lv.entities.carts.iter() {
             emit(c.core.id, c.bounds(), 0.0);
         }
-        for a in self.common.entities.armor_stands.iter() {
+        for a in self.common.lv.entities.armor_stands.iter() {
             if a.is_pickable() {
                 emit(a.core.id, a.bounds(), 0.0);
             }
         }
-        for t in self.common.entities.tnts.iter() {
+        for t in self.common.lv.entities.tnts.iter() {
             emit(t.core.id, t.bounds(), 0.0);
         }
-        for f in self.common.entities.falling.iter() {
+        for f in self.common.lv.entities.falling.iter() {
             emit(f.core.id, f.bounds(), 0.0);
         }
-        for p in self.common.entities.projectiles.iter() {
+        for p in self.common.lv.entities.projectiles.iter() {
             if self.projectile_is_pickable(p) {
                 emit(p.core.id, p.bounds(), self.projectile_pick_radius(p));
             }
         }
-        for t in self.common.entities.tridents.iter() {
+        for t in self.common.lv.entities.tridents.iter() {
             if self.trident_is_pickable(t) {
                 emit(t.core.id, t.bounds(), 1.0);
             }
         }
         if self.rocket_is_pickable() {
-            for r in self.common.entities.rockets.iter() {
+            for r in self.common.lv.entities.rockets.iter() {
                 emit(r.core.id, r.bounds(), 1.0);
             }
         }
-        for row in self.common.entities.general.rows.iter() {
+        for row in self.common.lv.entities.general.rows.iter() {
             if row.is_pickable() {
                 emit(row.core.id, row.bounds(), 0.0);
             }
         }
-        for p in self.common.entities.paintings.iter() {
+        for p in self.common.lv.entities.paintings.iter() {
             emit(p.id, aabb_extents(p.bounds()), 0.0);
         }
-        for f in self.common.entities.item_frames.iter() {
+        for f in self.common.lv.entities.item_frames.iter() {
             emit(f.id, aabb_extents(f.bounds()), 0.0);
         }
-        for c in self.common.entities.cushions.iter() {
+        for c in self.common.lv.entities.cushions.iter() {
             emit(c.id, aabb_extents(c.bounds()), 0.0);
         }
-        for k in self.common.entities.knots.iter() {
+        for k in self.common.lv.entities.knots.iter() {
             emit(k.id, server_knot_bounds(k.fence), 0.0);
         }
-        for c in self.common.entities.crystals.iter() {
+        for c in self.common.lv.entities.crystals.iter() {
             emit(c.id, c.bounds(), 0.0);
         }
         if let Some(d) = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -502,9 +504,9 @@ impl crate::game::ServerGame<'_> {
         let i = self
             .common
             .mob_index
-            .find_ref(&self.common.entities.mobs, hit.id)?;
+            .find_ref(&self.common.lv.entities.mobs, hit.id)?;
         let point = v3(hit.point);
-        let feet = self.common.entities.mobs[i].core.position;
+        let feet = self.common.lv.entities.mobs[i].core.position;
         Some((
             i,
             hit.distance_sq.sqrt(),
@@ -528,7 +530,7 @@ impl crate::game::ServerGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, f) in self.common.entities.item_frames.iter().enumerate() {
+        for (i, f) in self.common.lv.entities.item_frames.iter().enumerate() {
             if pick.consider_box(self, f.id, from, to, aabb_extents(f.bounds())) {
                 best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
             }
@@ -542,7 +544,7 @@ impl crate::game::ServerGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, b) in self.common.entities.boats.iter().enumerate() {
+        for (i, b) in self.common.lv.entities.boats.iter().enumerate() {
             if pick.consider_box(self, b.core.id, from, to, b.bounds()) {
                 best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
             }
@@ -556,7 +558,7 @@ impl crate::game::ServerGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, c) in self.common.entities.carts.iter().enumerate() {
+        for (i, c) in self.common.lv.entities.carts.iter().enumerate() {
             if pick.consider_box(self, c.core.id, from, to, c.bounds()) {
                 best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
             }
@@ -570,7 +572,7 @@ impl crate::game::ServerGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, a) in self.common.entities.armor_stands.iter().enumerate() {
+        for (i, a) in self.common.lv.entities.armor_stands.iter().enumerate() {
             if a.marker {
                 continue;
             }
@@ -588,7 +590,7 @@ impl crate::game::ServerGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, p) in self.common.entities.paintings.iter().enumerate() {
+        for (i, p) in self.common.lv.entities.paintings.iter().enumerate() {
             if pick.consider_box(self, p.id, from, to, aabb_extents(p.bounds())) {
                 best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
             }
@@ -620,6 +622,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.vehicle_of_any(entity).or_else(|| {
             self.common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -713,7 +716,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_level(&self, dimension: &str) -> Option<LevelRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
         let dim = (!self.server.levels.0.active_closed)
-            .then_some(self.common.dim)
+            .then_some(self.common.lv.dim)
             .into_iter()
             .chain(self.server.levels.0.parked_dims())
             .find(|d| d.id() == dimension)?;
@@ -721,7 +724,10 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_native_current_level(&self) -> Option<LevelRef> {
-        Some(self.level_ref(self.common.native_lifecycle.epoch()?, self.common.dim.key()))
+        Some(self.level_ref(
+            self.common.native_lifecycle.epoch()?,
+            self.common.lv.dim.key(),
+        ))
     }
 
     // Remote motion client helpers (no-ops on server).

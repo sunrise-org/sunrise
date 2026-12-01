@@ -49,12 +49,14 @@ fn with_where(test: impl FnOnce(&mut ServerGame<'_>, &Heard)) {
                 game.ensure_datapacks();
                 game.build_registries();
                 game.register_native_commands();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let back = game.enter_command_level(Dim::Nether);
-                assert_eq!(game.dim, Dim::Nether, "the fixture has a Nether");
-                game.world
+                assert_eq!(game.lv.dim, Dim::Nether, "the fixture has a Nether");
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 if let Some(back) = back {
@@ -79,6 +81,7 @@ fn last(heard: &Heard) -> (CommandSource, CommandInvocation) {
 fn only_mob(game: &mut ServerGame<'_>, dim: Dim) -> EntityRef {
     let back = game.enter_command_level(dim);
     let id = game
+        .lv
         .entities
         .mobs
         .iter()
@@ -283,8 +286,8 @@ fn blocks_carts_and_functions_keep_their_entity() {
                     .default_state("minecraft:command_block")
                     .unwrap();
                 let block = |game: &mut ServerGame<'_>, x: i32, line: &str| {
-                    game.world.set(x, 64, 1, state).unwrap();
-                    game.world.block_entities.insert(
+                    game.lv.world.set(x, 64, 1, state).unwrap();
+                    game.lv.world.block_entities.insert(
                         (x, 64, 1),
                         BlockEntity::CommandBlock(Box::new(CommandBlock {
                             command: line.into(),
@@ -313,7 +316,7 @@ fn blocks_carts_and_functions_keep_their_entity() {
                 let mut cart = Minecart::new(99, CartKind::CommandBlock, Vec3::new(1.0, 64.0, 1.0));
                 cart.yaw = 30.0;
                 cart.command.command = "where".into();
-                game.entities.carts.push(cart);
+                game.lv.entities.carts.push(cart);
                 assert!(game.perform_cart_command(99));
                 let (source, command) = last(heard);
                 let CommandSource::CommandBlockMinecart { entity, .. } = source else {
@@ -419,7 +422,7 @@ fn execute_on_origin_reaches_a_fake_players_projectile() {
                 projectiles::{Projectile, ProjectileKind},
             };
             with_where(|game, heard| {
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let fake = game.fake_player(level, 77, "machine").unwrap();
                 assert_eq!(game.player(77), None, "a fake is not an online player");
                 let conn = game
@@ -441,7 +444,7 @@ fn execute_on_origin_reaches_a_fake_players_projectile() {
                 game.server.next_entity += 1;
                 snowball.core.id = game.server.next_entity;
                 snowball.guest = Some(conn);
-                game.entities.projectiles.push(snowball);
+                game.lv.entities.projectiles.push(snowball);
 
                 let line = "execute as @e[type=minecraft:snowball] on origin run where";
                 assert!(game.native_run_command(line));

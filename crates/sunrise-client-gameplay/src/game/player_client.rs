@@ -79,6 +79,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_known_player_movement(&self) -> Vec3 {
         if let Some(i) = self.common.riding.and_then(|v| {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -210,7 +211,7 @@ impl crate::game::ClientGame<'_> {
         let admitted = self.common.resident_entities.local_player.bind(
             &journal,
             Owner {
-                dimension: self.common.dim.key(),
+                dimension: self.common.lv.dim.key(),
                 kind: Kind::Player,
             },
             id,
@@ -306,11 +307,12 @@ impl crate::game::ClientGame<'_> {
             let (entity, distance, point) = hit?;
             let index = self
                 .common
+                .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == entity.id())?;
-            let feet = self.common.entities.mobs[index].core.position;
+            let feet = self.common.lv.entities.mobs[index].core.position;
             return Some((
                 index,
                 distance,
@@ -326,8 +328,8 @@ impl crate::game::ClientGame<'_> {
         let i = self
             .common
             .mob_index
-            .find_ref(&self.common.entities.mobs, hit.id)?;
-        let feet = self.common.entities.mobs[i].core.position;
+            .find_ref(&self.common.lv.entities.mobs, hit.id)?;
+        let feet = self.common.lv.entities.mobs[i].core.position;
         Some((
             i,
             hit.distance_sq.sqrt(),
@@ -360,6 +362,7 @@ impl crate::game::ClientGame<'_> {
             let (entity, distance, _) = hit?;
             let index = self
                 .common
+                .lv
                 .entities
                 .item_frames
                 .iter()
@@ -371,7 +374,7 @@ impl crate::game::ClientGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, f) in self.common.entities.item_frames.iter().enumerate() {
+        for (i, f) in self.common.lv.entities.item_frames.iter().enumerate() {
             if pick.consider_box(self, f.id, from, to, aabb_extents(f.bounds())) {
                 best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
             }
@@ -384,6 +387,7 @@ impl crate::game::ClientGame<'_> {
             let (entity, distance, _) = hit?;
             let index = self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -395,7 +399,7 @@ impl crate::game::ClientGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, b) in self.common.entities.boats.iter().enumerate() {
+        for (i, b) in self.common.lv.entities.boats.iter().enumerate() {
             if pick.consider_box(
                 self,
                 b.core.id,
@@ -414,6 +418,7 @@ impl crate::game::ClientGame<'_> {
             let (entity, distance, _) = hit?;
             let index = self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -425,7 +430,7 @@ impl crate::game::ClientGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, c) in self.common.entities.carts.iter().enumerate() {
+        for (i, c) in self.common.lv.entities.carts.iter().enumerate() {
             if pick.consider_box(
                 self,
                 c.core.id,
@@ -444,6 +449,7 @@ impl crate::game::ClientGame<'_> {
             let (entity, distance, point) = hit?;
             let index = self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
@@ -455,7 +461,7 @@ impl crate::game::ClientGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, a) in self.common.entities.armor_stands.iter().enumerate() {
+        for (i, a) in self.common.lv.entities.armor_stands.iter().enumerate() {
             if a.marker {
                 continue;
             }
@@ -478,6 +484,7 @@ impl crate::game::ClientGame<'_> {
             let (entity, distance, _) = hit?;
             let index = self
                 .common
+                .lv
                 .entities
                 .paintings
                 .iter()
@@ -489,7 +496,7 @@ impl crate::game::ClientGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, p) in self.common.entities.paintings.iter().enumerate() {
+        for (i, p) in self.common.lv.entities.paintings.iter().enumerate() {
             if pick.consider_box(self, p.id, from, to, aabb_extents(p.bounds())) {
                 best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
             }
@@ -503,6 +510,7 @@ impl crate::game::ClientGame<'_> {
             let id = entity.id();
             if let Some(d) = self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -593,7 +601,7 @@ impl crate::game::ClientGame<'_> {
         match target {
             Target::Guest(_) => None,
             Target::Other(_) => self.native_client_tracked(entity).map(|(_, pos)| pos),
-            Target::DragonPart(id) => self.common.entities.dragon.as_ref().and_then(|d| {
+            Target::DragonPart(id) => self.common.lv.entities.dragon.as_ref().and_then(|d| {
                 dragon_part_index(d.id, id).map(|i| pos3(&DragonPartRef::new(id, d, i)))
             }),
             Target::Hook(id) => {

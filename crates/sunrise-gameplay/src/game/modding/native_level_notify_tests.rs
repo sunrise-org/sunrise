@@ -12,7 +12,8 @@ fn crack_packets_wait_for_root_commit_and_preserve_fifo() {
     use sunrise_sim::lan::{Out, PlayerSender};
     with_guests(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let (tx, rx) = std::sync::mpsc::channel();
@@ -25,7 +26,7 @@ fn crack_packets_wait_for_root_commit_and_preserve_fifo() {
                 guest.sender = PlayerSender::new(tx, Arc::default());
             })
             .unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let host: &mut dyn mod_api::ServerHost = game;
         let aborted: Result<(), TransactionError<()>> = host.transaction(|host, _| {
             host.transaction(|host, _| {
@@ -91,10 +92,11 @@ fn break_progress_waits_for_commit_but_explicit_block_updates_survive_abort() {
     use sunrise_sim::lan::{Out, PlayerSender};
     with_guests(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.world.block_log = Some(Vec::new());
+        game.lv.world.block_log = Some(Vec::new());
         let (tx, rx) = std::sync::mpsc::channel();
         game.server
             .lan
@@ -122,7 +124,7 @@ fn break_progress_waits_for_commit_but_explicit_block_updates_survive_abort() {
                 })
                 .collect()
         };
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let host: &mut dyn mod_api::ServerHost = game;
         let aborted: Result<(), TransactionError<()>> = host.transaction(|host, _| {
             assert!(level.set_break_progress(host, -7, [1, 64, 1], 3));
@@ -131,7 +133,14 @@ fn break_progress_waits_for_commit_but_explicit_block_updates_survive_abort() {
         });
         assert!(aborted.is_err());
         assert!(drain_cracks().is_empty(), "no crack after abort");
-        assert!(game.world.block_log.as_ref().unwrap().contains(&(2, 64, 2)));
+        assert!(
+            game.lv
+                .world
+                .block_log
+                .as_ref()
+                .unwrap()
+                .contains(&(2, 64, 2))
+        );
 
         let host: &mut dyn mod_api::ServerHost = game;
         host.transaction(|host, _| {
@@ -141,7 +150,7 @@ fn break_progress_waits_for_commit_but_explicit_block_updates_survive_abort() {
         })
         .unwrap();
         assert_eq!(drain_cracks(), [([1, 64, 1], 3)]);
-        assert_eq!(game.world.block_log.as_ref().unwrap(), &vec![(2, 64, 2)]);
+        assert_eq!(game.lv.world.block_log.as_ref().unwrap(), &vec![(2, 64, 2)]);
 
         // Outside a transaction the crack is cleared at once (any stage outside 0..10).
         assert!(game.level_set_break_progress(level, -7, [1, 64, 1], -1));
@@ -154,7 +163,8 @@ fn break_progress_waits_for_commit_but_explicit_block_updates_survive_abort() {
 fn bone_meal_on_an_invalid_block_changes_nothing() {
     with_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let stone = game
@@ -163,13 +173,13 @@ fn bone_meal_on_an_invalid_block_changes_nothing() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(5, 64, 5, stone).unwrap();
-        game.world.modified.clear();
-        let level = game.level(game.dim.id()).unwrap();
+        game.lv.world.set(5, 64, 5, stone).unwrap();
+        game.lv.world.modified.clear();
+        let level = game.level(game.lv.dim.id()).unwrap();
         assert!(!game.level_bone_meal(level, [5, 64, 5]));
         assert!(!game.level_bone_meal(level, [100_000, 64, 0]));
-        assert_eq!(game.world.block(5, 64, 5), stone);
-        assert!(game.world.modified.is_empty());
+        assert_eq!(game.lv.world.block(5, 64, 5), stone);
+        assert!(game.lv.world.modified.is_empty());
     });
 }
 
@@ -181,11 +191,12 @@ fn biome_writes_roll_back_and_only_the_root_commit_notifies_clients() {
 
     with_guests(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.world.modified.clear();
-        game.world.dirty_sections.clear();
+        game.lv.world.modified.clear();
+        game.lv.world.dirty_sections.clear();
         let (tx, rx) = std::sync::mpsc::channel();
         game.server
             .lan
@@ -197,10 +208,10 @@ fn biome_writes_roll_back_and_only_the_root_commit_notifies_clients() {
                 guest.sent_chunks.insert((0, 0));
             })
             .unwrap();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let pos = [0, 64, 0];
         let old = 0_u16;
-        assert_eq!(game.world.chunks[&(0, 0)].biome(0, 64, 0), 0);
+        assert_eq!(game.lv.world.chunks[&(0, 0)].biome(0, 64, 0), 0);
         let target = 1_u16;
         let name = world_biomes!(game).list[usize::from(target)].name.clone();
         let old_name = world_biomes!(game).list[usize::from(old)].name.clone();
@@ -220,16 +231,16 @@ fn biome_writes_roll_back_and_only_the_root_commit_notifies_clients() {
             Err(())
         });
         assert!(aborted.is_err());
-        assert_eq!(game.world.chunks[&(0, 0)].biome(0, 64, 0), 0);
-        assert_eq!(game.world.chunks[&(0, 0)].biome(4, 64, 0), 0);
-        assert!(game.world.modified.is_empty());
-        assert!(game.world.dirty_sections.is_empty());
+        assert_eq!(game.lv.world.chunks[&(0, 0)].biome(0, 64, 0), 0);
+        assert_eq!(game.lv.world.chunks[&(0, 0)].biome(4, 64, 0), 0);
+        assert!(game.lv.world.modified.is_empty());
+        assert!(game.lv.world.dirty_sections.is_empty());
         assert!(rx.try_recv().is_err());
 
         // LevelReader.getBiome reads the cell its fuzzy zoom selects, which for a block on a
         // cell's edge such as `pos` can be a neighbour in an unloaded chunk: read back through a
         // block whose zoomed cell is `pos`'s own.
-        let zoom = game.server.streaming.biome_zoom;
+        let zoom = game.server.lv.streaming.biome_zoom;
         let probe = (0..16)
             .flat_map(|x| (64..68).flat_map(move |y| (0..16).map(move |z| [x, y, z])))
             .find(|&[x, y, z]| {
@@ -255,9 +266,9 @@ fn biome_writes_roll_back_and_only_the_root_commit_notifies_clients() {
             Ok::<_, ()>(())
         })
         .unwrap();
-        assert_eq!(game.world.chunks[&(0, 0)].biome(3, 67, 3), target);
-        assert!(game.world.modified.contains(&(0, 0)));
-        assert!(!game.world.dirty_sections.is_empty());
+        assert_eq!(game.lv.world.chunks[&(0, 0)].biome(3, 67, 3), target);
+        assert!(game.lv.world.modified.contains(&(0, 0)));
+        assert!(!game.lv.world.dirty_sections.is_empty());
         let sunrise_sim::lan::Out::Packet(body) = rx.try_recv().unwrap() else {
             panic!("expected a biome packet");
         };
@@ -286,11 +297,12 @@ fn biome_negative_min_y_and_unwind_restore_without_publication() {
     use sunrise_sim::lan::PlayerSender;
     with_guests(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((-1, -1), Arc::new(Chunk::empty(-1, -1)));
-        game.world.modified.clear();
-        game.world.dirty_sections.clear();
+        game.lv.world.modified.clear();
+        game.lv.world.dirty_sections.clear();
         let (tx, rx) = std::sync::mpsc::channel();
         game.server
             .lan
@@ -302,10 +314,10 @@ fn biome_negative_min_y_and_unwind_restore_without_publication() {
                 guest.sent_chunks.insert((-1, -1));
             })
             .unwrap();
-        assert_eq!(game.world.bottom_y(), -64);
-        assert_eq!(game.world.chunks[&(-1, -1)].biome(-1, -64, -1), 0);
+        assert_eq!(game.lv.world.bottom_y(), -64);
+        assert_eq!(game.lv.world.chunks[&(-1, -1)].biome(-1, -64, -1), 0);
         let name = world_biomes!(game).list[1].name.clone();
-        let level = game.level(game.dim.id()).unwrap();
+        let level = game.level(game.lv.dim.id()).unwrap();
         let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let host: &mut dyn mod_api::ServerHost = game;
             let _: Result<(), TransactionError<()>> = host.transaction(|host, _| {
@@ -321,9 +333,9 @@ fn biome_negative_min_y_and_unwind_restore_without_publication() {
             });
         }));
         assert!(panic.is_err());
-        assert_eq!(game.world.chunks[&(-1, -1)].biome(-1, -64, -1), 0);
-        assert!(game.world.modified.is_empty());
-        assert!(game.world.dirty_sections.is_empty());
+        assert_eq!(game.lv.world.chunks[&(-1, -1)].biome(-1, -64, -1), 0);
+        assert!(game.lv.world.modified.is_empty());
+        assert!(game.lv.world.dirty_sections.is_empty());
         assert!(rx.try_recv().is_err());
     });
 }

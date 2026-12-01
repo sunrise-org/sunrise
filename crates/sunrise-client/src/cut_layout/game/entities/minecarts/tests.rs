@@ -18,7 +18,7 @@ fn a_furnace_cart_is_capped_at_half_the_rule_speed_under_the_new_physics() {
                 .int_at(sunrise_game_data::gamerules::vanilla::MAX_MINECART_SPEED),
         ) / 20.0;
         assert_eq!(rule, 0.4);
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -29,7 +29,7 @@ fn a_furnace_cart_is_capped_at_half_the_rule_speed_under_the_new_physics() {
             .default_state("minecraft:rail")
             .unwrap();
         for z in 0..16 {
-            game.world.set(0, 64, z, rail).unwrap();
+            game.lv.world.set(0, 64, z, rail).unwrap();
         }
         let speed_after =
             |game: &mut sunrise_gameplay::game::ServerGame<'_>, kind: CartKind, on_rail: bool| {
@@ -132,7 +132,7 @@ fn cart_index_finds_the_mobs_a_scan_finds() {
         for id in 0..200u32 {
             let at = Vec3::new(next(40.0), 64.0, next(40.0));
             let kind = kinds[id as usize % kinds.len()].clone();
-            game.entities.mobs.push(Mob::new(id + 1, kind, at, 0.0));
+            game.lv.entities.mobs.push(Mob::new(id + 1, kind, at, 0.0));
         }
         let carts: Vec<Minecart> = (0..60)
             .map(|id| {
@@ -148,10 +148,11 @@ fn cart_index_finds_the_mobs_a_scan_finds() {
         let mut check = |game: &sunrise_gameplay::game::ServerGame<'_>, what: &str| {
             for c in &carts {
                 let area = c.bounds().inflate(Vec3::new(0.2, 0.0, 0.2));
-                let scan: Vec<u32> = (0..game.entities.mobs.len() as u32)
-                    .filter(|&j| area.intersects(game.entities.mobs[j as usize].bounds()))
+                let scan: Vec<u32> = (0..game.lv.entities.mobs.len() as u32)
+                    .filter(|&j| area.intersects(game.lv.entities.mobs[j as usize].bounds()))
                     .collect();
                 let ridden = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -162,21 +163,22 @@ fn cart_index_finds_the_mobs_a_scan_finds() {
                     "{what}: cart {}",
                     c.core.id
                 );
-                assert!(index.mobs_near(&game.entities.mobs, area, &mut near));
-                near.retain(|&j| area.intersects(game.entities.mobs[j as usize].bounds()));
+                assert!(index.mobs_near(&game.lv.entities.mobs, area, &mut near));
+                near.retain(|&j| area.intersects(game.lv.entities.mobs[j as usize].bounds()));
                 assert_eq!(near, scan, "{what}: cart {}", c.core.id);
             }
         };
         game.vehicles_ticking(true);
         check(game, "as placed");
-        game.entities.mobs[10].core.position = carts[3].core.position;
-        game.entities.mobs[11].extra.mount = Some(carts[4].core.id);
+        game.lv.entities.mobs[10].core.position = carts[3].core.position;
+        game.lv.entities.mobs[11].extra.mount = Some(carts[4].core.id);
         check(game, "one moved, one boarded");
         let kind = kinds[0].clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .insert(0, Mob::new(500, kind, carts[5].core.position, 0.0));
-        game.entities.mobs.retain(|m| m.core.id % 7 != 0);
+        game.lv.entities.mobs.retain(|m| m.core.id % 7 != 0);
         check(game, "added and removed");
     });
 }
@@ -650,7 +652,7 @@ fn a_mounted_shulker_does_not_push_a_cart() {
 #[ignore = "daily"]
 fn an_old_behaviour_cart_writes_is_on_rails_each_tick() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
@@ -661,7 +663,7 @@ fn an_old_behaviour_cart_writes_is_on_rails_each_tick() {
             .default_state("minecraft:rail")
             .unwrap();
         for z in 0..16 {
-            game.world.set(0, 64, z, rail).unwrap();
+            game.lv.world.set(0, 64, z, rail).unwrap();
         }
         let mut on = Minecart::new(1, CartKind::Rideable, Vec3::new(0.5, 64.0625, 2.5));
         let mut off = Minecart::new(2, CartKind::Rideable, Vec3::new(8.5, 80.0, 8.5));

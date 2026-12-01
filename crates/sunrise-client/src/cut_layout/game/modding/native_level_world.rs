@@ -27,15 +27,15 @@ mod tests {
             let overworld = game.level("minecraft:overworld").unwrap();
             // The harness skips terrain construction, so seed the value make_streaming records.
             let debug = mod_api::Identifier::parse("minecraft:debug").unwrap();
-            game.world.generator_type = Some(debug.clone());
+            game.lv.world.generator_type = Some(debug.clone());
             assert_eq!(overworld.generator_type(game), Some(debug));
-            game.world.generator_type = None;
+            game.lv.world.generator_type = None;
             assert_eq!(overworld.generator_type(game), None);
             let stale = mod_api::LevelRef::new(
                 mod_api::WorldEpoch::new(overworld.epoch().get() + 1),
                 overworld.dimension(),
             );
-            game.world.generator_type =
+            game.lv.world.generator_type =
                 Some(mod_api::Identifier::parse("minecraft:noise").unwrap());
             assert_eq!(stale.generator_type(game), None);
         });
@@ -49,13 +49,13 @@ mod tests {
         use sunrise_level::chunk::LevelShape;
 
         with_game(|game| {
-            game.world.shape = LevelShape::new(-32, 320, 256, true, false).unwrap();
+            game.lv.world.shape = LevelShape::new(-32, 320, 256, true, false).unwrap();
             let overworld = game.level("minecraft:overworld").unwrap();
             let expected = LevelDimensionShape::new(-32, 320, 256, true, false);
             let host: &dyn Host = game;
             assert_eq!(overworld.dimension_shape(host), Some(expected));
             game.enter_level(Dim::Nether).unwrap();
-            game.world.shape = LevelShape::new(0, 256, 128, false, true).unwrap();
+            game.lv.world.shape = LevelShape::new(0, 256, 128, false, true).unwrap();
             let nether = game.level("minecraft:the_nether").unwrap();
             let host: &dyn Host = game;
             assert_eq!(overworld.dimension_shape(host), Some(expected));
@@ -96,7 +96,7 @@ mod tests {
                 (2, "minecraft:snowy_plains"),
             ] {
                 let chunk = chunk_in(game, x, biome);
-                game.world.chunks.insert((x, 0), chunk);
+                game.lv.world.chunks.insert((x, 0), chunk);
             }
             let stone = game
                 .pack
@@ -104,16 +104,16 @@ mod tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(3, 100, 3, stone).unwrap();
-            let level = game.level(game.dim.id()).unwrap();
-            let chunks = game.world.chunks.len();
+            game.lv.world.set(3, 100, 3, stone).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
+            let chunks = game.lv.world.chunks.len();
             let plains = [1, 70, 1];
             let roofed = [3, 70, 3];
             let desert = [17, 70, 1];
             let snowy = [33, 70, 1];
             let unloaded = [16 * 9, 70, 1];
 
-            game.world.weather.rain_level = (1.0, 1.0);
+            game.lv.world.weather.rain_level = (1.0, 1.0);
             for (pos, rains) in [
                 (plains, true),
                 (roofed, false),
@@ -144,7 +144,7 @@ mod tests {
             ] {
                 let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
                 assert_eq!(
-                    sunrise_sim::motion::SideLevel::is_raining_at(&side, &game.world, at),
+                    sunrise_sim::motion::SideLevel::is_raining_at(&side, &game.lv.world, at),
                     rains,
                     "{pos:?}"
                 );
@@ -154,21 +154,21 @@ mod tests {
                 let view = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
                     game,
                     level,
-                    &game.world,
+                    &game.lv.world,
                 );
                 mod_api::LevelHost::is_raining(&view)
             };
             // The level view a block part's callback gets (`ReadLevel`) answers too.
             assert_eq!(server_view(game), Some(true));
 
-            game.world.weather.rain_level = (0.0, 0.0);
+            game.lv.world.weather.rain_level = (0.0, 0.0);
             assert_eq!(game.level_is_raining_at(level, plains), Some(false));
             game.with_level(|_, host, _| {
                 assert_eq!(mod_api::LevelHost::is_raining(&*host), Some(false));
                 assert!(!host.is_raining_at(plains));
             });
             assert_eq!(server_view(game), Some(false));
-            assert_eq!(game.world.chunks.len(), chunks, "nothing was loaded");
+            assert_eq!(game.lv.world.chunks.len(), chunks, "nothing was loaded");
         });
         // A logged-in client reads the weather its server synced through the same view.
         super::super::native_entity_refs::tests::with_client_game(|game| {
@@ -180,13 +180,13 @@ mod tests {
                 let view = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
                     game,
                     client,
-                    &game.world,
+                    &game.lv.world,
                 );
                 mod_api::LevelHost::is_raining(&view)
             };
-            game.world.weather.rain_level = (1.0, 1.0);
+            game.lv.world.weather.rain_level = (1.0, 1.0);
             assert_eq!(client_view(game), Some(true));
-            game.world.weather.rain_level = (0.0, 0.0);
+            game.lv.world.weather.rain_level = (0.0, 0.0);
             assert_eq!(client_view(game), Some(false));
         });
     }
@@ -195,7 +195,7 @@ mod tests {
     #[ignore = "daily"]
     fn enabled_features_default_to_vanilla_and_follow_the_world() {
         with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             let flags = game.level_enabled_features(level).unwrap();
             assert!(flags.contains("minecraft:vanilla"));
             assert!(flags.contains("vanilla"));
@@ -380,7 +380,7 @@ mod tests {
     fn a_mod_sets_game_rules_and_the_clock() {
         use mod_api::WorldEpoch;
         with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert!(level.set_game_rule(game, "keep_inventory", GameRuleValue::Bool(true)));
             assert_eq!(
                 game.ui.rules.get("keep_inventory"),
@@ -444,7 +444,7 @@ mod tests {
         with_mods(mods.clone(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
             with_game(|game| {
-                let back = game.dim;
+                let back = game.lv.dim;
                 game.enter_level(super::Dim::End).unwrap();
                 game.enter_level(back).unwrap();
                 let overworld = game.level(super::Dim::Overworld.id()).unwrap();
@@ -530,7 +530,7 @@ mod tests {
         .into();
         with_mods(mods, || {
             with_game(|game| {
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 assert!(level.set_game_rule(game, "keep_inventory", GameRuleValue::Bool(true)));
                 assert!(level.set_game_rule(game, "keep_inventory", GameRuleValue::Bool(true)));
             });
@@ -554,14 +554,14 @@ mod tests {
         .into();
         with_mods(mods, || {
             with_game(|game| {
-                let level = game.level(game.dim.id()).unwrap();
+                let level = game.level(game.lv.dim.id()).unwrap();
                 let start = game.level_clock_time(level).unwrap();
                 assert_ne!(start, 13_000);
                 assert!(!game.level_set_clock_time(level, 13_000));
                 assert_eq!(game.level_clock_time(level), Some(start));
                 assert_eq!(
                     *told.skips.lock().unwrap(),
-                    [(game.dim.id().to_owned(), start, 13_000, "mod".to_owned())]
+                    [(game.lv.dim.id().to_owned(), start, 13_000, "mod".to_owned())]
                 );
             });
         });
@@ -573,7 +573,7 @@ mod tests {
         use mod_api::{LevelReadError, WorldEpoch};
         use sunrise_gameplay_common::game::execution_role::ExecutionRole;
         with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
+            let level = game.level(game.lv.dim.id()).unwrap();
             assert!(
                 game.ui
                     .rules
@@ -677,9 +677,9 @@ mod tests {
         use mod_api::{LevelRef, WorldEpoch};
 
         with_game(|game| {
-            let level = game.level(game.dim.id()).unwrap();
-            game.world.weather.rain_level = (0.0, 0.5);
-            game.world.weather.thunder_level = (0.0, 0.75);
+            let level = game.level(game.lv.dim.id()).unwrap();
+            game.lv.world.weather.rain_level = (0.0, 0.5);
+            game.lv.world.weather.thunder_level = (0.0, 0.75);
             assert_eq!(level.weather(game), Some((0.5, 0.375)));
             let stale = LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
             assert_eq!(stale.weather(game), None);
@@ -689,7 +689,7 @@ mod tests {
             );
             assert_eq!(absent.weather(game), None);
             // The current world's dimension type, not its id alone, gates weather.
-            game.world.shape.has_ceiling = true;
+            game.lv.world.shape.has_ceiling = true;
             assert_eq!(level.weather(game), Some((0.0, 0.0)));
         });
         super::super::native_entity_refs::tests::with_client_game(|game| {
@@ -701,8 +701,8 @@ mod tests {
             game.connect_local(client, "WeatherTest").unwrap();
             assert_eq!(level.weather(game), None, "login has not completed");
             game.client.remote.as_mut().unwrap().logged_in = true;
-            game.world.weather.rain_level = (0.0, 0.5);
-            game.world.weather.thunder_level = (0.0, 0.75);
+            game.lv.world.weather.rain_level = (0.0, 0.5);
+            game.lv.world.weather.thunder_level = (0.0, 0.75);
             assert_eq!(level.weather(game), Some((0.5, 0.375)));
             let other = LevelRef::new(level.epoch(), mod_api::DimensionKey::NETHER);
             assert_eq!(

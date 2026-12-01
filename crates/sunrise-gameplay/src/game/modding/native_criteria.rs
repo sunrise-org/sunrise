@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut refused = None;
         // The level's random is lent to the tests and given back advanced, as a loot roll does.
-        let mut random = self.common.world.random.clone();
+        let mut random = self.common.lv.world.random.clone();
         let loot = self.server.server_loot.0.get();
         let clocks = self.loot_clock_ticks();
         self.trigger_custom(trigger, |criterion, world| {
@@ -157,7 +157,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         });
-        self.common.world.random = random;
+        self.common.lv.world.random = random;
         refused.map_or(Ok(()), Err)
     }
 }

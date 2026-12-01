@@ -211,7 +211,8 @@ fn with_changes(
         .to_path_buf();
     with_game_at(root, |game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let level = game.level("minecraft:overworld").unwrap();
@@ -280,7 +281,7 @@ fn explicit_notices_observe_tentative_writes_and_survive_abort() {
             };
             assert_eq!(*changes.0.lock().unwrap(), [notice(5)]);
             changes.0.lock().unwrap().clear();
-            game.world.block_log = Some(Vec::new());
+            game.lv.world.block_log = Some(Vec::new());
             assert!(
                 game.storage_transaction(|host, tx| {
                     assert_eq!(items.insert_at(host, tx, 0, &sticks, 4), Ok(4));
@@ -295,7 +296,14 @@ fn explicit_notices_observe_tentative_writes_and_survive_abort() {
             );
             assert_eq!(items.amount(game, 0), 5);
             assert_eq!(*changes.0.lock().unwrap(), [notice(9), notice(9)]);
-            assert!(game.world.block_log.as_ref().unwrap().contains(&(0, 64, 0)));
+            assert!(
+                game.lv
+                    .world
+                    .block_log
+                    .as_ref()
+                    .unwrap()
+                    .contains(&(0, 64, 0))
+            );
             assert!(entity.set_changed(game).unwrap());
             assert_eq!(
                 *changes.0.lock().unwrap(),
@@ -592,26 +600,26 @@ fn a_crafter_notices_its_source_but_not_a_vehicles_placeholder() {
                 Ok(true)
             );
             let Some(BlockEntity::Crafter(crafter)) =
-                game.world.block_entities.get_mut(&(0, 66, 0))
+                game.lv.world.block_entities.get_mut(&(0, 66, 0))
             else {
                 panic!("the placed crafter is missing");
             };
             crafter.items[0] = Some(ItemStack::new("minecraft:oak_planks", 1));
             crafter.items[3] = Some(ItemStack::new("minecraft:oak_planks", 1));
-            game.entities.carts.push(Minecart::new(
+            game.lv.entities.carts.push(Minecart::new(
                 700,
                 CartKind::Chest,
                 Vec3::new(0.5, 65.0, 0.5),
             ));
             changes.0.lock().unwrap().clear();
-            let dropped = game.entities.dropped.len();
-            let mut random = game.world.random.clone();
+            let dropped = game.lv.entities.dropped.len();
+            let mut random = game.lv.world.random.clone();
             game.dispense_from(BlockPos::new(0, 66, 0), state).unwrap();
             assert_eq!(
-                game.entities.carts[0].items[0],
+                game.lv.entities.carts[0].items[0],
                 Some(ItemStack::new("minecraft:stick", 4))
             );
-            assert_eq!(game.entities.dropped.len(), dropped);
+            assert_eq!(game.lv.entities.dropped.len(), dropped);
             assert_eq!(
                 *changes.0.lock().unwrap(),
                 [Notice {
@@ -624,7 +632,7 @@ fn a_crafter_notices_its_source_but_not_a_vehicles_placeholder() {
             // The existing shared lookup chooses its one candidate once. Notification never
             // resolves the destination again, and a menu's borrowed slots are not a block.
             random.next_int_bound(1).unwrap();
-            assert_eq!(game.world.random.clone().next_long(), random.next_long());
+            assert_eq!(game.lv.world.random.clone().next_long(), random.next_long());
         },
     );
 }
@@ -688,16 +696,17 @@ fn default_items_notifies_for_committed_mod_container_writes() {
 
             // The fixture stops short of the first block entity tick that loads this table.
             let containers = game.native_containers();
-            game.world.block_entities.set_mod_containers(containers);
+            game.lv.world.block_entities.set_mod_containers(containers);
             let pos = [8, 65, 8];
             place(game, level, pos, DEPOT);
             place(game, level, [9, 64, 8], "minecraft:stone");
             place(game, level, [9, 65, 8], "minecraft:comparator");
             let comparator = BlockPos::new(9, 65, 8);
-            let state = game.world.block(9, 65, 8);
+            let state = game.lv.world.block(9, 65, 8);
             let state = game.with_props(state, &[("facing", "west")]).unwrap();
-            game.world.set(9, 65, 8, state).unwrap();
-            game.block_ticks
+            game.lv.world.set(9, 65, 8, state).unwrap();
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let kind = TickTypeId(u32::from(game.res.behaviours().block(state).0));
@@ -720,7 +729,7 @@ fn default_items_notifies_for_committed_mod_container_writes() {
             );
             assert_eq!(items.amount(game, 0), 0);
             assert!(changes.0.lock().unwrap().is_empty());
-            assert!(!game.block_ticks.blocks.has_scheduled(comparator, kind));
+            assert!(!game.lv.block_ticks.blocks.has_scheduled(comparator, kind));
 
             assert_eq!(
                 game.storage_transaction(|host, tx| {
@@ -735,14 +744,15 @@ fn default_items_notifies_for_committed_mod_container_writes() {
                 }),
                 Ok(())
             );
-            let scheduled = game.block_ticks.blocks.has_scheduled(comparator, kind);
+            let scheduled = game.lv.block_ticks.blocks.has_scheduled(comparator, kind);
             if scheduled {
                 game.with_level(|b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
             }
             assert_eq!(
                 (
                     changes.0.lock().unwrap().as_slice(),
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .comparator_outputs
                         .get(&comparator)
                         .copied(),
@@ -882,13 +892,17 @@ fn a_panicking_root_commit_notice_leaves_the_phase_none() {
             // chunk panics during commit. No chest notice can dirty this chunk for it.
             let chunk = (1, 0);
             let depot_pos = [16, 64, 0];
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert(chunk, Arc::new(Chunk::empty(chunk.0, chunk.1)));
             place(game, level, depot_pos, DEPOT);
             let depot = game.block_entity(level, depot_pos).unwrap();
-            let state = game.world.block(depot_pos[0], depot_pos[1], depot_pos[2]);
-            game.world.block_entities.set_mod_containers(
+            let state = game
+                .lv
+                .world
+                .block(depot_pos[0], depot_pos[1], depot_pos[2]);
+            game.lv.world.block_entities.set_mod_containers(
                 [(
                     state.0,
                     Arc::new(sunrise_level::containers::ModContainer {
@@ -899,7 +913,7 @@ fn a_panicking_root_commit_notice_leaves_the_phase_none() {
                 .into_iter()
                 .collect(),
             );
-            game.world.modified.clear();
+            game.lv.world.modified.clear();
             changes.0.lock().unwrap().clear();
             let host: &mut dyn ServerHost = game;
             let committed = host.transaction(|host, tx| {
@@ -936,7 +950,7 @@ fn a_panicking_root_commit_notice_leaves_the_phase_none() {
                 "the Part is skipped at the next root commit"
             );
             assert!(game.server.contents_changing.is_empty());
-            assert!(game.world.modified.contains(&chunk));
+            assert!(game.lv.world.modified.contains(&chunk));
             assert_eq!(
                 mod_api::__private::take_hook_panics(),
                 [mod_api::__private::HookPanicReport {
@@ -956,7 +970,8 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
         NoticeAction::Observe,
         |game, level, changes| {
             use sunrise_core::{position::ChunkPos, ticks::TickTypeId};
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             let book = ItemResource::of(
@@ -975,20 +990,20 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                 place(game, level, pos, "minecraft:chiseled_bookshelf");
                 let extracting = operation == "extract";
                 let Some(BlockEntity::ChiseledBookshelf(shelf)) =
-                    game.world.block_entities.get_mut(&key)
+                    game.lv.world.block_entities.get_mut(&key)
                 else {
                     panic!("missing bookshelf");
                 };
                 shelf.last_slot = 4;
                 shelf.items[2] = extracting.then(|| ItemStack::new("minecraft:book", 1));
-                let initial = game.world.block(pos[0], pos[1], pos[2]);
+                let initial = game.lv.world.block(pos[0], pos[1], pos[2]);
                 let initial = game
                     .with_props(
                         initial,
                         &[("slot_2_occupied", if extracting { "true" } else { "false" })],
                     )
                     .unwrap();
-                game.world.set(pos[0], pos[1], pos[2], initial).unwrap();
+                game.lv.world.set(pos[0], pos[1], pos[2], initial).unwrap();
                 let comparator = BlockPos::new(pos[0] + 1, pos[1], pos[2]);
                 place(
                     game,
@@ -1002,15 +1017,19 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                     [comparator.x, comparator.y, comparator.z],
                     "minecraft:comparator",
                 );
-                let state = game.world.block(comparator.x, comparator.y, comparator.z);
+                let state = game
+                    .lv
+                    .world
+                    .block(comparator.x, comparator.y, comparator.z);
                 let state = game.with_props(state, &[("facing", "west")]).unwrap();
-                game.world
+                game.lv
+                    .world
                     .set(comparator.x, comparator.y, comparator.z, state)
                     .unwrap();
                 game.with_level(|b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
-                assert_eq!(game.block_ticks.comparator_outputs[&comparator], 5);
+                assert_eq!(game.lv.block_ticks.comparator_outputs[&comparator], 5);
                 let kind = TickTypeId(u32::from(game.res.behaviours().block(state).0));
-                assert!(!game.block_ticks.blocks.has_scheduled(comparator, kind));
+                assert!(!game.lv.block_ticks.blocks.has_scheduled(comparator, kind));
                 let entity = game.block_entity(level, pos).unwrap();
                 let items = level.capability(game, &ITEMS, pos, None).unwrap();
                 let expected = Notice {
@@ -1020,8 +1039,8 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                     version: None,
                 };
                 changes.0.lock().unwrap().clear();
-                game.world.modified.clear();
-                game.world.block_log = Some(Vec::new());
+                game.lv.world.modified.clear();
+                game.lv.world.block_log = Some(Vec::new());
                 let aborted: Result<(), ()> = game.storage_transaction(|host, tx| {
                     match operation {
                         "insert" => {
@@ -1050,7 +1069,7 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                         }
                     }
                     let Some(BlockEntity::ChiseledBookshelf(shelf)) =
-                        host.world.block_entities.get(&key)
+                        host.lv.world.block_entities.get(&key)
                     else {
                         panic!("missing tentative bookshelf");
                     };
@@ -1060,7 +1079,7 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                         .pack
                         .assets
                         .registry
-                        .state(host.world.block(pos[0], pos[1], pos[2]))
+                        .state(host.lv.world.block(pos[0], pos[1], pos[2]))
                         .unwrap();
                     assert_eq!(
                         info.properties["slot_2_occupied"],
@@ -1075,14 +1094,14 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                 });
                 assert!(aborted.is_err());
                 let Some(BlockEntity::ChiseledBookshelf(shelf)) =
-                    game.world.block_entities.get(&key)
+                    game.lv.world.block_entities.get(&key)
                 else {
                     panic!("missing restored bookshelf");
                 };
                 assert_eq!(shelf.last_slot, 4, "{operation}");
                 assert_eq!(shelf.items[2].is_some(), extracting, "{operation}");
                 assert_eq!(
-                    game.world.block(pos[0], pos[1], pos[2]),
+                    game.lv.world.block(pos[0], pos[1], pos[2]),
                     initial,
                     "{operation}"
                 );
@@ -1092,15 +1111,15 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                     "no synthetic restore notice"
                 );
                 assert!(
-                    game.world.modified.contains(&(0, 0)),
+                    game.lv.world.modified.contains(&(0, 0)),
                     "issued dirty mark survives"
                 );
                 assert!(
-                    game.world.block_log.as_ref().unwrap().contains(&key),
+                    game.lv.world.block_log.as_ref().unwrap().contains(&key),
                     "issued data-send survives"
                 );
                 assert!(
-                    game.block_ticks.blocks.has_scheduled(comparator, kind),
+                    game.lv.block_ticks.blocks.has_scheduled(comparator, kind),
                     "issued comparator work survives"
                 );
             }

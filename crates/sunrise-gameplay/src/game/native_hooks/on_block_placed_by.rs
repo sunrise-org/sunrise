@@ -23,12 +23,12 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::item_listens(mod_api::HookId::OnBlockPlacedBy, &stack.item) {
             return;
         }
-        let Some(level) = self.level(self.common.dim.id()) else {
+        let Some(level) = self.level(self.common.lv.dim.id()) else {
             return;
         };
         // setPlacedBy (for example a jukebox) can change the state again.
         let pos = ctx.pos;
-        let state = self.common.world.block(pos.x, pos.y, pos.z);
+        let state = self.common.lv.world.block(pos.x, pos.y, pos.z);
         let face = match ctx.face {
             Direction::Down => mod_api::BlockFace::Down,
             Direction::Up => mod_api::BlockFace::Up,

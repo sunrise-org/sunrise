@@ -69,7 +69,7 @@ pub(in crate::game::server_side) fn wake_hoppers_reaching(
 
 impl ServerGame<'_> {
     pub fn hopper_cooldown(&self, pos: Pos) -> i32 {
-        hopper_cooldown_in(&self.server.hoppers, &self.common.world, pos)
+        hopper_cooldown_in(&self.server.lv.hoppers, &self.common.lv.world, pos)
     }
 }
 
@@ -137,7 +137,7 @@ impl TakeAttempt {
         let unreadable = |what: &dyn std::fmt::Debug| {
             log::debug!("Sunrise: can_take_item_through_face could not read {what:?} at {pos:?}");
         };
-        let block = game.common.world.block(x, y, z);
+        let block = game.common.lv.world.block(x, y, z);
         let state = match self.state {
             Some((seen, state)) if seen == block => state,
             _ => {
@@ -194,12 +194,12 @@ impl ViewTestSlots for View {
 impl ServerGame<'_> {
     pub fn containers(&self) -> Containers<'_> {
         Containers {
-            world: &self.common.world,
+            world: &self.common.lv.world,
             behaviours: self.common.res.behaviours(),
             items: self.items(),
             registry: self.common.pack.assets.registry,
             brewing: Some(&self.stations().brewing),
-            mobs: &self.common.entities.mobs,
+            mobs: &self.common.lv.entities.mobs,
         }
     }
     pub(in crate::game) fn stored_container_signal(&self, pos: Pos) -> i32 {
@@ -230,7 +230,7 @@ impl ServerGame<'_> {
     }
     pub fn slot_mut_at(&mut self, view: &View, slot: usize) -> Option<&mut Option<ItemStack>> {
         let (pos, i) = view.locate(slot)?;
-        let entity = self.common.world.block_entities.get_mut(&pos)?;
+        let entity = self.common.lv.world.block_entities.get_mut(&pos)?;
         entity.slot_mut(i)
     }
     /// `BlockEntity.setChanged` for every block entity of a container.
@@ -244,10 +244,10 @@ impl ServerGame<'_> {
             // `ShelfBlockEntity.setChanged()` (the no-argument override posts
             // `BLOCK_ACTIVATE`): a container writing a shelf's slot is heard.
             if matches!(
-                self.world.block_entities.get(&pos),
+                self.lv.world.block_entities.get(&pos),
                 Some(BlockEntity::Shelf(_))
             ) {
-                let state = self.common.world.block(pos.0, pos.1, pos.2);
+                let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
                 self.post_block_game_event(
                     "minecraft:block_activate",
                     [pos.0, pos.1, pos.2],
@@ -269,7 +269,7 @@ impl ServerGame<'_> {
             self.native_contents_changed(
                 level,
                 at,
-                self.common.world.block(pos.0, pos.1, pos.2),
+                self.common.lv.world.block(pos.0, pos.1, pos.2),
                 None,
             );
         }
@@ -288,7 +288,7 @@ impl ServerGame<'_> {
         }
         self.chiseled_bookshelf_synced(pos);
         if matches!(
-            self.world.block_entities.get(&pos),
+            self.lv.world.block_entities.get(&pos),
             Some(BlockEntity::Shelf(_))
         ) {
             self.mark_block_entity_updated(pos);
@@ -297,8 +297,12 @@ impl ServerGame<'_> {
         let other = self.common.chest_other_half(pos);
         for pos in std::iter::once(pos).chain(other) {
             // A hopper under this container reads it: a change here is one for it.
-            self.common.world.block_entities.wake_below(&pos);
-            self.common.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
+            self.common.lv.world.block_entities.wake_below(&pos);
+            self.common
+                .lv
+                .world
+                .modified
+                .insert((pos.0 >> 4, pos.2 >> 4));
             self.with_level(|b, level, ticks| {
                 b.container_changed(level, ticks, BlockPos::new(pos.0, pos.1, pos.2))
             });
@@ -349,13 +353,13 @@ impl ServerGame<'_> {
         if view.kind == Kind::Pot && matches!(insertion, Insertion::Capability) {
             let pos = view.first.0;
             let at = [pos.0, pos.1, pos.2];
-            if spill::saved_entity(&self.common.world, at)
+            if spill::saved_entity(&self.common.lv.world, at)
                 .is_some_and(|tag| tag.get("LootTable").is_some())
             {
                 self.journal_saved_pot(pos);
                 self.journal_block_loot_random();
                 if let Some(tag) = self.pot_tag(at) {
-                    spill::put_saved_entity(&mut self.common.world, at, tag);
+                    spill::put_saved_entity(&mut self.common.lv.world, at, tag);
                     self.after_commit(sunrise_gameplay_common::game::transactions::After::Changed(
                         pos,
                     ));
@@ -398,7 +402,7 @@ impl ServerGame<'_> {
         let mut filled_empty = false;
         let mut pot = if view.kind == Kind::Pot {
             let pos = view.first.0;
-            let Some(tag) = spill::saved_entity(&self.common.world, [pos.0, pos.1, pos.2])
+            let Some(tag) = spill::saved_entity(&self.common.lv.world, [pos.0, pos.1, pos.2])
                 .or_else(|| self.common.pot_data([pos.0, pos.1, pos.2]))
             else {
                 return (Some(stack), MoveIn::Blocked);
@@ -449,7 +453,7 @@ impl ServerGame<'_> {
         if success && let Some((mut tag, item)) = pot {
             let pos = view.first.0;
             Self::set_pot_slot(self.common.res.items(), &mut tag, item);
-            spill::put_saved_entity(&mut self.common.world, [pos.0, pos.1, pos.2], tag);
+            spill::put_saved_entity(&mut self.common.lv.world, [pos.0, pos.1, pos.2], tag);
             if !matches!(insertion, Insertion::Capability) {
                 self.mark_block_entity_updated(pos);
             }
@@ -460,7 +464,7 @@ impl ServerGame<'_> {
         if filled_empty
             && let Some((pos, 0)) = view.locate(slot)
             && let Some(BlockEntity::Furnace(furnace)) =
-                self.common.world.block_entities.get_mut(&pos)
+                self.common.lv.world.block_entities.get_mut(&pos)
         {
             use sunrise_sim::furnace::FurnaceCooking;
             let input = furnace.items[0].take();
@@ -469,8 +473,8 @@ impl ServerGame<'_> {
         if success && was_empty && view.kind == Kind::Hopper {
             let dest = view.first.0;
             let from_ticked =
-                from_hopper.and_then(|p| self.server.hoppers.get(&p).map(|h| h.ticked));
-            let state = self.server.hoppers.entry(dest).or_default();
+                from_hopper.and_then(|p| self.server.lv.hoppers.get(&p).map(|h| h.ticked));
+            let state = self.server.lv.hoppers.entry(dest).or_default();
             if state.cooldown <= 8 {
                 let skip = i32::from(from_ticked.is_some_and(|t| state.ticked >= t));
                 state.cooldown = 8 - skip;
@@ -533,7 +537,7 @@ impl ServerGame<'_> {
     }
     /// `ContainerSingleItem.removeItem(0, 1)` on a decorated pot's saved slot.
     pub(in crate::game::server_side) fn pot_take_one(&mut self, pos: Pos) -> Option<ItemStack> {
-        let mut tag = spill::saved_entity(&self.common.world, [pos.0, pos.1, pos.2])?;
+        let mut tag = spill::saved_entity(&self.common.lv.world, [pos.0, pos.1, pos.2])?;
         let mut item = tag.get("item").and_then(save::item_from_nbt)?;
         if item.count == 0 {
             return None;
@@ -544,7 +548,8 @@ impl ServerGame<'_> {
     }
     /// Undo `pot_take_one` after a failed move.
     pub(in crate::game::server_side) fn pot_put_back(&mut self, pos: Pos, one: ItemStack) {
-        let Some(mut tag) = spill::saved_entity(&self.common.world, [pos.0, pos.1, pos.2]) else {
+        let Some(mut tag) = spill::saved_entity(&self.common.lv.world, [pos.0, pos.1, pos.2])
+        else {
             return;
         };
         let item = match tag.get("item").and_then(save::item_from_nbt) {
@@ -564,7 +569,11 @@ impl ServerGame<'_> {
         item: Option<ItemStack>,
     ) {
         Self::set_pot_slot(self.common.res.items(), tag, item);
-        spill::put_saved_entity(&mut self.common.world, [pos.0, pos.1, pos.2], tag.clone());
+        spill::put_saved_entity(
+            &mut self.common.lv.world,
+            [pos.0, pos.1, pos.2],
+            tag.clone(),
+        );
         self.mark_block_entity_updated(pos);
     }
     pub(in crate::game::server_side) fn set_pot_slot(
@@ -604,11 +613,11 @@ impl ServerGame<'_> {
     /// `HopperBlockEntity.pushItemsTick` of the hopper at `pos`, if its block
     /// is still a hopper (`BlockEntityType.isValid`).
     pub fn tick_hopper(&mut self, pos: Pos) {
-        let time = self.common.world.game_time;
+        let time = self.common.lv.world.game_time;
         // Every hopper keeps its cooldown and the tick it last ticked
         // (`HopperBlockEntity.tickedGameTime`), idle ones too: a hopper that
         // receives an item reads it for its cooldown (8, or 7 once it ticked).
-        let state = self.server.hoppers.entry(pos).or_default();
+        let state = self.server.lv.hoppers.entry(pos).or_default();
         state.cooldown = state.cooldown.wrapping_sub(1);
         state.ticked = time;
         if state.cooldown > 0 {
@@ -622,18 +631,18 @@ impl ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(pos.0, pos.1, pos.2))
+                .get(self.common.lv.world.block(pos.0, pos.1, pos.2))
                 .name,
         ) == "minecraft:hopper";
         if !hopper {
-            self.server.hoppers.remove(&pos);
+            self.server.lv.hoppers.remove(&pos);
             return;
         }
-        let state = self.common.world.block(pos.0, pos.1, pos.2);
+        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
         // A hopper a redstone signal turned off has nothing to try until the
         // signal changes, which wakes it through `state_changed`.
         if self.containers().prop(state, "enabled") == Some("false") {
-            self.common.world.block_entities.sleep_hopper(pos);
+            self.common.lv.world.block_entities.sleep_hopper(pos);
             return;
         }
         let moved = self.hopper_try_move_items_with_state(pos, state);
@@ -641,7 +650,7 @@ impl ServerGame<'_> {
         // its inventory, the block above and the items or vehicles reaching
         // it are what wake it.
         if !moved && self.hopper_has_no_source(pos) {
-            self.common.world.block_entities.sleep_hopper(pos);
+            self.common.lv.world.block_entities.sleep_hopper(pos);
         }
     }
     /// Keeps a sleeping hopper's transfer state current without its transfer
@@ -649,20 +658,20 @@ impl ServerGame<'_> {
     /// every tick, and a feeder that runs later in the same tick reads the
     /// stamp to choose 7 ticks over 8.
     pub(in crate::game) fn tick_sleeping_hopper(&mut self, pos: Pos) {
-        let state = self.server.hoppers.entry(pos).or_default();
+        let state = self.server.lv.hoppers.entry(pos).or_default();
         state.cooldown = state.cooldown.wrapping_sub(1).max(0);
-        state.ticked = self.common.world.game_time;
+        state.ticked = self.common.lv.world.game_time;
     }
     /// Drops the cooldowns of hoppers whose block entity is gone.
     pub(in crate::game) fn forget_gone_hoppers(&mut self) {
-        let entities = &self.common.world.block_entities;
-        self.server.hoppers.retain(|p, _| {
+        let entities = &self.common.lv.world.block_entities;
+        self.server.lv.hoppers.retain(|p, _| {
             matches!(entities.get(p), Some(BlockEntity::Chest(items)) if items.len() == HOPPER_SLOTS)
         });
     }
     /// `HopperBlockEntity.tryMoveItems` with `suckInItems`.
     pub fn hopper_try_move_items(&mut self, pos: Pos) {
-        let state = self.common.world.block(pos.0, pos.1, pos.2);
+        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
         self.hopper_try_move_items_with_state(pos, state);
     }
     /// Whether the hopper moved an item this tick.
@@ -678,6 +687,7 @@ impl ServerGame<'_> {
         };
         if self
             .server
+            .lv
             .hoppers
             .get(&pos)
             .is_some_and(|h| h.cooldown > 0)
@@ -699,7 +709,7 @@ impl ServerGame<'_> {
             changed |= self.hopper_suck(pos, &view);
         }
         if changed {
-            self.server.hoppers.entry(pos).or_default().cooldown = 8;
+            self.server.lv.hoppers.entry(pos).or_default().cooldown = 8;
             self.container_changed(pos);
         }
         changed
@@ -718,7 +728,7 @@ impl ServerGame<'_> {
             return false;
         }
         let empty = matches!(
-            self.world.block_entities.get(&pos),
+            self.lv.world.block_entities.get(&pos),
             Some(BlockEntity::Chest(items)) if items.iter().all(Option::is_none)
         );
         if !empty {
@@ -727,7 +737,7 @@ impl ServerGame<'_> {
         let above = (pos.0, pos.1 + 1, pos.2);
         if self.containers().hopper_insertion_view(above).is_some()
             || matches!(
-                self.world.block_entities.get(&above),
+                self.lv.world.block_entities.get(&above),
                 Some(BlockEntity::Mod(_))
             )
         {
@@ -759,11 +769,11 @@ impl ServerGame<'_> {
     /// Wakes the sleeping hoppers whose suck area (`Hopper.SUCK_AABB`) a dropped
     /// item's box reaches, once a tick before the hoppers tick.
     pub(in crate::game) fn wake_hoppers_near_items(&mut self) {
-        if !self.common.world.block_entities.any_hopper_asleep() {
+        if !self.common.lv.world.block_entities.any_hopper_asleep() {
             return;
         }
-        let entities = &mut self.common.world.block_entities;
-        for item in &self.common.entities.dropped {
+        let entities = &mut self.common.lv.world.block_entities;
+        for item in &self.common.lv.entities.dropped {
             wake_hoppers_reaching(entities, item.bounds());
         }
     }
@@ -772,12 +782,13 @@ impl ServerGame<'_> {
     /// comes after the pass's scan, so a later hopper of the same pass would
     /// otherwise stay asleep and miss it.
     pub(in crate::game::server_side) fn wake_hoppers_near_dropped_item(&mut self, id: u32) {
-        if !self.common.world.block_entities.any_hopper_asleep() {
+        if !self.common.lv.world.block_entities.any_hopper_asleep() {
             return;
         }
         // `push_item_entity` just pushed it; a join listener runs later.
         let Some(item) = self
             .common
+            .lv
             .entities
             .dropped
             .last()
@@ -785,18 +796,18 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        wake_hoppers_reaching(&mut self.common.world.block_entities, item.bounds());
+        wake_hoppers_reaching(&mut self.common.lv.world.block_entities, item.bounds());
     }
     /// Wakes the sleeping hoppers a minecart or boat could be taken from.
     pub(in crate::game) fn wake_hoppers_near_vehicles(&mut self) {
-        if !self.common.world.block_entities.any_hopper_asleep() {
+        if !self.common.lv.world.block_entities.any_hopper_asleep() {
             return;
         }
-        let entities = &mut self.common.world.block_entities;
-        for cart in &self.common.entities.carts {
+        let entities = &mut self.common.lv.world.block_entities;
+        for cart in &self.common.lv.entities.carts {
             wake_hoppers_reaching(entities, cart.bounds());
         }
-        for boat in &self.common.entities.boats {
+        for boat in &self.common.lv.entities.boats {
             wake_hoppers_reaching(entities, boat.bounds());
         }
     }
@@ -806,8 +817,8 @@ impl ServerGame<'_> {
     /// entity phase, before the hopper's own tick counts its cooldown down.
     pub(in crate::game::server_side) fn hoppers_catch_items(&mut self) {
         let mut i = 0;
-        while i < self.common.entities.dropped.len() {
-            let item = &self.common.entities.dropped[i];
+        while i < self.common.lv.entities.dropped.len() {
+            let item = &self.common.lv.entities.dropped[i];
             // `ItemEntity.tick` moves 1 of 4 ticks while resting;
             // `checkInsideBlocks` only follows a move.
             let moved = item.core.position != item.previous
@@ -822,7 +833,7 @@ impl ServerGame<'_> {
             'blocks: for x in lo.x.floor() as i32..=hi.x.floor() as i32 {
                 for y in lo.y.floor() as i32..=hi.y.floor() as i32 {
                     for z in lo.z.floor() as i32..=hi.z.floor() as i32 {
-                        let state = self.common.world.block(x, y, z);
+                        let state = self.common.lv.world.block(x, y, z);
                         if sunrise_game_data::block_entity_types::factory_block(
                             &self.common.res.facts().get(state).name,
                         ) != "minecraft:hopper"
@@ -859,13 +870,14 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn hopper_take_item(&mut self, pos: Pos, i: usize) -> bool {
         if self
             .server
+            .lv
             .hoppers
             .get(&pos)
             .is_some_and(|h| h.cooldown > 0)
         {
             return false;
         }
-        let state = self.common.world.block(pos.0, pos.1, pos.2);
+        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
         let c = self.containers();
         if c.prop(state, "enabled") == Some("false") {
             return false;
@@ -884,7 +896,7 @@ impl ServerGame<'_> {
         }
         let mut taken = false;
         if !self.hopper_is_stacked(&view) {
-            let stack = self.common.entities.dropped[i].stack.clone();
+            let stack = self.common.lv.entities.dropped[i].stack.clone();
             let allowed = self.with_level(|_, level, _| {
                 level.allow_hopper_pickup_item(
                     BlockPos::new(pos.0, pos.1, pos.2),
@@ -902,11 +914,11 @@ impl ServerGame<'_> {
                     taken = true;
                     changed = true;
                 }
-                Some(rest) => self.common.entities.dropped[i].stack = rest,
+                Some(rest) => self.common.lv.entities.dropped[i].stack = rest,
             }
         }
         if changed {
-            self.server.hoppers.entry(pos).or_default().cooldown = 8;
+            self.server.lv.hoppers.entry(pos).or_default().cooldown = 8;
             self.container_changed(pos);
         }
         taken
@@ -1065,7 +1077,7 @@ impl ServerGame<'_> {
     /// a container entity there (`getContainerAt`). A capability part in front takes the
     /// container's place.
     pub(in crate::game::server_side) fn hopper_eject(&mut self, pos: Pos, hopper: &View) -> bool {
-        let state = self.common.world.block(pos.0, pos.1, pos.2);
+        let state = self.common.lv.world.block(pos.0, pos.1, pos.2);
         let Some(facing) = self
             .containers()
             .prop(state, "facing")
@@ -1118,6 +1130,7 @@ impl ServerGame<'_> {
             let id = z as u32;
             let at = self
                 .common
+                .lv
                 .entities
                 .carts
                 .iter()
@@ -1125,6 +1138,7 @@ impl ServerGame<'_> {
                 .map(|c| c.core.position)
                 .or_else(|| {
                     self.common
+                        .lv
                         .entities
                         .boats
                         .iter()
@@ -1196,7 +1210,7 @@ impl ServerGame<'_> {
         if let Some(took) = self.suck_from_container(above, at, hopper) {
             return took;
         }
-        let above_state = self.common.world.block(above.0, above.1, above.2);
+        let above_state = self.common.lv.world.block(above.0, above.1, above.2);
         let blocked = self.common.res.facts().get(above_state).full_collision
             && !self
                 .common
@@ -1207,7 +1221,7 @@ impl ServerGame<'_> {
         if blocked {
             return false;
         }
-        if self.common.entities.dropped.is_empty() {
+        if self.common.lv.entities.dropped.is_empty() {
             return false;
         }
         // Hopper.SUCK_AABB: the hopper bowl and the block above.
@@ -1224,7 +1238,7 @@ impl ServerGame<'_> {
             ],
         );
         if let Some(columns) = self.server.item_columns.as_mut()
-            && !columns.may_reach(&self.common.entities.dropped, pos.0, pos.2)
+            && !columns.may_reach(&self.common.lv.entities.dropped, pos.0, pos.2)
         {
             return false;
         }
@@ -1286,6 +1300,7 @@ impl ServerGame<'_> {
             let moved = self.add_item(None, hopper, bone_meal, None).is_none();
             self.with_level(|b, level, ticks| b.composter_empty(level, ticks, at));
             self.common
+                .lv
                 .world
                 .modified
                 .insert((above.0 >> 4, above.2 >> 4));
@@ -1356,6 +1371,7 @@ impl ServerGame<'_> {
         };
         let mut found: Vec<u32> = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -1369,6 +1385,7 @@ impl ServerGame<'_> {
             .collect();
         found.extend(
             self.common
+                .lv
                 .entities
                 .boats
                 .iter()
@@ -1385,6 +1402,7 @@ impl ServerGame<'_> {
         }
         let pick = self
             .common
+            .lv
             .world
             .random
             .next_int_bound(len as i32)
@@ -1462,6 +1480,7 @@ impl ServerGame<'_> {
     ) -> Option<R> {
         let mut items = if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
@@ -1472,18 +1491,21 @@ impl ServerGame<'_> {
                 None,
             );
             self.common
+                .lv
                 .entities
                 .carts
                 .update(i, |c| std::mem::take(&mut c.items))
         } else {
             let i = self
                 .common
+                .lv
                 .entities
                 .boats
                 .iter()
                 .position(|b| b.core.id == id)?;
             self.unpack_boat_loot(i, false);
             self.common
+                .lv
                 .entities
                 .boats
                 .update(i, |b| std::mem::take(&mut b.items))
@@ -1494,20 +1516,22 @@ impl ServerGame<'_> {
         self.reclaim_items(key, open, &mut items);
         if let Some(i) = self
             .common
+            .lv
             .entities
             .carts
             .iter()
             .position(|c| c.core.id == id)
         {
-            self.common.entities.carts.update(i, |c| c.items = items);
+            self.common.lv.entities.carts.update(i, |c| c.items = items);
         } else if let Some(i) = self
             .common
+            .lv
             .entities
             .boats
             .iter()
             .position(|b| b.core.id == id)
         {
-            self.common.entities.boats.update(i, |b| b.items = items);
+            self.common.lv.entities.boats.update(i, |b| b.items = items);
         }
         Some(result)
     }
@@ -1519,13 +1543,14 @@ impl ServerGame<'_> {
         key: Pos,
         items: &mut Vec<Option<ItemStack>>,
     ) -> (View, bool) {
-        let open = self.common.world.block_entities.contains_key(&key);
+        let open = self.common.lv.world.block_entities.contains_key(&key);
         if !open {
             let slots = BlockEntity::Chest(std::mem::take(items));
-            self.common.world.block_entities.insert(key, slots);
+            self.common.lv.world.block_entities.insert(key, slots);
         }
         let size = self
             .common
+            .lv
             .world
             .block_entities
             .get(&key)
@@ -1548,9 +1573,9 @@ impl ServerGame<'_> {
         items: &mut Vec<Option<ItemStack>>,
     ) {
         let slots = if open {
-            self.common.world.block_entities.get(&key).cloned()
+            self.common.lv.world.block_entities.get(&key).cloned()
         } else {
-            self.common.world.block_entities.remove(&key)
+            self.common.lv.world.block_entities.remove(&key)
         };
         if let Some(BlockEntity::Chest(slots)) = slots {
             *items = slots;
@@ -1566,8 +1591,8 @@ impl ServerGame<'_> {
         max: [f64; 3],
     ) -> bool {
         let mut i = 0;
-        while i < self.common.entities.dropped.len() {
-            let b = self.common.entities.dropped[i].bounds();
+        while i < self.common.lv.entities.dropped.len() {
+            let b = self.common.lv.entities.dropped[i].bounds();
             let (lo, hi) = (b.min_position(), b.max_position());
             let inside = lo.x < max[0]
                 && hi.x > min[0]
@@ -1576,7 +1601,7 @@ impl ServerGame<'_> {
                 && lo.z < max[2]
                 && hi.z > min[2];
             if inside {
-                let stack = self.common.entities.dropped[i].stack.clone();
+                let stack = self.common.lv.entities.dropped[i].stack.clone();
                 let allowed = hopper_pos.is_none_or(|pos| {
                     self.with_level(|_, level, _| {
                         level.allow_hopper_pickup_item(
@@ -1595,7 +1620,7 @@ impl ServerGame<'_> {
                         self.remove_dropped(i);
                         return true;
                     }
-                    Some(rest) => self.common.entities.dropped[i].stack = rest,
+                    Some(rest) => self.common.lv.entities.dropped[i].stack = rest,
                 }
             }
             i += 1;
@@ -1618,7 +1643,7 @@ impl ServerGame<'_> {
             .pickup_columns
             .get_or_insert_with(Default::default)
             .may_reach_area(
-                &self.common.entities.dropped,
+                &self.common.lv.entities.dropped,
                 (min[0].floor() as i32, max[0].floor() as i32),
                 (min[2].floor() as i32, max[2].floor() as i32),
             )
@@ -1717,7 +1742,15 @@ impl ServerGame<'_> {
         let mut odds = 1;
         for i in 0..view.len() {
             if self.containers().get(&view, i).is_some() {
-                if self.common.world.random.next_int_bound(odds).unwrap_or(1) == 0 {
+                if self
+                    .common
+                    .lv
+                    .world
+                    .random
+                    .next_int_bound(odds)
+                    .unwrap_or(1)
+                    == 0
+                {
                     slot = Some(i);
                 }
                 odds += 1;
@@ -1745,7 +1778,7 @@ impl ServerGame<'_> {
         let Some(stack) = self.containers().get(&view, slot).cloned() else {
             return Ok(());
         };
-        let holder = self.common.world.block_entities.identity(key);
+        let holder = self.common.lv.world.block_entities.identity(key);
         let target = offset(key, facing);
         let mut remaining = if dropper {
             let side = facing.opposite();
@@ -1794,7 +1827,7 @@ impl ServerGame<'_> {
         // A listener can replace the block entity while the behaviour runs. Like the
         // vanilla BlockSource, the action owns the original row, not its replacement.
         if let Some(holder) = holder
-            && self.common.world.block_entities.identity(key) == Some(holder)
+            && self.common.lv.world.block_entities.identity(key) == Some(holder)
         {
             self.journal_block_entity_slot(key, slot);
             if let Some(entry) = self.slot_mut_at(&view, slot) {

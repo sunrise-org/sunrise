@@ -102,7 +102,7 @@ fn with_dummy(test: impl FnOnce(&mut ServerGame<'_>, Arc<Lever>)) {
             game.build_registries();
             game.reset_entity_residency();
             crate::game::native_entity_refs::tests::fixture_resident_column(
-                &mut game.world,
+                &mut game.lv.world,
                 (0, 0),
             );
             test(game, lever)
@@ -132,7 +132,8 @@ fn spawn(game: &mut ServerGame<'_>, type_key: &str, uuid: [i32; 4]) -> u32 {
     }
     .to_tag();
     game.load_listed(type_key, None, None, tag).unwrap();
-    game.entities
+    game.lv
+        .entities
         .general
         .rows
         .iter()
@@ -343,7 +344,7 @@ fn a_burning_row_takes_fire_damage_through_its_part() {
         let id = spawn(game, "mymod:dummy", [1, 2, 3, 11]);
         assert!(game.update_entity_base(Target::General(id), |b| b.fire_ticks = 21));
         let tick = |game: &mut ServerGame<'_>| {
-            game.server.chunk_ticking.tickets.update(None);
+            game.server.lv.chunk_ticking.tickets.update(None);
             game.begin_ordered_ticks();
             game.tick_general().unwrap();
         };

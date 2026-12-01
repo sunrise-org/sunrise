@@ -166,7 +166,7 @@ impl crate::game::ServerGame<'_> {
         };
         let ready = (-3..=3)
             .flat_map(|dz| (-3..=3).map(move |dx| (focus.0 + dx, focus.1 + dz)))
-            .filter(|&(x, z)| self.server.streaming.is_lit(x, z))
+            .filter(|&(x, z)| self.server.lv.streaming.is_lit(x, z))
             .count();
         view.update(Stage::LoadPlayerChunks, ready, PLAYER_CHUNKS);
         let diameter = STATUS_RADIUS * 2 + 1;
@@ -174,8 +174,8 @@ impl crate::game::ServerGame<'_> {
             (0..diameter)
                 .flat_map(|x| (0..diameter).map(move |z| (x, z)))
                 .map(|(x, z)| {
-                    self.server.streaming.latest_status(
-                        &self.common.world,
+                    self.server.lv.streaming.latest_status(
+                        &self.common.lv.world,
                         focus.0 + x - STATUS_RADIUS,
                         focus.1 + z - STATUS_RADIUS,
                     )
@@ -369,7 +369,7 @@ impl crate::game::ServerGame<'_> {
             .store(smoothed_tick_ms.to_bits(), Ordering::Relaxed);
         if let (Some(terrain), Ok(mut terrains)) = (self.common.end.locator(), flags.terrain.lock())
         {
-            terrains.insert(self.common.dim.id(), terrain);
+            terrains.insert(self.common.lv.dim.id(), terrain);
         }
         self.follow_distances(flags);
         Ok(())
@@ -448,7 +448,7 @@ impl crate::game::ServerGame<'_> {
             hardcore: self.common.level.hardcore,
             view_distance,
             simulation_distance: self.server.settings.simulation_distance.max(2),
-            dimension: self.common.dim.id().to_owned(),
+            dimension: self.common.lv.dim.id().to_owned(),
             levels: self.server.level_shapes.clone(),
             level_seeds: self.server.levels.0.runtime.seeds(),
             seed: self.common.level.seed,
@@ -498,7 +498,7 @@ impl crate::game::ServerGame<'_> {
         startup::time("server.lan_host", || self.lan_host(settings, net, config))?;
         self.server.settings.render_distance =
             sunrise_sim::lan::hub::effective_view_distance(view_distance);
-        self.server.streaming.radius = self.server.settings.render_distance;
+        self.server.lv.streaming.radius = self.server.settings.render_distance;
         let commands = self.common.allow_commands();
         {
             let host = self
@@ -543,7 +543,7 @@ impl crate::game::ServerGame<'_> {
     /// then the world is saved.
     pub(in crate::game::server_side) fn stop_integrated(&mut self, crashed: bool) -> Result<()> {
         // Abort background terrain generation/decoration on shutdown, matching vanilla behavior.
-        self.server.streaming.abort_generation();
+        self.server.lv.streaming.abort_generation();
         self.server.levels.0.abort_parked_generation();
         // The close request: lifecycle observation stops.
         self.common.native_lifecycle.begin_close();
@@ -585,7 +585,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(g) = host.hub.guests.iter().find(|g| g.uuid == owner && g.placed) {
             let conn = g.conn;
             // Commands.performCommand runs in the player's level.
-            let (back, theirs) = (self.common.dim, super::Dim::from_id(&g.dimension));
+            let (back, theirs) = (self.common.lv.dim, super::Dim::from_id(&g.dimension));
             let entered = theirs == back || self.enter_level(theirs).is_ok();
             if entered
                 && let Some((lines, ran)) = self.with_guest_swap(conn, back, |game| {
@@ -664,7 +664,7 @@ impl crate::game::ServerGame<'_> {
             .find(|g| g.uuid == owner && g.placed)
             .ok_or_else(|| "owner player is not present in the world".to_owned())?;
         let conn = guest.conn;
-        let (back, theirs) = (self.common.dim, super::Dim::from_id(&guest.dimension));
+        let (back, theirs) = (self.common.lv.dim, super::Dim::from_id(&guest.dimension));
         if theirs != back {
             self.enter_level(theirs).map_err(|e| e.to_string())?;
         }
@@ -864,8 +864,12 @@ impl crate::game::ServerGame<'_> {
                 .find(|g| g.uuid == owner)
                 .map(|g| g.conn)
         {
-            host.hub
-                .set_game_mode(conn, mode, &self.common.world, Some(self.common.collision));
+            host.hub.set_game_mode(
+                conn,
+                mode,
+                &self.common.lv.world,
+                Some(self.common.collision),
+            );
         }
     }
     /// `IntegratedServer.setWorldAllowCommands`: the owner is an operator

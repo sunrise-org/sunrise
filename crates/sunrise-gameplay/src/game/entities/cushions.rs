@@ -30,7 +30,7 @@ impl crate::game::ServerGame<'_> {
         let (from, to) = super::pick_ray::pick_ray_segment(eye, dir, reach);
         let mut pick = super::pick_ray::PickAccumulator::new(reach * reach);
         let mut best: Option<(usize, f64, [f64; 3])> = None;
-        for (i, c) in self.common.entities.cushions.iter().enumerate() {
+        for (i, c) in self.common.lv.entities.cushions.iter().enumerate() {
             if pick.consider_box(self, c.id, from, to, aabb(c.bounds())) {
                 let hit = pick.hovered.unwrap();
                 best = Some((i, hit.distance_sq.sqrt(), hit.point));
@@ -54,7 +54,7 @@ impl crate::game::ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(p[0], p[1], p[2]));
+                .get(self.common.lv.world.block(p[0], p[1], p[2]));
             self.items().block_in_tag("minecraft:fire", &facts.name)
         })
     }
@@ -86,6 +86,7 @@ impl crate::game::ServerGame<'_> {
         // `getEntitiesOfClass(Cushion.class, spawnAABB).isEmpty()`.
         if self
             .common
+            .lv
             .entities
             .cushions
             .iter()
@@ -100,7 +101,7 @@ impl crate::game::ServerGame<'_> {
             position.y.floor() as i32,
             position.z.floor() as i32,
         ];
-        self.common.entities.cushions.push(Cushion {
+        self.common.lv.entities.cushions.push(Cushion {
             attachment_lifetime: Default::default(),
             join: Default::default(),
             id,
@@ -114,12 +115,13 @@ impl crate::game::ServerGame<'_> {
             custom_name: stack.data().and_then(|d| d.custom_name.clone()),
         });
         self.common
+            .lv
             .world
             .modified
             .insert((attached[0] >> 4, attached[2] >> 4));
         // `destroyIfInFire`: placed into fire, it breaks at once.
-        let placed = self.common.entities.cushions.len() - 1;
-        if self.cushion_in_fire(&self.common.entities.cushions[placed]) {
+        let placed = self.common.lv.entities.cushions.len() - 1;
+        if self.cushion_in_fire(&self.common.lv.entities.cushions[placed]) {
             self.break_cushion(placed, false);
         }
         self.server_play_sound(
@@ -202,10 +204,13 @@ impl crate::game::ServerGame<'_> {
         id: u32,
     ) -> Option<Cushion> {
         self.with_destroying_vehicle(super::commands::Target::Cushion(id), |game| {
-            let i = game.entities.cushions.iter().position(|c| c.id == id)?;
-            let c = game.entities.cushions.remove(i);
-            crate::game::record_departure!(game.common.dim, c.id, "minecraft:cushion", None);
-            game.world.modified.insert((c.pos[0] >> 4, c.pos[2] >> 4));
+            let i = game.lv.entities.cushions.iter().position(|c| c.id == id)?;
+            let c = game.lv.entities.cushions.remove(i);
+            crate::game::record_departure!(game.common.lv.dim, c.id, "minecraft:cushion", None);
+            game.lv
+                .world
+                .modified
+                .insert((c.pos[0] >> 4, c.pos[2] >> 4));
             Some(c)
         })?
     }
@@ -263,7 +268,7 @@ impl crate::game::ServerGame<'_> {
     pub fn interact_cushion(&mut self, target: Option<InteractTarget>) -> bool {
         let Some((i, d, _)) = (match target {
             Some(t) => sunrise_gameplay_common::game::item_actions::named_entity(
-                &self.common.entities.cushions,
+                &self.common.lv.entities.cushions,
                 t.id,
                 |c| c.id,
             )
@@ -280,7 +285,7 @@ impl crate::game::ServerGame<'_> {
         if self.server_acting_sneak() {
             return false;
         }
-        let id = self.common.entities.cushions[i].id;
+        let id = self.common.lv.entities.cushions[i].id;
         let occupied = self.common.riding == Some(id)
             || self
                 .server
@@ -299,7 +304,7 @@ impl crate::game::ServerGame<'_> {
         // After each hook the cushion is found again by its id: a listener
         // may have removed it, and the click is then spent.
         if sunrise_gameplay_common::game::item_actions::named_entity(
-            &self.common.entities.cushions,
+            &self.common.lv.entities.cushions,
             id as i32,
             |c| c.id,
         )
@@ -314,14 +319,14 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let Some(i) = sunrise_gameplay_common::game::item_actions::named_entity(
-            &self.common.entities.cushions,
+            &self.common.lv.entities.cushions,
             id as i32,
             |c| c.id,
         ) else {
             return true;
         };
         self.start_riding(id);
-        let p = self.common.entities.cushions[i].position;
+        let p = self.common.lv.entities.cushions[i].position;
         self.server_play_sound("minecraft:entity.cushion.sit", [p.x, p.y, p.z], 1.0, 1.0);
         self.swing_arm();
         true
@@ -335,7 +340,7 @@ impl crate::game::ServerGame<'_> {
         source: Option<super::commands::Target>,
         killed: bool,
     ) -> bool {
-        let id = self.common.entities.cushions[index].id;
+        let id = self.common.lv.entities.cushions[index].id;
         if self.target_removed(&super::commands::Target::Cushion(id)) {
             return false;
         }
@@ -369,25 +374,25 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_cushions(&mut self) {
         let ticking = self.entity_ticking_area();
         let mut i = 0;
-        while i < self.common.entities.cushions.len() {
-            let p = self.common.entities.cushions[i].position;
+        while i < self.common.lv.entities.cushions.len() {
+            let p = self.common.lv.entities.cushions[i].position;
             if !ticking(p.x.floor() as i32, p.z.floor() as i32) {
                 i += 1;
                 continue;
             }
             crate::game::record_turn!(
-                self.common.dim,
-                self.common.entities.cushions[i].id,
+                self.common.lv.dim,
+                self.common.lv.entities.cushions[i].id,
                 "minecraft:cushion",
                 None
             );
-            let previous = self.common.entities.cushions[i].check_interval;
-            self.common.entities.cushions[i].check_interval += 1;
+            let previous = self.common.lv.entities.cushions[i].check_interval;
+            self.common.lv.entities.cushions[i].check_interval += 1;
             if previous < 100 {
                 i += 1;
                 continue;
             }
-            self.common.entities.cushions[i].check_interval = 0;
+            self.common.lv.entities.cushions[i].check_interval = 0;
             if !self.check_cushion(i) {
                 i += 1;
             }
@@ -396,7 +401,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `Cushion.tickAtCheckInterval` plus the survive check; true when the cushion broke.
     pub(in crate::game::server_side) fn check_cushion(&mut self, i: usize) -> bool {
-        let c = self.common.entities.cushions[i].clone();
+        let c = self.common.lv.entities.cushions[i].clone();
         let p = c.position;
         let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
         // collidedWithFluid: the fluid box of the cushion's own block against its box.
@@ -457,6 +462,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn tick_cushion_riding(&mut self, keys: Keys) -> bool {
         let Some(c) = self
             .common
+            .lv
             .entities
             .cushions
             .iter()

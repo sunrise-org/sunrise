@@ -38,7 +38,7 @@ impl ServerGame<'_> {
         match self.native_level_world_result(level) {
             Err(LevelReadError::Unavailable) => return Err(PlaceFeatureRefusal::Client),
             Err(_) => return Err(PlaceFeatureRefusal::Stale),
-            Ok(_) if level.dimension() != self.common.dim.key() => {
+            Ok(_) if level.dimension() != self.common.lv.dim.key() => {
                 return Err(PlaceFeatureRefusal::NotInPlace);
             }
             Ok(_) => {}
@@ -50,7 +50,7 @@ impl ServerGame<'_> {
         // write gate at `pos` (height, a carrier fence).
         let (cx, cz) = (pos[0] >> 4, pos[2] >> 4);
         let ring_loaded = (cx - 1..=cx + 1)
-            .all(|x| (cz - 1..=cz + 1).all(|z| self.common.world.chunks.contains_key(&(x, z))));
+            .all(|x| (cz - 1..=cz + 1).all(|z| self.common.lv.world.chunks.contains_key(&(x, z))));
         if !ring_loaded || !self.native_level_write_allowed(level, pos) {
             return Err(PlaceFeatureRefusal::NotLoaded);
         }

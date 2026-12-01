@@ -22,7 +22,7 @@ impl Hooks for Heard {
 
 fn place(game: &mut sunrise_gameplay::game::ServerGame<'_>, block: &str) {
     let state = game.pack.assets.registry.default_state(block).unwrap();
-    game.world.set(POS[0], POS[1], POS[2], state).unwrap();
+    game.lv.world.set(POS[0], POS[1], POS[2], state).unwrap();
 }
 fn projectile(kind: ProjectileKind, id: u32) -> Projectile {
     let mut projectile = Projectile::new(kind, Vec3::ZERO, None);
@@ -57,7 +57,8 @@ fn the_entity_destroy_block_names_reaches_the_listener() {
     let _ = std::fs::remove_dir_all(&root);
     with_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let mut items = game.items().clone();

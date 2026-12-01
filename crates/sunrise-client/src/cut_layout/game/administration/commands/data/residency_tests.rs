@@ -16,10 +16,10 @@ fn identity<'a>(
         }};
     }
     match target {
-        Target::Mob(id) => fields!(game.entities.mobs, id, core),
-        Target::Item(id) => fields!(game.entities.dropped, id, core),
-        Target::Stand(id) => fields!(game.entities.armor_stands, id, core),
-        Target::Frame(id) => fields!(game.entities.item_frames, id),
+        Target::Mob(id) => fields!(game.lv.entities.mobs, id, core),
+        Target::Item(id) => fields!(game.lv.entities.dropped, id, core),
+        Target::Stand(id) => fields!(game.lv.entities.armor_stands, id, core),
+        Target::Frame(id) => fields!(game.lv.entities.item_frames, id),
         _ => unreachable!("fixture only admits the four decoder-replacement kinds"),
     }
 }
@@ -53,6 +53,7 @@ fn reload_preserves_runtime_identity(kind: &str) {
         match target {
             Target::Mob(id) => {
                 let mob = game
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -63,7 +64,8 @@ fn reload_preserves_runtime_identity(kind: &str) {
                 mob.last_hurt = 2.0;
             }
             Target::Item(id) => {
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter_mut()
                     .find(|item| item.core.id == id)
@@ -104,6 +106,7 @@ fn reload_preserves_runtime_identity(kind: &str) {
         match target {
             Target::Mob(id) => {
                 let mob = game
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -112,7 +115,8 @@ fn reload_preserves_runtime_identity(kind: &str) {
                 assert_eq!((mob.age, mob.invulnerable, mob.last_hurt), (17, 9, 2.0));
             }
             Target::Item(id) => assert_eq!(
-                game.entities
+                game.lv
+                    .entities
                     .dropped
                     .iter()
                     .find(|item| item.core.id == id)
@@ -167,6 +171,7 @@ fn data_edits_keep_hit_cooldown_separate_from_saved_immunity() {
         game.set_allow_commands(true);
         assert!(game.run_command("summon cow 8.5 65 8.5"));
         let id = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -175,7 +180,8 @@ fn data_edits_keep_hit_cooldown_separate_from_saved_immunity() {
             .core
             .id;
         let health = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
@@ -198,7 +204,13 @@ fn data_edits_keep_hit_cooldown_separate_from_saved_immunity() {
             "a stronger hit only deals the difference"
         );
         assert!(game.run_command("data merge entity @e[type=cow,limit=1] {invulnerable_time:7}"));
-        let mob = game.entities.mobs.iter().find(|m| m.core.id == id).unwrap();
+        let mob = game
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+            .unwrap();
         assert_eq!(mob.invulnerable, 20);
         assert_eq!(mob.invulnerable_time, 7);
     });

@@ -5,7 +5,7 @@ impl crate::game::ServerGame<'_> {
     /// `tickDeath`: rising for 200 ticks, explosions, experience, then the
     /// exit portal, the egg and a gateway.
     pub fn tick_dragon_death(&mut self) {
-        let Some(d) = self.common.entities.dragon.as_mut() else {
+        let Some(d) = self.common.lv.entities.dragon.as_mut() else {
             return;
         };
         d.death_time += 1;
@@ -13,13 +13,13 @@ impl crate::game::ServerGame<'_> {
             // A vetoed death expires quietly after 20 ticks if the dragon stays unhealed.
             if d.death_time >= 20 {
                 let id = d.id;
-                if let Some(&uuid) = self.common.persist.uuids.get(&id)
-                    && let Some(set) = self.common.persist.dragon_death_canceled.as_mut()
+                if let Some(&uuid) = self.common.lv.persist.uuids.get(&id)
+                    && let Some(set) = self.common.lv.persist.dragon_death_canceled.as_mut()
                 {
                     set.remove(&uuid);
                 }
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     id,
                     "minecraft:ender_dragon",
                     Some("killed")
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             let at = [p.x, p.y, p.z].map(|v| v.floor() as i32);
             self.global_level_event(1028, at, 0);
         }
-        if let Some(d) = self.common.entities.dragon.as_mut() {
+        if let Some(d) = self.common.lv.entities.dragon.as_mut() {
             // deathMove is new Vec3(0.0, 0.1F, 0.0): the float widened.
             let rise = f64::from(0.1_f32);
             d.position.y += rise;
@@ -70,6 +70,7 @@ impl crate::game::ServerGame<'_> {
             }
             let (id, at) = self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -77,7 +78,7 @@ impl crate::game::ServerGame<'_> {
             #[cfg(feature = "state-digest")]
             if id != 0 {
                 crate::game::record_departure!(
-                    self.common.dim,
+                    self.common.lv.dim,
                     id,
                     "minecraft:ender_dragon",
                     Some("killed")

@@ -17,6 +17,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn skull_skin_at(&self, pos: [i32; 3]) -> Option<String> {
         let Some(BlockEntity::Skull(skull)) = self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -90,7 +91,7 @@ impl ClientGame<'_> {
         {
             out.push(PLAYER);
         }
-        for m in &self.common.entities.mobs {
+        for m in &self.common.lv.entities.mobs {
             if !m.removed && m.bounds().intersects(area) {
                 out.push(u64::from(m.core.id));
             }
@@ -108,7 +109,7 @@ impl ClientGame<'_> {
             alive: p.alive,
             raider: false,
         });
-        let mobs = &self.common.entities.mobs;
+        let mobs = &self.common.lv.entities.mobs;
         let entity = |h: u64| {
             if h == PLAYER {
                 return player;
@@ -147,6 +148,7 @@ impl ClientGame<'_> {
     fn client_conduit_target(&self, pos: [i32; 3]) -> Option<ConduitTarget> {
         let Some(BlockEntity::Conduit(Some(uuid))) = self
             .common
+            .lv
             .world
             .block_entities
             .get(&(pos[0], pos[1], pos[2]))
@@ -162,6 +164,7 @@ impl ClientGame<'_> {
             .map(|id| id as u32)
             .or_else(|| {
                 self.common
+                    .lv
                     .persist
                     .uuids
                     .iter()
@@ -170,6 +173,7 @@ impl ClientGame<'_> {
             })?;
         let m = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -223,7 +227,7 @@ impl ClientGame<'_> {
                         // The lid pushes at its turn, so later tickers read the pushed player.
                         if let Some(push) = tick.push {
                             if let Some(shulker) = self.client.be_anims.shulkers.get(&pos) {
-                                self.common.world.shulkers.insert(pos, shulker.clone());
+                                self.common.lv.world.shulkers.insert(pos, shulker.clone());
                             }
                             self.push_shulker_local(vec![(pos, facing, push)]);
                         }
@@ -255,7 +259,7 @@ impl ClientGame<'_> {
                             .unwrap_or_default()
                     });
                     let target = self.client_conduit_target(pos);
-                    let world = &self.common.world;
+                    let world = &self.common.lv.world;
                     let facts = self.common.res.facts();
                     let registry = self.common.pack.assets.registry;
                     let is_water = |p: [i32; 3]| {

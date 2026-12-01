@@ -779,7 +779,7 @@ impl crate::game::ClientGame<'_> {
             let context = game.worker_context();
             game.client
                 .streaming
-                .reload_resources(&mut game.common.world, context);
+                .reload_resources(&mut game.common.lv.world, context);
             game.client.pending_uploads.0.clear();
             game.install_model_upload(upload);
             if has_renderer {

@@ -182,7 +182,8 @@ fn client_level_notices_pair_across_replacement_reconfiguration_leave_and_quit()
                     receiver(&DatapackRegistrySet::from_candidate(candidate(17)));
                 game.enter_remote_dimension(&login, RemoteDimensionEntry::Login, Reason::Other);
                 let overworld = game.level(&login.dimension).unwrap();
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 game.enter_remote_dimension(&login, RemoteDimensionEntry::Respawn, Reason::Other);
@@ -427,7 +428,8 @@ fn a_reconfiguring_client_plays_menu_music_and_never_indexes_past_the_biomes() {
     let mut column = Chunk::empty(0, 0);
     // Quart 16 above the column's bottom at -64: block y 0.
     column.set_biome_cell(0, 16, 0, stale);
-    game.world
+    game.lv
+        .world
         .chunks
         .insert((0, 0), std::sync::Arc::new(column));
     assert_eq!(game.biome_at([0.0; 3]), "minecraft:plains");

@@ -460,6 +460,7 @@ impl ClientGame<'_> {
     /// True if this client holds a live entity with `id` in any runtime list or slot.
     fn holds_camera_entity(&self, id: u32) -> bool {
         self.common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -467,37 +468,76 @@ impl ClientGame<'_> {
             || self
                 .common
                 .mob_index
-                .find_ref(&self.common.entities.mobs, id)
+                .find_ref(&self.common.lv.entities.mobs, id)
                 .is_some()
             || self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .iter()
                 .any(|a| a.core.id == id)
             || self.client.interactions.contains_key(&(id as i32))
-            || self.common.entities.boats.iter().any(|b| b.core.id == id)
-            || self.common.entities.carts.iter().any(|c| c.core.id == id)
-            || self.common.entities.item_frames.iter().any(|f| f.id == id)
-            || self.common.entities.paintings.iter().any(|p| p.id == id)
-            || self.common.entities.tnts.iter().any(|t| t.core.id == id)
-            || self.common.entities.orbs.iter().any(|o| o.core.id == id)
             || self
                 .common
+                .lv
+                .entities
+                .boats
+                .iter()
+                .any(|b| b.core.id == id)
+            || self
+                .common
+                .lv
+                .entities
+                .carts
+                .iter()
+                .any(|c| c.core.id == id)
+            || self
+                .common
+                .lv
+                .entities
+                .item_frames
+                .iter()
+                .any(|f| f.id == id)
+            || self.common.lv.entities.paintings.iter().any(|p| p.id == id)
+            || self.common.lv.entities.tnts.iter().any(|t| t.core.id == id)
+            || self.common.lv.entities.orbs.iter().any(|o| o.core.id == id)
+            || self
+                .common
+                .lv
                 .entities
                 .projectiles
                 .iter()
                 .any(|p| p.core.id == id)
             || self
                 .common
+                .lv
                 .entities
                 .tridents
                 .iter()
                 .any(|t| t.core.id == id)
-            || self.common.entities.rockets.iter().any(|r| r.core.id == id)
-            || self.common.entities.dropped.iter().any(|d| d.core.id == id)
-            || self.common.entities.falling.iter().any(|f| f.core.id == id)
-            || self.common.entities.crystals.iter().any(|c| c.id == id)
+            || self
+                .common
+                .lv
+                .entities
+                .rockets
+                .iter()
+                .any(|r| r.core.id == id)
+            || self
+                .common
+                .lv
+                .entities
+                .dropped
+                .iter()
+                .any(|d| d.core.id == id)
+            || self
+                .common
+                .lv
+                .entities
+                .falling
+                .iter()
+                .any(|f| f.core.id == id)
+            || self.common.lv.entities.crystals.iter().any(|c| c.id == id)
             || self.client.text_displays.0.contains_key(&(id as i32))
             || self.common.hook.as_ref().is_some_and(|h| h.id() == id)
             || self.client.remote_hooks.iter().any(|h| h.id() == id)
@@ -527,7 +567,10 @@ impl ClientGame<'_> {
         }
         // Minecraft.setCameraEntity recomputes the spectated entity post effect in either perspective.
         if in_level || player {
-            let _ = self.common.mob_index.find(&self.common.entities.mobs, id);
+            let _ = self
+                .common
+                .mob_index
+                .find(&self.common.lv.entities.mobs, id);
             self.check_entity_post_effect(true);
         }
     }
@@ -631,7 +674,7 @@ impl ClientGame<'_> {
         let m = self
             .common
             .mob_index
-            .get_ref(&self.common.entities.mobs, uid)?;
+            .get_ref(&self.common.lv.entities.mobs, uid)?;
         let mob_id = m.core.id as i32;
         let max_health = self
             .common
@@ -773,9 +816,9 @@ impl ClientGame<'_> {
         } else {
             self.common
                 .mob_index
-                .find_ref(&self.common.entities.mobs, cam.entity_id)
+                .find_ref(&self.common.lv.entities.mobs, cam.entity_id)
                 .and_then(|i| {
-                    self.common.entities.mobs[i]
+                    self.common.lv.entities.mobs[i]
                         .extra
                         .slot_stack(sunrise_items::equipment::MAINHAND)
                 })
@@ -820,7 +863,7 @@ impl ClientGame<'_> {
 
     /// `AbstractBedBlock.getBedOrientation` as its `toYRot`; `None` for any non-bed block.
     fn bed_orientation_yaw(&self, head: [i32; 3]) -> Option<f32> {
-        let state = self.common.world.block(head[0], head[1], head[2]);
+        let state = self.common.lv.world.block(head[0], head[1], head[2]);
         let entry = self.common.pack.assets.registry.state(state)?;
         if !entry.name.ends_with("_bed") || !entry.properties.contains_key("part") {
             return None;
@@ -896,18 +939,32 @@ impl ClientGame<'_> {
             .and_then(|id| {
                 self.common
                     .mob_index
-                    .get_ref(&self.common.entities.mobs, id)
+                    .get_ref(&self.common.lv.entities.mobs, id)
             })
             .map(|m| self.living_camera_values(m));
         let ride_turn = self
             .common
             .riding
-            .and_then(|id| self.common.entities.boats.iter().find(|b| b.core.id == id))
+            .and_then(|id| {
+                self.common
+                    .lv
+                    .entities
+                    .boats
+                    .iter()
+                    .find(|b| b.core.id == id)
+            })
             .map_or_else(
                 || {
                     self.common
                         .riding
-                        .and_then(|id| self.common.entities.carts.iter().find(|c| c.core.id == id))
+                        .and_then(|id| {
+                            self.common
+                                .lv
+                                .entities
+                                .carts
+                                .iter()
+                                .find(|c| c.core.id == id)
+                        })
                         .map_or(0.0, |c| c.passenger_yaw_delta)
                 },
                 |b| b.delta_rotation,
@@ -968,6 +1025,7 @@ impl ClientGame<'_> {
         let vehicle = remote.passenger_vehicles.get(&id)?.vehicle;
         if let Some(d) = self
             .common
+            .lv
             .entities
             .dragon
             .as_ref()
@@ -978,12 +1036,13 @@ impl ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_ref(&self.common.entities.mobs, vehicle)
+            .get_ref(&self.common.lv.entities.mobs, vehicle)
         {
             return Some(self.living_camera_values(m));
         }
         if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1103,6 +1162,7 @@ impl ClientGame<'_> {
         let uid = id as u32;
         let uuid = remote.level_entity_uuids.get(&id).copied().or_else(|| {
             self.common
+                .lv
                 .persist
                 .uuids
                 .get(&uid)
@@ -1131,13 +1191,20 @@ impl ClientGame<'_> {
             detached_hud: None,
         };
         // The Ender Dragon's live pose and living state live in `self.entities.dragon` (`self.entities.mobs` only holds metadata).
-        if let Some(d) = self.common.entities.dragon.as_ref().filter(|d| d.id == uid) {
+        if let Some(d) = self
+            .common
+            .lv
+            .entities
+            .dragon
+            .as_ref()
+            .filter(|d| d.id == uid)
+        {
             let (scale, camera_distance) = self.remote_entity_living_values(id);
             let dead = (d.health <= 0.0).then_some(d.death_time);
             let fog_effects = self
                 .common
                 .mob_index
-                .get_ref(&self.common.entities.mobs, uid)
+                .get_ref(&self.common.lv.entities.mobs, uid)
                 .map(|m| {
                     CameraFogEffects::from_effects(&m.extra.client_effects, m.extra.darkness_blend)
                 })
@@ -1186,7 +1253,7 @@ impl ClientGame<'_> {
         if let Some(m) = self
             .common
             .mob_index
-            .get_ref(&self.common.entities.mobs, uid)
+            .get_ref(&self.common.lv.entities.mobs, uid)
         {
             let is_player = &*m.kind.id == "minecraft:player";
             let mut camera = mob_camera_entity(m, self.living_camera_values(m));
@@ -1235,6 +1302,7 @@ impl ClientGame<'_> {
         }
         if let Some(a) = self
             .common
+            .lv
             .entities
             .armor_stands
             .iter()
@@ -1272,7 +1340,14 @@ impl ClientGame<'_> {
                 "minecraft:interaction",
             ));
         }
-        if let Some(b) = self.common.entities.boats.iter().find(|b| b.core.id == uid) {
+        if let Some(b) = self
+            .common
+            .lv
+            .entities
+            .boats
+            .iter()
+            .find(|b| b.core.id == uid)
+        {
             let kind = remote
                 .entities
                 .get(&id)
@@ -1281,7 +1356,14 @@ impl ClientGame<'_> {
             camera.mount = mount;
             return Some(non_living_subject(camera, EntityContextKind::Other, kind));
         }
-        if let Some(c) = self.common.entities.carts.iter().find(|c| c.core.id == uid) {
+        if let Some(c) = self
+            .common
+            .lv
+            .entities
+            .carts
+            .iter()
+            .find(|c| c.core.id == uid)
+        {
             let kind = remote
                 .entities
                 .get(&id)
@@ -1301,6 +1383,7 @@ impl ClientGame<'_> {
         }
         if let Some(f) = self
             .common
+            .lv
             .entities
             .item_frames
             .iter()
@@ -1315,7 +1398,14 @@ impl ClientGame<'_> {
             camera.mount = mount;
             return Some(non_living_subject(camera, EntityContextKind::Other, kind));
         }
-        if let Some(p) = self.common.entities.paintings.iter().find(|p| p.id == uid) {
+        if let Some(p) = self
+            .common
+            .lv
+            .entities
+            .paintings
+            .iter()
+            .find(|p| p.id == uid)
+        {
             let mut camera = painting_camera_entity(p);
             camera.mount = mount;
             return Some(non_living_subject(
@@ -1324,7 +1414,14 @@ impl ClientGame<'_> {
                 "minecraft:painting",
             ));
         }
-        if let Some(t) = self.common.entities.tnts.iter().find(|t| t.core.id == uid) {
+        if let Some(t) = self
+            .common
+            .lv
+            .entities
+            .tnts
+            .iter()
+            .find(|t| t.core.id == uid)
+        {
             let mut camera = tnt_camera_entity(t);
             camera.mount = mount;
             return Some(non_living_subject(
@@ -1333,7 +1430,14 @@ impl ClientGame<'_> {
                 "minecraft:tnt",
             ));
         }
-        if let Some(o) = self.common.entities.orbs.iter().find(|o| o.core.id == uid) {
+        if let Some(o) = self
+            .common
+            .lv
+            .entities
+            .orbs
+            .iter()
+            .find(|o| o.core.id == uid)
+        {
             let (y_rot, x_rot, y_rot_o, x_rot_o) = Self::tracked_rotation(remote, id, o.rotation);
             let camera = CameraEntity {
                 position: [o.core.position.x, o.core.position.y, o.core.position.z],
@@ -1354,6 +1458,7 @@ impl ClientGame<'_> {
         }
         if let Some(p) = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
@@ -1378,6 +1483,7 @@ impl ClientGame<'_> {
         }
         if let Some(t) = self
             .common
+            .lv
             .entities
             .tridents
             .iter()
@@ -1402,6 +1508,7 @@ impl ClientGame<'_> {
         }
         if let Some(f) = self
             .common
+            .lv
             .entities
             .rockets
             .iter()
@@ -1427,6 +1534,7 @@ impl ClientGame<'_> {
         }
         if let Some(d) = self
             .common
+            .lv
             .entities
             .dropped
             .iter()
@@ -1452,6 +1560,7 @@ impl ClientGame<'_> {
         }
         if let Some(f) = self
             .common
+            .lv
             .entities
             .falling
             .iter()
@@ -1564,7 +1673,14 @@ impl ClientGame<'_> {
                 d.kind(),
             ));
         }
-        if let Some(c) = self.common.entities.crystals.iter().find(|c| c.id == uid) {
+        if let Some(c) = self
+            .common
+            .lv
+            .entities
+            .crystals
+            .iter()
+            .find(|c| c.id == uid)
+        {
             let at = [c.position.x, c.position.y, c.position.z];
             let (y_rot, x_rot, y_rot_o, x_rot_o) = Self::tracked_rotation(remote, id, [0.0, 0.0]);
             let camera = CameraEntity {
@@ -1643,8 +1759,12 @@ impl ClientGame<'_> {
                 CameraPlayer::Absent
             };
         }
-        match self.common.mob_index.find(&self.common.entities.mobs, id) {
-            Some(i) if &*self.common.entities.mobs[i].kind.id == "minecraft:player" => {
+        match self
+            .common
+            .mob_index
+            .find(&self.common.lv.entities.mobs, id)
+        {
+            Some(i) if &*self.common.lv.entities.mobs[i].kind.id == "minecraft:player" => {
                 CameraPlayer::Other(i)
             }
             _ => CameraPlayer::Absent,
@@ -1707,7 +1827,7 @@ impl ClientGame<'_> {
             && !self
                 .common
                 .mob_index
-                .get_ref(&self.common.entities.mobs, id)
+                .get_ref(&self.common.lv.entities.mobs, id)
                 .is_some_and(|m| self.mob_sleeping_view(m).is_some())
     }
 }
@@ -1828,6 +1948,7 @@ mod fog_blend_tests {
             add_entity(game, 31, "minecraft:cow");
             game.remote_set_camera(31);
             let mob = game
+                .lv
                 .entities
                 .mobs
                 .iter_mut()

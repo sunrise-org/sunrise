@@ -44,7 +44,8 @@ fn block_entity_rows_follow_load_restore_replacement_and_chunk_unload_in_their_d
         let key = ("be_test".into(), "value".into());
         let p = (1, 64, 1);
         let q = (2, 64, 1);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let chest = game
@@ -54,9 +55,9 @@ fn block_entity_rows_follow_load_restore_replacement_and_chunk_unload_in_their_d
             .default_state("minecraft:chest")
             .unwrap();
         for pos in [p, q] {
-            game.world.set_stored(pos.0, pos.1, pos.2, chest);
+            game.lv.world.set_stored(pos.0, pos.1, pos.2, chest);
         }
-        game.world.load_chunk_block_entities(
+        game.lv.world.load_chunk_block_entities(
             (0, 0),
             vec![
                 (p, BlockEntity::Chest(vec![None; 27])),
@@ -64,7 +65,10 @@ fn block_entity_rows_follow_load_restore_replacement_and_chunk_unload_in_their_d
             ],
         );
         for pos in [p, q] {
-            game.world.block_entities.restore_attachments(pos, saved(7));
+            game.lv
+                .world
+                .block_entities
+                .restore_attachments(pos, saved(7));
         }
         let old = index.lock().unwrap().snapshot(&key);
         assert_eq!(old.len(), 2);
@@ -72,7 +76,8 @@ fn block_entity_rows_follow_load_restore_replacement_and_chunk_unload_in_their_d
         assert_eq!(old[0].holder, AttachmentHolder::BlockEntity(handle));
         assert!(Arc::ptr_eq(
             &old[0].entry,
-            game.world
+            game.lv
+                .world
                 .block_entities
                 .attachments(p)
                 .unwrap()
@@ -80,7 +85,7 @@ fn block_entity_rows_follow_load_restore_replacement_and_chunk_unload_in_their_d
                 .unwrap()
                 .unwrap()
         ));
-        let keep = game.world.block_entities.chunk_attachments(0, 0);
+        let keep = game.lv.world.block_entities.chunk_attachments(0, 0);
         let aborted: Result<(), AttachmentError> = game.storage_transaction(|host, _| {
             VALUE.set(host, Holder::BlockEntity([1, 64, 1]), 9)?;
             let tentative = index.lock().unwrap().snapshot(&key);
@@ -93,13 +98,18 @@ fn block_entity_rows_follow_load_restore_replacement_and_chunk_unload_in_their_d
         game.enter_level(Dim::Nether).unwrap();
         let nether = game.attachment_indexes[&Dim::Nether].clone();
         let nether_level = game.level(Dim::Nether.id()).unwrap();
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.world.set_stored(p.0, p.1, p.2, chest);
-        game.world
+        game.lv.world.set_stored(p.0, p.1, p.2, chest);
+        game.lv
+            .world
             .load_chunk_block_entities((0, 0), vec![(p, BlockEntity::Chest(vec![]))]);
-        game.world.block_entities.restore_attachments(p, saved(7));
+        game.lv
+            .world
+            .block_entities
+            .restore_attachments(p, saved(7));
         let other = nether.lock().unwrap().snapshot(&key);
         assert_eq!(
             other[0].holder,
@@ -108,28 +118,33 @@ fn block_entity_rows_follow_load_restore_replacement_and_chunk_unload_in_their_d
         game.enter_level(Dim::Overworld).unwrap();
         assert_eq!(index.lock().unwrap().snapshot(&key).len(), 2);
         // A replacement column omits q and installs a fresh instance at p.
-        let (stale, removed) = game.world.block_entities.take(&p).unwrap();
-        game.world
+        let (stale, removed) = game.lv.world.block_entities.take(&p).unwrap();
+        game.lv
+            .world
             .load_chunk_block_entities((0, 0), vec![(p, BlockEntity::Chest(vec![]))]);
         assert!(index.lock().unwrap().snapshot(&key).is_empty());
-        assert!(!game.world.block_entities.contains_key(&q));
-        game.world.block_entities.restore_attachments(p, saved(11));
-        let (current, replacement) = game.world.block_entities.take(&p).unwrap();
-        assert!(!game.world.block_entities.put(stale, removed));
-        assert!(game.world.block_entities.put(current, replacement));
+        assert!(!game.lv.world.block_entities.contains_key(&q));
+        game.lv
+            .world
+            .block_entities
+            .restore_attachments(p, saved(11));
+        let (current, replacement) = game.lv.world.block_entities.take(&p).unwrap();
+        assert!(!game.lv.world.block_entities.put(stale, removed));
+        assert!(game.lv.world.block_entities.put(current, replacement));
         assert_eq!(
             index.lock().unwrap().snapshot(&key)[0].entry.read(&VALUE),
             Ok(&11)
         );
-        let (stale, removed) = game.world.block_entities.take(&p).unwrap();
-        let column = game.world.chunks.remove(&(0, 0)).unwrap();
+        let (stale, removed) = game.lv.world.block_entities.take(&p).unwrap();
+        let column = game.lv.world.chunks.remove(&(0, 0)).unwrap();
         // Match Game's existing ordering: chunk unload callbacks precede BE unload.
         assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-        game.world
+        game.lv
+            .world
             .block_entities
             .unload(|pos| (pos.0 >> 4, pos.2 >> 4) == (0, 0));
-        assert!(!game.world.block_entities.put(stale, removed));
-        assert!(!game.world.block_entities.contains_key(&p));
+        assert!(!game.lv.world.block_entities.put(stale, removed));
+        assert!(!game.lv.world.block_entities.contains_key(&p));
         assert!(index.lock().unwrap().snapshot(&key).is_empty());
         assert_eq!(nether.lock().unwrap().snapshot(&key).len(), 1);
         assert_eq!(old[0].entry.read(&VALUE), Ok(&7));

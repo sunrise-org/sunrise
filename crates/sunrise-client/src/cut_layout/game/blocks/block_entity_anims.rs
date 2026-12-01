@@ -43,11 +43,11 @@ pub(crate) mod tests {
         )
         .unwrap();
         game.options.dedicated = Some(Vec::new());
-        game.world.chunks.insert(
+        game.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        game.server.streaming.forced.insert((0, 0));
+        game.server.lv.streaming.forced.insert((0, 0));
         game.build_registries();
         fn command(game: &mut sunrise_gameplay::game::ServerGame<'_>, line: &str) -> bool {
             game.as_console(|game| game.run_command(line))
@@ -65,7 +65,7 @@ pub(crate) mod tests {
                     "setblock {x} 200 2 end_gateway{{Age:200L,exit_portal:[I;8,210,8],ExactTeleport:1b}}"
                 )
             ));
-            assert_eq!(game.world.block(x, 200, 2), portal);
+            assert_eq!(game.lv.world.block(x, 200, 2), portal);
             assert!(
                 game.gateway_enter([x, 200, 2]),
                 "fresh gateway admits a traveller"
@@ -76,12 +76,12 @@ pub(crate) mod tests {
             );
         }
         assert!(command(&mut game, "setblock 2 200 2 air"));
-        assert!(game.res.facts().is_air(game.world.block(2, 200, 2)));
+        assert!(game.res.facts().is_air(game.lv.world.block(2, 200, 2)));
         assert!(command(
             &mut game,
             "setblock 2 200 2 end_gateway{Age:200L,exit_portal:[I;8,210,8],ExactTeleport:1b}"
         ));
-        assert_eq!(game.world.block(2, 200, 2), portal);
+        assert_eq!(game.lv.world.block(2, 200, 2), portal);
         assert!(
             game.gateway_enter([2, 200, 2]),
             "replacement is a fresh block entity, not the cooling predecessor"
@@ -150,7 +150,8 @@ pub(crate) mod conduit_target_tests {
         .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game
@@ -204,21 +205,21 @@ pub(crate) mod gateway_age_tests {
             .default_state("minecraft:end_gateway")
             .unwrap();
         let pos = (2, 4, 3);
-        game.world.set(pos.0, pos.1, pos.2, state).unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+        game.lv.world.block_entities.insert(
             pos,
             BlockEntity::EndGateway(sunrise_level::containers::EndGateway::default()),
         );
-        game.world.modified.clear();
+        game.lv.world.modified.clear();
 
         game.tick_end_gateway(pos);
 
-        let Some(BlockEntity::EndGateway(g)) = game.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::EndGateway(g)) = game.lv.world.block_entities.get(&pos) else {
             panic!("no gateway");
         };
         assert_eq!(g.age, 1, "the tick aged the gateway");
         assert!(
-            game.world.modified.contains(&(0, 0)),
+            game.lv.world.modified.contains(&(0, 0)),
             "the aged gateway left the chunk unmarked"
         );
     }

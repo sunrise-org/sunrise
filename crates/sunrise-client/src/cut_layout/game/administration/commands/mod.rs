@@ -73,13 +73,14 @@ pub(crate) mod peaceful_tests {
                     );
                 }
             }
-            assert!(game.entities.mobs.is_empty());
+            assert!(game.lv.entities.mobs.is_empty());
             assert_eq!(
                 game.cmd_summon(&context("peaceful_test:zombie", Some("{UUID:[I;1,2,3,4]}"))),
                 Ok(1)
             );
             assert!(
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .iter()
                     .any(|mob| mob.kind.id == "peaceful_test:zombie")
@@ -90,13 +91,13 @@ pub(crate) mod peaceful_tests {
                 let nbt = format!(
                     "{{Passengers:[{{id:\"{TRADER}\"{uuid},Passengers:[{{id:\"minecraft:pig\"}}]}}]}}"
                 );
-                let before = game.entities.mobs.len();
+                let before = game.lv.entities.mobs.len();
                 assert_eq!(
                     game.cmd_summon(&context("minecraft:cow", Some(&nbt))),
                     Ok(1)
                 );
-                assert_eq!(game.entities.mobs.len(), before + 1);
-                let cow = &game.entities.mobs[before];
+                assert_eq!(game.lv.entities.mobs.len(), before + 1);
+                let cow = &game.lv.entities.mobs[before];
                 assert_eq!(cow.kind.id, "minecraft:cow");
                 assert!(cow.extra.rider.is_none());
             }
@@ -169,7 +170,8 @@ pub(crate) mod selector_bounds_tests {
         .unwrap();
         game.build_registries();
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        game.entities
+        game.lv
+            .entities
             .mobs
             .push(Mob::new(30, kind, Vec3::new(10.5, 220.0, 10.5), 0.0));
         let target = Target::Mob(30);
@@ -201,7 +203,8 @@ pub(crate) mod selector_bounds_tests {
                 .len(),
             1
         );
-        game.entities
+        game.lv
+            .entities
             .armor_stands
             .push(ArmorStand::new(31, Vec3::new(30.5, 220.0, 10.5), 0.0));
         selector.delta = [Some(0.0); 3];
@@ -249,18 +252,18 @@ pub(crate) mod effective_presence_tests {
                     .any(|k| k == key)
             );
             // Supply the synthetic chunk before forceload's synchronous load barrier.
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             assert!(game.run_command("forceload add 0 0 15 15"));
-            assert!(game.world.loaded(4, 4));
+            assert!(game.lv.world.loaded(4, 4));
             assert!(game.run_command("setblock 4 199 4 stone"));
             assert!(game.run_command("setblock 4 200 4 chest{Items:[{Slot:0b,id:\"minecraft:music_disc_cat\",count:1},{Slot:1b,id:\"minecraft:stone\",count:1},{Slot:2b,id:\"minecraft:stone\",count:1,components:{\"minecraft:jukebox_playable\":\"minecraft:cat\",\"minecraft:custom_data\":{h193:1}}},{Slot:3b,id:\"minecraft:music_disc_cat\",count:1,components:{\"!minecraft:jukebox_playable\":{},\"minecraft:custom_data\":{h193:1}}}]}"));
             assert!(game.run_command("scoreboard objectives add h193 dummy"));
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let sunrise_level::containers::BlockEntity::Chest(stacks) =
-                game.world.block_entities.get(&(4, 200, 4)).unwrap()
+                game.lv.world.block_entities.get(&(4, 200, 4)).unwrap()
             else {
                 panic!("actual chest missing")
             };
@@ -342,8 +345,8 @@ pub(crate) mod effective_presence_tests {
                 saved,
                 "read-only saved inventory"
             );
-            assert_eq!(game.world.game_time, clock, "zero actor ticks");
-            assert!(game.world.loaded(4, 4));
+            assert_eq!(game.lv.world.game_time, clock, "zero actor ticks");
+            assert!(game.lv.world.loaded(4, 4));
             assert!(
                 failures.is_empty(),
                 "actual effective component presence mismatches: {failures:?}"
@@ -399,10 +402,12 @@ pub(crate) mod fill_note_instrument_tests {
         game.build_registries();
         game.set_allow_commands(true);
 
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
@@ -418,7 +423,7 @@ pub(crate) mod fill_note_instrument_tests {
             .pack
             .assets
             .registry
-            .state(game.world.block(x, 200, z))
+            .state(game.lv.world.block(x, 200, z))
             .unwrap();
         assert_eq!(state.name, "minecraft:note_block");
         state.properties["instrument"].clone()
@@ -428,9 +433,9 @@ pub(crate) mod fill_note_instrument_tests {
     #[ignore = "daily"]
     fn ordinary_fill_normalizes_a_note_block_against_real_stone() {
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             assert!(
-                game.world.chunks.contains_key(&(0, 0)),
+                game.lv.world.chunks.contains_key(&(0, 0)),
                 "actual fill chunk is resident"
             );
             assert!(game.run_command("execute if block 4 199 4 stone"));
@@ -448,7 +453,7 @@ pub(crate) mod fill_note_instrument_tests {
                 "actual registered fill must normalize instrument"
             );
             assert!(game.run_command("execute if block 4 200 4 note_block[note=0,powered=false]"));
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
 
@@ -456,7 +461,7 @@ pub(crate) mod fill_note_instrument_tests {
     #[ignore = "daily"]
     fn an_existing_default_state_does_not_skip_note_normalization() {
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             assert!(game.run_command("setblock 4 200 4 note_block strict"));
             assert_eq!(instrument(game, 4, 4), "harp");
             assert!(
@@ -464,7 +469,7 @@ pub(crate) mod fill_note_instrument_tests {
                 "valid fill changes existing harp to basedrum"
             );
             assert_eq!(instrument(game, 4, 4), "basedrum");
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
 
@@ -472,7 +477,7 @@ pub(crate) mod fill_note_instrument_tests {
     #[ignore = "daily"]
     fn strict_explicit_and_filtered_out_inputs_keep_their_existing_contracts() {
         with_game(|game| {
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             assert!(game.run_command("fill 4 200 4 4 200 4 note_block strict"));
             assert_eq!(instrument(game, 4, 4), "harp");
             assert!(game.run_command("fill 8 200 4 8 200 4 note_block[instrument=banjo,note=7]"));
@@ -486,7 +491,7 @@ pub(crate) mod fill_note_instrument_tests {
                     .run_command("fill 4 200 4 4 200 4 note_block[instrument=banjo] replace glass")
             );
             assert_eq!(instrument(game, 4, 4), "harp");
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
         });
     }
 }
@@ -503,23 +508,24 @@ pub(crate) mod item_damage_range_tests {
     fn actual_chest_damage_range_uses_live_damage_and_effective_presence() {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             game.build_registries();
             game.set_allow_commands(true);
-            game.block_ticks
+            game.lv
+                .block_ticks
                 .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
                 .unwrap();
             assert!(game.run_command("forceload add 0 0"));
             assert!(game.run_command("setblock 4 199 4 stone"));
             assert!(game.run_command(r#"setblock 4 200 4 chest{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1,components:{"minecraft:custom_data":{marker:195}}},{Slot:1b,id:"minecraft:diamond_sword",count:1,components:{"minecraft:damage":3,"minecraft:custom_data":{marker:195}}},{Slot:2b,id:"minecraft:diamond_sword",count:1,components:{"minecraft:damage":4,"minecraft:custom_data":{marker:195}}},{Slot:3b,id:"minecraft:diamond_sword",count:1,components:{"minecraft:damage":5,"minecraft:custom_data":{marker:195}}},{Slot:4b,id:"minecraft:stone",count:1,components:{"minecraft:custom_data":{marker:195}}},{Slot:5b,id:"minecraft:diamond_sword",count:1,components:{"!minecraft:damage":{},"minecraft:custom_data":{marker:195}}}]}"#));
             assert!(game.run_command("scoreboard objectives add h195 dummy"));
-            assert!(game.world.loaded(4, 4));
+            assert!(game.lv.world.loaded(4, 4));
             assert!(game.run_command("execute if block 4 199 4 stone"));
-            let clock = game.world.game_time;
-            let stacks = match game.world.block_entities.get(&(4, 200, 4)).unwrap() {
+            let clock = game.lv.world.game_time;
+            let stacks = match game.lv.world.block_entities.get(&(4, 200, 4)).unwrap() {
                 sunrise_level::containers::BlockEntity::Chest(slots) => slots.clone(),
                 _ => panic!("actual loaded chest missing"),
             };
@@ -644,7 +650,7 @@ pub(crate) mod item_damage_range_tests {
             assert!(!game.run_command(
                 "execute if items block 4 200 4 container.6 diamond_sword[damage~{damage:4}]"
             ));
-            let actual = match game.world.block_entities.get(&(4, 200, 4)).unwrap() {
+            let actual = match game.lv.world.block_entities.get(&(4, 200, 4)).unwrap() {
                 sunrise_level::containers::BlockEntity::Chest(slots) => slots,
                 _ => panic!("source chest changed"),
             };
@@ -653,7 +659,7 @@ pub(crate) mod item_damage_range_tests {
                 stacks.as_slice(),
                 "queries must leave the authoritative loaded stacks unchanged"
             );
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
             assert!(
                 mismatches.is_empty(),
                 "damage-only command predicate mismatches: {mismatches:#?}"
@@ -681,7 +687,7 @@ pub(crate) mod global_selector_order_tests {
     fn actual_registered_global_selector_keeps_interleaved_insertion_and_limits() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world.chunks.insert(
+            game.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
@@ -689,18 +695,19 @@ pub(crate) mod global_selector_order_tests {
             game.set_allow_commands(true);
             for x in 0..2 {
                 for z in 0..2 {
-                    game.world.chunks.insert(
+                    game.lv.world.chunks.insert(
                         (x, z),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(x, z)),
                     );
-                    game.block_ticks
+                    game.lv
+                        .block_ticks
                         .add_empty_chunk(ChunkPos::new(x, z))
                         .unwrap();
                 }
             }
             assert!(game.run_command("fill 0 199 0 31 199 31 stone"));
             assert!(game.run_command("scoreboard objectives add h268 dummy"));
-            let clock = game.world.game_time;
+            let clock = game.lv.world.game_time;
             let actors = [
                 ("pig", 41, [17.5, 200.0, 16.25]),
                 ("armor_stand", 7, [15.75, 200.0, 15.5]),
@@ -726,9 +733,10 @@ pub(crate) mod global_selector_order_tests {
                     .unwrap();
                 assert_eq!(game.target_type(target), format!("minecraft:{kind}"));
                 assert_eq!(game.target_position(target), Some(*pos));
-                assert!(game.world.loaded(pos[0] as i32, pos[2] as i32));
+                assert!(game.lv.world.loaded(pos[0] as i32, pos[2] as i32));
                 let join = match target {
                     Target::Mob(id) => game
+                        .lv
                         .entities
                         .mobs
                         .iter()
@@ -736,6 +744,7 @@ pub(crate) mod global_selector_order_tests {
                         .unwrap()
                         .join_seq(),
                     Target::Stand(id) => game
+                        .lv
                         .entities
                         .armor_stands
                         .iter()
@@ -743,6 +752,7 @@ pub(crate) mod global_selector_order_tests {
                         .unwrap()
                         .join_seq(),
                     Target::Item(id) => game
+                        .lv
                         .entities
                         .dropped
                         .iter()
@@ -824,7 +834,7 @@ pub(crate) mod global_selector_order_tests {
                 old_spatial,
                 "unchanged spatial path within the scene"
             );
-            assert_eq!(game.world.game_time, clock);
+            assert_eq!(game.lv.world.game_time, clock);
             for (target, (_, _, pos)) in targets.iter().zip(actors.iter()) {
                 assert_eq!(game.target_position(*target), Some(*pos));
             }

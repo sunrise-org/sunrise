@@ -89,6 +89,7 @@ impl Drop for ProjectileDispatch<'_, '_> {
     fn drop(&mut self) {
         if let Some(pass) = self.pass.take() {
             self.game
+                .lv
                 .entities
                 .projectiles
                 .restore(pass, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
@@ -106,7 +107,7 @@ impl crate::game::ServerGame<'_> {
             Some(ImpactTarget::Entity(entity, self.entity_position(entity)?))
         } else if matches!(hit, Hit::Block { .. }) {
             Some(ImpactTarget::Block(
-                self.common.world.block(block[0], block[1], block[2]),
+                self.common.lv.world.block(block[0], block[1], block[2]),
             ))
         } else {
             None
@@ -137,7 +138,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|entity| self.entity_kind(entity)?.id(self));
         let mut canceled = false;
         self.native_projectile_impact(mod_api::__private::ProjectileImpactCall {
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             projectile,
             kind,
             owner,
@@ -216,7 +217,7 @@ impl crate::game::ServerGame<'_> {
             Hit::Block { pos, face, at } => (None, String::new(), pos, face, at),
             Hit::None => return false,
         };
-        let dimension = self.common.dim.id();
+        let dimension = self.common.lv.dim.id();
         let mut canceled = false;
         self.native_projectile_impact(mod_api::__private::ProjectileImpactCall {
             dimension,
@@ -239,7 +240,7 @@ impl crate::game::ServerGame<'_> {
         if id < SPECIAL {
             id
         } else {
-            self.common.entities.dragon.as_ref().map_or(0, |d| d.id)
+            self.common.lv.entities.dragon.as_ref().map_or(0, |d| d.id)
         }
     }
 
@@ -253,7 +254,14 @@ impl crate::game::ServerGame<'_> {
         if let Some(kind) = self.entity_kind_for_who(Who::Mob(id)) {
             return (id, kind);
         }
-        if let Some(mob) = self.common.entities.mobs.iter().find(|m| m.core.id == id) {
+        if let Some(mob) = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        {
             return (id, mob_kind(mob));
         }
         (id, String::new())
@@ -317,7 +325,7 @@ impl crate::game::ServerGame<'_> {
     /// waits for the root transaction and the level's ordinary removal sweep.
     pub(in crate::game) fn projectile_removal_pending(&self, id: u32) -> bool {
         let target = Target::Projectile(id);
-        self.removal_pending(&target) || self.common.persist.removals.contains(&target)
+        self.removal_pending(&target) || self.common.lv.persist.removals.contains(&target)
     }
 
     pub(in crate::game::server_side) fn native_projectile_impact_canceled(
@@ -341,7 +349,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut canceled = false;
         self.native_projectile_impact(mod_api::__private::ProjectileImpactCall {
-            dimension: self.common.dim.id(),
+            dimension: self.common.lv.dim.id(),
             projectile: p.core.id,
             kind: projectile_type(p),
             owner: self.native_impact_owner(p),
@@ -464,8 +472,8 @@ impl crate::game::ServerGame<'_> {
 
     /// The contact still belongs to the same projectile with the same motion.
     fn captured_projectile_index(&self, p: &Projectile) -> Option<usize> {
-        let i = self.common.entities.projectiles.locate(p.core.join)?;
-        let live = &self.common.entities.projectiles[i];
+        let i = self.common.lv.entities.projectiles.locate(p.core.join)?;
+        let live = &self.common.lv.entities.projectiles[i];
         (live.core.position == p.core.position
             && live.core.velocity == p.core.velocity
             && live.owner == p.owner
@@ -492,6 +500,7 @@ impl crate::game::ServerGame<'_> {
             (p, pending.keep, hit) = self.broken_vehicle_retick(before.clone());
             pending.target = self.native_impact_target(hit);
             self.common
+                .lv
                 .entities
                 .projectiles
                 .store_back(index, p.clone());
@@ -507,7 +516,7 @@ impl crate::game::ServerGame<'_> {
                     None
                 };
                 if !pending.keep || ceiling.is_some() {
-                    self.common.entities.projectiles.remove(index);
+                    self.common.lv.entities.projectiles.remove(index);
                 }
                 return ceiling.map(|hit| (p, hit));
             }
@@ -529,16 +538,21 @@ impl crate::game::ServerGame<'_> {
             let (through, keep, _) = self.native_projectile_through(before);
             if keep {
                 let to = through.core.position;
-                self.common.entities.projectiles.store_back(index, through);
+                self.common
+                    .lv
+                    .entities
+                    .projectiles
+                    .store_back(index, through);
                 if !pending.keep {
                     self.common
+                        .lv
                         .entities
                         .projectiles
                         .reposition_to_end(p.core.join);
                 }
                 self.entity_section_step(p.core.id, p.core.position.components(), to.components());
             } else {
-                self.common.entities.projectiles.remove(index);
+                self.common.lv.entities.projectiles.remove(index);
             }
             return None;
         }
@@ -560,7 +574,7 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        let mut p = self.common.entities.projectiles[i].clone();
+        let mut p = self.common.lv.entities.projectiles[i].clone();
         if let (Some(_), Hit::Block { pos, .. }) = (&p.arrow, hit) {
             let from = p.core.position;
             {
@@ -577,20 +591,20 @@ impl crate::game::ServerGame<'_> {
                 .map(|a| std::mem::take(&mut a.events))
                 .unwrap_or_default();
             if pending.keep {
-                self.common.entities.projectiles.store_back(i, p.clone());
+                self.common.lv.entities.projectiles.store_back(i, p.clone());
                 self.entity_section_step(
                     p.core.id,
                     from.components(),
                     p.core.position.components(),
                 );
             } else {
-                self.common.entities.projectiles.remove(i);
+                self.common.lv.entities.projectiles.remove(i);
             }
             for event in events {
                 self.server_arrow_event(p.core.position, event);
             }
         } else if !pending.keep {
-            self.common.entities.projectiles.remove(i);
+            self.common.lv.entities.projectiles.remove(i);
         }
         Some(p)
     }
@@ -601,10 +615,10 @@ impl crate::game::ServerGame<'_> {
         if self.projectile_removal_pending(id) {
             return;
         }
-        let Some(i) = self.common.entities.projectiles.locate(join) else {
+        let Some(i) = self.common.lv.entities.projectiles.locate(join) else {
             return;
         };
-        let mut p = self.common.entities.projectiles[i].clone();
+        let mut p = self.common.lv.entities.projectiles[i].clone();
         let keep = {
             let rain = self.arrow_rain();
             sunrise_sim::entities::arrows::finish_block_contact(&mut p, &self.arrow_scene(&rain))
@@ -616,9 +630,9 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or_default();
         let (owner, guest, at) = (p.owner, p.guest, p.core.position);
         if keep {
-            self.common.entities.projectiles.store_back(i, p);
+            self.common.lv.entities.projectiles.store_back(i, p);
         } else {
-            self.common.entities.projectiles.remove(i);
+            self.common.lv.entities.projectiles.remove(i);
         }
         for event in events {
             if event == ArrowEvent::ShootEvent {

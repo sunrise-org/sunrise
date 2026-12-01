@@ -233,7 +233,8 @@ mod tests {
         with_game_role(root.prepared().to_path_buf(), role, |game| {
             if game.is_logical_server() {
                 game.options.dedicated = Some(vec![]);
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let level = game.level("minecraft:overworld").unwrap();
@@ -292,7 +293,7 @@ mod tests {
             Ok(true)
         );
         assert!(matches!(
-            game.world.block_entities.get(&(1, 64, 1)),
+            game.lv.world.block_entities.get(&(1, 64, 1)),
             Some(BlockEntity::Mod(_))
         ));
     }
@@ -308,17 +309,17 @@ mod tests {
             place(game);
             game.fire_pending_block_entity_loads();
             assert_eq!(*log.lock().unwrap(), [("load", 7)]);
-            assert_eq!(game.world.block_entities.pending_on_load_len(), 1);
+            assert_eq!(game.lv.world.block_entities.pending_on_load_len(), 1);
             game.tick_mod_block_entity((1, 64, 1));
             assert_eq!(*log.lock().unwrap(), [("load", 7), ("load", 7)]);
-            assert_eq!(game.world.block_entities.pending_on_load_len(), 1);
+            assert_eq!(game.lv.world.block_entities.pending_on_load_len(), 1);
             replace.store(false, Ordering::SeqCst);
             game.tick_mod_block_entity((1, 64, 1));
             assert_eq!(
                 *log.lock().unwrap(),
                 [("load", 7), ("load", 7), ("load", 7), ("tick", -1)]
             );
-            assert_eq!(game.world.block_entities.pending_on_load_len(), 0);
+            assert_eq!(game.lv.world.block_entities.pending_on_load_len(), 0);
         });
     }
     #[cfg(feature = "client")]
@@ -333,7 +334,12 @@ mod tests {
             place(game);
             let level = game.level("minecraft:overworld").unwrap();
             let old = game.block_entity(level, [1, 64, 1]).unwrap();
-            let generation = game.world.block_entities.generation(&(1, 64, 1)).unwrap();
+            let generation = game
+                .lv
+                .world
+                .block_entities
+                .generation(&(1, 64, 1))
+                .unwrap();
             game.fire_pending_block_entity_loads();
             let b = game.pack.assets.registry.default_state("test:b").unwrap();
             assert_eq!(
@@ -343,7 +349,7 @@ mod tests {
             let new = game.block_entity(level, [1, 64, 1]).unwrap();
             assert_ne!(old, new);
             assert_ne!(
-                game.world.block_entities.generation(&(1, 64, 1)),
+                game.lv.world.block_entities.generation(&(1, 64, 1)),
                 Some(generation)
             );
             assert_eq!(old.data(game), None);
@@ -351,7 +357,7 @@ mod tests {
                 new.data(game).unwrap().get(&"count".into()),
                 Some(&Tag::Int(7))
             );
-            assert_eq!(game.world.block_entities.pending_on_load_len(), 1);
+            assert_eq!(game.lv.world.block_entities.pending_on_load_len(), 1);
             game.tick_mod_block_entity((1, 64, 1));
             game.tick_mod_block_entity((1, 64, 1));
             assert_eq!(
@@ -367,7 +373,7 @@ mod tests {
         count: i32,
     ) {
         assert!(log.lock().unwrap().is_empty());
-        assert_eq!(game.world.block_entities.pending_on_load_len(), 1);
+        assert_eq!(game.lv.world.block_entities.pending_on_load_len(), 1);
         game.tick_mod_block_entity((1, 64, 1));
         game.tick_mod_block_entity((1, 64, 1));
         assert_eq!(
@@ -408,7 +414,7 @@ mod tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.world.set(2, 63, 1, stone).unwrap();
+                game.lv.world.set(2, 63, 1, stone).unwrap();
                 assert!(game.run_command("clone 1 64 1 1 64 1 2 64 1"));
                 let clone = game.block_entity(level, [2, 64, 1]).unwrap();
                 assert_ne!(clone, entity);
@@ -426,10 +432,10 @@ mod tests {
                 );
 
                 let key = (1, 64, 1);
-                let saved = game.world.block_entities.remove(&key).unwrap();
+                let saved = game.lv.world.block_entities.remove(&key).unwrap();
                 let mut chunk = Chunk::empty(0, 0);
                 chunk.block_entities.push((key, saved));
-                game.world.install_chunk_block_entities(&mut chunk);
+                game.lv.world.install_chunk_block_entities(&mut chunk);
                 game.fire_pending_block_entity_loads();
                 assert_eq!(
                     *log.lock().unwrap(),
@@ -478,7 +484,7 @@ mod tests {
                 .unwrap();
             assert_eq!(left.continue_value(), Some(None));
             assert!(matches!(
-                game.world.block_entities.get(&(1, 64, 1)),
+                game.lv.world.block_entities.get(&(1, 64, 1)),
                 Some(BlockEntity::Mod(_))
             ));
             assert_first_two_ticks(game, &log, 7);
@@ -506,8 +512,8 @@ mod tests {
                 .unwrap()
                 .is_some()
             );
-            let join = game.entities.falling[0].core.join;
-            let mut block = game.entities.falling.extract(join).unwrap();
+            let join = game.lv.entities.falling[0].core.join;
+            let mut block = game.lv.entities.falling.extract(join).unwrap();
             let id = block.core.id;
             block.saved = Some(Box::new((
                 [1, 2, 3, 4],
@@ -517,7 +523,7 @@ mod tests {
                 )])),
             )));
             game.finish_falling_block(block, [1, 64, 1]);
-            game.entities.falling.retire_extracted(id, join);
+            game.lv.entities.falling.retire_extracted(id, join);
             assert_first_two_ticks(game, &log, 29);
         });
     }
@@ -537,10 +543,10 @@ mod tests {
                 game.level_set_block(level, [1, 64, 1], b, BlockUpdateFlags::NONE),
                 Ok(true)
             );
-            assert_eq!(game.world.block_entities.pending_on_load_len(), 2);
+            assert_eq!(game.lv.world.block_entities.pending_on_load_len(), 2);
             game.fire_pending_block_entity_loads();
             assert_eq!(*log.lock().unwrap(), [("load", 7)]);
-            assert_eq!(game.world.block_entities.pending_on_load_len(), 0);
+            assert_eq!(game.lv.world.block_entities.pending_on_load_len(), 0);
             game.tick_mod_block_entity((1, 64, 1));
             assert_eq!(*log.lock().unwrap(), [("load", 7), ("tick", -1)]);
         });
@@ -627,7 +633,7 @@ mod tests {
                 };
                 game.remote_chunk(&packet, None);
                 assert!(log.lock().unwrap().is_empty());
-                assert_eq!(game.world.block_entities.pending_on_load_len(), 1);
+                assert_eq!(game.lv.world.block_entities.pending_on_load_len(), 1);
                 let level = game.level("minecraft:overworld").unwrap();
                 let first = game.block_entity(level, [1, 64, 1]).unwrap();
                 game.fire_pending_block_entity_loads();

@@ -18,7 +18,7 @@ struct ScopedRandom<'a, 'w> {
 impl Drop for ScopedRandom<'_, '_> {
     fn drop(&mut self) {
         let mut random = self.world_random.take().unwrap();
-        std::mem::swap(&mut *self.game.world.random, &mut random);
+        std::mem::swap(&mut *self.game.lv.world.random, &mut random);
         self.game.put_composter_random(self.pos, random);
     }
 }
@@ -26,7 +26,7 @@ impl Drop for ScopedRandom<'_, '_> {
 impl crate::game::ServerGame<'_> {
     /// The composter's `level` at `pos`, None when it isn't a composter.
     pub fn composter_level(&self, pos: [i32; 3]) -> Option<i32> {
-        let state = self.common.world.block(pos[0], pos[1], pos[2]);
+        let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let s = self.common.pack.assets.registry.state(state)?;
         if !is_composter(&s.name) {
             return None;
@@ -63,7 +63,7 @@ impl crate::game::ServerGame<'_> {
         provider: &serde_json::Value,
     ) -> i32 {
         let mut random = self.take_composter_random(pos);
-        std::mem::swap(&mut *self.common.world.random, &mut random);
+        std::mem::swap(&mut *self.common.lv.world.random, &mut random);
         let scope = ScopedRandom {
             game: self,
             pos,
@@ -79,10 +79,11 @@ impl crate::game::ServerGame<'_> {
         interacting: Option<Target>,
     ) -> bool {
         let layers = self.composter_layers(pos, layers, interacting);
-        let before = self.common.world.block(pos[0], pos[1], pos[2]);
+        let before = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
         let after = self.with_level(|b, level, ticks| b.composter_insert(level, ticks, at, layers));
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
@@ -153,7 +154,7 @@ impl crate::game::ServerGame<'_> {
         let Some(provider) = self.compostable(stack) else {
             return false;
         };
-        let before = self.common.world.block(pos[0], pos[1], pos[2]);
+        let before = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let layers = self.composter_transactional_layers(pos, &provider);
         let after = self
             .common
@@ -182,7 +183,7 @@ impl crate::game::ServerGame<'_> {
         if max == 0 || self.composter_level(pos) != Some(8) {
             return None;
         }
-        let before = self.common.world.block(pos[0], pos[1], pos[2]);
+        let before = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         let after = self
             .common
             .res
@@ -244,13 +245,14 @@ impl crate::game::ServerGame<'_> {
         let mut amounts: Vec<(std::sync::Arc<str>, i32)> = Vec::new();
         // Pin one world generation for the whole work batch, including callbacks.
         let maps = std::sync::Arc::clone(self.mob_map_snapshot());
-        let slots = villager::ext(&self.common.entities.mobs[mob]).map_or(0, |e| e.inventory.len());
+        let slots =
+            villager::ext(&self.common.lv.entities.mobs[mob]).map_or(0, |e| e.inventory.len());
         'slots: for slot in (0..slots).rev() {
             if remaining <= 0 {
                 break;
             }
             let stack =
-                villager::ext_mut(&mut self.common.entities.mobs[mob]).inventory[slot].clone();
+                villager::ext_mut(&mut self.common.lv.entities.mobs[mob]).inventory[slot].clone();
             if !maps.villager_compostable(&stack.item) {
                 continue;
             }
@@ -287,16 +289,17 @@ impl crate::game::ServerGame<'_> {
         let Some(layers) = self.compostable(stack) else {
             return;
         };
-        let interacting = Some(Target::Mob(self.common.entities.mobs[mob].core.id));
+        let interacting = Some(Target::Mob(self.common.lv.entities.mobs[mob].core.id));
         let layers = self.composter_layers(pos, &layers, interacting);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
         self.with_level(|b, level, ticks| b.composter_layer(level, ticks, at, layers));
         self.common
+            .lv
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
         let _ = self.server_process_level_events();
-        let inventory = &mut villager::ext_mut(&mut self.common.entities.mobs[mob]).inventory;
+        let inventory = &mut villager::ext_mut(&mut self.common.lv.entities.mobs[mob]).inventory;
         inventory[slot].count -= 1;
         if inventory[slot].count == 0 {
             inventory.remove(slot);

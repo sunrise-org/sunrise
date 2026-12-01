@@ -18,7 +18,8 @@ mod client_lid_tests {
     #[ignore = "daily"]
     fn a_shulker_lid_spares_what_shares_its_vehicle_on_client() {
         with_client_game(|game| {
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -29,7 +30,7 @@ mod client_lid_tests {
                 .unwrap();
             for x in 0..8 {
                 for z in 0..8 {
-                    game.world.set(x, 199, z, stone).unwrap();
+                    game.lv.world.set(x, 199, z, stone).unwrap();
                 }
             }
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
@@ -41,10 +42,13 @@ mod client_lid_tests {
                 .clone();
             let mut shell = Mob::new(72, kind, Vec3::new(6.5, 200.0, 6.5), 0.0);
             shell.extra.mount = Some(71);
-            game.entities
-                .boats
-                .push(Boat::new(71, "oak".into(), Vec3::new(2.5, 200.0, 6.5), 0.0));
-            game.entities.mobs.push(shell);
+            game.lv.entities.boats.push(Boat::new(
+                71,
+                "oak".into(),
+                Vec3::new(2.5, 200.0, 6.5),
+                0.0,
+            ));
+            game.lv.entities.mobs.push(shell);
             game.riding = Some(71);
 
             let around = Aabb::new(Vec3::new(1.0, 200.0, 1.0), Vec3::new(4.0, 201.0, 8.0));
@@ -54,12 +58,12 @@ mod client_lid_tests {
             };
             game.lid_push_local(Lid::Shulker(72), around, lift);
             assert_eq!(
-                game.entities.boats[0].core.position.y, 200.0,
+                game.lv.entities.boats[0].core.position.y, 200.0,
                 "the shulker's vehicle stays"
             );
             assert_eq!(player_y(game), 200.0, "a client's own player stays too");
 
-            game.entities.mobs[0].extra.mount = None;
+            game.lv.entities.mobs[0].extra.mount = None;
             game.lid_push_local(Lid::Shulker(72), around, lift);
             assert_eq!(player_y(game), 200.25, "nothing shared: the lid lifts it");
         });

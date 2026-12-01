@@ -38,7 +38,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     conn,
                 )?,
             ),
-            Target::Mob(id) => Body::Mob(self.entities.mobs.iter().find(|m| m.core.id == id)?),
+            Target::Mob(id) => Body::Mob(self.lv.entities.mobs.iter().find(|m| m.core.id == id)?),
             t => Body::Other(t),
         })
     }
@@ -54,7 +54,11 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Target::Stand(id) = self.native_entity_read_target(entity)? else {
             return None;
         };
-        self.entities.armor_stands.iter().find(|s| s.core.id == id)
+        self.lv
+            .entities
+            .armor_stands
+            .iter()
+            .find(|s| s.core.id == id)
     }
 
     /// `ArmorStand.getHeadPose` ... `getRightLegPose`, in `POSE_KEYS` order.
@@ -89,7 +93,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Body::Player(p) => Some(p.fluids.was_touching_water),
             Body::Mob(m) => Some(m.fluids.in_water),
             Body::Other(Target::General(id)) => {
-                Some(self.entities.general.row(id)?.fluids.in_water)
+                Some(self.lv.entities.general.row(id)?.fluids.in_water)
             }
             Body::Other(_) => None,
         }
@@ -122,6 +126,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             ),
             Some(Body::Other(Target::General(id))) => {
                 let fluids = self
+                    .lv
                     .entities
                     .general
                     .row(id)
@@ -147,7 +152,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 Body::Player(p) => eye_fluid(p.is_eye_in_fluid(WATER), p.is_eye_in_fluid(LAVA)),
                 Body::Mob(m) => eye_fluid(m.fluids.eye_in_water, m.fluids.eye_in_lava),
                 Body::Other(Target::General(id)) => {
-                    let fluids = self.entities.general.row(id)?.fluids;
+                    let fluids = self.lv.entities.general.row(id)?.fluids;
                     eye_fluid(fluids.eye_in_water, fluids.eye_in_lava)
                 }
                 Body::Other(_) => return None,
@@ -161,7 +166,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Body::Player(p) if !self.is_logical_server() => Some(p.is_under_water()),
             Body::Player(p) => Some(p.fluids.was_eye_in_water && p.fluids.was_touching_water),
             Body::Mob(m) => Some(m.was_eye_in_water && m.fluids.in_water),
-            Body::Other(Target::General(id)) => Some(self.entities.general.row(id)?.under_water),
+            Body::Other(Target::General(id)) => Some(self.lv.entities.general.row(id)?.under_water),
             Body::Other(_) => None,
         }
     }
@@ -256,31 +261,48 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     conn,
                 )?
             }
-            Target::Mob(id) => self.entities.mobs.iter().find(|m| m.core.id == id)?.age as i32,
+            Target::Mob(id) => self.lv.entities.mobs.iter().find(|m| m.core.id == id)?.age as i32,
             Target::Stand(id) => {
-                self.entities
+                self.lv
+                    .entities
                     .armor_stands
                     .iter()
                     .find(|s| s.core.id == id)?
                     .tick_count
             }
-            Target::Dragon(id) => self.entities.dragon.as_ref().filter(|d| d.id == id)?.ticks,
+            Target::Dragon(id) => {
+                self.lv
+                    .entities
+                    .dragon
+                    .as_ref()
+                    .filter(|d| d.id == id)?
+                    .ticks
+            }
             Target::Item(id) => {
-                self.entities
+                self.lv
+                    .entities
                     .dropped
                     .iter()
                     .find(|i| i.core.id == id)?
                     .ticks as i32
             }
-            Target::Orb(id) => self.entities.orbs.iter().find(|o| o.core.id == id)?.ticks as i32,
+            Target::Orb(id) => {
+                self.lv
+                    .entities
+                    .orbs
+                    .iter()
+                    .find(|o| o.core.id == id)?
+                    .ticks as i32
+            }
             Target::Cart(id) => {
-                self.entities
+                self.lv
+                    .entities
                     .carts
                     .iter()
                     .find(|c| c.core.id == id)?
                     .tick_count
             }
-            Target::General(id) => self.entities.general.row(id)?.tick_count,
+            Target::General(id) => self.lv.entities.general.row(id)?.tick_count,
             _ => return None,
         })
     }

@@ -15,10 +15,12 @@ pub(crate) fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>
         game.build_registries();
         game.load_server_loot();
         game.set_allow_commands(true);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
@@ -76,17 +78,18 @@ fn a_killed_stand_keeps_its_source_in_the_sensor() {
         assert!(
             game.run_command("summon armor_stand 6.5 100 8.5 {NoGravity:1b,UUID:[I;593,0,0,2]}")
         );
-        let stand = game.entities.armor_stands.last().unwrap().core.id;
+        let stand = game.lv.entities.armor_stands.last().unwrap().core.id;
         assert!(game.run_command("kill 00000251-0000-0000-0000-000000000002"));
         assert!(
             !game
+                .lv
                 .entities
                 .armor_stands
                 .iter()
                 .any(|entity| entity.core.id == stand)
         );
         let Some(sunrise_level::containers::BlockEntity::Sculk(sensor)) =
-            game.world.block_entities.get(&(8, 100, 8))
+            game.lv.world.block_entities.get(&(8, 100, 8))
         else {
             panic!("sensor missing");
         };
@@ -104,6 +107,7 @@ fn a_killed_stand_keeps_its_source_in_the_sensor() {
 fn a_killed_mob_posts_its_death_before_the_command_returns() {
     game(|game| {
         let pig = game
+            .lv
             .entities
             .mobs
             .iter()
@@ -111,7 +115,7 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
             .unwrap()
             .core
             .id;
-        let time = game.world.game_time;
+        let time = game.lv.world.game_time;
         let (_, said) = run(game, "data get block 8 100 8 listener");
         assert!(
             said.concat().contains("{tick: -1L}"),
@@ -128,14 +132,15 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
                 (true, vec!["Killed Pig".to_owned()])
             );
         });
-        assert_eq!(game.world.game_time, time, "no world tick ran");
+        assert_eq!(game.lv.world.game_time, time, "no world tick ran");
         assert_eq!(
             posted,
             [([5.5, 100.0, 8.5], Some(Who::Mob(pig)))],
             "one death, by the pig"
         );
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .find(|m| m.core.id == pig)
@@ -155,7 +160,8 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
         let later = deaths(game, |g| g.tick_creature_entities().unwrap());
         assert_eq!(later, [], "no next-tick duplicate");
         assert!(
-            game.entities
+            game.lv
+                .entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == pig && !m.removed),
@@ -163,7 +169,7 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
         );
         // The rest of the death still runs once: the pig's loot is on the ground.
         let porkchops = |g: &sunrise_gameplay::game::ServerGame<'_>| {
-            g.entities
+            g.lv.entities
                 .dropped
                 .iter()
                 .filter(|i| &*i.stack.item == "minecraft:porkchop")

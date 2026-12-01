@@ -241,7 +241,7 @@ fn a_joined_levels_synced_cloud_height_reaches_the_frame_under_its_own_pack_laye
         assert_eq!(gameplay(game).cloud_height, 250.0);
         // A parked Nether keeps the client's Nether (sky light level 4), not the joined
         // Overworld's type.
-        assert_eq!(game.sky_darken_in(&game.world, Dim::Nether), 11);
+        assert_eq!(game.sky_darken_in(&game.lv.world, Dim::Nether), 11);
 
         // A server's resource pack arrives: the reload applies its Overworld modifier over the
         // server's type, 250 + 10, while gameplay keeps the type without the packs.
@@ -263,7 +263,7 @@ fn a_joined_levels_synced_cloud_height_reaches_the_frame_under_its_own_pack_laye
         assert_ne!(nether.sky_color, overworld_sky);
         assert_eq!(drawn(game).sky_color, nether.sky_color);
         assert_eq!(gameplay(game).sky_color, nether.sky_color);
-        assert_eq!(game.sky_darken_in(&game.world, Dim::Nether), 11);
+        assert_eq!(game.sky_darken_in(&game.lv.world, Dim::Nether), 11);
 
         // The End's goes over the packs' End stack: 400 + 30, not 400 + 10.
         respawn(game, spawn(2, "minecraft:the_end"));

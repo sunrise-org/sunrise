@@ -20,19 +20,20 @@ impl crate::game::ServerGame<'_> {
             return Err(ActionRefused::OutOfReach);
         }
         let (min_y, max_y) = (
-            self.common.world.shape.min_y,
-            self.common.world.shape.max_y() - 1,
+            self.common.lv.world.shape.min_y,
+            self.common.lv.world.shape.max_y() - 1,
         );
         if !(min_y..=max_y).contains(&pos[1])
             || self.under_spawn_protection(gi, pos)
             || !self
                 .common
+                .lv
                 .border
                 .contains(f64::from(pos[0]), f64::from(pos[2]))
         {
             return Err(ActionRefused::Protected);
         }
-        let before = self.common.world.block(pos[0], pos[1], pos[2]);
+        let before = self.common.lv.world.block(pos[0], pos[1], pos[2]);
         if self.common.res.facts().is_air(before) {
             return Ok(false);
         }
@@ -49,7 +50,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.guest_destroy_at(gi, conn, pos)
             .map_err(|_| ActionRefused::Stale)?;
-        Ok(self.common.world.block(pos[0], pos[1], pos[2]) != before)
+        Ok(self.common.lv.world.block(pos[0], pos[1], pos[2]) != before)
     }
 
     /// `level.destroyBlockProgress(id, pos, -1)` for a guest: its crack on `pos` is gone, for the

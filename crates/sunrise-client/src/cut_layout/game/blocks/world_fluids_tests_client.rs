@@ -71,7 +71,8 @@ fn liquid_part_predicts_the_same_target_on_connected_client() {
             remote.logged_in = true;
             remote.entity_id = 91;
             remote.profile = 42;
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let dandelion = game
@@ -80,7 +81,7 @@ fn liquid_part_predicts_the_same_target_on_connected_client() {
                 .registry
                 .default_state("minecraft:dandelion")
                 .unwrap();
-            game.world.set(AT[0], AT[1], AT[2], dandelion).unwrap();
+            game.lv.world.set(AT[0], AT[1], AT[2], dandelion).unwrap();
             let hit = Hit {
                 pos: AT,
                 face: [0, 1, 0],

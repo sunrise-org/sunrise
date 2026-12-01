@@ -57,7 +57,8 @@ pub(crate) mod tests {
         .unwrap();
 
         let pos = [0, 64, 0];
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let banner_state = game
@@ -66,10 +67,11 @@ pub(crate) mod tests {
             .registry
             .default_state("minecraft:red_banner")
             .unwrap();
-        game.world
+        game.lv
+            .world
             .set(pos[0], pos[1], pos[2], banner_state)
             .unwrap();
-        game.world.block_entities.insert(
+        game.lv.world.block_entities.insert(
             (pos[0], pos[1], pos[2]),
             sunrise_level::containers::BlockEntity::Banner(sunrise_level::containers::Banner {
                 layers: Vec::new(),

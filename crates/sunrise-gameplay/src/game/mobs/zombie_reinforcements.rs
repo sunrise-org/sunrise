@@ -32,6 +32,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn call_reinforcements(&mut self, caller: u32, target: Who) {
         let Some(index) = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -39,10 +40,10 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        if self.common.world.health_rules.difficulty != Difficulty::Hard {
+        if self.common.lv.world.health_rules.difficulty != Difficulty::Hard {
             return;
         }
-        let zombie = &mut self.common.entities.mobs[index];
+        let zombie = &mut self.common.lv.entities.mobs[index];
         if f64::from(zombie.random.next_float()) >= zombie.attrs.spawn_reinforcements {
             return;
         }
@@ -68,14 +69,14 @@ impl ServerGame<'_> {
         ];
         let mut own = std::mem::replace(&mut zombie.random, LegacyRandom::new(0));
         let mut rules = std::mem::replace(
-            &mut self.common.world.random,
+            &mut self.common.lv.world.random,
             crate::rng_count::placeholder_level(LegacyRandom::new(0)),
         );
         let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
         let spot = self.reinforcement_spot(&kind, from, &mut own, &mut rules);
-        self.common.entities.mobs[index].random = own;
+        self.common.lv.entities.mobs[index].random = own;
         drop(lent);
-        self.common.world.random = rules;
+        self.common.lv.world.random = rules;
         let Some(spot) = spot else {
             return;
         };
@@ -98,6 +99,7 @@ impl ServerGame<'_> {
         self.set_event_ai_target(id, Some(target), player);
         if let Some(reinforcement) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -113,7 +115,7 @@ impl ServerGame<'_> {
             );
         }
         // The caller's charge grows by 0.05 each time it calls.
-        let caller = &mut self.common.entities.mobs[index];
+        let caller = &mut self.common.lv.entities.mobs[index];
         let charged = finalize::modifier_amount(
             caller,
             Attr::SpawnReinforcements,

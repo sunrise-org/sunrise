@@ -84,7 +84,7 @@ mod tests {
                                 .registry
                                 .default_state("minecraft:sand")
                                 .unwrap();
-                            let level = game.level(game.dim.id()).unwrap();
+                            let level = game.level(game.lv.dim.id()).unwrap();
                             for x in 0..6 {
                                 assert!(
                                     game.level_spawn_falling_block(
@@ -103,6 +103,7 @@ mod tests {
                             let round = game.native_tick_round();
                             assert_eq!(round.listening(), listening);
                             let joins: Vec<_> = game
+                                .lv
                                 .entities
                                 .falling
                                 .iter()
@@ -110,13 +111,14 @@ mod tests {
                                 .collect();
                             // Continuing falls keep every resident's identity and order;
                             // only the selected owner's state advances.
-                            let untouched = game.entities.falling[1].core.position;
+                            let untouched = game.lv.entities.falling[1].core.position;
                             for _ in 0..3 {
                                 game.tick_one_falling(0, &[]).unwrap();
-                                assert_eq!(game.entities.falling.len(), 6);
-                                assert_eq!(game.entities.falling[1].core.position, untouched);
+                                assert_eq!(game.lv.entities.falling.len(), 6);
+                                assert_eq!(game.lv.entities.falling[1].core.position, untouched);
                                 assert_eq!(
-                                    game.entities
+                                    game.lv
+                                        .entities
                                         .falling
                                         .iter()
                                         .map(|block| block.core.join)
@@ -128,7 +130,7 @@ mod tests {
                                     Ok(())
                                 );
                             }
-                            let id = game.entities.falling[0].core.id;
+                            let id = game.lv.entities.falling[0].core.id;
                             assert!(game.entity(id).is_some());
                             observed.landed_id.store(id, Ordering::Relaxed);
                             let stone = game
@@ -137,35 +139,36 @@ mod tests {
                                 .registry
                                 .default_state("minecraft:stone")
                                 .unwrap();
-                            game.world.set(0, 69, 0, stone).unwrap();
-                            game.entities.falling.update(0, |block| {
+                            game.lv.world.set(0, 69, 0, stone).unwrap();
+                            game.lv.entities.falling.update(0, |block| {
                                 block.core.position.y = 70.0;
                                 block.core.velocity.y = -0.5;
                             });
                             game.add_primed_tnt(BlockPos::new(8, 70, 0), 0.0, 1, None, None);
                             game.server.ordered.announced = JoinSeq::MAX;
-                            game.server.chunk_ticking.tickets.update(None);
+                            game.server.lv.chunk_ticking.tickets.update(None);
                             game.begin_ordered_ticks();
                             game.run_ordered_ticks(JoinSeq::MAX, false).unwrap();
-                            assert!(game.entities.tnts.is_empty());
+                            assert!(game.lv.entities.tnts.is_empty());
                             assert!(
                                 !game
+                                    .lv
                                     .entities
                                     .falling
                                     .iter()
                                     .any(|block| block.core.id == id)
                             );
-                            assert_eq!(game.entities.falling.len(), 5);
-                            assert_eq!(game.world.block(0, 70, 0), sand);
+                            assert_eq!(game.lv.entities.falling.len(), 5);
+                            assert_eq!(game.lv.world.block(0, 70, 0), sand);
                             assert_eq!(observed.detonated.load(Ordering::Relaxed), listening);
                             // Expired blocks permanently leave the resident list.
-                            for _ in 0..game.entities.falling.len() {
-                                game.entities.falling.update(0, |block| {
+                            for _ in 0..game.lv.entities.falling.len() {
+                                game.lv.entities.falling.update(0, |block| {
                                     block.state = sunrise_world::registry::BlockStateId(0)
                                 });
                                 game.tick_one_falling(0, &[]).unwrap();
                             }
-                            assert!(game.entities.falling.is_empty());
+                            assert!(game.lv.entities.falling.is_empty());
                             assert_eq!(game.resident_entities.table.get_mut().end_tick(), Ok(()));
                         });
                     });

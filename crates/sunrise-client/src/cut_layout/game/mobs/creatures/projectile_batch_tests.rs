@@ -45,12 +45,12 @@ impl BoundProjectiles {
         let index = Arc::new(Mutex::new(AttachmentIndex::default()));
         let mut values = [Attachments::default(), Attachments::default()];
         let registrations = std::array::from_fn(|i| {
-            let id = game.entities.projectiles[i].core.id;
+            let id = game.lv.entities.projectiles[i].core.id;
             let holder = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), id);
             VALUE
                 .set(&mut values[i], Holder::Entity(id), 10 + i as i32)
                 .unwrap();
-            game.entities.projectiles.update(i, |p| {
+            game.lv.entities.projectiles.update(i, |p| {
                 p.attachment_lifetime().bind(&mut values[i], &index, holder);
                 p.attachment_lifetime().registration().unwrap()
             })
@@ -142,7 +142,8 @@ pub(crate) fn with_batch(
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let stone = game
@@ -151,7 +152,7 @@ pub(crate) fn with_batch(
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.world.set(2, 64, 0, stone).unwrap();
+            game.lv.world.set(2, 64, 0, stone).unwrap();
             let ids = std::array::from_fn(|i| game.server.next_entity + i as u32 + 1);
             game.server.next_entity += 3;
             // Snowballs leave on impact; arrows stay in their slot, stuck in the wall.
@@ -172,9 +173,9 @@ pub(crate) fn with_batch(
                 let mut p = Projectile::new(kind, Vec3::new(x, 64.5, 0.5), None);
                 p.core.id = ids[i];
                 p.core.velocity = Vec3::new(3.0, 0.0, 0.0);
-                game.entities.projectiles.push(p);
+                game.lv.entities.projectiles.push(p);
             }
-            let joins = std::array::from_fn(|i| game.entities.projectiles[i].core.join);
+            let joins = std::array::from_fn(|i| game.lv.entities.projectiles[i].core.join);
             let bound = BoundProjectiles::bind_two(game);
             let index = &bound.index;
             let key = ("test".into(), "projectile_lifetime".into());
@@ -193,12 +194,14 @@ pub(crate) fn with_batch(
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 2);
             for (id, original) in ids[..2].iter().zip(&bound.registrations) {
                 let i = game
+                    .lv
                     .entities
                     .projectiles
                     .iter()
                     .position(|p| p.core.id == *id)
                     .unwrap();
                 let current = game
+                    .lv
                     .entities
                     .projectiles
                     .update(i, |p| p.attachment_lifetime().registration().unwrap());
@@ -208,6 +211,7 @@ pub(crate) fn with_batch(
             assert_eq!(observed.impacts, [ids[0], ids[1]]);
             assert!(observed.spawned && observed.buffered);
             let spawned = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -216,6 +220,7 @@ pub(crate) fn with_batch(
                 .core
                 .id;
             let buffered = game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -228,7 +233,7 @@ pub(crate) fn with_batch(
                 index.lock().unwrap().snapshot(&key).len(),
                 if remove { 1 } else { 2 }
             );
-            game.entities.projectiles.clear();
+            game.lv.entities.projectiles.clear();
             assert!(index.lock().unwrap().snapshot(&key).is_empty());
             assert!(
                 before
@@ -244,7 +249,8 @@ pub(crate) fn with_batch(
 fn no_impact_expiration_retires_only_the_expired_owner() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         for (id, age, x) in [(71, 5999, 0.5), (72, 0, 5.5)] {
@@ -252,7 +258,7 @@ fn no_impact_expiration_retires_only_the_expired_owner() {
             p.core.id = id;
             p.age = age;
             p.core.velocity = Vec3::new(0.25, 0.0, 0.0);
-            game.entities.projectiles.push(p);
+            game.lv.entities.projectiles.push(p);
         }
         let bound = BoundProjectiles::bind_two(game);
         let key = ("test".into(), "projectile_lifetime".into());
@@ -260,15 +266,17 @@ fn no_impact_expiration_retires_only_the_expired_owner() {
         assert_eq!(before.len(), 2);
         game.tick_projectiles().unwrap();
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .projectiles
                 .iter()
                 .map(|p| p.core.id)
                 .collect::<Vec<_>>(),
             [72]
         );
-        assert_eq!(game.entities.projectiles[0].age, 1);
+        assert_eq!(game.lv.entities.projectiles[0].age, 1);
         let current = game
+            .lv
             .entities
             .projectiles
             .update(0, |p| p.attachment_lifetime().registration().unwrap());
@@ -276,7 +284,7 @@ fn no_impact_expiration_retires_only_the_expired_owner() {
         let after = bound.index.lock().unwrap().snapshot(&key);
         assert_eq!(after.len(), 1);
         assert_eq!(after[0].entry.read(&VALUE), Ok(&11));
-        game.entities.projectiles.clear();
+        game.lv.entities.projectiles.clear();
         assert!(bound.index.lock().unwrap().snapshot(&key).is_empty());
         assert!(
             before
@@ -297,7 +305,7 @@ fn canceled_impacts_keep_projectile_batch_joins_and_survivor_order() {
         return;
     }
     with_batch(false, |game, ids, joins, spawned, buffered| {
-        let list = &mut game.entities.projectiles;
+        let list = &mut game.lv.entities.projectiles;
         // The replayed snowball is appended; the arrow keeps its original slot.
         assert_eq!(
             list.iter().map(|p| p.core.id).collect::<Vec<_>>(),
@@ -334,6 +342,7 @@ fn a_projectile_removed_in_its_impact_hook_stays_removed_after_replay() {
     with_batch(true, |game, ids, joins, spawned, buffered| {
         assert!(game.entity(ids[1]).is_none());
         let discarded = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -344,7 +353,7 @@ fn a_projectile_removed_in_its_impact_hook_stays_removed_after_replay() {
             "discard must not replay the flight"
         );
         game.native_removals_flush();
-        let list = &game.entities.projectiles;
+        let list = &game.lv.entities.projectiles;
         assert_eq!(
             list.iter().map(|p| p.core.id).collect::<Vec<_>>(),
             [buffered, ids[2], spawned, ids[0]]
@@ -354,6 +363,7 @@ fn a_projectile_removed_in_its_impact_hook_stays_removed_after_replay() {
         game.tick_projectiles().unwrap();
         assert!(
             !game
+                .lv
                 .entities
                 .projectiles
                 .iter()
@@ -373,17 +383,17 @@ pub(crate) fn terminal_egg(action: Action, abort: bool) {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(2, 64, 0, stone).unwrap();
+        game.lv.world.set(2, 64, 0, stone).unwrap();
         let mut egg = Projectile::new(ProjectileKind::Egg, Vec3::new(0.5, 64.5, 0.5), None);
         egg.core.id = 71;
         egg.core.velocity = Vec3::new(3.0, 0.0, 0.0);
-        game.entities.projectiles.push(egg);
-        let join = game.entities.projectiles[0].core.join;
+        game.lv.entities.projectiles.push(egg);
+        let join = game.lv.entities.projectiles[0].core.join;
         let handle = game.entity(71).unwrap();
         game.native_joins_skip();
         game.start_audio_capture();
-        *game.world.random = LegacyRandom::new(4135);
-        let random = game.world.random.state();
+        *game.lv.world.random = LegacyRandom::new(4135);
+        let random = game.lv.world.random.state();
         game.tick_projectiles().unwrap();
         game.native_leaves_flush();
         {
@@ -395,15 +405,15 @@ pub(crate) fn terminal_egg(action: Action, abort: bool) {
         }
         assert_eq!(observed.lands.load(Ordering::Relaxed), 0);
         assert_eq!(observed.deaths.load(Ordering::Relaxed), 0);
-        assert!(game.server.lan_queues.entity_events.is_empty());
+        assert!(game.server.lv.lan_queues.entity_events.is_empty());
         assert!(game.server.pending_sounds.is_empty());
         game.stop_audio_capture();
-        assert_eq!(game.world.random.state(), random);
-        assert!(game.entities.mobs.is_empty());
+        assert_eq!(game.lv.world.random.state(), random);
+        assert!(game.lv.entities.mobs.is_empty());
         if abort {
             assert!(observed.leaves.lock().unwrap().is_empty());
             assert_eq!(game.entity(71), Some(handle));
-            let egg = &game.entities.projectiles[0];
+            let egg = &game.lv.entities.projectiles[0];
             assert_eq!(egg.core.join, join);
             assert_eq!(egg.age, 1);
             assert!(
@@ -412,10 +422,10 @@ pub(crate) fn terminal_egg(action: Action, abort: bool) {
             );
         } else {
             assert!(game.entity_position(handle).is_none());
-            assert!(game.entities.projectiles.is_empty());
+            assert!(game.lv.entities.projectiles.is_empty());
             game.tick_projectiles().unwrap();
             game.native_leaves_flush();
-            assert!(game.entities.projectiles.is_empty());
+            assert!(game.lv.entities.projectiles.is_empty());
             assert_eq!(*observed.leaves.lock().unwrap(), [71]);
         }
     });
@@ -462,12 +472,12 @@ fn two_discarded_eggs_leave_once_without_dying() {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.world.set(2, 64, 0, stone).unwrap();
+        game.lv.world.set(2, 64, 0, stone).unwrap();
         let handles = [71, 72].map(|id| {
             let mut egg = Projectile::new(ProjectileKind::Egg, Vec3::new(0.5, 64.5, 0.5), None);
             egg.core.id = id;
             egg.core.velocity = Vec3::new(3.0, 0.0, 0.0);
-            game.entities.projectiles.push(egg);
+            game.lv.entities.projectiles.push(egg);
             game.entity(id).unwrap()
         });
         game.native_joins_skip();
@@ -477,9 +487,9 @@ fn two_discarded_eggs_leave_once_without_dying() {
                 .into_iter()
                 .all(|egg| game.entity_position(egg).is_none())
         );
-        assert_eq!(game.entities.projectiles.len(), 2);
+        assert_eq!(game.lv.entities.projectiles.len(), 2);
         game.native_leaves_flush();
-        assert!(game.entities.projectiles.is_empty());
+        assert!(game.lv.entities.projectiles.is_empty());
         assert_eq!(*observed.leaves.lock().unwrap(), [71, 72]);
         assert_eq!(observed.deaths.load(Ordering::Relaxed), 0);
         assert_eq!(observed.lands.load(Ordering::Relaxed), 0);
@@ -498,7 +508,7 @@ pub(crate) fn shoot_arrow_at_wall(
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.world.set(wall_x, 64, 0, stone).unwrap();
+    game.lv.world.set(wall_x, 64, 0, stone).unwrap();
     let mut arrow = Projectile::new(
         ProjectileKind::Arrow {
             base_damage: 2.0,
@@ -510,7 +520,7 @@ pub(crate) fn shoot_arrow_at_wall(
     );
     arrow.core.id = 71;
     arrow.core.velocity = Vec3::new(3.0, 0.0, 0.0);
-    game.entities.projectiles.push(arrow);
+    game.lv.entities.projectiles.push(arrow);
     game.native_joins_skip();
     game.tick_projectiles().unwrap();
 }
@@ -551,10 +561,12 @@ fn an_arrow_files_both_section_crossings_at_a_section_edge_wall() {
         return;
     }
     with_probe(Action::Allow, true, |game, observed| {
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
-        game.block_ticks
+        game.lv
+            .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(1, 0))
             .unwrap();
         shoot_arrow_at_wall(game, 16, 14.5);
@@ -564,7 +576,7 @@ fn an_arrow_files_both_section_crossings_at_a_section_edge_wall() {
             [(71, [0, 4, 0], [1, 4, 0]), (71, [1, 4, 0], [0, 4, 0])],
         );
         assert_eq!(
-            game.entities.projectiles[0].core.position.x,
+            game.lv.entities.projectiles[0].core.position.x,
             16.0 - f64::from(0.05_f32)
         );
     });
@@ -608,7 +620,8 @@ fn wind_charges_retrace_only_after_gameplay_breaks_a_vehicle() {
             .into_iter()
             .take(if case == "miss" { 1 } else { 2 })
         {
-            game.entities
+            game.lv
+                .entities
                 .boats
                 .push(sunrise_gameplay_common::game::boats_common::Boat::new(
                     id,
@@ -626,10 +639,11 @@ fn wind_charges_retrace_only_after_gameplay_breaks_a_vehicle() {
             p.core.id = 80 + i;
             p.core.velocity = Vec3::new(0.0, -0.5, 0.0);
             p.acceleration = 0.0;
-            game.entities.projectiles.push(p);
+            game.lv.entities.projectiles.push(p);
         }
         game.native_joins_skip();
         let joins = game
+            .lv
             .entities
             .projectiles
             .iter()
@@ -649,13 +663,14 @@ fn wind_charges_retrace_only_after_gameplay_breaks_a_vehicle() {
             assert!(hits[5].at[1] < hits[0].at[1], "the second boat is lower");
         }
         assert_eq!(observed.bursts.load(Ordering::Relaxed), bursts);
-        assert_eq!(game.entities.boats.len(), boats);
+        assert_eq!(game.lv.entities.boats.len(), boats);
         if boats == 1 {
-            assert_eq!(game.entities.boats[0].core.id, 72);
-            assert_eq!(game.entities.boats[0].damage, 0.0);
+            assert_eq!(game.lv.entities.boats[0].core.id, 72);
+            assert_eq!(game.lv.entities.boats[0].damage, 0.0);
         }
         assert_eq!(
-            game.entities
+            game.lv
+                .entities
                 .dropped
                 .iter()
                 .filter(|drop| &*drop.stack.item == "minecraft:oak_boat")
@@ -663,13 +678,13 @@ fn wind_charges_retrace_only_after_gameplay_breaks_a_vehicle() {
                 .sum::<u32>(),
             drops
         );
-        assert_eq!(game.entities.projectiles.len(), survivors);
+        assert_eq!(game.lv.entities.projectiles.len(), survivors);
         let at = if case == "discard-target" {
             hits[0].at
         } else {
             [8.5, 64.8 - 0.5, 0.5]
         };
-        for charge in game.entities.projectiles.iter() {
+        for charge in game.lv.entities.projectiles.iter() {
             assert_eq!(charge.core.join, joins[(charge.core.id - 80) as usize]);
             assert_eq!(charge.age, 1);
             assert_eq!(charge.core.position.components(), at);
@@ -725,10 +740,12 @@ fn a_subscriber_enabled_by_a_section_callback_hears_the_flights_after_it() {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
             for chunk in [(0, 0), (1, 0)] {
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert(chunk, Arc::new(Chunk::empty(chunk.0, chunk.1)));
-                game.block_ticks
+                game.lv
+                    .block_ticks
                     .add_empty_chunk(sunrise_core::position::ChunkPos::new(chunk.0, chunk.1))
                     .unwrap();
             }
@@ -754,7 +771,7 @@ fn a_subscriber_enabled_by_a_section_callback_hears_the_flights_after_it() {
                 .unwrap();
             // Arrow 71 flies across into the next section (the trigger's callback turns the counter
             // on); arrow 72 lands on a wall in the first section.
-            game.world.set(2, 64, 0, stone).unwrap();
+            game.lv.world.set(2, 64, 0, stone).unwrap();
             for (id, start) in [(71, 14.5), (72, 0.5)] {
                 let mut arrow = Projectile::new(
                     ProjectileKind::Arrow {
@@ -767,7 +784,7 @@ fn a_subscriber_enabled_by_a_section_callback_hears_the_flights_after_it() {
                 );
                 arrow.core.id = id;
                 arrow.core.velocity = Vec3::new(3.0, 0.0, 0.0);
-                game.entities.projectiles.push(arrow);
+                game.lv.entities.projectiles.push(arrow);
             }
             game.native_joins_skip();
             game.tick_projectiles().unwrap();
@@ -920,6 +937,7 @@ pub(crate) fn assert_boat_matches_witness(
     tag: &str,
 ) {
     let actual = game
+        .lv
         .entities
         .boats
         .iter()
@@ -932,7 +950,7 @@ pub(crate) fn assert_boat_matches_witness(
         "tick {tick} {tag}: boat state got {actual:?} expected {expected:?}"
     );
     assert_eq!(
-        game.entities.boats.len(),
+        game.lv.entities.boats.len(),
         usize::from(expected.is_some()),
         "tick {tick} {tag}: boat count mismatch"
     );

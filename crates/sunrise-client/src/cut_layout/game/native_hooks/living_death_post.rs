@@ -117,7 +117,8 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                 let mut mob = sheep(game, player_blow);
                 // The last hurt by a player, so the death rolls experience.
                 mob.ai.last_hurt_by_player = 100;
-                game.entities
+                game.lv
+                    .entities
                     .mobs
                     .last_mut()
                     .unwrap()
@@ -141,11 +142,11 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                     assert!(post.experience_before, "the experience rolled before it");
                 }
                 assert_eq!(
-                    game.entities.dropped.len(),
+                    game.lv.entities.dropped.len(),
                     drops.load(Ordering::SeqCst),
                     "every item drop it heard of is in the world"
                 );
-                assert!(!game.entities.dropped.is_empty());
+                assert!(!game.lv.entities.dropped.is_empty());
 
                 heard.lock().unwrap().clear();
                 *post.lock().unwrap() = Post::default();
@@ -179,7 +180,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                     },
                 );
                 mob.health = 20.0;
-                game.entities.mobs.last_mut().unwrap().health = 20.0;
+                game.lv.entities.mobs.last_mut().unwrap().health = 20.0;
                 // `/kill` replaces the earlier damage source with generic_kill.
                 game.kill_target(sunrise_gameplay_common::game::commands_common::Target::Mob(
                     mob.core.id,
@@ -207,7 +208,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                 game.mob_die(&mob);
                 assert_eq!(*heard.lock().unwrap(), ["death"]);
                 assert_eq!(
-                    game.entities.mobs.last().unwrap().health,
+                    game.lv.entities.mobs.last().unwrap().health,
                     0.0,
                     "cancellation alone does not heal the body"
                 );
@@ -270,7 +271,8 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                 assert_eq!(post.attacker, Some(0), "no attacker was recorded");
                 assert!(post.experience_before, "the experience ran before it");
                 assert!(
-                    game.entities
+                    game.lv
+                        .entities
                         .dropped
                         .iter()
                         .any(|d| &*d.stack.item == "minecraft:stone"),

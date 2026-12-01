@@ -44,6 +44,7 @@ impl ServerGame<'_> {
     /// `getKillCredit` naming a wither that is still in the level.
     fn is_wither(&self, id: u32) -> bool {
         self.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -67,7 +68,7 @@ impl ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .is_air(self.common.world.block(pos[0], pos[1], pos[2]))
+                .is_air(self.common.lv.world.block(pos[0], pos[1], pos[2]))
             && self.with_level(|b, level, ticks| {
                 b.can_survive(level, ticks, BlockPos::new(pos[0], pos[1], pos[2]), rose)
             })
@@ -97,7 +98,7 @@ impl ServerGame<'_> {
             let state = if p == pos {
                 at_origin
             } else {
-                self.common.world.block(p[0], p[1], p[2])
+                self.common.lv.world.block(p[0], p[1], p[2])
             };
             match key {
                 '^' => self.is_wither_skull_state(state),
@@ -126,7 +127,7 @@ impl ServerGame<'_> {
         let cells = found.front_cells();
         if cells
             .iter()
-            .any(|pos| self.common.world.carrier_fences.locks_cell(pos))
+            .any(|pos| self.common.lv.world.carrier_fences.locks_cell(pos))
         {
             return None;
         }
@@ -145,7 +146,7 @@ impl ServerGame<'_> {
         if !self.common.transactions.is_empty() && !staged {
             return Ok(());
         }
-        let state = self.common.world.block(placed[0], placed[1], placed[2]);
+        let state = self.common.lv.world.block(placed[0], placed[1], placed[2]);
         let Some((found, cells)) = self.wither_spawn_pattern(placed, state) else {
             return Ok(());
         };
@@ -159,11 +160,11 @@ impl ServerGame<'_> {
         // Clear and update the formation before the item notice, without publishing
         // unrelated effects that were already queued (notably the item's place sound
         // and block_place event). Restore those even if pattern processing fails.
-        let pending = std::mem::take(&mut self.common.level_events);
+        let pending = std::mem::take(&mut self.common.lv.level_events);
         let result = self
             .clear_pattern_blocks(&cells)
             .and_then(|()| self.finish_wither_pattern(found, &cells));
-        self.common.level_events.splice(..0, pending);
+        self.common.lv.level_events.splice(..0, pending);
         result
     }
 
@@ -188,6 +189,7 @@ impl ServerGame<'_> {
         let id = self.create_triggered("minecraft:wither", at, yaw);
         if let Some(m) = id.and_then(|id| {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -295,7 +297,7 @@ impl ServerGame<'_> {
             }
             Some(Who::Mob(id)) => {
                 let owner_species = owner
-                    .and_then(|o| self.common.entities.mobs.iter().find(|m| m.core.id == o))
+                    .and_then(|o| self.common.lv.entities.mobs.iter().find(|m| m.core.id == o))
                     .map(|m| sunrise_sim::mobs::species::vanilla_id(m.species()));
                 let source = Damage {
                     kind,
@@ -307,7 +309,11 @@ impl ServerGame<'_> {
                     attacker_species: owner_species,
                 };
                 let mut survived_hit = false;
-                let killed = match self.common.mob_index.find(&self.common.entities.mobs, id) {
+                let killed = match self
+                    .common
+                    .mob_index
+                    .find(&self.common.lv.entities.mobs, id)
+                {
                     Some(index) => {
                         let plan = self.prepare_knockback_credit(
                             id as i32,
@@ -337,6 +343,7 @@ impl ServerGame<'_> {
                         self.finish_mob_damage_at(index);
                         let alive = self
                             .common
+                            .lv
                             .entities
                             .mobs
                             .get(index)
@@ -435,16 +442,17 @@ impl ServerGame<'_> {
         p: &Projectile,
         blast: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        self.common.entities.projectiles.push(p.clone());
+        self.common.lv.entities.projectiles.push(p.clone());
         let result = blast(self);
         let row = self
             .common
+            .lv
             .entities
             .projectiles
             .iter()
             .position(|q| q.core.id == p.core.id && q.core.join == p.core.join);
         if let Some(row) = row {
-            self.common.entities.projectiles.remove(row);
+            self.common.lv.entities.projectiles.remove(row);
         }
         result
     }
@@ -455,6 +463,7 @@ impl ServerGame<'_> {
             Some(Who::Mob(id)) => {
                 if let Some(w) = self
                     .common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()

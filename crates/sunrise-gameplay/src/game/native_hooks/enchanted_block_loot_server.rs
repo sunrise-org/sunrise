@@ -25,7 +25,8 @@ pub(in crate::game) mod tests {
     fn a_listener_sets_the_level_a_block_table_reads() {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let gravel = game
@@ -95,16 +96,16 @@ pub(in crate::game) mod tests {
                 assert_eq!(break_gravel(game, gravel, None).0, ROLLS);
                 reads.lock().unwrap().clear();
 
-                game.entities.dropped.clear();
+                game.lv.entities.dropped.clear();
                 let at = BlockPos::new(POS[0], POS[1], POS[2]);
                 game.with_level(|_, level, _| level.drop_resources_now(at, gravel));
-                assert_eq!(&*game.entities.dropped[0].stack.item, "minecraft:flint");
+                assert_eq!(&*game.lv.entities.dropped[0].stack.item, "minecraft:flint");
                 let level_side = reads.lock().unwrap().swap_remove(0);
                 assert_eq!(level_side.entity, None);
                 reads.lock().unwrap().clear();
 
                 game.server.combat.0.explosion_direct = Some((9, "minecraft:tnt"));
-                game.world.set(POS[0], POS[1], POS[2], gravel).unwrap();
+                game.lv.world.set(POS[0], POS[1], POS[2], gravel).unwrap();
                 let center = POS.map(|c| f64::from(c) + 0.5);
                 let blast = crate::game::explosion::BlockInteraction::Destroy;
                 game.server_explode(center, 4.0, blast, false).unwrap();
@@ -122,7 +123,7 @@ pub(in crate::game) mod tests {
         gravel: BlockStateId,
         tool: Option<&ItemStack>,
     ) -> (usize, i32, i32) {
-        *game.world.random = LegacyRandom::new(7);
+        *game.lv.world.random = LegacyRandom::new(7);
         game.server.rand_sequences = Default::default();
         let flint = (0..ROLLS)
             .flat_map(|_| game.block_loot_at(POS, gravel, tool))
@@ -135,7 +136,7 @@ pub(in crate::game) mod tests {
             .get("minecraft:blocks/gravel", seed);
         (
             flint,
-            game.common.world.random.next_int(),
+            game.common.lv.world.random.next_int(),
             sequence.next_int(),
         )
     }

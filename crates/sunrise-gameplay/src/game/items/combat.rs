@@ -285,6 +285,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn mob_drown(&mut self, mob: u32, at: [f64; 3], bubbles: i32) {
         let v = self
             .common
+            .lv
             .entities
             .mobs
             .iter()
@@ -298,7 +299,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// The display name of a mob: its custom name or its type's name.
     pub(in crate::game::server_side) fn mob_display_name(&self, id: u32) -> Option<Text> {
-        let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let m = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)?;
         Some(match &m.custom_name {
             Some(name) => Text::literal(name.clone()),
             None => Text::translate(&format!("entity.{}", m.kind.id.replace(':', ".")), &[]),
@@ -312,7 +319,8 @@ impl crate::game::ServerGame<'_> {
         &self,
     ) -> Option<(sunrise_sim::mobs::Who, i64)> {
         let ((id, _), at) = self.server.combat.0.last_hurt_by.as_ref()?;
-        (self.common.world.game_time - at <= 100).then_some((sunrise_sim::mobs::Who::Mob(*id), *at))
+        (self.common.lv.world.game_time - at <= 100)
+            .then_some((sunrise_sim::mobs::Who::Mob(*id), *at))
     }
     /// Remember who deals the next `damage_type` damage to the player.
     pub fn note_attacker(&mut self, damage_type: &str, mob: u32) {
@@ -382,8 +390,15 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         captured_player: Option<[i32; 4]>,
     ) {
-        let now = self.common.world.game_time;
-        match self.common.entities.mobs.iter().find(|m| m.core.id == id) {
+        let now = self.common.lv.world.game_time;
+        match self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+        {
             None => {
                 let uuid = captured_player
                     .map(sunrise_sim::lan::playerdata::ints_uuid)
@@ -429,7 +444,7 @@ impl crate::game::ServerGame<'_> {
         let id = pending.attacker.0;
         self.server.combat.0.last_hurt_by = pending
             .credit
-            .then(|| (pending.attacker.clone(), self.common.world.game_time));
+            .then(|| (pending.attacker.clone(), self.common.lv.world.game_time));
         self.resolve_player_responsible_for_player(
             id,
             attack.and_then(|attack| attack.player_uuid),
@@ -521,7 +536,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|i| self.server.combat.0.pending_direct.remove(i).1),
             };
             let (fall_location, fall_distance) = self.fall_location();
-            let now = self.common.world.game_time;
+            let now = self.common.lv.world.game_time;
             if let Some(a) = &attacker {
                 if living {
                     self.server.combat.0.last_hurt_by = credit.then(|| (a.clone(), now));
@@ -564,7 +579,7 @@ impl crate::game::ServerGame<'_> {
                 .common
                 .res
                 .facts()
-                .get(self.common.world.block(c.x, c.y, c.z))
+                .get(self.common.lv.world.block(c.x, c.y, c.z))
                 .name
                 .clone();
             let trapdoor = (self.common.res.items().block_tags)
@@ -572,7 +587,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|tag| tag.contains(&*name));
             Some(fall_location_of(&name, trapdoor))
         } else {
-            let f = self.common.res.facts().get(self.common.world.block(
+            let f = self.common.res.facts().get(self.common.lv.world.block(
                 p.position.x.floor() as i32,
                 (p.position.y + 0.1).floor() as i32,
                 p.position.z.floor() as i32,
@@ -589,7 +604,7 @@ impl crate::game::ServerGame<'_> {
             100
         };
         if !self.server.combat.0.entries.is_empty()
-            && self.common.world.game_time - self.server.combat.0.last_damage > reset
+            && self.common.lv.world.game_time - self.server.combat.0.last_damage > reset
         {
             self.server.combat.0.entries.clear();
             self.server.combat.0.in_combat = false;
@@ -632,7 +647,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// The display component of a custom-named held stack.
     pub(in crate::game::server_side) fn mob_main_hand_name(&self, id: u32) -> Option<Text> {
-        let m = self.common.entities.mobs.iter().find(|m| m.core.id == id)?;
+        let m = self
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)?;
         let mut stack = m.extra.main_hand_stack()?.clone();
         if !has_custom_name(&stack) {
             return None;
@@ -747,7 +768,7 @@ impl crate::game::ServerGame<'_> {
         }
         // getKillCredit: the last mob that hurt the player in the past 100 ticks.
         if let Some(((_, name), at)) = &self.server.combat.0.last_hurt_by
-            && self.common.world.game_time - at <= 100
+            && self.common.lv.world.game_time - at <= 100
         {
             return Text::translate(&format!("{key}.player"), &[me, name.clone()]);
         }
@@ -888,7 +909,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|_| m.age as i32 - m.ai.last_hurt_by_time <= 100)
                 .and_then(|w| name(self, w))
         };
-        let now = self.common.world.game_time;
+        let now = self.common.lv.world.game_time;
         let mut tracker = CombatTracker {
             entries,
             last_damage: now,
@@ -986,8 +1007,12 @@ impl crate::game::ServerGame<'_> {
 
     /// `LivingEntity.setLastHurtMob` on a mob at the end of its attack or on impact.
     pub(in crate::game) fn remember_mob_target(&mut self, mob: u32, target: Option<u32>) {
-        if let Some(i) = self.common.mob_index.find(&self.common.entities.mobs, mob) {
-            let m = &mut self.common.entities.mobs[i];
+        if let Some(i) = self
+            .common
+            .mob_index
+            .find(&self.common.lv.entities.mobs, mob)
+        {
+            let m = &mut self.common.lv.entities.mobs[i];
             m.last_hurt_mob = target.map(|id| (id, m.age as i32));
         }
     }
@@ -1004,7 +1029,7 @@ impl crate::game::ServerGame<'_> {
         match value {
             Target::Player | Target::Guest(_) => Some((value, location.join)),
             Target::Mob(_) | Target::Stand(_) | Target::Dragon(_)
-                if location.owner.dimension == self.common.dim.key() =>
+                if location.owner.dimension == self.common.lv.dim.key() =>
             {
                 Some((value, location.join))
             }
@@ -1030,18 +1055,21 @@ impl crate::game::ServerGame<'_> {
         match self.last_hurt_living_target(id) {
             Some((Target::Mob(_), join)) => self
                 .common
+                .lv
                 .entities
                 .mobs
                 .locate(join)
-                .is_some_and(|i| self.common.entities.mobs[i].alive()),
+                .is_some_and(|i| self.common.lv.entities.mobs[i].alive()),
             Some((Target::Stand(_), join)) => self
                 .common
+                .lv
                 .entities
                 .armor_stands
                 .locate(join)
-                .is_some_and(|i| self.common.entities.armor_stands[i].health > 0.0),
+                .is_some_and(|i| self.common.lv.entities.armor_stands[i].health > 0.0),
             Some((Target::Dragon(id), _)) => self
                 .common
+                .lv
                 .entities
                 .dragon
                 .as_ref()
@@ -1114,6 +1142,7 @@ impl crate::game::ServerGame<'_> {
         if !landed {
             if let Some(b) = mob.and_then(|id| {
                 self.common
+                    .lv
                     .entities
                     .mobs
                     .iter_mut()
@@ -1145,6 +1174,7 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(b) = self
             .common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -1181,6 +1211,7 @@ impl crate::game::ServerGame<'_> {
         // ticked ones keep their tick order after them.
         let at = |id: u32| {
             self.common
+                .lv
                 .entities
                 .mobs
                 .iter()

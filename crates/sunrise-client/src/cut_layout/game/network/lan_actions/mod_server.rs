@@ -15,7 +15,8 @@ pub(crate) mod tests {
         use sunrise_sim::lan::guest::GuestKind;
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let level = game.level("minecraft:overworld").unwrap();
@@ -79,17 +80,18 @@ pub(crate) mod tests {
                 Tag::compound([("items", Tag::String("minecraft:gold_ingot".into()))]),
             )]);
             assert_eq!(game.lan_open_container(13, pos), MenuOpen::Opened);
-            game.world.set_block_lock(pos, &lock);
+            game.lv.world.set_block_lock(pos, &lock);
             assert_eq!(game.lan_open_container(12, pos), MenuOpen::Refused);
             assert!(
                 game.server.lan.as_ref().unwrap().hub.guests[0]
                     .menu
                     .is_none()
             );
-            assert_eq!(game.server.lid_openers.get(&pos), Some(&1));
+            assert_eq!(game.server.lv.lid_openers.get(&pos), Some(&1));
             game.guest_close_all(13);
-            assert!(!game.server.lid_openers.contains_key(&pos));
-            game.world
+            assert!(!game.server.lv.lid_openers.contains_key(&pos));
+            game.lv
+                .world
                 .set_block_lock(pos, &Tag::Compound(Default::default()));
             assert_eq!(game.lan_open_container(12, pos), MenuOpen::Opened);
             assert!(
@@ -281,15 +283,16 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 game.options.dedicated = Some(Vec::new());
-                game.world
+                game.lv
+                    .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 let state = |name| game.pack.assets.registry.default_state(name).unwrap();
                 let stone = state("minecraft:stone");
                 let crop = state("minecraft:wheat");
                 let chest = state("minecraft:chest");
-                game.world.set(0, 64, 0, stone).unwrap();
-                game.world.set(1, 64, 0, crop).unwrap();
+                game.lv.world.set(0, 64, 0, stone).unwrap();
+                game.lv.world.set(1, 64, 0, crop).unwrap();
                 let settings = LanSettings {
                     port: 0,
                     guest_commands: false,
@@ -307,7 +310,7 @@ pub(crate) mod tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: game.dim.id().to_owned(),
+                    dimension: game.lv.dim.id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 2,
@@ -363,7 +366,7 @@ pub(crate) mod tests {
                     point: [0.5, 65.0, 4.5],
                     inside: false,
                 };
-                game.world.set(0, 64, 4, lever).unwrap();
+                game.lv.world.set(0, 64, 4, lever).unwrap();
                 game.common.inventory[game.common.selected] =
                     Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
                 for (answer, item_uses, powered, swings) in [
@@ -392,10 +395,10 @@ pub(crate) mod tests {
                     );
                     assert_eq!(game.swings_started - before, swings);
                     assert_eq!(user.item_uses.load(SeqCst), item_uses);
-                    assert_eq!(game.world.block(0, 64, 4) != lever, powered);
+                    assert_eq!(game.lv.world.block(0, 64, 4) != lever, powered);
                 }
                 let calls = user.clicks.lock().unwrap().len();
-                game.world.set(0, 64, 4, stone).unwrap();
+                game.lv.world.set(0, 64, 4, stone).unwrap();
                 assert!(game.use_hand(Some(&hit)).unwrap());
                 assert_eq!(user.item_uses.load(SeqCst), 3);
                 assert_eq!(user.clicks.lock().unwrap().len(), calls);
@@ -428,13 +431,13 @@ pub(crate) mod tests {
                     (None, full, "minecraft:bucket", 3),
                     (Some(Answer::Pass), cauldron, "minecraft:water_bucket", 4),
                 ] {
-                    game.world.set(5, 64, 4, cauldron).unwrap();
+                    game.lv.world.set(5, 64, 4, cauldron).unwrap();
                     game.common.inventory[game.common.selected] = Some(
                         sunrise_items::items::ItemStack::new("minecraft:water_bucket", 1),
                     );
                     *user.answer.lock().unwrap() = answer;
                     assert!(game.use_hand(Some(&cauldron_hit)).unwrap());
-                    assert_eq!(game.world.block(5, 64, 4), expected);
+                    assert_eq!(game.lv.world.block(5, 64, 4), expected);
                     let held = game.common.inventory[game.common.selected]
                         .as_ref()
                         .unwrap();
@@ -454,8 +457,8 @@ pub(crate) mod tests {
                         &[("has_record", "true")],
                     )
                     .unwrap();
-                game.world.set(6, 64, 4, jukebox).unwrap();
-                game.world.block_entities.insert(
+                game.lv.world.set(6, 64, 4, jukebox).unwrap();
+                game.lv.world.block_entities.insert(
                     (6, 64, 4),
                     sunrise_level::containers::BlockEntity::Jukebox(
                         sunrise_level::containers::Jukebox {
@@ -479,7 +482,7 @@ pub(crate) mod tests {
                 *user.empty_answer.lock().unwrap() = Some(Answer::Success);
                 assert!(game.use_hand(Some(&jukebox_hit)).unwrap());
                 assert!(matches!(
-                    game.world.block_entities.get(&(6, 64, 4)),
+                    game.lv.world.block_entities.get(&(6, 64, 4)),
                     Some(sunrise_level::containers::BlockEntity::Jukebox(j)) if j.record().is_some()
                 ));
                 *user.empty_answer.lock().unwrap() = None;
@@ -487,11 +490,12 @@ pub(crate) mod tests {
                 assert!(game.use_hand(Some(&jukebox_hit)).unwrap());
                 assert_eq!(user.clicks.lock().unwrap().len(), calls + 1);
                 assert!(matches!(
-                    game.world.block_entities.get(&(6, 64, 4)),
+                    game.lv.world.block_entities.get(&(6, 64, 4)),
                     Some(sunrise_level::containers::BlockEntity::Jukebox(j)) if j.record().is_none()
                 ));
                 assert!(
-                    game.entities
+                    game.lv
+                        .entities
                         .dropped
                         .iter()
                         .any(|item| &*item.stack.item == "minecraft:music_disc_13")
@@ -515,12 +519,12 @@ pub(crate) mod tests {
                     point: [8.5, 65.0, 4.5],
                     ..hit
                 };
-                game.world.set(8, 63, 4, stone).unwrap();
-                game.world.set(8, 64, 4, floor_lever).unwrap();
+                game.lv.world.set(8, 63, 4, stone).unwrap();
+                game.lv.world.set(8, 64, 4, floor_lever).unwrap();
                 *user.replace_with.lock().unwrap() = Some(cobblestone);
                 *user.answer.lock().unwrap() = Some(Answer::TryWithEmptyHand);
                 assert!(game.use_hand(Some(&replaced_hit)).unwrap());
-                assert_eq!(game.world.block(8, 64, 4), powered);
+                assert_eq!(game.lv.world.block(8, 64, 4), powered);
                 assert_eq!(user.item_uses.load(SeqCst), 4);
 
                 assert_eq!(
@@ -542,7 +546,7 @@ pub(crate) mod tests {
                     Answer::Fail,
                     Answer::TryWithEmptyHand,
                 ] {
-                    game.world.set(8, 64, 4, floor_lever).unwrap();
+                    game.lv.world.set(8, 64, 4, floor_lever).unwrap();
                     *user.empty_answer.lock().unwrap() = Some(answer);
                     let calls = user.empty_clicks.lock().unwrap().len();
                     let before = game.swings_started;
@@ -551,7 +555,7 @@ pub(crate) mod tests {
                         game.swings_started - before,
                         u32::from(answer != Answer::Consume)
                     );
-                    assert_eq!(game.world.block(8, 64, 4), floor_lever);
+                    assert_eq!(game.lv.world.block(8, 64, 4), floor_lever);
                     assert_eq!(user.empty_clicks.lock().unwrap().len(), calls + 1);
                     if matches!(
                         answer,
@@ -566,7 +570,7 @@ pub(crate) mod tests {
                 *user.answer.lock().unwrap() = None;
                 *user.empty_answer.lock().unwrap() = Some(Answer::Success);
                 assert!(game.use_hand(Some(&replaced_hit)).unwrap());
-                assert_eq!(game.world.block(8, 64, 4), floor_lever);
+                assert_eq!(game.lv.world.block(8, 64, 4), floor_lever);
                 *user.answer.lock().unwrap() = Some(Answer::TryWithEmptyHand);
                 game.hand = Hand::Off;
                 game.offhand = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
@@ -585,7 +589,7 @@ pub(crate) mod tests {
                     .registry
                     .default_state("minecraft:redstone_ore")
                     .unwrap();
-                game.world.set(11, 64, 4, ore).unwrap();
+                game.lv.world.set(11, 64, 4, ore).unwrap();
                 game.common.inventory[game.common.selected] =
                     Some(sunrise_items::items::ItemStack::new("minecraft:stone", 1));
                 let ore_hit = sunrise_gameplay_common::game::Hit {
@@ -600,7 +604,7 @@ pub(crate) mod tests {
                 item_uses += 1;
                 assert_eq!(user.item_uses.load(SeqCst), item_uses);
                 assert_eq!(
-                    game.world.block(11, 64, 4),
+                    game.lv.world.block(11, 64, 4),
                     game.with_props(ore, &[("lit", "true")]).unwrap()
                 );
                 *user.answer.lock().unwrap() = Some(Answer::TryWithEmptyHand);
@@ -614,18 +618,19 @@ pub(crate) mod tests {
                     .registry
                     .default_state("minecraft:decorated_pot")
                     .unwrap();
-                game.world.set(10, 64, 4, pot).unwrap();
+                game.lv.world.set(10, 64, 4, pot).unwrap();
                 let pot_hit = sunrise_gameplay_common::game::Hit {
                     pos: [10, 64, 4],
                     point: [10.5, 65.0, 4.5],
                     ..hit
                 };
                 game.start_audio_capture();
-                game.server.lan_queues.block_events.clear();
+                game.server.lv.lan_queues.block_events.clear();
                 assert!(game.use_hand(Some(&pot_hit)).unwrap());
                 assert!(
                     !game
                         .server
+                        .lv
                         .lan_queues
                         .block_events
                         .iter()
@@ -639,6 +644,7 @@ pub(crate) mod tests {
                 assert!(game.use_hand(Some(&pot_hit)).unwrap());
                 assert!(
                     game.server
+                        .lv
                         .lan_queues
                         .block_events
                         .iter()
@@ -659,10 +665,10 @@ pub(crate) mod tests {
                         &[("facing", "north"), ("slot_0_occupied", "true")],
                     )
                     .unwrap();
-                game.world.set(9, 64, 4, shelf).unwrap();
+                game.lv.world.set(9, 64, 4, shelf).unwrap();
                 let mut books = Box::<sunrise_level::containers::ChiseledBookshelf>::default();
                 books.items[0] = Some(sunrise_items::items::ItemStack::new("minecraft:book", 1));
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     (9, 64, 4),
                     sunrise_level::containers::BlockEntity::ChiseledBookshelf(books),
                 );
@@ -675,18 +681,18 @@ pub(crate) mod tests {
                 *user.empty_answer.lock().unwrap() = Some(Answer::Success);
                 assert!(game.use_hand(Some(&shelf_hit)).unwrap());
                 assert!(matches!(
-                    game.world.block_entities.get(&(9, 64, 4)),
+                    game.lv.world.block_entities.get(&(9, 64, 4)),
                     Some(sunrise_level::containers::BlockEntity::ChiseledBookshelf(b)) if b.items[0].is_some()
                 ));
                 *user.empty_answer.lock().unwrap() = None;
                 assert!(game.use_hand(Some(&shelf_hit)).unwrap());
                 assert!(matches!(
-                    game.world.block_entities.get(&(9, 64, 4)),
+                    game.lv.world.block_entities.get(&(9, 64, 4)),
                     Some(sunrise_level::containers::BlockEntity::ChiseledBookshelf(b)) if b.items[0].is_none()
                 ));
 
                 // The real guest packet reaches empty use with the guest's UUID.
-                game.world.set(0, 64, 4, lever).unwrap();
+                game.lv.world.set(0, 64, 4, lever).unwrap();
                 {
                     let value = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
                     game.server
@@ -714,7 +720,7 @@ pub(crate) mod tests {
                 assert_eq!(user.clicks.lock().unwrap().last(), Some(&(12, Hand::Main)));
                 assert_eq!(user.empty_clicks.lock().unwrap().last(), Some(&(lever, 12)));
                 assert_eq!(user.item_uses.load(SeqCst), item_uses);
-                assert_eq!(game.world.block(0, 64, 4), lever);
+                assert_eq!(game.lv.world.block(0, 64, 4), lever);
 
                 // A delegating Part's food write precedes vanilla's canEat check.
                 let cake = game
@@ -729,7 +735,7 @@ pub(crate) mod tests {
                     (None, bitten, 12, item_uses),
                     (Some(20), cake, 20, item_uses + 1),
                 ] {
-                    game.world.set(0, 64, 4, cake).unwrap();
+                    game.lv.world.set(0, 64, 4, cake).unwrap();
                     game.server
                         .lan
                         .as_mut()
@@ -753,7 +759,7 @@ pub(crate) mod tests {
                             sequence: 2,
                         }),
                     );
-                    assert_eq!(game.world.block(0, 64, 4), expected);
+                    assert_eq!(game.lv.world.block(0, 64, 4), expected);
                     assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].food, food);
                     assert_eq!(user.item_uses.load(SeqCst), item_calls);
                 }
@@ -767,7 +773,7 @@ pub(crate) mod tests {
                         .guests
                         .update(0, |guest| guest.game_mode = value);
                 }
-                game.world.set(0, 64, 4, stone).unwrap();
+                game.lv.world.set(0, 64, 4, stone).unwrap();
                 game.lan_guest_packet(
                     12,
                     play::Serverbound::PickItemFromBlock(play::PickItemFromBlock {
@@ -830,10 +836,10 @@ pub(crate) mod tests {
 
                 // addBlockDataToItem runs on the part's item: a chest picked with
                 // its data gives the part's diamond carrying the chest's contents.
-                game.world.set(3, 64, 0, chest).unwrap();
+                game.lv.world.set(3, 64, 0, chest).unwrap();
                 let mut slots = vec![None; 27];
                 slots[0] = Some(sunrise_items::items::ItemStack::new("minecraft:apple", 2));
-                game.world.block_entities.insert(
+                game.lv.world.block_entities.insert(
                     (3, 64, 0),
                     sunrise_level::containers::BlockEntity::Chest(slots),
                 );
@@ -868,15 +874,16 @@ pub(crate) mod tests {
                     .default_state("minecraft:beehive")
                     .unwrap();
                 let hive = game.with_props(hive, &[("honey_level", "1")]).unwrap();
-                game.world.set(2, 64, 0, hive).unwrap();
-                game.world.block_entities.insert(
+                game.lv.world.set(2, 64, 0, hive).unwrap();
+                game.lv.world.block_entities.insert(
                     (2, 64, 0),
                     sunrise_level::containers::BlockEntity::Beehive(Box::default()),
                 );
                 game.creative = true;
                 game.break_block([2, 64, 0]).unwrap();
                 assert!(
-                    game.entities
+                    game.lv
+                        .entities
                         .dropped
                         .iter()
                         .any(|item| &*item.stack.item == "minecraft:beehive")

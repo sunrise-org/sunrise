@@ -185,7 +185,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
             let mut captured = None;
             with_game(|game| {
                 game.load_world(request(root)).unwrap();
-                let level = game.level(game.common.dim.id()).unwrap();
+                let level = game.level(game.common.lv.dim.id()).unwrap();
                 let stone = game
                     .common
                     .pack
@@ -200,15 +200,16 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     .registry
                     .default_state("minecraft:air")
                     .unwrap();
-                if !game.common.world.chunks.contains_key(&(0, 0)) {
+                if !game.common.lv.world.chunks.contains_key(&(0, 0)) {
                     game.common
+                        .lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 }
-                game.common.world.set(0, 64, 0, stone).unwrap();
-                game.common.world.set(0, 65, 0, air).unwrap();
-                game.common.world.set(0, 66, 0, stone).unwrap();
+                game.common.lv.world.set(0, 64, 0, stone).unwrap();
+                game.common.lv.world.set(0, 65, 0, air).unwrap();
+                game.common.lv.world.set(0, 66, 0, stone).unwrap();
 
                 let mut blocks_to_grow = None;
                 let mut increase = None;
@@ -619,6 +620,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 assert_eq!(unobstructed.test(game, level, [10, 65, 10]), Ok(true));
                 // Non-marker armor stand blocks building; marker armor stand does not.
                 game.common
+                    .lv
                     .entities
                     .armor_stands
                     .push(sunrise_sim::entities::ArmorStand::new(
@@ -630,7 +632,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 let mut marker =
                     sunrise_sim::entities::ArmorStand::new(9002, Vec3::new(12.5, 65.0, 12.5), 0.0);
                 marker.marker = true;
-                game.common.entities.armor_stands.push(marker);
+                game.common.lv.entities.armor_stands.push(marker);
                 assert_eq!(unobstructed.test(game, level, [12, 65, 12]), Ok(true));
                 // LAN guest blocks building even when self.player is None (dedicated server).
                 let saved_player = game.common.player.take();
@@ -641,7 +643,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     .hub
                     .guests
                     .update(0, |guest| {
-                        guest.dimension = game.common.dim.id().to_owned();
+                        guest.dimension = game.common.lv.dim.id().to_owned();
                         guest.loaded = true;
                         guest.dead = false;
                         guest.position = [14.5, 65.0, 14.5];
@@ -660,9 +662,10 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 assert_eq!(unobstructed.test(game, level, [14, 65, 14]), Ok(true));
                 game.common.player = saved_player;
                 // Parked server dimension entities are checked lazily too.
-                let back = game.common.dim;
+                let back = game.common.lv.dim;
                 game.enter_level(Dim::Nether).unwrap();
                 game.common
+                    .lv
                     .entities
                     .armor_stands
                     .push(sunrise_sim::entities::ArmorStand::new(
@@ -719,11 +722,12 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     sunrise_client::level_loading::Reason::Other,
                 );
                 game.common
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                game.common.world.set(0, 64, 0, stone).unwrap();
-                game.common.world.set(0, 65, 0, air).unwrap();
+                game.common.lv.world.set(0, 64, 0, stone).unwrap();
+                game.common.lv.world.set(0, 65, 0, air).unwrap();
                 for packet in reload_packets {
                     if matches!(
                         packet,

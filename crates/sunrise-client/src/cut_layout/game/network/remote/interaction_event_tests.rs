@@ -341,7 +341,8 @@ pub(crate) fn with_interaction_client_game_at(
             game.client.remote.as_mut().unwrap().logged_in = true;
             game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
             game.set_local_mode(sunrise_command::args::GameMode::Creative);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.common.inventory[game.common.selected] =
@@ -366,7 +367,8 @@ pub(crate) fn with_interaction_server_game_at(
         game.options.dedicated = Some(Vec::new());
         game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
         game.set_mode_id(1);
-        game.world
+        game.lv
+            .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let _receiver = setup_interaction_guest(game);

@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
         let Some(player) = self.common.player.as_ref() else {
             return;
         };
-        let dimension = self.common.dim.id().to_owned();
+        let dimension = self.common.lv.dim.id().to_owned();
         // isPlayerInCurrentTestDimension
         if test_dimensions.len() <= 1
             && test_dimensions.contains(&dimension)
@@ -176,7 +176,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_world::level::flags::UPDATE_ALL,
         );
         if self.test_instance_at(at).is_none() {
-            self.common.world.block_entities.insert(
+            self.common.lv.world.block_entities.insert(
                 at,
                 BlockEntity::TestInstanceBlock(Box::<TestInstanceBlock>::default()),
             );

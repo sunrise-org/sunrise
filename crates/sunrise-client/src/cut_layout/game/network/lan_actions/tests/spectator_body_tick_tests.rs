@@ -71,10 +71,11 @@ fn a_spectator_touching_an_unloaded_chunk_skips_its_tick_and_its_hooks() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            assert!(!game.world.chunks.contains_key(&(1, 0)));
+            assert!(!game.lv.world.chunks.contains_key(&(1, 0)));
             // Box half-width 0.3, inflated by 1: x 7.2..9.8 stays in chunk 0,
             // while x 14.2..16.8 (Mth.ceil 17) reaches chunk 1.
             let survivor = placed(1, 8.5, 0);
@@ -118,7 +119,8 @@ fn a_spectator_touching_an_unloaded_chunk_skips_its_tick_and_its_hooks() {
             assert_eq!(pearl_left(game), [4, 4, 5, 4]);
 
             // Once the chunk it touches loads, its body ticks again.
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
             game.tick_guests();
@@ -156,7 +158,8 @@ fn a_dead_spectator_touching_an_unloaded_chunk_does_not_tick_its_death() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let dead = |conn, x| {
@@ -188,7 +191,8 @@ fn a_dead_spectator_touching_an_unloaded_chunk_does_not_tick_its_death() {
                 [("pre", 123), ("post", 123)]
             );
 
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
             game.tick_guests();
@@ -207,7 +211,8 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         with_game(|game| {
             open_to_lan(game);
-            game.world
+            game.lv
+                .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             let spectator = placed(1, 8.5, SPECTATOR);
@@ -236,7 +241,7 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                 let p = g.player.as_ref().unwrap();
                 assert!(!p.spectator && !p.local_spectator);
             });
-            let world = &game.common.world;
+            let world = &game.common.lv.world;
             let collision = game.collision;
             game.server.lan.as_mut().unwrap().hub.set_game_mode(
                 2,
@@ -248,7 +253,7 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                 let p = g.player.as_ref().unwrap();
                 assert!(p.spectator && p.local_spectator);
             });
-            let world = &game.common.world;
+            let world = &game.common.lv.world;
             let collision = game.collision;
             game.server
                 .lan

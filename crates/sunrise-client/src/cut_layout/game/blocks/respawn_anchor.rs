@@ -53,9 +53,10 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
         for x in -2..=2 {
             for z in -2..=2 {
                 game.server
+                    .lv
                     .streaming
-                    .insert_remote(&mut game.common.world, Chunk::empty(x, z));
-                assert!(game.server.streaming.is_lit(x, z));
+                    .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
+                assert!(game.server.lv.streaming.is_lit(x, z));
             }
         }
         let stone = game
@@ -70,12 +71,12 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             .registry
             .default_state("minecraft:air")
             .unwrap();
-        game.world.set(12, 99, 12, stone).unwrap();
+        game.lv.world.set(12, 99, 12, stone).unwrap();
         for y in [100, 101] {
-            game.world.set(12, y, 12, air).unwrap();
+            game.lv.world.set(12, y, 12, air).unwrap();
         }
-        assert_eq!(game.world.block(12, 99, 12), stone);
-        assert!(game.world.loaded(12, 12));
+        assert_eq!(game.lv.world.block(12, 99, 12), stone);
+        assert!(game.lv.world.loaded(12, 12));
         game.level.world_spawn = Some([4, 100, 4]);
         game.level.world_spawn_angle = [-30.0, -5.0];
         game.lan_host(
@@ -132,7 +133,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
         guest.yaw = 0.0;
         guest.pitch = 0.0;
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-        let clock = game.world.game_time;
+        let clock = game.lv.world.game_time;
         command(game, "spawnpoint Alice 12 100 12 45 10");
         let host = game.server.lan.as_ref().unwrap();
         assert!(host.owner.is_none());
@@ -179,7 +180,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
         assert_eq!(guest.position, [12.5, 100.1, 12.5]);
         assert_eq!(game.level.world_spawn, Some([4, 100, 4]));
         assert_eq!(game.level.world_spawn_angle, [-30.0, -5.0]);
-        assert_eq!(game.world.game_time, clock);
+        assert_eq!(game.lv.world.game_time, clock);
         let physical = [guest.yaw.to_bits(), guest.pitch.to_bits()];
         let awaiting_id = guest
             .awaiting_teleport
@@ -282,12 +283,12 @@ pub(crate) mod forced_respawn_space_tests {
                 assert!(game.possible_to_respawn_in(stone));
                 assert!(!game.possible_to_respawn_in(air));
                 assert!(!game.possible_to_respawn_in(glass));
-                game.world.chunks.insert(
+                game.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                game.world.set(5, 64, 5, stone).unwrap();
-                game.world.set(5, 65, 5, stone).unwrap();
+                game.lv.world.set(5, 64, 5, stone).unwrap();
+                game.lv.world.set(5, 65, 5, stone).unwrap();
                 let config = RespawnConfig {
                     dim: Dim::Overworld,
                     pos: [5, 64, 5],
@@ -296,16 +297,16 @@ pub(crate) mod forced_respawn_space_tests {
                     forced: true,
                 };
                 assert!(game.find_respawn_and_use(config, false).unwrap().is_some());
-                game.world.set(5, 65, 5, air).unwrap();
+                game.lv.world.set(5, 65, 5, air).unwrap();
                 assert!(game.find_respawn_and_use(config, false).unwrap().is_none());
-                game.world.set(5, 65, 5, stone).unwrap();
-                game.world.set(5, 64, 5, air).unwrap();
+                game.lv.world.set(5, 65, 5, stone).unwrap();
+                game.lv.world.set(5, 64, 5, air).unwrap();
                 assert!(game.find_respawn_and_use(config, false).unwrap().is_none());
 
                 // The Overworld anchor cannot set spawn, so its part answers
                 // the ordinary forced-column predicate instead.
                 assert!(!game.anchor_works());
-                game.world.set(5, 64, 5, anchor).unwrap();
+                game.lv.world.set(5, 64, 5, anchor).unwrap();
                 assert_eq!(
                     game.find_respawn_and_use(config, false).unwrap(),
                     Some((Vec3::new(5.5, 64.1, 5.5), 45.0, 10.0)),
@@ -341,7 +342,7 @@ pub(crate) mod pitch_preservation_controls {
             .unwrap();
         for x in 0..16 {
             for z in 0..16 {
-                game.world.set(x, 99, z, stone).unwrap();
+                game.lv.world.set(x, 99, z, stone).unwrap();
             }
         }
         let state = |game: &sunrise_gameplay::game::ServerGame<'_>,
@@ -365,8 +366,8 @@ pub(crate) mod pitch_preservation_controls {
             "minecraft:red_bed",
             &[("facing", "north"), ("part", "foot")],
         );
-        game.world.set(5, 100, 5, head).unwrap();
-        game.world.set(5, 100, 6, foot).unwrap();
+        game.lv.world.set(5, 100, 5, head).unwrap();
+        game.lv.world.set(5, 100, 6, foot).unwrap();
         assert!(game.is_bed(head) && game.bed_sets_spawn(head));
         let bed = RespawnConfig {
             dim: Dim::Overworld,
@@ -388,9 +389,9 @@ pub(crate) mod pitch_preservation_controls {
         assert_eq!(stored.1.to_bits(), look_at_yaw(stored.0, bed.pos).to_bits());
 
         // Existing built-in dimension facts select the anchor rule; no new world or actor API.
-        game.dim = Dim::Nether;
+        game.lv.dim = Dim::Nether;
         let anchor = state(&*game, "minecraft:respawn_anchor", &[("charges", "2")]);
-        game.world.set(10, 100, 10, anchor).unwrap();
+        game.lv.world.set(10, 100, 10, anchor).unwrap();
         assert!(game.anchor_works() && game.is_anchor(anchor));
         let c = RespawnConfig {
             dim: Dim::Nether,
@@ -411,7 +412,7 @@ pub(crate) mod pitch_preservation_controls {
         assert_eq!(stored.2.to_bits(), 0.0f32.to_bits());
         assert_eq!(stored.1.to_bits(), look_at_yaw(stored.0, c.pos).to_bits());
         assert_eq!(
-            game.world.block(10, 100, 10),
+            game.lv.world.block(10, 100, 10),
             anchor,
             "existing forced-charge behavior"
         );

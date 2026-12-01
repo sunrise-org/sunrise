@@ -12,7 +12,7 @@ impl ClientGame<'_> {
         state: BlockStateId,
     ) -> Option<f32> {
         if self.client_level_view_world(level).is_none()
-            || level.dimension() != self.common.dim.key()
+            || level.dimension() != self.common.lv.dim.key()
             || self.local_player() != Some(player)
         {
             return None;
@@ -28,7 +28,7 @@ impl ClientGame<'_> {
         state: BlockStateId,
     ) -> Option<bool> {
         if self.client_level_view_world(level).is_none()
-            || level.dimension() != self.common.dim.key()
+            || level.dimension() != self.common.lv.dim.key()
             || self.local_player() != Some(player)
         {
             return None;

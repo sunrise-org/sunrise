@@ -52,9 +52,10 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(format!("{name}: wrong listener setup for {KIND}").into());
         }
-        self.common.world =
+        self.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 7);
         self.common
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -86,7 +87,7 @@ impl crate::game::ServerGame<'_> {
             .map(|i| (i % 16, FLOOR + 1, i / 16))
             .collect();
         for &(x, y, z) in &positions {
-            self.common.world.set(x, y, z, block)?;
+            self.common.lv.world.set(x, y, z, block)?;
             let fields = ModBlockEntityFields {
                 data: vec![INITIAL_PROGRESS, 7200],
                 nbt: [
@@ -96,14 +97,14 @@ impl crate::game::ServerGame<'_> {
                 .into(),
                 ..Default::default()
             };
-            self.common.world.block_entities.insert(
+            self.common.lv.world.block_entities.insert(
                 (x, y, z),
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(KIND.into(), fields))),
             );
         }
         if listening {
             let level = self
-                .level(self.common.dim.id())
+                .level(self.common.lv.dim.id())
                 .ok_or("benchmark level is not open")?;
             let handles = positions
                 .iter()
@@ -154,7 +155,8 @@ impl crate::game::ServerGame<'_> {
                 }
                 let mut sum = 0i32;
                 for pos in &positions {
-                    let Some(BlockEntity::Mod(entity)) = game.world.block_entities.get(pos) else {
+                    let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get(pos)
+                    else {
                         return Err(format!("{name}: subject at {pos:?} was removed").into());
                     };
                     if entity.data != [expected, 7200] {

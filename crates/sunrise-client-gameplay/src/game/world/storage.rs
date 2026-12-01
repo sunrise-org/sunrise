@@ -30,7 +30,7 @@ impl ClientGame<'_> {
                         .common
                         .res
                         .facts()
-                        .get(self.common.world.block(k.0, k.1, k.2))
+                        .get(self.common.lv.world.block(k.0, k.1, k.2))
                         .name,
                 )
             })
@@ -46,6 +46,7 @@ impl ClientGame<'_> {
             if n < size {
                 return self
                     .common
+                    .lv
                     .world
                     .block_entities
                     .get(&pos)
@@ -71,6 +72,7 @@ impl ClientGame<'_> {
         }
         match target.and_then(|(pos, i)| {
             self.common
+                .lv
                 .world
                 .block_entities
                 .get_mut(&pos)
@@ -91,7 +93,7 @@ impl ClientGame<'_> {
             self.common
                 .res
                 .facts()
-                .get(self.common.world.block(k.0, k.1, k.2))
+                .get(self.common.lv.world.block(k.0, k.1, k.2))
                 .name
                 .clone(),
         )
