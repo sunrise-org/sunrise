@@ -747,6 +747,7 @@ pub(in crate::game) struct WrappedServerInit {
     /// The hit a mob's tick paused, typed for the closure that resumes it.
     paused_mob_hurt: server_side::ServerOnly<Option<Box<sunrise_sim::mobs::PausedMobHurt>>>,
     raiding: server_side::ServerOnly<raids::Raiding>,
+    raid_level: raids::RaidLevelState,
     world_tables: server_side::ServerShared<Option<WorldTables>>,
     server_loot: server_side::ServerOnly<sunrise_sim::structure_blocks::LootSnapshot>,
     levels: server_side::ServerOnly<levels::Levels>,
@@ -779,17 +780,20 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
     fn build_server_be_ticks(
         registry: &'static sunrise_world::registry::BlockRegistry,
     ) -> sunrise_level::block_entity_ticks::BlockEntityTicks {
-        let mut anims = sunrise_level::block_entity_ticks::BlockEntityTicks::default();
-        anims.classify(registry);
-        anims
+        let mut ticks = sunrise_level::block_entity_ticks::BlockEntityTicks::default();
+        ticks.classify(registry);
+        ticks
     }
     #[inline(never)]
     fn build_wrapped_server() -> Box<WrappedServerInit> {
+        let player_autosaves = server_side::ServerOnly::new(Default::default());
+        let (raiding, raid_level) = raids::Raiding::with_level();
         Box::new(WrappedServerInit {
-            player_autosaves: server_side::ServerOnly::new(Default::default()),
+            player_autosaves,
             session_lock: server_side::ServerShared::new(None),
             paused_mob_hurt: server_side::ServerOnly::new(None),
-            raiding: server_side::ServerOnly::new(Default::default()),
+            raiding: server_side::ServerOnly::new(raiding),
+            raid_level,
             world_tables: server_side::ServerShared::new(None),
             server_loot: server_side::ServerOnly::new(Default::default()),
             levels: server_side::ServerOnly::new(Default::default()),

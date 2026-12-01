@@ -367,7 +367,8 @@ impl crate::game::ServerGame<'_> {
         flags
             .smoothed_tick_ms
             .store(smoothed_tick_ms.to_bits(), Ordering::Relaxed);
-        if let (Some(terrain), Ok(mut terrains)) = (self.common.end.locator(), flags.terrain.lock())
+        if let (Some(terrain), Ok(mut terrains)) =
+            (self.common.lv.end.locator(), flags.terrain.lock())
         {
             terrains.insert(self.common.lv.dim.id(), terrain);
         }

@@ -144,7 +144,7 @@ pub(crate) fn assert_tnt_blast(game: &mut sunrise_gameplay::game::ServerGame<'_>
     }
     game.lv.world.set(x, y, z + 1, dirt).unwrap();
     let id = game.lv.entities.tnts[0].core.id;
-    game.server.portals.level.entities.insert(
+    game.server.lv.portal_states.entities.insert(
         id,
         PortalState {
             cooldown: if protected { 0 } else { 300 },

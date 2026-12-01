@@ -27,7 +27,7 @@ impl crate::game::ServerGame<'_> {
                 .parked_of(level.dimension_id())
                 .ok_or(LevelReadError::Stale)?;
             (
-                parked.raiding.raids(level.dimension_id()),
+                parked.server.raiding.raids(level.dimension_id()),
                 parked.lv.entities.mobs.as_ref(),
             )
         };
@@ -36,12 +36,13 @@ impl crate::game::ServerGame<'_> {
     pub fn native_level_raids_mut(&mut self, level: LevelRef) -> Option<&mut Raids> {
         self.native_level_world(level)?;
         if level.dimension() == self.common.lv.dim.key() {
-            self.server.raiding.0.raids_mut(level.dimension_id())
+            self.server.lv.raiding.raids_mut(level.dimension_id())
         } else {
             self.server
                 .levels
                 .0
                 .parked_mut_of(level.dimension_id())?
+                .server
                 .raiding
                 .raids_mut(level.dimension_id())
         }

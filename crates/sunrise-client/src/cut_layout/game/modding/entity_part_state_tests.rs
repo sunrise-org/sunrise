@@ -696,8 +696,8 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
         game.server.lv.chunk_ticking.tickets.add_portal((0, 0));
         game.update_chunk_tickets();
         game.server
-            .portals
-            .level
+            .lv
+            .portal_states
             .entities
             .entry(pig.id())
             .or_default()

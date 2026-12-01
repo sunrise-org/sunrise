@@ -1139,8 +1139,8 @@ pub(crate) mod fake_action_tests {
             place(game, shulker, "minecraft:shulker_box");
             let count = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 game.server
-                    .be_anims
-                    .level
+                    .lv
+                    .anims
                     .shulkers
                     .get(&shulker)
                     .map(|s| s.open_count)

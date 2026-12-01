@@ -3051,7 +3051,7 @@ pub(crate) mod environment_read_tests {
                 "minecraft:the_nether",
             )
             .unwrap();
-            game.end.set_locator(Some(Arc::new(terrain)));
+            game.lv.end.set_locator(Some(Arc::new(terrain)));
             let nether = game.level("minecraft:the_nether").unwrap();
             let parameters = BiomeSearch::new([8, 64, 8], 0, 32, 64);
             let before = (
@@ -3176,7 +3176,7 @@ pub(crate) mod environment_read_tests {
                 "minecraft:overworld",
             )
             .unwrap();
-            game.end.set_locator(Some(Arc::new(terrain)));
+            game.lv.end.set_locator(Some(Arc::new(terrain)));
             let overworld = game.level("minecraft:overworld").unwrap();
             let before = (
                 game.lv.world.chunks.len(),
@@ -3308,7 +3308,7 @@ pub(crate) mod environment_read_tests {
             )
             .unwrap();
             let terrain = Arc::new(terrain);
-            game.end.set_locator(Some(terrain.clone()));
+            game.lv.end.set_locator(Some(terrain.clone()));
             let overworld = game.level("minecraft:overworld").unwrap();
             let found = overworld
                 .find_nearest_structure(
@@ -3509,7 +3509,7 @@ pub(crate) mod environment_read_tests {
                             .unwrap();
                             Arc::new(terrain)
                         });
-                        game.end.set_locator(Some(generator.clone()));
+                        game.lv.end.set_locator(Some(generator.clone()));
                     }
                     "logical_height" => {}
                     other => panic!("unknown fixture {other}"),

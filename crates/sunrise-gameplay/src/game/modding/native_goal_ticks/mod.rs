@@ -699,8 +699,8 @@ impl mobs::part_goals::GoalHost for ServerGame<'_> {
 
     fn mob_portal_cooldown(&self, mob: &Mob) -> i32 {
         self.server
-            .portals
-            .level
+            .lv
+            .portal_states
             .entities
             .get(&mob.core.id)
             .map_or(0, |p| p.cooldown)

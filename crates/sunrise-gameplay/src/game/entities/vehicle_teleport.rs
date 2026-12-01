@@ -422,8 +422,8 @@ impl ServerGame<'_> {
             game.enter_level(source)?;
             let cooldown = game
                 .server
-                .portals
-                .level
+                .lv
+                .portal_states
                 .entities
                 .get(&id)
                 .map_or(0, |s| s.cooldown);

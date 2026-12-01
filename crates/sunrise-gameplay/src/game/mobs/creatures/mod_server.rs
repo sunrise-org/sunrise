@@ -2200,8 +2200,8 @@ impl crate::game::ServerGame<'_> {
                     let portal_proof = species == Species::SulfurCube
                         && source_mob.is_some_and(|id| {
                             self.server
-                                .portals
-                                .level
+                                .lv
+                                .portal_states
                                 .entities
                                 .get(&id)
                                 .is_some_and(|p| p.cooldown > 0)
@@ -3207,6 +3207,7 @@ impl crate::game::ServerGame<'_> {
                     let names = self.structure_tag("minecraft:dolphin_located");
                     let found = self
                         .common
+                        .lv
                         .end
                         .locator()
                         .filter(|_| !names.is_empty())
@@ -8113,7 +8114,7 @@ impl crate::game::ServerGame<'_> {
 
     /// What the generator finalizes this level's structure mobs with.
     pub(in crate::game) fn share_spawn_conditions(&self) {
-        if let Some(terrain) = self.common.end.locator() {
+        if let Some(terrain) = self.common.lv.end.locator() {
             terrain.set_spawn_conditions(self.difficulty_id() as u8, self.common.lv.world.day_time);
         }
     }

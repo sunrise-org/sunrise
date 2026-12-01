@@ -44,7 +44,7 @@ fn world_preset_availability_does_not_depend_on_shared_generator_history() {
         .unwrap();
         request.save_root = scratch.path().to_owned();
         game.load_world(request).unwrap();
-        let data = game.end.locator().unwrap().generator_data().clone();
+        let data = game.lv.end.locator().unwrap().generator_data().clone();
         let other_world_data = data.clone();
         assert_preset_unavailable(game, &data);
         let generated = OverworldGenerator::for_world(

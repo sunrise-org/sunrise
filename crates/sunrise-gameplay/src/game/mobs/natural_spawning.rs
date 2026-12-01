@@ -2216,7 +2216,7 @@ impl<'a> crate::game::ServerGame<'a> {
         if !self.common.lv.world.chunks.contains_key(&(cx, cz)) || self.common.lv.dim == Dim::End {
             return;
         }
-        let Some(terrain) = self.common.end.locator() else {
+        let Some(terrain) = self.common.lv.end.locator() else {
             return;
         };
         // `FlatLevelSource.spawnOriginalMobs` is empty: a superflat world places no packs, and

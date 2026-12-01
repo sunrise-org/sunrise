@@ -253,8 +253,8 @@ pub(crate) mod tests {
                     .insert(base + 10, OffLevel::Mob(child));
                 // It left with 7; the source level has run it down to 3 since.
                 game.server
-                    .portals
-                    .level
+                    .lv
+                    .portal_states
                     .entities
                     .entry(base + 1)
                     .or_default()
@@ -273,7 +273,10 @@ pub(crate) mod tests {
                     game.mob_object(base + 10).is_some(),
                     "natural carrier arrival must transfer retained passenger"
                 );
-                assert_eq!(game.server.portals.level.entities[&(base + 1)].cooldown, 7);
+                assert_eq!(
+                    game.server.lv.portal_states.entities[&(base + 1)].cooldown,
+                    7
+                );
                 assert!(
                     !game
                         .server
@@ -281,6 +284,7 @@ pub(crate) mod tests {
                         .0
                         .parked_mut(source)
                         .unwrap()
+                        .server
                         .portal_states
                         .entities
                         .contains_key(&(base + 1))
@@ -360,8 +364,8 @@ pub(crate) mod tests {
                     state.set(game, Holder::Entity(leaf), 77).unwrap();
                     game.lv.persist.forced_meta.insert(leaf, [5, 6, 7, 8]);
                     game.server
-                        .portals
-                        .level
+                        .lv
+                        .portal_states
                         .entities
                         .entry(leaf)
                         .or_default()
@@ -407,7 +411,7 @@ pub(crate) mod tests {
                         Vec3::new(32.0, 91.0, 48.0)
                     );
                     assert_eq!(game.lv.persist.forced_meta.get(&leaf), Some(&[5, 6, 7, 8]));
-                    assert_eq!(game.server.portals.level.entities[&leaf].cooldown, 19);
+                    assert_eq!(game.server.lv.portal_states.entities[&leaf].cooldown, 19);
                     assert_eq!(state.get(game, Holder::Entity(leaf), Clone::clone), Ok(77));
                     if !conflict {
                         assert_eq!(state.get(game, Holder::Entity(held), Clone::clone), Ok(41));
@@ -534,8 +538,8 @@ pub(crate) mod tests {
             // entity portal processor, carrier routing and server trip scheduler.
             let delay = sunrise_sim::nether_portal::ENTITY_DELAY;
             game.server
-                .portals
-                .level
+                .lv
+                .portal_states
                 .entities
                 .entry(root)
                 .or_default()

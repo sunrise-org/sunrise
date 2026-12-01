@@ -49,7 +49,7 @@ impl ServerGame<'_> {
         if self.common.options.test_terrain {
             return Ok(((0, 0), 64));
         }
-        let origin = match self.common.end.locator() {
+        let origin = match self.common.lv.end.locator() {
             Some(terrain) => terrain.origin()?,
             None => sunrise_core::position::ChunkPos::new(0, 0),
         };

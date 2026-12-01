@@ -51,7 +51,8 @@ impl crate::game::CommonGame<'_> {
     pub(super) fn registry_generator_data(
         &self,
     ) -> Option<Arc<sunrise_world::worldgen::generator::GeneratorData>> {
-        self.end
+        self.lv
+            .end
             .locator()
             .map(|terrain| Arc::clone(terrain.generator_data()))
             .or_else(|| {

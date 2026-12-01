@@ -291,7 +291,7 @@ impl crate::game::ClientGame<'_> {
             interacting_tool: None,
             location: location_world::LocationRefs {
                 dimension: self.common.lv.dim.id(),
-                end: &self.common.end,
+                end: &self.common.lv.end,
                 tags: sunrise_gameplay_common::game::advancements_common::TagSources {
                     pack_tags: None,
                     items,

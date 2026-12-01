@@ -77,6 +77,7 @@ impl ServerGame<'_> {
         &self,
     ) -> Option<Arc<sunrise_world::worldgen::generator::GeneratorData>> {
         self.common
+            .lv
             .end
             .locator()
             .map(|terrain| Arc::clone(terrain.generator_data()))

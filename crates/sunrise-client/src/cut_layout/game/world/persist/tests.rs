@@ -1604,8 +1604,8 @@ fn an_orb_saves_its_live_portal_cooldown() {
         );
         assert_eq!(
             game.server
-                .portals
-                .level
+                .lv
+                .portal_states
                 .entities
                 .get(&id)
                 .map(|p| p.cooldown),

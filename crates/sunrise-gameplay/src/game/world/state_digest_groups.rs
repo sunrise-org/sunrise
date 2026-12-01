@@ -275,7 +275,7 @@ fn entity_values(
     live.air.or_else(|| number("Air")).hash(h);
     let portal = live
         .active_portal
-        .or_else(|| game.server.portals.level.entities.get(&id).copied());
+        .or_else(|| game.server.lv.portal_states.entities.get(&id).copied());
     live.portal
         .or_else(|| portal.map(|p| p.cooldown))
         .or_else(|| number("PortalCooldown"))

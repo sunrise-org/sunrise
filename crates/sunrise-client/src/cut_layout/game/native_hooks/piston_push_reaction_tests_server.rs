@@ -180,7 +180,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
             }
             game.server.lv.lid_openers.insert(from, 2);
             game.lv.world.chest_openers.insert(from, (2, 4.0));
-            game.server.be_anims.level.bells.insert(
+            game.server.lv.anims.bells.insert(
                 [3, 64, 2],
                 sunrise_level::block_entity_ticks::Bell::default(),
             );
@@ -232,7 +232,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
             assert_eq!(game.lv.world.container_stack_limit(from), None);
             assert!(!game.server.lv.lid_openers.contains_key(&from));
             assert!(!game.lv.world.chest_openers.contains_key(&from));
-            assert!(!game.server.be_anims.level.bells.contains_key(&[3, 64, 2]));
+            assert!(!game.server.lv.anims.bells.contains_key(&[3, 64, 2]));
             // Save/reload in flight also keeps the position-owned fields.
             let at = BlockPos::new(4, 64, 2);
             let moving = game

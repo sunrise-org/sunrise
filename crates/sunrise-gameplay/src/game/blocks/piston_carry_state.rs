@@ -17,7 +17,7 @@ impl ServerGame<'_> {
                 PositionChange::Carry { from, to, partner } => {
                     for at in [from, to] {
                         let p = [at.0, at.1, at.2];
-                        self.server.be_anims.remove_position(p);
+                        self.server.lv.anims.remove_position(p);
                         self.common.lv.world.shulkers.remove(&p);
                         self.common.lv.world.chest_openers.remove(&at);
                         self.server.lv.lid_openers.remove(&at);

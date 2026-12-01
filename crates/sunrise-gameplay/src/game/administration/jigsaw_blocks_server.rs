@@ -119,7 +119,7 @@ impl ServerGame<'_> {
         {
             return;
         }
-        let Some(terrain) = self.common.end.locator() else {
+        let Some(terrain) = self.common.lv.end.locator() else {
             return;
         };
         let query = JigsawQuery {

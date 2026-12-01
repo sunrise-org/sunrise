@@ -40,13 +40,14 @@ mod command_exploration_map_tests {
             42,
         )
         .unwrap();
-        game.end.set_locator(Some(Arc::new(terrain)));
+        game.lv.end.set_locator(Some(Arc::new(terrain)));
         assert!(game.run_command("difficulty normal"));
         assert!(game.run_command("forceload add 0 0"));
         // Independent normal-world destination control, not the command result.
         let names = game.structure_tag("minecraft:on_ocean_monument_maps");
         assert!(!names.is_empty());
         let target = game
+            .lv
             .end
             .locator()
             .unwrap()

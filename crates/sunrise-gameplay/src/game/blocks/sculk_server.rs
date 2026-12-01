@@ -64,7 +64,6 @@ pub struct SculkState {
     /// The player's warning level toward a warden.
     pub tracker: WardenSpawnTracker,
     pub(in crate::game) tables: Tables,
-    pub level: SculkLevelState,
     /// The chunk map's membership revision `known` was taken at.
     pub known_revision: Option<u64>,
     /// The active player's movement-emission state (mobs keep their own).
@@ -119,10 +118,43 @@ impl SculkState {
         std::mem::swap(&mut self.last_health, &mut other.last_health);
     }
 
-    /// Exchange the level-held parts (its sculk block entities and the
-    /// chunks scanned for them) with another level's (game/world/levels.rs).
-    pub(in crate::game::server_side) fn swap_level(&mut self, other: &mut SculkLevelState) {
-        std::mem::swap(&mut self.level, other);
+    /// A state and the level half that used to sit between its `tables` and `known_revision`,
+    /// built in that order: their hash sets draw thread-local RandomStates.
+    pub(in crate::game) fn with_level() -> (Self, SculkLevelState) {
+        let tracker = Default::default();
+        let tables = Default::default();
+        let level = SculkLevelState::default();
+        let known_revision = Default::default();
+        let steps = Default::default();
+        let falling_items = Default::default();
+        let mounts = Default::default();
+        let damaged = Default::default();
+        let mob_slots = Default::default();
+        let last_health = Default::default();
+        let actor = Default::default();
+        let ticks = Default::default();
+        let tracker_loaded = Default::default();
+        let listeners = Default::default();
+        let listeners_of = Default::default();
+        (
+            Self {
+                tracker,
+                tables,
+                known_revision,
+                steps,
+                falling_items,
+                mounts,
+                damaged,
+                mob_slots,
+                last_health,
+                actor,
+                ticks,
+                tracker_loaded,
+                listeners,
+                listeners_of,
+            },
+            level,
+        )
     }
 }
 /// An insertion-ordered set of block positions (`Level.blockEntityTickers`
@@ -415,7 +447,7 @@ impl crate::game::ServerGame<'_> {
         }
         let at = block_of(pos);
         let radius = sculk::notification_radius(event).min(16);
-        let near = self.server.sculk.level.index.within(at, radius);
+        let near = self.server.lv.sculk.index.within(at, radius);
         // The wardens and allays that may hear it, in the mobs' order, while
         // the slots taken for the mobs' events hold; else every mob is asked.
         let mobs = self.server.sculk.mob_slots.as_ref().and_then(|s| {
@@ -733,8 +765,8 @@ impl crate::game::ServerGame<'_> {
         let entities = &self.common.lv.world.block_entities;
         let due: Vec<((i32, i32, i32), bool)> = self
             .server
+            .lv
             .sculk
-            .level
             .index
             .iter()
             .filter_map(|&key| {
@@ -860,8 +892,8 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn sculk_status(&self) -> serde_json::Value {
         let listeners: Vec<serde_json::Value> = self
             .server
+            .lv
             .sculk
-            .level
             .index
             .iter()
             .filter_map(|key| match self.common.lv.world.block_entities.get(key) {
@@ -882,7 +914,7 @@ impl crate::game::ServerGame<'_> {
             "warning_level": self.server.sculk.tracker.warning_level,
             "cooldown": self.server.sculk.tracker.cooldown_ticks,
             "darkness": 0.0,
-            "chunks_known": self.server.sculk.level.known.len(),
+            "chunks_known": self.server.lv.sculk.known.len(),
         })
     }
     /// `WardenSpawnTrackerCommand`: clear the player's tracker or set its
@@ -1062,7 +1094,7 @@ impl crate::game::ServerGame<'_> {
             self.server.sculk.known_revision = Some(revision);
             let loaded: HashSet<(i32, i32)> = self.common.lv.world.chunks.keys().copied().collect();
             let arrived: Vec<(i32, i32)> = loaded
-                .difference(&self.server.sculk.level.known)
+                .difference(&self.server.lv.sculk.known)
                 .copied()
                 .collect();
             for key in arrived {
@@ -1072,20 +1104,20 @@ impl crate::game::ServerGame<'_> {
             // leaving unloads thousands of chunks at once.
             let gone: HashSet<(i32, i32)> = self
                 .server
+                .lv
                 .sculk
-                .level
                 .known
                 .difference(&loaded)
                 .copied()
                 .collect();
             if !gone.is_empty() {
                 self.server
+                    .lv
                     .sculk
-                    .level
                     .index
                     .retain(|p| !gone.contains(&(p.0 >> 4, p.2 >> 4)));
             }
-            self.server.sculk.level.known = loaded;
+            self.server.lv.sculk.known = loaded;
         }
         self.sculk_sync_writes();
     }
@@ -1104,7 +1136,7 @@ impl crate::game::ServerGame<'_> {
     /// `LevelChunk.removeGameEventListener`: unregister a sculk block entity's
     /// game-event listener when its block entity is removed.
     pub(super) fn sculk_unregister_listener(&mut self, key: (i32, i32, i32)) {
-        self.server.sculk.level.index.remove(&key);
+        self.server.lv.sculk.index.remove(&key);
     }
 
     pub(in crate::game::server_side) fn sculk_sync_writes(&mut self) {
@@ -1128,14 +1160,14 @@ impl crate::game::ServerGame<'_> {
             ) {
                 self.common.lv.world.block_entities.remove(&key);
             }
-            self.server.sculk.level.index.remove(&key);
+            self.server.lv.sculk.index.remove(&key);
             if let Some(e) = Self::entity_for_kind(new_kind) {
                 self.common
                     .lv
                     .world
                     .block_entities
                     .insert(key, BlockEntity::Sculk(Box::new(e)));
-                self.server.sculk.level.index.insert(key);
+                self.server.lv.sculk.index.insert(key);
             }
         }
     }
@@ -1182,7 +1214,7 @@ impl crate::game::ServerGame<'_> {
                     .block_entities
                     .insert(pos, BlockEntity::Sculk(Box::new(e)));
             }
-            self.server.sculk.level.index.insert(pos);
+            self.server.lv.sculk.index.insert(pos);
         }
     }
     pub(in crate::game::server_side) fn sculk_entity(
@@ -1438,7 +1470,7 @@ impl crate::game::ServerGame<'_> {
         ctx: &Context,
     ) {
         let Some(entity) = self.sculk_entity(key) else {
-            self.server.sculk.level.index.remove(&key);
+            self.server.lv.sculk.index.remove(&key);
             return;
         };
         let (kind, radius, busy) = (
@@ -1638,7 +1670,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         let time = self.common.lv.world.game_time;
         let Some(entity) = self.sculk_entity(key) else {
-            self.server.sculk.level.index.remove(&key);
+            self.server.lv.sculk.index.remove(&key);
             return Ok(());
         };
         match entity.kind {
@@ -1831,7 +1863,7 @@ impl crate::game::ServerGame<'_> {
                 (at[1] - 0.2).floor() as i32,
                 at[2].floor() as i32,
             );
-            if !self.server.sculk.level.index.contains(&key) {
+            if !self.server.lv.sculk.index.contains(&key) {
                 continue;
             }
             let state = self.common.lv.world.block(key.0, key.1, key.2);
@@ -2102,7 +2134,7 @@ impl crate::game::ServerGame<'_> {
         // order they registered in. The first one takes the experience.
         let source = block_of(at);
         let mut candidates: Vec<(f64, (i32, i32, i32), usize, (i32, i32, i32))> = Vec::new();
-        for (order, key) in self.server.sculk.level.index.iter().copied().enumerate() {
+        for (order, key) in self.server.lv.sculk.index.iter().copied().enumerate() {
             if dist_sqr(source, key) > 64 {
                 continue;
             }
@@ -2912,175 +2944,5 @@ pub mod item_use_event_fixture {
         if RECORDING.get() {
             EVENTS.with(|events| events.borrow_mut().push((event, pos, source)));
         }
-    }
-}
-
-#[cfg(test)]
-mod swap_level_tests {
-    use super::*;
-
-    fn sorted_coords(set: &HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
-        let mut out: Vec<_> = set.iter().copied().collect();
-        out.sort_unstable();
-        out
-    }
-
-    #[test]
-    fn swap_level_exchanges_per_level_fields_only() {
-        let stamp = sunrise_sim::join_seq::JoinList::<u32>::default().stamp();
-        let mut index_a = Index::default();
-        index_a.insert((1, 64, 2));
-        index_a.insert((3, 65, 4));
-        let mut index_b = Index::default();
-        index_b.insert((-5, 70, -6));
-
-        let mut sculk = SculkState {
-            tracker: WardenSpawnTracker {
-                ticks_since_last_warning: 120,
-                warning_level: 2,
-                cooldown_ticks: 45,
-            },
-            tables: Tables {
-                built: true,
-                kinds: vec![0, KIND_SENSOR, KIND_SHRIEKER],
-                occludes: vec![false, true],
-                dampens: vec![true, false],
-                resonator: vec![false, false, true],
-                climbable: vec![true],
-                redstone_ore: vec![false, true],
-            },
-            level: SculkLevelState {
-                index: index_a,
-                known: [(0, 0), (1, 2)].into_iter().collect(),
-            },
-            known_revision: Some(99),
-            steps: Some(Steps {
-                move_dist: 1.5,
-                next_step: 2.5,
-                last: [1.0, 64.0, 2.0],
-                on_ground: true,
-                in_water: false,
-            }),
-            falling_items: [101, 102].into_iter().collect(),
-            mounts: [
-                (Who::Player, (7, [1.0, 2.0, 3.0])),
-                (Who::Mob(8), (9, [4.0, 5.0, 6.0])),
-            ]
-            .into_iter()
-            .collect(),
-            damaged: [(14, 500)].into_iter().collect(),
-            mob_slots: Some(MobSlots {
-                by_id: [(14, 0)].into_iter().collect(),
-                listeners: vec![(0, 14)],
-                next_entity: 33,
-            }),
-            last_health: Some(18.5),
-            actor: Some(Who::Player),
-            ticks: 77,
-            tracker_loaded: true,
-            listeners: vec![3, 5],
-            listeners_of: Some(stamp),
-        };
-        let mut parked = SculkLevelState {
-            index: index_b,
-            known: [(-3, -4)].into_iter().collect(),
-        };
-
-        let check_non_level = |s: &SculkState| {
-            assert_eq!(
-                s.tracker,
-                WardenSpawnTracker {
-                    ticks_since_last_warning: 120,
-                    warning_level: 2,
-                    cooldown_ticks: 45,
-                }
-            );
-            assert!(s.tables.built);
-            assert_eq!(s.tables.kinds, vec![0, KIND_SENSOR, KIND_SHRIEKER]);
-            assert_eq!(s.tables.occludes, vec![false, true]);
-            assert_eq!(s.tables.dampens, vec![true, false]);
-            assert_eq!(s.tables.resonator, vec![false, false, true]);
-            assert_eq!(s.tables.climbable, vec![true]);
-            assert_eq!(s.tables.redstone_ore, vec![false, true]);
-            assert_eq!(s.known_revision, Some(99));
-            let steps = s.steps.unwrap();
-            assert_eq!(
-                (
-                    steps.move_dist,
-                    steps.next_step,
-                    steps.last,
-                    steps.on_ground,
-                    steps.in_water
-                ),
-                (1.5, 2.5, [1.0, 64.0, 2.0], true, false)
-            );
-            assert_eq!(s.falling_items.len(), 2);
-            assert!(s.falling_items.contains(&101) && s.falling_items.contains(&102));
-            assert_eq!(s.mounts.len(), 2);
-            assert_eq!(s.mounts.get(&Who::Player), Some(&(7, [1.0, 2.0, 3.0])));
-            assert_eq!(s.mounts.get(&Who::Mob(8)), Some(&(9, [4.0, 5.0, 6.0])));
-            assert_eq!(s.damaged.len(), 1);
-            assert_eq!(s.damaged.get(&14), Some(&500));
-            let slots = s.mob_slots.as_ref().unwrap();
-            assert_eq!(slots.by_id.len(), 1);
-            assert_eq!(slots.by_id.get(&14), Some(&0));
-            assert_eq!(slots.listeners, vec![(0, 14)]);
-            assert_eq!(slots.next_entity, 33);
-            assert_eq!(s.last_health, Some(18.5));
-            assert_eq!(s.actor, Some(Who::Player));
-            assert_eq!(s.ticks, 77);
-            assert!(s.tracker_loaded);
-            assert_eq!(s.listeners, vec![3, 5]);
-            assert_eq!(s.listeners_of, Some(stamp));
-        };
-
-        sculk.swap_level(&mut parked);
-        check_non_level(&sculk);
-        assert_eq!(sculk.level.index.order, vec![(-5, 70, -6)]);
-        assert_eq!(sculk.level.index.set.len(), 1);
-        assert!(sculk.level.index.contains(&(-5, 70, -6)));
-        assert_eq!(
-            sculk.level.index.within([-5, 70, -6], 16),
-            vec![(-5, 70, -6)]
-        );
-        assert!(sculk.level.index.within([1, 64, 2], 8).is_empty());
-        assert_eq!(sorted_coords(&sculk.level.known), vec![(-3, -4)]);
-        assert_eq!(parked.index.order, vec![(1, 64, 2), (3, 65, 4)]);
-        assert_eq!(parked.index.set.len(), 2);
-        assert!(parked.index.contains(&(1, 64, 2)) && parked.index.contains(&(3, 65, 4)));
-        assert_eq!(
-            parked.index.within([2, 64, 3], 16),
-            vec![(1, 64, 2), (3, 65, 4)]
-        );
-        assert!(parked.index.within([-5, 70, -6], 8).is_empty());
-        assert_eq!(sorted_coords(&parked.known), vec![(0, 0), (1, 2)]);
-
-        // Inserting into the swapped-in index preserves rank ordering against existing cells.
-        sculk.level.index.insert((-4, 70, -5));
-        assert_eq!(sculk.level.index.order, vec![(-5, 70, -6), (-4, 70, -5)]);
-        assert_eq!(sculk.level.index.set.len(), 2);
-        assert_eq!(
-            sculk.level.index.within([-5, 70, -6], 16),
-            vec![(-5, 70, -6), (-4, 70, -5)]
-        );
-
-        sculk.swap_level(&mut parked);
-        check_non_level(&sculk);
-        assert_eq!(sculk.level.index.order, vec![(1, 64, 2), (3, 65, 4)]);
-        assert_eq!(sculk.level.index.set.len(), 2);
-        assert!(sculk.level.index.contains(&(1, 64, 2)) && sculk.level.index.contains(&(3, 65, 4)));
-        assert_eq!(
-            sculk.level.index.within([2, 64, 3], 16),
-            vec![(1, 64, 2), (3, 65, 4)]
-        );
-        assert_eq!(sorted_coords(&sculk.level.known), vec![(0, 0), (1, 2)]);
-        assert_eq!(parked.index.order, vec![(-5, 70, -6), (-4, 70, -5)]);
-        assert_eq!(parked.index.set.len(), 2);
-        assert!(parked.index.contains(&(-5, 70, -6)) && parked.index.contains(&(-4, 70, -5)));
-        assert_eq!(
-            parked.index.within([-5, 70, -6], 16),
-            vec![(-5, 70, -6), (-4, 70, -5)]
-        );
-        assert_eq!(sorted_coords(&parked.known), vec![(-3, -4)]);
     }
 }

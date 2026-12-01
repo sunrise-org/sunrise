@@ -190,6 +190,7 @@ macro_rules! server_ctx {
                 .id(),
             sea_level: $s
                 .common
+                .lv
                 .end
                 .locator()
                 .map_or(63, |terrain| terrain.sea_level()),
@@ -1670,6 +1671,7 @@ impl crate::game::ServerGame<'_> {
         let root_membership =
             parked.transfer_root_membership(source, destination, id, source_join, &vehicle);
         let left = parked
+            .server
             .portal_states
             .entities
             .remove(&id)
@@ -1700,8 +1702,8 @@ impl crate::game::ServerGame<'_> {
         self.admit_transferred_object(vehicle);
         // The source may have ticked while the player's destination was loading.
         self.server
-            .portals
-            .level
+            .lv
+            .portal_states
             .entities
             .entry(id)
             .or_default()
@@ -1922,6 +1924,7 @@ impl crate::game::ServerGame<'_> {
         TickCtx {
             sea_level: self
                 .common
+                .lv
                 .end
                 .locator()
                 .map_or(63, |terrain| terrain.sea_level()),

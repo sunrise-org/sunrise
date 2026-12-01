@@ -487,7 +487,7 @@ impl crate::game::ServerGame<'_> {
             }
         });
         self.common.lv.level_events.clear();
-        self.server.sculk.level.known = self.common.lv.world.chunks.keys().copied().collect();
+        self.server.lv.sculk.known = self.common.lv.world.chunks.keys().copied().collect();
         self.server.sculk.known_revision = Some(self.common.lv.world.chunks.membership_revision());
         self.sculk_sync_index();
         let mut names: HashMap<u32, String> = HashMap::new();

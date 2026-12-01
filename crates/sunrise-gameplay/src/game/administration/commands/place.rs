@@ -148,6 +148,7 @@ impl crate::game::ServerGame<'_> {
                 self.place_check_loaded([pos[0] >> 4, pos[2] >> 4], [pos[0] >> 4, pos[2] >> 4])?;
                 let terrain = self
                     .common
+                    .lv
                     .end
                     .locator()
                     .ok_or_else(|| err("command.failed", &[]))?;
@@ -193,6 +194,7 @@ impl crate::game::ServerGame<'_> {
                 // placeInChunk for every chunk of the start's box.
                 let terrain = self
                     .common
+                    .lv
                     .end
                     .locator()
                     .ok_or_else(|| err("command.failed", &[]))?;

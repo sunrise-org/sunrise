@@ -10,6 +10,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn throw_ender_eye(&mut self) {
         let rings = self
             .common
+            .lv
             .end
             .locator
             .lock()

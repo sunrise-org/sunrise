@@ -81,8 +81,8 @@ mod tests {
                 let current = game.level(game.lv.dim.id()).unwrap();
                 let (id, _) = game
                     .server
+                    .lv
                     .raiding
-                    .0
                     .raids_mut(current.dimension_id())
                     .unwrap()
                     .create_or_extend([100, 70, 100], 2, None, 7);
@@ -96,8 +96,8 @@ mod tests {
                 game.raid_command_stop(id);
                 let tick_id = game
                     .server
+                    .lv
                     .raiding
-                    .0
                     .raids_mut(current.dimension_id())
                     .unwrap()
                     .create_or_extend([200, 70, 200], 2, None, 7)
@@ -157,7 +157,8 @@ mod tests {
             assert!(game.raid_command_create([10, 70, 10], 2));
             game.save_raids();
             // The world opens again and reads the raids, as `finish_open_world` does.
-            game.server.raiding.0 = Default::default();
+            (game.server.raiding.0, game.server.lv.raiding) =
+                sunrise_gameplay::game::server_side::raids::Raiding::with_level();
             game.read_raids();
             use sunrise_core::random::RandomSource;
             let before = game.lv.world.random.clone().next_long();
@@ -300,8 +301,8 @@ mod tests {
             let current = game.level(game.lv.dim.id()).unwrap();
             let (other_id, _) = game
                 .server
+                .lv
                 .raiding
-                .0
                 .raids_mut(current.dimension_id())
                 .unwrap()
                 .create_or_extend([100, 70, 100], 2, None, 7);
@@ -364,6 +365,7 @@ mod tests {
                     .0
                     .parked_of(level.dimension_id())
                     .unwrap()
+                    .server
                     .raiding
                     .raids(level.dimension_id())
                     .unwrap()

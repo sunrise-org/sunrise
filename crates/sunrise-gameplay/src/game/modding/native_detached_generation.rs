@@ -281,7 +281,7 @@ impl ServerGame<'_> {
         let world = self.native_level_world(level)?;
         let dim = dim_of(level.dimension());
         let terrain = if dim == self.common.lv.dim {
-            self.common.end.locator()
+            self.common.lv.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
         }?;
@@ -364,11 +364,11 @@ mod tests {
         with_game(|game| {
             let level = game.level("minecraft:overworld").unwrap();
             // No generator installed yet -> returns None.
-            game.common.end.set_locator(None);
+            game.common.lv.end.set_locator(None);
             assert!(level.detached_generator(game).is_none());
 
             let terrain = make_flat_terrain(game);
-            game.common.end.set_locator(Some(terrain.clone()));
+            game.common.lv.end.set_locator(Some(terrain.clone()));
             let generator = level
                 .detached_generator(game)
                 .expect("detached generator available");
@@ -492,7 +492,7 @@ mod tests {
                 )
                 .expect("overworld terrain"),
             );
-            game.common.end.set_locator(Some(terrain.clone()));
+            game.common.lv.end.set_locator(Some(terrain.clone()));
             let level = game.level("minecraft:overworld").unwrap();
             let generator = level.detached_generator(game).unwrap();
 
@@ -543,7 +543,10 @@ mod tests {
                 )
                 .expect("overworld terrain"),
             );
-            game.common.end.set_locator(Some(overworld_terrain.clone()));
+            game.common
+                .lv
+                .end
+                .set_locator(Some(overworld_terrain.clone()));
             let overworld = game.level("minecraft:overworld").unwrap();
             let generator = overworld
                 .detached_generator(game)
@@ -656,7 +659,7 @@ mod tests {
             );
             let back = game.common.lv.dim;
             game.enter_level(Dim::Nether).unwrap();
-            game.common.end.set_locator(Some(nether_terrain));
+            game.common.lv.end.set_locator(Some(nether_terrain));
             game.enter_level(back).unwrap();
             assert_eq!(game.common.lv.dim, Dim::Overworld);
 

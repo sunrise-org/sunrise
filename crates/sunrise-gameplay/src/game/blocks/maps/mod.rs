@@ -202,6 +202,7 @@ impl ServerGame<'_> {
         let from = origin.map(|v| v.floor() as i32);
         let found = self
             .common
+            .lv
             .end
             .locator()
             .filter(|_| !names.is_empty())
@@ -263,7 +264,7 @@ impl ServerGame<'_> {
     /// `MapItem.renderBiomePreviewMap`: the map's biomes at sea level, water
     /// outlines (`#water_on_map_outlines`) drawn in orange and brown.
     pub(in crate::game::server_side) fn render_biome_preview(&mut self, id: i32) {
-        let Some(terrain) = self.common.end.locator() else {
+        let Some(terrain) = self.common.lv.end.locator() else {
             return;
         };
         let dim = self.dimension_id();

@@ -1385,6 +1385,7 @@ impl ServerState {
         let sweeps = Default::default();
         let trader = Default::default();
         let cat = Default::default();
+        let portal_states = Default::default();
         let portals = Default::default();
         let collider_histories = Default::default();
         let ticked_entities_through = u32::MAX;
@@ -1408,7 +1409,8 @@ impl ServerState {
         let fight = dragon::Fight::default();
         let knot_state = Default::default();
         let ender_items = vec![None; 27];
-        let creaking = Default::default();
+        let creaking: creaking::CreakingState = Default::default();
+        let creaking_level = Default::default();
         let spawn_scratch = Default::default();
         let hoppers = HashMap::new();
         let mod_container_viewers = HashMap::new();
@@ -1435,11 +1437,12 @@ impl ServerState {
         #[cfg(any(test, feature = "test-support"))]
         let test_positional_sound_counts = Default::default();
         let effect_rng = sunrise_core::random::LegacyRandom::new(0);
-        let sculk = Default::default();
+        let (sculk, sculk_level) = sculk_server::SculkState::with_level();
         let player_autosaves = ws.player_autosaves;
         let session_lock = ws.session_lock;
         let paused_mob_hurt = ws.paused_mob_hurt;
         let raiding = ws.raiding;
+        let raid_level = ws.raid_level;
         let world_tables = ws.world_tables;
         let server_loot = ws.server_loot;
         let levels = ws.levels;
@@ -1466,6 +1469,7 @@ impl ServerState {
                 save,
                 tick_chunks,
                 chunk_ticking,
+                portal_states,
                 others,
                 hoppers,
                 knot_state,
@@ -1474,7 +1478,11 @@ impl ServerState {
                 lid_opener_entities,
                 lan_events: Vec::new(),
                 lan_queues,
+                anims: Default::default(),
+                raiding: raid_level,
                 chunk_spawn_enemies: true,
+                sculk: sculk_level,
+                creaking: creaking_level,
                 spawn_scratch,
             }),
             be_anims,
@@ -1683,7 +1691,7 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     fn shulkers(
         &self,
     ) -> &sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker> {
-        &self.be_anims.level.shulkers
+        &self.lv.anims.shulkers
     }
 
     #[inline(always)]

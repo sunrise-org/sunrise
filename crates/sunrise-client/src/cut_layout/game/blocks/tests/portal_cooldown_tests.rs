@@ -111,7 +111,13 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
     game.handle_portals(false, true);
     for id in &ids {
         assert_eq!(
-            game.server.portals.level.entities.get(id).unwrap().cooldown,
+            game.server
+                .lv
+                .portal_states
+                .entities
+                .get(id)
+                .unwrap()
+                .cooldown,
             5
         );
     }
@@ -142,8 +148,8 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
             ids.iter()
                 .map(|id| {
                     game.server
-                        .portals
-                        .level
+                        .lv
+                        .portal_states
                         .entities
                         .get(id)
                         .map_or(0, |state| state.cooldown)
@@ -161,8 +167,8 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
     game.lv.world.set(entry.x, entry.y, entry.z, end).unwrap();
     for id in &ids {
         game.server
-            .portals
-            .level
+            .lv
+            .portal_states
             .entities
             .insert(*id, PortalState::default());
     }
@@ -189,8 +195,8 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
         let id = game.server.next_entity;
         assert_eq!(
             game.server
-                .portals
-                .level
+                .lv
+                .portal_states
                 .entities
                 .get(&id)
                 .map_or(0, |s| s.cooldown),

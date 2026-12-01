@@ -362,7 +362,7 @@ impl crate::game::ServerGame<'_> {
         } else if let Some((initial, wire)) = initial {
             if let Some(terrain) = &terrain {
                 self.server.level_shapes = terrain.shapes.clone();
-                self.common.end.set_locator(terrain.locator.clone());
+                self.common.lv.end.set_locator(terrain.locator.clone());
                 self.share_spawn_conditions();
             }
             self.open_world_tables(initial)

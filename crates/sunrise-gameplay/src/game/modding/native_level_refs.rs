@@ -166,7 +166,7 @@ impl<'g> ServerGame<'g> {
             return None;
         }
         let terrain = if level.dimension() == self.common.lv.dim.key() {
-            self.common.end.locator()
+            self.common.lv.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
         }?;
@@ -202,7 +202,7 @@ impl<'g> ServerGame<'g> {
             return None;
         }
         let terrain = if level.dimension() == self.common.lv.dim.key() {
-            self.common.end.locator()
+            self.common.lv.end.locator()
         } else {
             self.server.levels.0.parked_locator_of(level.dimension_id())
         }?;
@@ -248,7 +248,7 @@ impl<'g> ServerGame<'g> {
         let active = level.dimension() == self.common.lv.dim.key();
         let locator = || {
             if active {
-                self.common.end.locator()
+                self.common.lv.end.locator()
             } else {
                 self.server.levels.0.parked_locator_of(level.dimension_id())
             }
@@ -506,7 +506,7 @@ impl<'g> ServerGame<'g> {
             return None;
         }
         let (world, shulkers) = if self.common.lv.dim.key() == level.dimension() {
-            (&self.common.lv.world, &self.server.be_anims.level.shulkers)
+            (&self.common.lv.world, &self.server.lv.anims.shulkers)
         } else {
             self.server.side_parked_block_shapes(level.dimension())?
         };

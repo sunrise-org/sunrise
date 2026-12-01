@@ -719,6 +719,7 @@ impl crate::game::ServerGame<'_> {
                 .id(),
             sea_level: self
                 .common
+                .lv
                 .end
                 .locator()
                 .map_or(63, |terrain| terrain.sea_level()),

@@ -2237,6 +2237,7 @@ impl crate::game::ServerGame<'_> {
             };
             let found = self
                 .common
+                .lv
                 .end
                 .locator()
                 .and_then(|t| t.find_closest_biome(&search));
@@ -2274,6 +2275,7 @@ impl crate::game::ServerGame<'_> {
         let from = origin.map(|v| v.floor() as i32);
         let found = self
             .common
+            .lv
             .end
             .locator()
             .and_then(|t| t.locate(&names, from, 100));

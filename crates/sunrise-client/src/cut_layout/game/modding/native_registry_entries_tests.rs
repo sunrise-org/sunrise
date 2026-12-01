@@ -707,8 +707,8 @@ fn generic_worldgen_entries_use_published_decoded_owner_without_terrain_locator(
             );
         }
         game.res.behaviours().set_live_features(features);
-        game.end.set_locator(None);
-        assert!(game.end.locator().is_none());
+        game.lv.end.set_locator(None);
+        assert!(game.lv.end.locator().is_none());
         for registry in [
             "minecraft:worldgen/feature",
             "minecraft:worldgen/placed_feature",

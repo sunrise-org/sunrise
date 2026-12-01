@@ -413,7 +413,7 @@ impl crate::game::ServerGame<'_> {
         let next_map = self.peek_map_id();
         let tag = |t: &str| self.structure_tag(t);
         let maps = super::trading::GameMaps {
-            terrain: self.common.end.locator(),
+            terrain: self.common.lv.end.locator(),
             structure_tag: &tag,
             made: Default::default(),
             next_id: std::cell::Cell::new(next_map),

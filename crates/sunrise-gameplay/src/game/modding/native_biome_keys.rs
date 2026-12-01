@@ -27,9 +27,10 @@ impl ServerGame<'_> {
             .publish(keys.clone());
         for terrain in self
             .common
+            .lv
             .end
             .locator()
-            .iter()
+            .into_iter()
             .chain(self.server.levels.0.parked_terrains())
         {
             terrain.set_biome_keys(&keys);

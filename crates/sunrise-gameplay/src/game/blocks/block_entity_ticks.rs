@@ -476,14 +476,7 @@ impl ServerGame<'_> {
         let ticking = self.block_ticking_area();
         let mut pushes = Vec::new();
         let mut gone = Vec::new();
-        let positions: Vec<[i32; 3]> = self
-            .server
-            .be_anims
-            .level
-            .shulkers
-            .keys()
-            .copied()
-            .collect();
+        let positions: Vec<[i32; 3]> = self.server.lv.anims.shulkers.keys().copied().collect();
         for pos in positions {
             let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
             let Some(Ticker::Shulker { facing }) = self.server.be_anims.ticker(state.0) else {
@@ -501,8 +494,8 @@ impl ServerGame<'_> {
             }
             let tick = self
                 .server
-                .be_anims
-                .level
+                .lv
+                .anims
                 .shulkers
                 .get_mut(&pos)
                 .map(|shulker| shulker.tick(pos, facing));
@@ -522,7 +515,7 @@ impl ServerGame<'_> {
             }
         }
         for pos in gone {
-            self.server.be_anims.level.shulkers.remove(&pos);
+            self.server.lv.anims.shulkers.remove(&pos);
         }
         pushes
     }

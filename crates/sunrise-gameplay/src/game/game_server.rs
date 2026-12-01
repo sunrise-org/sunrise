@@ -502,7 +502,7 @@ impl crate::game::ServerGame<'_> {
             ..
         } = prepared;
         let dim = Dim::from_id(&level.dimension);
-        self.common.end.set_locator(locator);
+        self.common.lv.end.set_locator(locator);
         self.server.level_shapes = shapes;
         let root = self.common.options.resources.clone();
         self.common.damage_tag_generation = self.common.damage_tag_generation.wrapping_add(1);
@@ -637,8 +637,7 @@ impl crate::game::ServerGame<'_> {
         self.restore_effects();
         self.common.mining = None;
         self.common.container = None;
-        self.server.be_anims.level =
-            sunrise_level::block_entity_ticks::BlockEntityLevelTicks::default();
+        self.server.lv.anims = sunrise_level::block_entity_ticks::BlockEntityLevelTicks::default();
         self.common.carried = None;
         self.common.using = None;
         self.server.lv.streaming.radius =
@@ -2563,7 +2562,7 @@ impl crate::game::ServerGame<'_> {
             attachment_decode_context: self.attachment_codec_context(),
             command_block_transition: None,
             positions: piston_carry_common::PositionState {
-                gateways: &mut self.server.be_anims.level.gateway_servers,
+                gateways: &mut self.server.lv.anims.gateway_servers,
                 hoppers: &mut self.server.lv.hoppers,
             },
             border: self.common.lv.border.geometry(),
@@ -2652,7 +2651,7 @@ impl crate::game::ServerGame<'_> {
             interacting_tool: None,
             location: location_world::LocationRefs {
                 dimension: self.common.lv.dim.id(),
-                end: &self.common.end,
+                end: &self.common.lv.end,
                 tags: advancements_common::TagSources {
                     pack_tags: self.server.world_tables.0.as_ref().map(|t| &*t.pack_tags),
                     items: server_world_items!(self),

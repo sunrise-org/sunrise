@@ -3,7 +3,7 @@
 //! `/execute if predicate` evaluate against, built from the level's own
 //! field borrows (the behaviour holds the game's world mutably, so the
 //! game's view cannot be used).
-use crate::game::{advancements_common::TagSources, end_state::EndState};
+use crate::game::{advancements_common::TagSources, end_state::EndLevelState};
 use std::collections::{BTreeMap, HashMap};
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay_common::{
@@ -22,7 +22,7 @@ use sunrise_world::{block_collision::BlockCollisionRegistry, registry::BlockRegi
 #[derive(Clone, Copy)]
 pub struct LocationRefs<'w> {
     pub dimension: &'static str,
-    pub end: &'w EndState,
+    pub end: &'w EndLevelState,
     pub tags: TagSources<'w>,
 }
 

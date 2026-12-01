@@ -835,7 +835,7 @@ pub(crate) mod interact_vibration_tests {
                 1234,
             )
             .unwrap();
-            game.end.set_locator(Some(std::sync::Arc::new(terrain)));
+            game.lv.end.set_locator(Some(std::sync::Arc::new(terrain)));
             EVENTS.with(|events| events.borrow_mut().clear());
             assert!(
                 game.use_ender_eye(&ItemStack::new("minecraft:ender_eye", 1), false)

@@ -23,8 +23,8 @@ fn a_portal_over_obsidian_spawns_a_grunting_piglin() {
     // setPortalCooldown: Entity.getDimensionChangingDelay.
     assert_eq!(
         game.server
-            .portals
-            .level
+            .lv
+            .portal_states
             .entities
             .get(&id)
             .map(|p| p.cooldown),

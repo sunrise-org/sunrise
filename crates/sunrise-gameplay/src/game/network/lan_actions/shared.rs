@@ -606,8 +606,8 @@ pub mod tests {
                 let count = |game: &crate::game::ServerGame<'_>| {
                     if block == "shulker_box" {
                         game.server
-                            .be_anims
-                            .level
+                            .lv
+                            .anims
                             .shulkers
                             .get(&at)
                             .map_or(0, |s| s.open_count)
