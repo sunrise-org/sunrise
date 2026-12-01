@@ -319,6 +319,8 @@ pub struct ModDrawChunk {
     /// The pipeline's frame-uniform group, bound at [`MOD_SET_BASE`] when its pass runs the mod's
     /// own vertex stage.
     pub mod_globals: Option<wgpu::BindGroup>,
+    /// Whether this chunk's set-1 bind group samples `TextureSource::WorldDepth`.
+    pub reads_world_depth: bool,
 }
 
 impl ModDrawChunk {
@@ -343,6 +345,7 @@ impl ModDrawChunk {
             instances: 0..1,
             mod_bind_group: None,
             mod_globals: None,
+            reads_world_depth: false,
         }
     }
 

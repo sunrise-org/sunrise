@@ -853,6 +853,32 @@ impl FrameGraphRunner {
             .is_some_and(|v| !v.is_empty())
     }
 
+    /// Whether any kept pass scheduled at `slot` binds the texture with `world_depth_view_id`
+    /// (`TextureSource::WorldDepth`) in a compute dispatch or offscreen draw.
+    pub fn slot_reads_world_depth(&self, slot: FrameGraphSlot, world_depth_view_id: u64) -> bool {
+        let Some(positions) = self.compiled.by_slot.get(&slot) else {
+            return false;
+        };
+        let is_world_depth = |entry: &ResolvedSet1Entry| {
+            matches!(
+                entry,
+                ResolvedSet1Entry::Texture { view_id, .. } if *view_id == world_depth_view_id
+            )
+        };
+        positions.iter().any(|&order_pos| {
+            let pass = &self.recorded.passes[self.compiled.order[order_pos]];
+            pass.dispatches.as_ref().is_some_and(|dispatches| {
+                dispatches
+                    .iter()
+                    .any(|d| d.entries.iter().any(is_world_depth))
+            }) || pass.draws.iter().any(|draw| {
+                draw.bindings
+                    .as_ref()
+                    .is_some_and(|b| b.entries.iter().any(is_world_depth))
+            })
+        })
+    }
+
     /// Execute all kept passes scheduled for `slot` in topological order.
     #[allow(clippy::too_many_arguments)]
     pub fn execute_slot(

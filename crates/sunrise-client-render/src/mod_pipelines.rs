@@ -1316,12 +1316,18 @@ impl Pipelines {
             .map(|b| (&b.bind_group_layout, b.push_constant_size))
     }
 
-    /// Whether `slot` writes depth (`depth_stencil.is_some_and(|d| d.write)`).
-    pub fn writes_depth(&self, slot: u32) -> bool {
+    /// The fixed pipeline state of `slot`, or `None` if `slot` is out of range or was not built.
+    pub fn state(&self, slot: u32) -> Option<PipelineState> {
         self.built
             .get(slot as usize)
             .and_then(|b| b.as_ref())
-            .is_some_and(|b| b.state.depth_stencil.is_some_and(|d| d.write))
+            .map(|b| b.state)
+    }
+
+    /// Whether `slot` writes depth (`depth_stencil.is_some_and(|d| d.write)`).
+    pub fn writes_depth(&self, slot: u32) -> bool {
+        self.state(slot)
+            .is_some_and(|s| s.depth_stencil.is_some_and(|d| d.write))
     }
 
     /// Whether `slot` uses the default vertex format (`VertexFormat::position_tex_color`), which

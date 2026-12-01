@@ -377,6 +377,7 @@ struct Run {
     stage: usize,
     quads: std::ops::Range<u32>,
     modifier_stack: u32,
+    writes_depth: bool,
 }
 
 /// A unified draw command as prepared for the GPU render pass (zero-copy for retained meshes).
@@ -392,6 +393,8 @@ struct PreparedDraw {
     /// An empty layout draws with the base pipeline; otherwise use its nearest-sampler variant.
     sampler_layout: SamplerLayout,
     set1_bind_group: Option<(wgpu::BindGroup, Vec<u32>)>,
+    writes_depth: bool,
+    reads_world_depth: bool,
 }
 
 /// Where textured pipelines' textures come from when the renderer builds them
@@ -1164,6 +1167,8 @@ pub struct ModPipelines {
     variant_ids: HashMap<Vec<u32>, u32>,
     draws: Vec<PreparedDraw>,
     oit_draws: Vec<PreparedDraw>,
+    /// Active `TextureSource::WorldDepth` view ID for the frame being prepared.
+    world_depth_view_id: Option<u64>,
     /// The compute pipelines of the same load (`mod_compute`).
     pub(super) compute: super::mod_compute::ModCompute,
 }
@@ -1639,7 +1644,14 @@ impl ModPipelines {
             variant_ids: HashMap::new(),
             draws: Vec::new(),
             oit_draws: Vec::new(),
+            world_depth_view_id: None,
         }
+    }
+
+    /// Sets the active `TextureSource::WorldDepth` view ID used to detect world-depth readers
+    /// during [`Self::prepare`].
+    pub(super) fn set_world_depth_view_id(&mut self, view_id: Option<u64>) {
+        self.world_depth_view_id = view_id;
     }
 
     fn build_render_pipeline(
@@ -2816,8 +2828,16 @@ impl ModPipelines {
             let Some(Some(compiled)) = self.pipelines.get_mut(run.slot as usize) else {
                 continue;
             };
-            let variant = match batch.modifiers {
-                _ if run.modifier_stack == ModifierStacks::EMPTY => ModifierStacks::EMPTY,
+            let (variant, writes_depth) = match batch.modifiers {
+                _ if run.modifier_stack == ModifierStacks::EMPTY => (
+                    ModifierStacks::EMPTY,
+                    compiled
+                        .source
+                        .recipe
+                        .state
+                        .depth_stencil
+                        .is_some_and(|ds| ds.write),
+                ),
                 Some(stacks) => {
                     let slots = stacks.get(run.modifier_stack);
                     let variant = Self::variant_id(&mut self.variant_ids, slots);
@@ -2829,10 +2849,15 @@ impl ModPipelines {
                         slots,
                         modifier_defs,
                     );
-                    variant
+                    let state = ModifierStacks::apply_slots(
+                        slots,
+                        compiled.source.recipe.state,
+                        modifier_defs,
+                    );
+                    (variant, state.depth_stencil.is_some_and(|ds| ds.write))
                 }
                 // A stack with no table to resolve it draws nothing.
-                None => u32::MAX,
+                None => (u32::MAX, false),
             };
             self.runs.push(Run {
                 submitted_index,
@@ -2840,6 +2865,7 @@ impl ModPipelines {
                 stage: run.stage as usize,
                 quads,
                 modifier_stack: variant,
+                writes_depth,
             });
         }
         let mut oit_next = 0;
@@ -2878,6 +2904,7 @@ impl ModPipelines {
                 stage: run.stage as usize,
                 quads,
                 modifier_stack: variant,
+                writes_depth: false,
             });
         }
         let mut max_index_quads = 0u32;
@@ -2893,10 +2920,17 @@ impl ModPipelines {
             else {
                 continue;
             };
-            let (variant, topology) = match batch.modifiers {
-                _ if cmd.modifier_stack == ModifierStacks::EMPTY => {
-                    (ModifierStacks::EMPTY, compiled.source.recipe.state.topology)
-                }
+            let (variant, topology, writes_depth) = match batch.modifiers {
+                _ if cmd.modifier_stack == ModifierStacks::EMPTY => (
+                    ModifierStacks::EMPTY,
+                    compiled.source.recipe.state.topology,
+                    compiled
+                        .source
+                        .recipe
+                        .state
+                        .depth_stencil
+                        .is_some_and(|ds| ds.write),
+                ),
                 Some(stacks) => {
                     let slots = stacks.get(cmd.modifier_stack);
                     let variant = Self::variant_id(&mut self.variant_ids, slots);
@@ -2913,11 +2947,22 @@ impl ModPipelines {
                         compiled.source.recipe.state,
                         modifier_defs,
                     );
-                    (variant, state.topology)
+                    (
+                        variant,
+                        state.topology,
+                        state.depth_stencil.is_some_and(|ds| ds.write),
+                    )
                 }
                 // A stack with no table to resolve it draws nothing.
-                None => (u32::MAX, compiled.source.recipe.state.topology),
+                None => (u32::MAX, compiled.source.recipe.state.topology, false),
             };
+            let reads_world_depth = self.world_depth_view_id.is_some_and(|id| {
+                cmd.bindings.as_ref().is_some_and(|bindings| {
+                    bindings.entries.iter().any(|entry| {
+                        matches!(entry, ResolvedSet1Entry::Texture { view_id, .. } if *view_id == id)
+                    })
+                })
+            });
             if let DrawRange::Vertices(ref range) = cmd.draw.range {
                 let count = range.end.saturating_sub(range.start);
                 match topology {
@@ -2940,6 +2985,8 @@ impl ModPipelines {
                 source: cmd.source.clone(),
                 sampler_layout: key.1,
                 set1_bind_group: None,
+                writes_depth,
+                reads_world_depth,
             });
         }
         for (submitted_index, cmd) in batch.oit_draws.iter().enumerate() {
@@ -3006,6 +3053,8 @@ impl ModPipelines {
                 source: cmd.source.clone(),
                 sampler_layout: key.1,
                 set1_bind_group: None,
+                writes_depth: false,
+                reads_world_depth: false,
             });
         }
         if self.runs.is_empty()
@@ -3475,6 +3524,8 @@ impl ModPipelines {
                     },
                     sampler_layout: key.1,
                     set1_bind_group,
+                    writes_depth: false,
+                    reads_world_depth: false,
                 },
             ));
         }
@@ -3686,6 +3737,7 @@ impl ModPipelines {
                             instances: 0..1,
                             mod_bind_group: cmd.set1_bind_group.clone(),
                             mod_globals: self.pack_globals(cmd.slot),
+                            reads_world_depth: cmd.reads_world_depth,
                         });
                     }
                     continue;
@@ -3756,6 +3808,7 @@ impl ModPipelines {
                 instances: cmd.draw.instances.clone(),
                 mod_bind_group: cmd.set1_bind_group.clone(),
                 mod_globals: self.pack_globals(cmd.slot),
+                reads_world_depth: cmd.reads_world_depth,
             });
         }
     }
@@ -4379,35 +4432,25 @@ impl ModPipelines {
         );
     }
 
-    /// Same as [`Self::draw_excluding`], targeting a shader pack's `colortex0` + `depthtex0`
-    /// prepared with [`Self::ensure_pack_pipelines`], skipping slots bound to translated pack
-    /// programs.
-    pub fn draw_pack(
+    /// Draw prepared runs for `first..=last` into the world pass, skipping `skip_slots`.
+    pub(super) fn draw_world_runs_excluding(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         indices: &wgpu::Buffer,
         first: usize,
         last: usize,
-        bound_slots: &[usize],
+        skip_slots: &[usize],
     ) {
         self.draw_runs(
             pass,
             indices,
-            true,
+            false,
             self.runs
                 .iter()
                 .filter(|run| {
-                    first <= run.stage && run.stage <= last && !bound_slots.contains(&run.slot)
+                    first <= run.stage && run.stage <= last && !skip_slots.contains(&run.slot)
                 })
                 .map(|run| (run, run.quads.clone())),
-        );
-        self.draw_prepared_cmds(
-            pass,
-            indices,
-            true,
-            self.draws.iter().filter(|cmd| {
-                first <= cmd.stage && cmd.stage <= last && !bound_slots.contains(&cmd.slot)
-            }),
         );
     }
 
@@ -4429,6 +4472,210 @@ impl ModPipelines {
             .draws
             .partition_point(|cmd| cmd.submitted_index < range.end as usize);
         &self.draws[start..end]
+    }
+
+    /// Whether any prepared draw in this frame binds `TextureSource::WorldDepth`.
+    pub(super) fn any_reads_world_depth(&self) -> bool {
+        self.draws.iter().any(|cmd| cmd.reads_world_depth)
+    }
+
+    /// Whether any prepared draw in `draws` (excluding `skip_slots`) binds
+    /// `TextureSource::WorldDepth`.
+    pub(super) fn prepared_reads_world_depth(
+        &self,
+        draws: std::ops::Range<u32>,
+        skip_slots: &[usize],
+    ) -> bool {
+        !draws.is_empty()
+            && self
+                .prepared_draws(draws)
+                .iter()
+                .any(|cmd| cmd.reads_world_depth && !skip_slots.contains(&cmd.slot))
+    }
+
+    /// Whether any prepared run or draw in `first..=last` (excluding `skip_slots`) binds
+    /// `TextureSource::WorldDepth`.
+    pub(super) fn stage_reads_world_depth(
+        &self,
+        first: usize,
+        last: usize,
+        skip_slots: &[usize],
+    ) -> bool {
+        self.draws.iter().any(|cmd| {
+            first <= cmd.stage
+                && cmd.stage <= last
+                && cmd.reads_world_depth
+                && !skip_slots.contains(&cmd.slot)
+        })
+    }
+
+    /// Whether any prepared run in `runs` (excluding `skip_slots`) writes depth.
+    pub(super) fn prepared_runs_write_depth(
+        &self,
+        runs: std::ops::Range<u32>,
+        skip_slots: &[usize],
+    ) -> bool {
+        !runs.is_empty()
+            && self
+                .prepared_runs(runs)
+                .iter()
+                .any(|run| run.writes_depth && !skip_slots.contains(&run.slot))
+    }
+
+    /// Whether any prepared draw in `draws` (excluding `skip_slots`) writes depth.
+    pub(super) fn prepared_draws_write_depth(
+        &self,
+        draws: std::ops::Range<u32>,
+        skip_slots: &[usize],
+    ) -> bool {
+        !draws.is_empty()
+            && self
+                .prepared_draws(draws)
+                .iter()
+                .any(|cmd| cmd.writes_depth && !skip_slots.contains(&cmd.slot))
+    }
+
+    /// Whether any prepared run in `first..=last` (excluding `skip_slots`) exists.
+    pub(super) fn has_stage_runs(&self, first: usize, last: usize, skip_slots: &[usize]) -> bool {
+        self.runs
+            .iter()
+            .any(|run| first <= run.stage && run.stage <= last && !skip_slots.contains(&run.slot))
+    }
+
+    /// Whether any prepared run in `first..=last` (excluding `skip_slots`) writes depth.
+    pub(super) fn stage_runs_write_depth(
+        &self,
+        first: usize,
+        last: usize,
+        skip_slots: &[usize],
+    ) -> bool {
+        self.runs.iter().any(|run| {
+            first <= run.stage
+                && run.stage <= last
+                && run.writes_depth
+                && !skip_slots.contains(&run.slot)
+        })
+    }
+
+    /// Whether any prepared unified draw in `first..=last` (excluding `skip_slots`) writes depth.
+    pub(super) fn stage_draws_write_depth(
+        &self,
+        first: usize,
+        last: usize,
+        skip_slots: &[usize],
+    ) -> bool {
+        self.draws.iter().any(|cmd| {
+            first <= cmd.stage
+                && cmd.stage <= last
+                && cmd.writes_depth
+                && !skip_slots.contains(&cmd.slot)
+        })
+    }
+
+    /// Draw prepared runs for `first..=last` into a shader-pack pass, skipping `bound_slots`.
+    pub(super) fn draw_pack_runs(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        indices: &wgpu::Buffer,
+        first: usize,
+        last: usize,
+        bound_slots: &[usize],
+    ) {
+        self.draw_runs(
+            pass,
+            indices,
+            true,
+            self.runs
+                .iter()
+                .filter(|run| {
+                    first <= run.stage && run.stage <= last && !bound_slots.contains(&run.slot)
+                })
+                .map(|run| (run, run.quads.clone())),
+        );
+    }
+
+    /// Draw prepared unified draws for `first..=last` into a shader-pack pass, skipping
+    /// `bound_slots`.
+    pub(super) fn draw_pack_draws(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        indices: &wgpu::Buffer,
+        first: usize,
+        last: usize,
+        bound_slots: &[usize],
+    ) {
+        self.draw_prepared_cmds(
+            pass,
+            indices,
+            true,
+            self.draws.iter().filter(|cmd| {
+                first <= cmd.stage && cmd.stage <= last && !bound_slots.contains(&cmd.slot)
+            }),
+        );
+    }
+
+    /// Draw prepared unified draws in `ranges` in submission order, calling `step` for each
+    /// maximal contiguous run with uniform `reads_world_depth`. Each callback receives
+    /// `(reads_world_depth, writes_depth, draw_fn)`.
+    pub(super) fn visit_prepared_draws_by_depth_read<'a>(
+        &'a self,
+        indices: &'a wgpu::Buffer,
+        pack: bool,
+        ranges: impl IntoIterator<Item = std::ops::Range<u32>>,
+        skip_slots: &[usize],
+        mut step: impl FnMut(bool, bool, &mut dyn FnMut(&mut wgpu::RenderPass<'_>)),
+    ) {
+        let cmds: Vec<&PreparedDraw> = ranges
+            .into_iter()
+            .flat_map(|range| self.prepared_draws(range))
+            .filter(|cmd| !skip_slots.contains(&cmd.slot))
+            .collect();
+        self.visit_cmd_batches(indices, pack, &cmds, &mut step);
+    }
+
+    /// Like [`Self::visit_prepared_draws_by_depth_read`] for stage range `first..=last`.
+    pub(super) fn visit_stage_draws_by_depth_read<'a>(
+        &'a self,
+        indices: &'a wgpu::Buffer,
+        pack: bool,
+        first: usize,
+        last: usize,
+        skip_slots: &[usize],
+        mut step: impl FnMut(bool, bool, &mut dyn FnMut(&mut wgpu::RenderPass<'_>)),
+    ) {
+        let cmds: Vec<&PreparedDraw> = self
+            .draws
+            .iter()
+            .filter(|cmd| {
+                first <= cmd.stage && cmd.stage <= last && !skip_slots.contains(&cmd.slot)
+            })
+            .collect();
+        self.visit_cmd_batches(indices, pack, &cmds, &mut step);
+    }
+
+    fn visit_cmd_batches(
+        &self,
+        indices: &wgpu::Buffer,
+        pack: bool,
+        cmds: &[&PreparedDraw],
+        step: &mut impl FnMut(bool, bool, &mut dyn FnMut(&mut wgpu::RenderPass<'_>)),
+    ) {
+        let mut i = 0;
+        while i < cmds.len() {
+            let reads = cmds[i].reads_world_depth;
+            let mut end = i + 1;
+            let mut writes = cmds[i].writes_depth;
+            while end < cmds.len() && cmds[end].reads_world_depth == reads {
+                writes |= cmds[end].writes_depth;
+                end += 1;
+            }
+            let batch = &cmds[i..end];
+            let mut draw = |pass: &mut wgpu::RenderPass<'_>| {
+                self.draw_prepared_cmds(pass, indices, pack, batch.iter().copied());
+            };
+            step(reads, writes, &mut draw);
+            i = end;
+        }
     }
 
     /// Whether the given prepared ranges have work not owned by a translated pack pass.
@@ -5286,6 +5533,7 @@ void main() {
                 &mut encoder,
                 &color.create_view(&Default::default()),
                 &depth.create_view(&Default::default()),
+                None,
             ));
         }
         let float = format == wgpu::TextureFormat::Rgba16Float;
@@ -7057,7 +7305,14 @@ void main() {
             }),
             ..Default::default()
         }));
-        assert!(primitives.draw_pack_stages(&mut encoder, &color_view, &depth_view, 0, STAGES - 1));
+        assert!(primitives.draw_pack_stages(
+            &mut encoder,
+            &color_view,
+            &depth_view,
+            0,
+            STAGES - 1,
+            None,
+        ));
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: u64::from(SIZE * SIZE * 4),

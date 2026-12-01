@@ -170,6 +170,16 @@ impl ModGpuResources {
         *self.world_depth.lock().unwrap_or_else(|e| e.into_inner()) = (id, view);
     }
 
+    /// Publishes `view` as the active world depth when it differs from the one already published.
+    pub(super) fn sync_world_depth(&self, view: &wgpu::TextureView) {
+        let current = self.world_depth.lock().unwrap_or_else(|e| e.into_inner());
+        if current.1 == *view {
+            return;
+        }
+        drop(current);
+        self.replace_world_depth(view.clone());
+    }
+
     /// A mod's dynamic texture by its handle, with the revision that keys its bind group.
     pub fn dynamic_texture_view(&self, handle: u64) -> Option<(u64, wgpu::TextureView)> {
         let (view, revision) = self.dynamic_textures.view(handle)?;

@@ -656,10 +656,42 @@ impl ClientGame<'_> {
         bindings: &mod_api::DrawBindings<'_>,
     ) -> Result<Option<sunrise_client::gfx::mod_pipelines::ResolvedDrawBindings>, PipelineDrawError>
     {
+        let (layout, pc_size) = self
+            .client
+            .client_pack
+            .render
+            .mod_pipelines
+            .bind_group_layout(slot)
+            .ok_or(PipelineDrawError::Pipeline(
+                mod_api::RenderPipelineError::Invalid,
+            ))?;
         let pack_linked = !draw.is_oit_pass() && self.pack_slot_bound(slot as usize);
+        let writes_depth = if pack_linked {
+            // Translated `ModPackPass` pipelines bake `spec.depth_write` and ignore modifiers.
+            self.client
+                .client_pack
+                .render
+                .mod_pipelines
+                .writes_depth(slot)
+        } else {
+            !draw.is_oit_pass()
+                && self
+                    .client
+                    .client_pack
+                    .render
+                    .mod_pipelines
+                    .state(slot)
+                    .is_some_and(|base| {
+                        draw.effective_pipeline_state(base)
+                            .depth_stencil
+                            .is_some_and(|d| d.write)
+                    })
+        };
         let draw = std::cell::RefCell::new(draw);
-        self.resolve_draw_bindings_into(
-            slot,
+        self.resolve_bindings_against(
+            layout,
+            pc_size,
+            writes_depth,
             bindings,
             None,
             &[],
@@ -6225,6 +6257,1287 @@ void main() { values[0] = floatBitsToUint(textureLod(InputTex, vec2(0.5), 0.0).r
                     "Sunrise: frame graph cycle detected between undeclared transient read, draw, 0",
                 ]
             );
+            drop(game.client.renderer.0.take());
+            drop(game.client.mod_gpu.take());
+        });
+    }
+
+    /// Writes a minimal shader pack with `gbuffers_terrain`, optional `gbuffers_entities`, and
+    /// passthrough `final`, and installs it on `renderer`.
+    fn install_test_terrain_pack(
+        renderer: &mut sunrise_client::gfx::Renderer,
+        folder: &std::path::Path,
+        with_entities: bool,
+    ) {
+        // Empty test scenes have no meshed sections, so `flat_frame` is false; keep the pack's
+        // terrain program on per-section draws so `pack_draws_terrain` runs on every GPU.
+        let _ = renderer.set_flat_draws(false);
+        let shaders = folder.join("shaders");
+        std::fs::create_dir_all(&shaders).unwrap();
+        std::fs::write(
+            shaders.join("gbuffers_terrain.vsh"),
+            "#version 120\nvoid main(){gl_Position=ftransform();}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            shaders.join("gbuffers_terrain.fsh"),
+            "#version 120\n/* DRAWBUFFERS:0 */\nvoid main(){gl_FragData[0]=vec4(0.0,0.0,0.0,1.0);}\n",
+        )
+        .unwrap();
+        if with_entities {
+            std::fs::write(
+                shaders.join("gbuffers_entities.vsh"),
+                "#version 120\nvoid main(){gl_Position=ftransform();}\n",
+            )
+            .unwrap();
+            std::fs::write(
+                shaders.join("gbuffers_entities.fsh"),
+                "#version 120\n/* DRAWBUFFERS:0 */\nvoid main(){gl_FragData[0]=vec4(0.0,0.0,0.0,1.0);}\n",
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            shaders.join("final.vsh"),
+            "#version 120\nvarying vec2 uv; void main(){gl_Position=ftransform();uv=gl_MultiTexCoord0.xy;}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            shaders.join("final.fsh"),
+            "#version 120\nvarying vec2 uv; uniform sampler2D colortex0;\n\
+             /*\nconst int colortex0Format = RGBA8;\n*/\n\
+             void main(){gl_FragColor=texture2D(colortex0,uv);}\n",
+        )
+        .unwrap();
+        let pack = sunrise_shaders::Pack::open(folder).unwrap();
+        let mut macros = sunrise_shaders::Macros::standard();
+        renderer.define_pack_macros(&mut macros);
+        let (properties, _) = sunrise_shaders::read_properties(&pack, &mut macros);
+        let post =
+            sunrise_shaders::load_post(&pack, "", &properties, &macros, &renderer.pack_inputs());
+        renderer
+            .set_shader_pack(0, Some(post), &[])
+            .unwrap_or_else(|_| panic!("terrain pack refused"))
+            .expect("terrain pack runs");
+    }
+
+    /// Writes a minimal split-terrain-only shader pack (`gbuffers_terrain_solid` +
+    /// `gbuffers_terrain_cutout` + passthrough `final`, with NO `gbuffers_terrain`,
+    /// `gbuffers_block`, or `gbuffers_entities` so `owns_feature_stages() == false`) and installs
+    /// it on `renderer`.
+    fn install_split_terrain_only_pack(
+        renderer: &mut sunrise_client::gfx::Renderer,
+        folder: &std::path::Path,
+    ) {
+        let _ = renderer.set_flat_draws(false);
+        let shaders = folder.join("shaders");
+        std::fs::create_dir_all(&shaders).unwrap();
+        for program in ["gbuffers_terrain_solid", "gbuffers_terrain_cutout"] {
+            std::fs::write(
+                shaders.join(format!("{program}.vsh")),
+                "#version 120\nvoid main(){gl_Position=ftransform();}\n",
+            )
+            .unwrap();
+            std::fs::write(
+                shaders.join(format!("{program}.fsh")),
+                "#version 120\n/* DRAWBUFFERS:0 */\nvoid main(){gl_FragData[0]=vec4(0.0,0.0,0.0,1.0);}\n",
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            shaders.join("final.vsh"),
+            "#version 120\nvarying vec2 uv; void main(){gl_Position=ftransform();uv=gl_MultiTexCoord0.xy;}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            shaders.join("final.fsh"),
+            "#version 120\nvarying vec2 uv; uniform sampler2D colortex0;\n\
+             /*\nconst int colortex0Format = RGBA8;\n*/\n\
+             void main(){gl_FragColor=texture2D(colortex0,uv);}\n",
+        )
+        .unwrap();
+        let pack = sunrise_shaders::Pack::open(folder).unwrap();
+        let mut macros = sunrise_shaders::Macros::standard();
+        renderer.define_pack_macros(&mut macros);
+        let (properties, _) = sunrise_shaders::read_properties(&pack, &mut macros);
+        let post =
+            sunrise_shaders::load_post(&pack, "", &properties, &macros, &renderer.pack_inputs());
+        assert!(
+            post.entities.is_none()
+                && post.block.is_none()
+                && post.entities_translucent.is_none()
+                && post.block_translucent.is_none(),
+            "split terrain-only test pack must not own feature stages"
+        );
+        renderer
+            .set_shader_pack(0, Some(post), &[])
+            .unwrap_or_else(|_| panic!("split terrain-only pack refused"))
+            .expect("split terrain-only pack runs");
+    }
+
+    fn exact_view_z_for_depth(game: &ClientGame<'_>, target: f32) -> f32 {
+        const NEAR_PLANE: f32 = 0.05;
+        let far = sunrise_client::camera::depth_far(
+            game.effective_render_distance(),
+            game.client.settings.cloud_range,
+        );
+        let m22 = NEAR_PLANE / (far - NEAR_PLANE);
+        let m32 = m22 * far;
+        let pm22 = -1.0_f32 - m22;
+        let pm32 = -m32;
+        let base_bits = (-m32 / (target + m22)).to_bits();
+        for delta in [0i32, -1, 1, -2, 2, -3, 3, -4, 4] {
+            let z = f32::from_bits(base_bits.wrapping_add_signed(delta));
+            let plain_no = (m22 * z + m32) / -z;
+            let plain_fma = m22.mul_add(z, m32) / -z;
+            let exp_no = 1.0 - (pm22 * z + pm32) / -z;
+            let exp_fma = 1.0 - pm22.mul_add(z, pm32) / -z;
+            if plain_no.to_bits() == target.to_bits()
+                && plain_fma.to_bits() == target.to_bits()
+                && exp_no.to_bits() == target.to_bits()
+                && exp_fma.to_bits() == target.to_bits()
+            {
+                return z;
+            }
+        }
+        panic!("no exact view_z found for far={far}, target={target}");
+    }
+
+    fn fullscreen_proj_quad_vertices(
+        view_z: f32,
+    ) -> [sunrise_client::gfx::mod_pipelines::PipelineVertex; 4] {
+        let color = u32::from_le_bytes([255, 255, 255, 255]);
+        [
+            [-1.0, -1.0, view_z],
+            [-1.0, 1.0, view_z],
+            [1.0, 1.0, view_z],
+            [1.0, -1.0, view_z],
+        ]
+        .map(|pos| sunrise_client::gfx::mod_pipelines::PipelineVertex {
+            pos,
+            uv: [0.5, 0.5],
+            color,
+        })
+    }
+
+    fn clip_stripe_vertices(
+        left: f32,
+        right: f32,
+    ) -> [sunrise_client::gfx::mod_pipelines::PipelineVertex; 4] {
+        let color = u32::from_le_bytes([255, 255, 255, 255]);
+        [[left, -1.0], [left, 1.0], [right, 1.0], [right, -1.0]].map(|[x, y]| {
+            sunrise_client::gfx::mod_pipelines::PipelineVertex {
+                pos: [x, y, 0.0],
+                uv: [0.5, 0.5],
+                color,
+            }
+        })
+    }
+
+    /// Issue #7200: after an opaque mod draw writes depth, a later `WorldDepth`-sampling stage
+    /// draw, a depth-reading post effect, and an ordinary `world_drawn` subscriber requesting
+    /// `needs.world_depth` all see the exact expected depth on plain and shader-pack routes
+    /// (including a terrain-only pack that owns no entity programs), without exporting clean depth
+    /// a second time; a depth-writing modifier refuses `WorldDepth`.
+    #[test]
+    #[ignore = "daily"]
+    fn world_depth_refreshes_after_opaque_features_write_on_plain_and_pack_routes() {
+        use mod_api::__private::{game::RegistrationContextNew, take_hook_panics};
+        if super::super::native_entity_refs::tests::run_fresh_cases(
+            "game::client_side::native_custom_geometry::tests::world_depth_refreshes_after_opaque_features_write_on_plain_and_pack_routes",
+            "SUNRISE_MOD_WORLD_DEPTH_FEATURES_REFRESH_CHILD",
+            &["run"],
+        ) {
+            return;
+        }
+
+        static WORLD_DRAWN_NEEDS_DEPTH: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        static WORLD_DRAWN_READBACK: Mutex<Option<(wgpu::Buffer, [u32; 2], u32)>> =
+            Mutex::new(None);
+        sunrise_client_render::render_slots::install(sunrise_client_render::render_slots::Slots {
+            world_views: |_| {},
+            world_views_hooked: || false,
+            world_view_drawn: |_| {},
+            world_drawn: |wd| {
+                if !WORLD_DRAWN_NEEDS_DEPTH.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                let [w, h] = wd.depth_size;
+                let stride = (w * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+                let buf = wd.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("world_drawn depth readback"),
+                    size: u64::from(stride * h),
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                wd.encoder.copy_texture_to_buffer(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: wd.depth.texture(),
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::DepthOnly,
+                    },
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &buf,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(stride),
+                            rows_per_image: None,
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                *WORLD_DRAWN_READBACK.lock().unwrap() = Some((buf, [w, h], stride));
+            },
+            hand_drawn: |_| {},
+            render_needs: |needs| {
+                needs.world_depth =
+                    WORLD_DRAWN_NEEDS_DEPTH.load(std::sync::atomic::Ordering::Relaxed);
+            },
+            world_drawn_hooked: || false,
+        });
+
+        struct FeaturesDepthProbe {
+            read_in_stage: std::sync::Arc<std::sync::atomic::AtomicBool>,
+            /// `0`: write at `AfterOpaqueFeatures`, read at `AfterTranslucentFeatures` AND
+            /// `AfterTranslucentBlocks` (verifies an empty `gbuffers_water` pass does not
+            /// invalidate clean depth).
+            /// `1`: write at `AfterOpaqueBlocks`, read at `AfterTranslucentBlocks` (split
+            /// terrain-only pack whose block stages run inside `PackPost`).
+            stage_mode: std::sync::Arc<std::sync::atomic::AtomicU8>,
+            view_z_bits: std::sync::Arc<std::sync::atomic::AtomicU32>,
+            draws: Mutex<(
+                Option<mod_api::PreparedWorldDraw>,
+                Option<mod_api::PreparedWorldDraw>,
+                Option<mod_api::PreparedWorldDraw>,
+            )>,
+        }
+
+        #[mod_api::__subscriptions]
+        impl Hooks for FeaturesDepthProbe {
+            fn register_render_pipelines(
+                &self,
+                _: &mod_api::RegistrationContext,
+                event: &mut mod_api::RegisterRenderPipelinesEvent<'_>,
+            ) {
+                let write_id = Identifier::parse("depth_probe:write_opaque").unwrap();
+                let write_shader = Identifier::parse("depth_probe:core/write_opaque").unwrap();
+                event.register(
+                    mod_api::RenderPipeline::new(
+                        write_id,
+                        write_shader.clone(),
+                        mod_api::PipelineBlend::Opaque,
+                        mod_api::WorldDepth::Tested,
+                    )
+                    .vertex_shader(write_shader)
+                    .depth_compare(mod_api::DepthCompare::Always)
+                    .depth_write(true),
+                );
+
+                let read_id = Identifier::parse("depth_probe:read_world_depth").unwrap();
+                let read_shader = Identifier::parse("depth_probe:core/read_world_depth").unwrap();
+                event.register(
+                    mod_api::RenderPipeline::new(
+                        read_id,
+                        read_shader.clone(),
+                        mod_api::PipelineBlend::Translucent,
+                        mod_api::WorldDepth::ThroughWalls,
+                    )
+                    .vertex_shader(read_shader.clone())
+                    .depth_write(false)
+                    .sampler(
+                        "DepthTex",
+                        mod_api::Sampler::new(
+                            mod_api::SamplerFilter::Nearest,
+                            mod_api::SamplerAddress::ClampToEdge,
+                        ),
+                    ),
+                );
+
+                // Base depth-writing pipeline with a `DepthTex` sampler for modifier/pack-bound
+                // validation tests.
+                let write_sampler_id =
+                    Identifier::parse("depth_probe:write_with_depth_sampler").unwrap();
+                event.register(
+                    mod_api::RenderPipeline::new(
+                        write_sampler_id,
+                        read_shader.clone(),
+                        mod_api::PipelineBlend::Opaque,
+                        mod_api::WorldDepth::Tested,
+                    )
+                    .vertex_shader(read_shader)
+                    .depth_write(true)
+                    .sampler(
+                        "DepthTex",
+                        mod_api::Sampler::new(
+                            mod_api::SamplerFilter::Nearest,
+                            mod_api::SamplerAddress::ClampToEdge,
+                        ),
+                    ),
+                );
+            }
+
+            fn prepare_render_buffers(
+                &self,
+                host: &dyn ClientHost,
+                event: &mut mod_api::PrepareRenderBuffersEvent<'_>,
+            ) {
+                let (write_stage, read_stage_a, read_stage_b) =
+                    match self.stage_mode.load(std::sync::atomic::Ordering::Relaxed) {
+                        1 => (
+                            RenderLevelStage::AfterOpaqueBlocks,
+                            RenderLevelStage::AfterTranslucentBlocks,
+                            None,
+                        ),
+                        _ => (
+                            RenderLevelStage::AfterOpaqueFeatures,
+                            RenderLevelStage::AfterTranslucentFeatures,
+                            Some(RenderLevelStage::AfterTranslucentBlocks),
+                        ),
+                    };
+                let write_pipe = host
+                    .render_assets()
+                    .render_pipeline(&Identifier::parse("depth_probe:write_opaque").unwrap())
+                    .unwrap();
+                let view_z =
+                    f32::from_bits(self.view_z_bits.load(std::sync::atomic::Ordering::Relaxed));
+                let write_verts = fullscreen_proj_quad_vertices(view_z);
+                let write_draw = event
+                    .context
+                    .draw_vertices(
+                        write_stage,
+                        write_pipe,
+                        &[bytemuck::cast_slice(&write_verts)],
+                        None,
+                        mod_api::MeshDraw::vertices(0..4),
+                        &mod_api::DrawBindings::default(),
+                    )
+                    .unwrap();
+
+                let (read_draw_a, read_draw_b) = if self
+                    .read_in_stage
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                {
+                    let read_pipe = host
+                        .render_assets()
+                        .render_pipeline(
+                            &Identifier::parse("depth_probe:read_world_depth").unwrap(),
+                        )
+                        .unwrap();
+                    let read_verts_a = clip_stripe_vertices(-1.0, -0.5);
+                    let read_verts_b = clip_stripe_vertices(-0.5, 0.0);
+                    let bindings = mod_api::DrawBindings::default()
+                        .texture("DepthTex", mod_api::TextureSource::WorldDepth);
+                    let a = event
+                        .context
+                        .draw_vertices(
+                            read_stage_a,
+                            read_pipe,
+                            &[bytemuck::cast_slice(&read_verts_a)],
+                            None,
+                            mod_api::MeshDraw::vertices(0..4),
+                            &bindings,
+                        )
+                        .unwrap();
+                    let b = read_stage_b.map(|stage_b| {
+                        event
+                            .context
+                            .draw_vertices(
+                                stage_b,
+                                read_pipe,
+                                &[bytemuck::cast_slice(&read_verts_b)],
+                                None,
+                                mod_api::MeshDraw::vertices(0..4),
+                                &bindings,
+                            )
+                            .unwrap()
+                    });
+                    (Some(a), b)
+                } else {
+                    (None, None)
+                };
+                *self.draws.lock().unwrap() = (Some(write_draw), read_draw_a, read_draw_b);
+            }
+
+            fn render_level_stage(
+                &self,
+                _: &dyn ClientHost,
+                event: &mut mod_api::RenderLevelStageEvent<'_>,
+            ) {
+                let (write_stage, read_stage_a, read_stage_b) =
+                    match self.stage_mode.load(std::sync::atomic::Ordering::Relaxed) {
+                        1 => (
+                            RenderLevelStage::AfterOpaqueBlocks,
+                            RenderLevelStage::AfterTranslucentBlocks,
+                            None,
+                        ),
+                        _ => (
+                            RenderLevelStage::AfterOpaqueFeatures,
+                            RenderLevelStage::AfterTranslucentFeatures,
+                            Some(RenderLevelStage::AfterTranslucentBlocks),
+                        ),
+                    };
+                let draws = self.draws.lock().unwrap();
+                let handle = if event.stage == write_stage {
+                    draws.0
+                } else if event.stage == read_stage_a {
+                    draws.1
+                } else if read_stage_b == Some(event.stage) {
+                    draws.2
+                } else {
+                    None
+                };
+                if let Some(handle) = handle {
+                    event.context.world_pass().unwrap().draw(handle).unwrap();
+                }
+            }
+        }
+
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            let (event_loop, window) =
+                super::super::native_entity_refs::tests::test_window([160, 120]);
+            game.common.options.offscreen = true;
+            game.client.title.0 = None;
+            game.client.screen = sunrise_gameplay_common::game::Screen::Playing;
+            game.client.settings.vignette = false;
+            game.client.chat_ui.hide_gui = true;
+            game.client.view.fov_modifier = 1.0;
+            game.client.view.old_fov_modifier = 1.0;
+            let player = sunrise_sim::motion::PlayerMotion::new(
+                game.common.motion,
+                sunrise_gameplay_common::game::Vec3::new(0.5, 64.0, 0.5),
+            );
+            game.common.previous_position = player.position;
+            game.common.player = Some(player);
+            let renderer = game.new_renderer(window.clone()).unwrap();
+            game.set_renderer(renderer);
+            game.client.window.0 = Some(window);
+            let _event_loop = event_loop;
+
+            const EXPECTED_DEPTH: f32 = 0.5625;
+            let exact_view_z = exact_view_z_for_depth(game, EXPECTED_DEPTH);
+            let read_in_stage = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let stage_mode = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
+            let view_z_bits =
+                std::sync::Arc::new(std::sync::atomic::AtomicU32::new(exact_view_z.to_bits()));
+            mod_platform::__private::install(
+                vec![ModEntry::new(
+                    "depth_probe",
+                    Box::new(FeaturesDepthProbe {
+                        read_in_stage: read_in_stage.clone(),
+                        stage_mode: stage_mode.clone(),
+                        view_z_bits: view_z_bits.clone(),
+                        draws: Mutex::new((None, None, None)),
+                    }),
+                )]
+                .into(),
+            );
+            let _ = take_hook_panics();
+            let mut pipelines = Vec::new();
+            sunrise_gameplay_common::game::native_hooks::native_register_render_pipelines(
+                &mod_api::RegistrationContext::new(),
+                &mut pipelines,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
+            let vanilla = tempfile::tempdir().unwrap();
+            std::fs::write(
+                vanilla.path().join("render-pipelines.json"),
+                r#"{"required":["minecraft:pipeline/solid_block"],"optional":["minecraft:pipeline/wireframe"]}"#,
+            )
+            .unwrap();
+            sunrise_client_render::mod_pipelines::register(pipelines, vanilla.path()).unwrap();
+            sunrise_client_render::mod_pipelines::register_modifiers(vec![
+                mod_api::PipelineModifier::new(
+                    Identifier::parse("depth_probe:force_depth_write").unwrap(),
+                )
+                .depth_write(true),
+                mod_api::PipelineModifier::new(
+                    Identifier::parse("depth_probe:disable_depth_write").unwrap(),
+                )
+                .depth_write(false),
+            ])
+            .unwrap();
+
+            let assets = tempfile::tempdir().unwrap();
+            let mod_shaders = assets.path().join("assets/depth_probe/shaders/core");
+            let post_dir = assets.path().join("assets/minecraft/post_effect");
+            let mc_core = assets.path().join("assets/minecraft/shaders/core");
+            let mc_post = assets.path().join("assets/minecraft/shaders/post");
+            std::fs::create_dir_all(&mod_shaders).unwrap();
+            std::fs::create_dir_all(&post_dir).unwrap();
+            std::fs::create_dir_all(&mc_core).unwrap();
+            std::fs::create_dir_all(&mc_post).unwrap();
+
+            // `write_opaque`: transforms view-space `(x, y, -0.08)` by `ProjMat` so both plain
+            // (reversed-Z) and pack (`pack_clip_matrix(ProjMat)`) write the exact same scene depth.
+            std::fs::write(
+                mod_shaders.join("write_opaque.vsh"),
+                "#version 330\nlayout(std140) uniform Projection { mat4 ProjMat; };\n\
+                 in vec3 Position;\nin vec2 UV0;\nin vec4 Color;\n\
+                 void main() { gl_Position = ProjMat * vec4(Position, 1.0); }\n",
+            )
+            .unwrap();
+            std::fs::write(
+                mod_shaders.join("write_opaque.fsh"),
+                "#version 330\nout vec4 fragColor;\nvoid main() { fragColor = vec4(0.0, 0.0, 0.0, 1.0); }\n",
+            )
+            .unwrap();
+            // `read_world_depth`: draws left half (`x in [-1, 0]`) painting sampled `WorldDepth`
+            // in R and 64/255 in G.
+            std::fs::write(
+                mod_shaders.join("read_world_depth.vsh"),
+                "#version 330\nin vec3 Position;\nin vec2 UV0;\nin vec4 Color;\n\
+                 void main() { gl_Position = vec4(Position.xy, 0.0, 1.0); }\n",
+            )
+            .unwrap();
+            std::fs::write(
+                mod_shaders.join("read_world_depth.fsh"),
+                "#version 330\nuniform sampler2D DepthTex;\nout vec4 fragColor;\n\
+                 void main() {\n\
+                     float d = textureLod(DepthTex, vec2(0.5), 0.0).r;\n\
+                     fragColor = vec4(d, 64.0 / 255.0, 0.0, 1.0);\n\
+                 }\n",
+            )
+            .unwrap();
+            // Post effect `minecraft:depth_probe`: keeps the left half's color (stage WorldDepth
+            // read) and writes `minecraft:main`'s depth buffer into the right half's red channel.
+            std::fs::write(
+                mc_core.join("quad.vsh"),
+                "#version 330\nlayout(location = 0) out vec2 texCoord;\n\
+                 void main() {\n\
+                     vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);\n\
+                     gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n\
+                     texCoord = uv;\n\
+                 }\n",
+            )
+            .unwrap();
+            std::fs::write(
+                mc_post.join("depth_probe.fsh"),
+                "#version 330\nuniform sampler2D InSampler;\nuniform sampler2D DepthSampler;\n\
+                 layout(location = 0) in vec2 texCoord;\nlayout(location = 0) out vec4 fragColor;\n\
+                 void main() {\n\
+                     if (texCoord.x < 0.5) {\n\
+                         fragColor = texture(InSampler, texCoord);\n\
+                     } else {\n\
+                         fragColor = vec4(texture(DepthSampler, texCoord).r, 0.0, 0.0, 1.0);\n\
+                     }\n\
+                 }\n",
+            )
+            .unwrap();
+            std::fs::write(
+                mc_post.join("copy_back.fsh"),
+                "#version 330\nuniform sampler2D InSampler;\n\
+                 layout(location = 0) in vec2 texCoord;\nlayout(location = 0) out vec4 fragColor;\n\
+                 void main() { fragColor = texture(InSampler, texCoord); }\n",
+            )
+            .unwrap();
+            std::fs::write(
+                post_dir.join("depth_probe.json"),
+                r#"{"targets":{"swap":{}},"passes":[
+                    {"vertex_shader":"minecraft:core/quad","fragment_shader":"minecraft:post/depth_probe",
+                     "inputs":[{"sampler_name":"In","target":"minecraft:main"},
+                               {"sampler_name":"Depth","target":"minecraft:main","use_depth_buffer":true}],
+                     "output":"swap"},
+                    {"vertex_shader":"minecraft:core/quad","fragment_shader":"minecraft:post/copy_back",
+                     "inputs":[{"sampler_name":"In","target":"swap"}],
+                     "output":"minecraft:main"}]}"#,
+            )
+            .unwrap();
+
+            let source = sunrise_assets::resource_source::ResourceSource::directory(
+                assets.path().to_owned(),
+            );
+            let mut render = sunrise_client_render::assets::RenderAssets::unpublished();
+            render.mod_pipelines =
+                sunrise_client_render::mod_pipelines::Pipelines::load(&source, 11).unwrap();
+            game.client
+                .renderer
+                .0
+                .as_mut()
+                .unwrap()
+                .build_mod_pipelines(&render.mod_pipelines, &|_| None)
+                .unwrap();
+            game.client.client_pack.render = std::sync::Arc::new(render);
+            game.common.pack.source = source;
+            game.client.post_effects = vec!["minecraft:depth_probe".to_owned()];
+            game.client.reload_overlay = None;
+
+            let render_and_sample = |game: &mut ClientGame<'_>| -> ([u8; 4], [u8; 4], [u8; 4]) {
+                {
+                    let renderer = game.client.renderer.0.as_mut().unwrap();
+                    renderer.screenshot = Some(sunrise_client::gfx::ScreenshotRequest {
+                        path: "probe.png".into(),
+                        size: None,
+                        scaled: false,
+                        background: false,
+                    });
+                }
+                assert!(game.render().unwrap());
+                let panics = take_hook_panics();
+                assert!(panics.is_empty(), "{panics:?}");
+                let mut shot = game
+                    .client
+                    .renderer
+                    .0
+                    .as_mut()
+                    .unwrap()
+                    .screenshot_result
+                    .take()
+                    .expect("screenshot captured")
+                    .unwrap();
+                let img = shot.image_mut();
+                let sample = |x: u32, y: u32| -> [u8; 4] {
+                    let i = ((y * img.width + x) * 4) as usize;
+                    [
+                        img.rgba[i],
+                        img.rgba[i + 1],
+                        img.rgba[i + 2],
+                        img.rgba[i + 3],
+                    ]
+                };
+                (
+                    sample(img.width / 8, img.height / 2),
+                    sample(img.width * 3 / 8, img.height / 2),
+                    sample(img.width * 3 / 4, img.height / 2),
+                )
+            };
+
+            let expected_byte = (EXPECTED_DEPTH * 255.0).round() as u8;
+            assert_eq!(expected_byte, 143);
+
+            // Effective pipeline state validation:
+            // - Unbound draw: modifier `depth_write(true)` refuses `WorldDepth`, while modifier
+            //   `depth_write(false)` allows it over a base `depth_write(true)` pipeline.
+            // - Pack-linked draw: translated `ModPackPass` bakes base `depth_write(true)` and
+            //   ignores modifiers, so `depth_write(false)` must still refuse `WorldDepth`.
+            {
+                let mut draw = WorldGeometry::default();
+                let depth_binding = mod_api::DrawBindings::default()
+                    .texture("DepthTex", mod_api::TextureSource::WorldDepth);
+                let read_ref = game
+                    .client
+                    .client_pack
+                    .render
+                    .mod_pipelines
+                    .resolve(&Identifier::parse("depth_probe:read_world_depth").unwrap())
+                    .unwrap();
+                let read_slot = game
+                    .client
+                    .client_pack
+                    .render
+                    .mod_pipelines
+                    .slot(read_ref)
+                    .unwrap();
+                assert!(
+                    game.resolve_draw_bindings(&mut draw, read_slot, &depth_binding)
+                        .is_ok()
+                );
+                assert!(draw.push_pipeline_modifier(0));
+                assert_eq!(
+                    game.resolve_draw_bindings(&mut draw, read_slot, &depth_binding)
+                        .unwrap_err(),
+                    PipelineDrawError::InvalidBinding,
+                    "modifier enabling depth_write(true) must refuse WorldDepth binding"
+                );
+                draw.pop_pipeline_modifier();
+                assert!(
+                    game.resolve_draw_bindings(&mut draw, read_slot, &depth_binding)
+                        .is_ok()
+                );
+
+                let write_sampler_ref = game
+                    .client
+                    .client_pack
+                    .render
+                    .mod_pipelines
+                    .resolve(&Identifier::parse("depth_probe:write_with_depth_sampler").unwrap())
+                    .unwrap();
+                let write_sampler_slot = game
+                    .client
+                    .client_pack
+                    .render
+                    .mod_pipelines
+                    .slot(write_sampler_ref)
+                    .unwrap();
+                assert_eq!(
+                    game.resolve_draw_bindings(&mut draw, write_sampler_slot, &depth_binding)
+                        .unwrap_err(),
+                    PipelineDrawError::InvalidBinding
+                );
+                assert!(draw.push_pipeline_modifier(1));
+                assert!(
+                    game.resolve_draw_bindings(&mut draw, write_sampler_slot, &depth_binding)
+                        .is_ok(),
+                    "unbound draw with depth_write(false) modifier may bind WorldDepth"
+                );
+                game.client
+                    .pack_frame_state
+                    .set(Some(mod_api::ShaderPackState::new(false, None, 1)));
+                game.client
+                    .pack_frame_slots
+                    .borrow_mut()
+                    .push(write_sampler_slot as usize);
+                assert_eq!(
+                    game.resolve_draw_bindings(&mut draw, write_sampler_slot, &depth_binding)
+                        .unwrap_err(),
+                    PipelineDrawError::InvalidBinding,
+                    "pack-linked draw ignores modifiers and must still refuse WorldDepth when base writes depth"
+                );
+                game.client.pack_frame_slots.borrow_mut().clear();
+                game.client.pack_frame_state.set(None);
+                draw.pop_pipeline_modifier();
+            }
+
+            // 1. Plain route: AfterOpaqueFeatures writes depth, AfterTranslucentFeatures and
+            //    AfterTranslucentBlocks read WorldDepth (left quarters), and the depth-reading
+            //    post effect reads main depth (right half).
+            let (plain_stage_a, plain_stage_b, plain_post) = render_and_sample(game);
+            assert_eq!(
+                plain_stage_a,
+                [expected_byte, 64, 0, 255],
+                "plain AfterTranslucentFeatures draw must write expected WorldDepth ({expected_byte}) in R and 64 in G"
+            );
+            assert_eq!(
+                plain_stage_b,
+                [expected_byte, 64, 0, 255],
+                "plain AfterTranslucentBlocks draw must write expected WorldDepth ({expected_byte}) in R and 64 in G"
+            );
+            assert_eq!(
+                plain_post,
+                [expected_byte, 0, 0, 255],
+                "plain depth-reading post effect must read expected depth ({expected_byte})"
+            );
+
+            // 2. Shader-pack route (owns terrain + water + feature stages, with 0 translucent
+            //    sections): AfterOpaqueFeatures writes depth -> AfterTranslucentFeatures exports
+            //    once -> empty gbuffers_water does NOT invalidate clean depth ->
+            //    AfterTranslucentBlocks and depth-reading post effect reuse that single export.
+            let pack_dir = tempfile::tempdir().unwrap();
+            install_test_terrain_pack(
+                game.client.renderer.0.as_mut().unwrap(),
+                pack_dir.path(),
+                true,
+            );
+            let (pack_stage_a, pack_stage_b, pack_post) = render_and_sample(game);
+            assert_eq!(
+                pack_stage_a,
+                [expected_byte, 64, 0, 255],
+                "pack-route AfterTranslucentFeatures WorldDepth read must match expected depth ({expected_byte})"
+            );
+            assert_eq!(
+                pack_stage_b,
+                [expected_byte, 64, 0, 255],
+                "pack-route AfterTranslucentBlocks WorldDepth read must match expected depth ({expected_byte})"
+            );
+            assert_eq!(
+                pack_post,
+                [expected_byte, 0, 0, 255],
+                "pack-route depth-reading post effect must match expected depth ({expected_byte})"
+            );
+            assert_eq!(
+                game.client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .pack_world_depth_exports(),
+                Some(1),
+                "empty gbuffers_water pass and post effect must reuse the single export from AfterTranslucentFeatures"
+            );
+
+            // 3. Pack route with no stage WorldDepth reader: depth-reading post effect triggers
+            //    exactly one on-demand export and still sees the exact opaque features depth.
+            read_in_stage.store(false, std::sync::atomic::Ordering::Relaxed);
+            let (_, _, pack_post_only) = render_and_sample(game);
+            assert_eq!(
+                pack_post_only,
+                [expected_byte, 0, 0, 255],
+                "depth-reading post effect alone must export stale pack depth on demand"
+            );
+            assert_eq!(
+                game.client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .pack_world_depth_exports(),
+                Some(2)
+            );
+
+            // 4. Split terrain-only pack (owns terrain without entity/block feature programs):
+            //    AfterOpaqueBlocks writes depth -> AfterTranslucentBlocks reads WorldDepth (1
+            //    export) -> depth-reading post effect reuses that clean export.
+            read_in_stage.store(true, std::sync::atomic::Ordering::Relaxed);
+            stage_mode.store(1, std::sync::atomic::Ordering::Relaxed);
+            let terrain_only_dir = tempfile::tempdir().unwrap();
+            install_split_terrain_only_pack(
+                game.client.renderer.0.as_mut().unwrap(),
+                terrain_only_dir.path(),
+            );
+            let (terrain_only_stage, _, terrain_only_post) = render_and_sample(game);
+            assert_eq!(
+                terrain_only_stage,
+                [expected_byte, 64, 0, 255],
+                "terrain-only pack AfterTranslucentBlocks must read refreshed AfterOpaqueBlocks depth"
+            );
+            assert_eq!(
+                terrain_only_post,
+                [expected_byte, 0, 0, 255],
+                "terrain-only pack post effect must see exact refreshed depth"
+            );
+            assert_eq!(
+                game.client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .pack_world_depth_exports(),
+                Some(1),
+                "terrain-only pack must export once for AfterTranslucentBlocks and reuse for post"
+            );
+
+            // 5. Ordinary `world_drawn` subscriber (world_drawn_hooked == false):
+            //    with no stage reader and no post effect, exports only when needs.world_depth is set.
+            read_in_stage.store(false, std::sync::atomic::Ordering::Relaxed);
+            game.client.post_effects.clear();
+            WORLD_DRAWN_NEEDS_DEPTH.store(false, std::sync::atomic::Ordering::Relaxed);
+            assert!(game.render().unwrap());
+            assert_eq!(
+                game.client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .pack_world_depth_exports(),
+                Some(1),
+                "frame with no depth reader and needs.world_depth == false must not export"
+            );
+            WORLD_DRAWN_NEEDS_DEPTH.store(true, std::sync::atomic::Ordering::Relaxed);
+            assert!(game.render().unwrap());
+            assert_eq!(
+                game.client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .pack_world_depth_exports(),
+                Some(2),
+                "ordinary world_drawn listener requesting needs.world_depth must export once"
+            );
+            let (wd_buf, [wd_w, wd_h], wd_stride) = WORLD_DRAWN_READBACK
+                .lock()
+                .unwrap()
+                .take()
+                .expect("world_drawn depth readback buffer");
+            let wd_depth = {
+                let renderer = game.client.renderer.0.as_ref().unwrap();
+                let slice = wd_buf.slice(..);
+                slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+                renderer
+                    .device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .unwrap();
+                let bytes = slice.get_mapped_range().unwrap();
+                let offset = ((wd_h / 2) * wd_stride + (wd_w / 2) * 4) as usize;
+                f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+            };
+            assert_eq!(
+                wd_depth.to_bits(),
+                EXPECTED_DEPTH.to_bits(),
+                "ordinary world_drawn listener must read exact depth bits {EXPECTED_DEPTH} ({:#x}), got {wd_depth} ({:#x})",
+                EXPECTED_DEPTH.to_bits(),
+                wd_depth.to_bits(),
+            );
+            WORLD_DRAWN_NEEDS_DEPTH.store(false, std::sync::atomic::Ordering::Relaxed);
+
+            drop(game.client.renderer.0.take());
+            drop(game.client.mod_gpu.take());
+        });
+    }
+
+    /// Issue #7200: a frame-graph compute pass sampling `TextureSource::WorldDepth` after
+    /// `AfterOpaqueBlocks` reads the identical depth value with and without a terrain-drawing
+    /// shader pack.
+    #[test]
+    #[ignore = "daily"]
+    fn frame_graph_compute_reads_identical_world_depth_with_and_without_terrain_pack() {
+        use mod_api::__private::{game::RegistrationContextNew, take_hook_panics};
+        if super::super::native_entity_refs::tests::run_fresh_cases(
+            "game::client_side::native_custom_geometry::tests::frame_graph_compute_reads_identical_world_depth_with_and_without_terrain_pack",
+            "SUNRISE_MOD_PACK_WORLD_DEPTH_COMPUTE_CHILD",
+            &["run"],
+        ) {
+            return;
+        }
+
+        struct PackWorldDepthCompute {
+            target: std::sync::Arc<Mutex<Option<mod_api::RenderTargetRef>>>,
+            view_z_bits: std::sync::Arc<std::sync::atomic::AtomicU32>,
+            write_draw: Mutex<Option<mod_api::PreparedWorldDraw>>,
+        }
+
+        #[mod_api::__subscriptions]
+        impl Hooks for PackWorldDepthCompute {
+            fn register_render_pipelines(
+                &self,
+                _: &mod_api::RegistrationContext,
+                event: &mut mod_api::RegisterRenderPipelinesEvent<'_>,
+            ) {
+                let write_id = Identifier::parse("depth_eq:write_opaque").unwrap();
+                let write_shader = Identifier::parse("depth_eq:core/write_opaque").unwrap();
+                event.register(
+                    mod_api::RenderPipeline::new(
+                        write_id,
+                        write_shader.clone(),
+                        mod_api::PipelineBlend::Opaque,
+                        mod_api::WorldDepth::Tested,
+                    )
+                    .vertex_shader(write_shader)
+                    .depth_compare(mod_api::DepthCompare::Always)
+                    .depth_write(true),
+                );
+
+                let compute_shader = Identifier::parse("depth_eq:sample").unwrap();
+                let layout = mod_api::BindGroupLayout::builder()
+                    .entry(mod_api::BindEntry::new(
+                        "OutImage",
+                        mod_api::BindingKind::StorageImage {
+                            access: mod_api::StorageImageAccess::WriteOnly,
+                        },
+                    ))
+                    .sampler(
+                        "DepthTex",
+                        mod_api::Sampler::new(
+                            mod_api::SamplerFilter::Nearest,
+                            mod_api::SamplerAddress::ClampToEdge,
+                        ),
+                    )
+                    .build()
+                    .unwrap();
+                event.compute_pipeline(
+                    mod_api::ComputePipeline::builder(compute_shader.clone(), compute_shader)
+                        .bind_group_layout(layout)
+                        .build(),
+                );
+            }
+
+            fn prepare_render_buffers(
+                &self,
+                host: &dyn ClientHost,
+                event: &mut mod_api::PrepareRenderBuffersEvent<'_>,
+            ) {
+                let write_pipe = host
+                    .render_assets()
+                    .render_pipeline(&Identifier::parse("depth_eq:write_opaque").unwrap())
+                    .unwrap();
+                let view_z =
+                    f32::from_bits(self.view_z_bits.load(std::sync::atomic::Ordering::Relaxed));
+                let verts = fullscreen_proj_quad_vertices(view_z);
+                let handle = event
+                    .context
+                    .draw_vertices(
+                        RenderLevelStage::AfterOpaqueBlocks,
+                        write_pipe,
+                        &[bytemuck::cast_slice(&verts)],
+                        None,
+                        mod_api::MeshDraw::vertices(0..4),
+                        &mod_api::DrawBindings::default(),
+                    )
+                    .unwrap();
+                *self.write_draw.lock().unwrap() = Some(handle);
+            }
+
+            fn render_level_stage(
+                &self,
+                _: &dyn ClientHost,
+                event: &mut mod_api::RenderLevelStageEvent<'_>,
+            ) {
+                if event.stage == RenderLevelStage::AfterOpaqueBlocks
+                    && let Some(handle) = *self.write_draw.lock().unwrap()
+                {
+                    event.context.world_pass().unwrap().draw(handle).unwrap();
+                }
+            }
+
+            fn frame_graph_setup(
+                &self,
+                host: &dyn ClientHost,
+                event: &mut mod_api::FrameGraphSetupEvent<'_>,
+            ) {
+                let target = *self.target.lock().unwrap().get_or_insert_with(|| {
+                    host.create_render_target(
+                        &mod_api::RenderTargetDescriptor::new([1, 1])
+                            .color_target(mod_api::RenderTargetFormat::R32Float)
+                            .storage(mod_api::StorageImageAccess::WriteOnly),
+                    )
+                    .unwrap()
+                });
+                let pipeline = host
+                    .render_assets()
+                    .compute_pipeline(&Identifier::parse("depth_eq:sample").unwrap())
+                    .unwrap();
+                event
+                    .graph
+                    .add_compute_pass(
+                        mod_api::ComputePassDescriptor::new(
+                            "sample world depth after opaque blocks",
+                        )
+                        .after_stage(RenderLevelStage::AfterOpaqueBlocks)
+                        .reads(mod_api::FrameTarget::MainDepth)
+                        .writes(mod_api::FrameTarget::Mod(target)),
+                        &mut |node| {
+                            node.dispatch(
+                                pipeline,
+                                &mod_api::DrawBindings::default()
+                                    .storage_image(
+                                        "OutImage",
+                                        mod_api::StorageImageBinding::new(target, 0, 0),
+                                    )
+                                    .texture("DepthTex", mod_api::TextureSource::WorldDepth),
+                                [1, 1, 1],
+                            )
+                            .unwrap()
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+
+        super::super::native_entity_refs::tests::with_client_game(|game| {
+            let (event_loop, window) =
+                super::super::native_entity_refs::tests::test_window([160, 120]);
+            game.common.options.offscreen = true;
+            game.client.title.0 = None;
+            game.client.screen = sunrise_gameplay_common::game::Screen::Playing;
+            game.client.settings.vignette = false;
+            game.client.chat_ui.hide_gui = true;
+            game.client.view.fov_modifier = 1.0;
+            game.client.view.old_fov_modifier = 1.0;
+            let player = sunrise_sim::motion::PlayerMotion::new(
+                game.common.motion,
+                sunrise_gameplay_common::game::Vec3::new(0.5, 64.0, 0.5),
+            );
+            game.common.previous_position = player.position;
+            game.common.player = Some(player);
+            let renderer = game.new_renderer(window.clone()).unwrap();
+            game.set_renderer(renderer);
+            game.client.window.0 = Some(window);
+            let _event_loop = event_loop;
+
+            const EXPECTED_DEPTH: f32 = 0.5625;
+            let exact_view_z = exact_view_z_for_depth(game, EXPECTED_DEPTH);
+            let probe = std::sync::Arc::new(Mutex::new(None));
+            mod_platform::__private::install(
+                vec![ModEntry::new(
+                    "depth_eq",
+                    Box::new(PackWorldDepthCompute {
+                        target: probe.clone(),
+                        view_z_bits: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(
+                            exact_view_z.to_bits(),
+                        )),
+                        write_draw: Mutex::new(None),
+                    }),
+                )]
+                .into(),
+            );
+            let _ = take_hook_panics();
+            let mut pipelines = Vec::new();
+            let mut compute = Vec::new();
+            sunrise_gameplay_common::game::native_hooks::native_register_render_pipelines(
+                &mod_api::RegistrationContext::new(),
+                &mut pipelines,
+                &mut Vec::new(),
+                &mut compute,
+            );
+            let vanilla = tempfile::tempdir().unwrap();
+            std::fs::write(
+                vanilla.path().join("render-pipelines.json"),
+                r#"{"required":["minecraft:pipeline/solid_block"],"optional":["minecraft:pipeline/wireframe"]}"#,
+            )
+            .unwrap();
+            sunrise_client_render::mod_pipelines::register(pipelines, vanilla.path()).unwrap();
+            sunrise_client_render::mod_compute::register(compute).unwrap();
+
+            let shaders = tempfile::tempdir().unwrap();
+            let core_dir = shaders.path().join("assets/depth_eq/shaders/core");
+            let compute_dir = shaders.path().join("assets/depth_eq/shaders/compute");
+            std::fs::create_dir_all(&core_dir).unwrap();
+            std::fs::create_dir_all(&compute_dir).unwrap();
+            std::fs::write(
+                core_dir.join("write_opaque.vsh"),
+                "#version 330\nlayout(std140) uniform Projection { mat4 ProjMat; };\n\
+                 in vec3 Position;\nin vec2 UV0;\nin vec4 Color;\n\
+                 void main() { gl_Position = ProjMat * vec4(Position, 1.0); }\n",
+            )
+            .unwrap();
+            std::fs::write(
+                core_dir.join("write_opaque.fsh"),
+                "#version 330\nout vec4 fragColor;\nvoid main() { fragColor = vec4(0.0, 0.0, 0.0, 1.0); }\n",
+            )
+            .unwrap();
+            std::fs::write(
+                compute_dir.join("sample.csh"),
+                "#version 450\n\
+                 layout(local_size_x = 1) in;\n\
+                 layout(r32f) writeonly uniform image2D OutImage;\n\
+                 uniform sampler2D DepthTex;\n\
+                 void main() {\n\
+                     float depth = textureLod(DepthTex, vec2(0.5), 0.0).r;\n\
+                     imageStore(OutImage, ivec2(0), vec4(depth, 0.0, 0.0, 0.0));\n\
+                 }\n",
+            )
+            .unwrap();
+
+            let mut render = sunrise_client_render::assets::RenderAssets::unpublished();
+            render.mod_pipelines = sunrise_client_render::mod_pipelines::Pipelines::load(
+                &sunrise_assets::resource_source::ResourceSource::directory(
+                    shaders.path().to_owned(),
+                ),
+                12,
+            )
+            .unwrap();
+            game.client
+                .renderer
+                .0
+                .as_mut()
+                .unwrap()
+                .build_mod_pipelines(&render.mod_pipelines, &|_| None)
+                .unwrap();
+            game.client.client_pack.render = std::sync::Arc::new(render);
+            game.client.reload_overlay = None;
+            let gpu = game.mod_gpu().unwrap().clone();
+
+            let run_and_read = |game: &mut ClientGame<'_>| -> f32 {
+                // Seed a sentinel before each render so a skipped compute dispatch cannot pass
+                // by reusing the previous route's output texel.
+                if let Some(target) = *probe.lock().unwrap() {
+                    let (_, view, _) = gpu
+                        .resolve_mod_render_target_color(Some("depth_eq"), target, 0)
+                        .unwrap();
+                    let renderer = game.client.renderer.0.as_ref().unwrap();
+                    let mut encoder = renderer.device.create_command_encoder(&Default::default());
+                    {
+                        let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("seed world depth compute sentinel"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                view: &view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                                        r: -1.0,
+                                        g: 0.0,
+                                        b: 0.0,
+                                        a: 0.0,
+                                    }),
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            })],
+                            depth_stencil_attachment: None,
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None,
+                        });
+                    }
+                    renderer.queue.submit([encoder.finish()]);
+                }
+                assert!(game.render().unwrap());
+                let panics = take_hook_panics();
+                assert!(panics.is_empty(), "{panics:?}");
+                let target = probe.lock().unwrap().expect("compute output target");
+                let (_, view, _) = gpu
+                    .resolve_mod_render_target_color(Some("depth_eq"), target, 0)
+                    .unwrap();
+                let renderer = game.client.renderer.0.as_ref().unwrap();
+                let readback = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("pack world depth compute output"),
+                    size: 256,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                let mut encoder = renderer.device.create_command_encoder(&Default::default());
+                encoder.copy_texture_to_buffer(
+                    view.texture().as_image_copy(),
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &readback,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(256),
+                            rows_per_image: None,
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                renderer.queue.submit([encoder.finish()]);
+                let slice = readback.slice(..);
+                slice.map_async(wgpu::MapMode::Read, |result| result.unwrap());
+                renderer
+                    .device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .unwrap();
+                let bytes = slice.get_mapped_range().unwrap();
+                f32::from_le_bytes(bytes[..4].try_into().unwrap())
+            };
+
+            let plain_depth = run_and_read(game);
+            assert_eq!(
+                plain_depth.to_bits(),
+                EXPECTED_DEPTH.to_bits(),
+                "plain route compute WorldDepth must match exact bits {EXPECTED_DEPTH} ({:#x}), got {plain_depth} ({:#x})",
+                EXPECTED_DEPTH.to_bits(),
+                plain_depth.to_bits(),
+            );
+
+            let pack_dir = tempfile::tempdir().unwrap();
+            install_test_terrain_pack(
+                game.client.renderer.0.as_mut().unwrap(),
+                pack_dir.path(),
+                false,
+            );
+            let pack_depth = run_and_read(game);
+            assert_eq!(
+                pack_depth.to_bits(),
+                EXPECTED_DEPTH.to_bits(),
+                "pack route compute WorldDepth must match exact bits {EXPECTED_DEPTH} ({:#x}), got {pack_depth} ({:#x})",
+                EXPECTED_DEPTH.to_bits(),
+                pack_depth.to_bits(),
+            );
+            assert_eq!(
+                game.client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .pack_world_depth_exports(),
+                Some(1)
+            );
+
+            // Unloading the pack switches back to window depth cleanly and keeps identical bits.
+            game.client
+                .renderer
+                .0
+                .as_mut()
+                .unwrap()
+                .set_shader_pack(0, None, &[])
+                .unwrap();
+            let restored_depth = run_and_read(game);
+            assert_eq!(
+                restored_depth.to_bits(),
+                EXPECTED_DEPTH.to_bits(),
+                "restored plain route WorldDepth must match exact bits {EXPECTED_DEPTH} ({:#x}), got {restored_depth} ({:#x})",
+                EXPECTED_DEPTH.to_bits(),
+                restored_depth.to_bits(),
+            );
+
             drop(game.client.renderer.0.take());
             drop(game.client.mod_gpu.take());
         });

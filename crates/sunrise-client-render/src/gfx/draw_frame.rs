@@ -503,6 +503,24 @@ impl Renderer {
             !gpu_frame || self.occlusion.generation() == graph_given,
             "the walk reads the graph GPU culling was given"
         );
+        // Prepare the scaled world target before mod frame hooks run so `TextureSource::WorldDepth`
+        // resolves to the active world depth (scaled/pack depth when one runs, else window depth).
+        let pack_post = !frame.title && self.pack_post.as_ref().is_some_and(|p| p.1.is_some());
+        #[cfg(feature = "test-support")]
+        let failed = self.test_hooks.fail_scaled_target(&mut self.world_post);
+        #[cfg(not(feature = "test-support"))]
+        let failed = false;
+        let scaled = if failed {
+            None
+        } else {
+            self.world_post.prepare(
+                &self.device,
+                [self.config.width, self.config.height],
+                pack_post || fg,
+            )
+        };
+        self.mod_gpu
+            .sync_world_depth(scaled.as_ref().map_or(&self.depth, |(_, d)| d));
         // Lend the primary selection made by the resident walk; submit before the world passes.
         let hook_oit = !frame.title && self.oit_active_for(self.improved_transparency);
         if !frame.title
@@ -1086,7 +1104,6 @@ impl Renderer {
             ..Default::default()
         });
         // The world's targets: the screen, or the scaled target of `post`.
-        let pack_post = !frame.title && self.pack_post.as_ref().is_some_and(|p| p.1.is_some());
         let pack_draws_sky = pack_post
             && self
                 .pack_post
@@ -1107,19 +1124,6 @@ impl Renderer {
             .and_then(|p| p.1.as_ref())
             .map(|p| p.sky_switches())
             .unwrap_or_default();
-        #[cfg(feature = "test-support")]
-        let failed = self.test_hooks.fail_scaled_target(&mut self.world_post);
-        #[cfg(not(feature = "test-support"))]
-        let failed = false;
-        let scaled = if failed {
-            None
-        } else {
-            self.world_post.prepare(
-                &self.device,
-                [self.config.width, self.config.height],
-                pack_post || fg,
-            )
-        };
         let pack_world_runs = pack_post && scaled.is_some();
         let after_pack_features = live_hooks
             && pack_world_runs
@@ -1288,19 +1292,18 @@ impl Renderer {
             .then(vanilla_blocks);
             // Mods' queued storage buffer writes land in call order before anything draws.
             self.flush_mod_storage();
-            let prepared = self
-                .world_primitives
-                .as_mut()
-                .expect("world primitives")
-                .prepare(
-                    &self.device,
-                    &mut |buffer, bytes| self.uploads.buffer(&mut encoder, buffer, 0, bytes),
-                    &batch,
-                    jittered,
-                    [self.config.width, self.config.height],
-                    &self.entity_atlas,
-                    mod_blocks.as_ref(),
-                );
+            let world_depth_view_id = self.mod_gpu.mod_world_depth_texture_view().0;
+            let wp = self.world_primitives.as_mut().expect("world primitives");
+            wp.set_world_depth_view_id(Some(world_depth_view_id));
+            let prepared = wp.prepare(
+                &self.device,
+                &mut |buffer, bytes| self.uploads.buffer(&mut encoder, buffer, 0, bytes),
+                &batch,
+                jittered,
+                [self.config.width, self.config.height],
+                &self.entity_atlas,
+                mod_blocks.as_ref(),
+            );
             let released = self.take_released_mod_storage();
             self.world_primitives
                 .as_mut()
@@ -2180,12 +2183,18 @@ impl Renderer {
         // Post effects (a resource pack's chains, `use_depth_buffer`) read the world's depth
         // after the world pass, as `GameRenderer.render` hands them the main target's.
         let post_reads_depth = !frame.title && !frame.post_effects.effects.is_empty();
+        let mod_reads_world_depth = self
+            .world_primitives
+            .as_ref()
+            .is_some_and(|wp| wp.any_reads_world_depth());
         let keep_depth = pack_post
             || post_reads_depth
             || (taa && self.world_post.taa)
             || oit_on
             || native_render::needs().world_depth
-            || fg;
+            || fg
+            || frame_graph.is_some()
+            || mod_reads_world_depth;
         // The pack's program reads the vertices this frame's draws bind.
         let pack_draws_terrain = pack_terrain && flat_frame == self.pack_terrain_flat;
         // The shadow camera's lists, drawn by the pack's shadow programs.
@@ -2356,26 +2365,28 @@ impl Renderer {
                 },
             })];
             let world_pixels = pixel_count(world_depth);
-            let first_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Sunrise world"),
-                timestamp_writes: self.own_timing.as_mut().and_then(|t| t.writes("World")),
-                color_attachments: &attachments,
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: world_depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        // The visibility buffer's passes, and those after an occlusion test,
-                        // draw on after it.
-                        store: if cull.is_some() || gpu_occluding || keep_depth || vis_frame {
-                            wgpu::StoreOp::Store
-                        } else {
-                            wgpu::StoreOp::Discard
-                        },
+            let first_pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Sunrise world"),
+                    timestamp_writes: self.own_timing.as_mut().and_then(|t| t.writes("World")),
+                    color_attachments: &attachments,
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: world_depth,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0.0),
+                            // The visibility buffer's passes, and those after an occlusion test,
+                            // draw on after it.
+                            store: if cull.is_some() || gpu_occluding || keep_depth || vis_frame {
+                                wgpu::StoreOp::Store
+                            } else {
+                                wgpu::StoreOp::Discard
+                            },
+                        }),
+                        stencil_ops: None,
                     }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
+                    ..Default::default()
+                })
+                .forget_lifetime();
             let mut pass = pack_timing::counted(
                 self.own_timing.as_mut(),
                 first_pass,
@@ -2438,9 +2449,87 @@ impl Renderer {
                 pass.set_bind_group(0, &self.group, &[]);
                 pack_timing::CountedPass::plain(pass)
             };
+            let read_only_depth_pass = |encoder: &mut wgpu::CommandEncoder| {
+                encoder
+                    .begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("Sunrise world (read-only depth)"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: world_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: world_depth,
+                            depth_ops: None,
+                            stencil_ops: None,
+                        }),
+                        ..Default::default()
+                    })
+                    .forget_lifetime()
+            };
             // Keep the cursor for engine-supplied test batches. Mod stage callbacks draw only
             // explicitly selected prepared ranges at their real boundaries.
             let mut primitive_stage = 0;
+            macro_rules! draw_plain_stage {
+                ($stage:expr, $stage_idx:expr) => {{
+                    let wp = self.world_primitives.as_ref().expect("world primitives");
+                    let drew = if let Some(hooks) = hooks.as_deref_mut() {
+                        let data = hooks.on_render_stage(
+                            $stage,
+                            &self.visible_renderable_sections,
+                            oit_on,
+                        );
+                        if wp.prepared_reads_world_depth(data) {
+                            let mut pass_slot = Some(pass);
+                            let drew = wp.draw_prepared_split(data, |reads_depth, draw_fn| {
+                                if reads_depth {
+                                    drop(pass_slot.take());
+                                    let mut ro = read_only_depth_pass(&mut encoder);
+                                    draw_fn(&mut ro);
+                                } else {
+                                    let p =
+                                        pass_slot.get_or_insert_with(|| plain_pass(&mut encoder));
+                                    draw_fn(p);
+                                }
+                            });
+                            pass = pass_slot.unwrap_or_else(|| plain_pass(&mut encoder));
+                            drew
+                        } else {
+                            wp.draw_prepared(&mut pass, None, data)
+                        }
+                    } else if wp.stage_reads_world_depth(primitive_stage, $stage_idx) {
+                        let mut pass_slot = Some(pass);
+                        wp.draw_through_split(
+                            &mut primitive_stage,
+                            $stage_idx,
+                            |reads_depth, draw_fn| {
+                                if reads_depth {
+                                    drop(pass_slot.take());
+                                    let mut ro = read_only_depth_pass(&mut encoder);
+                                    draw_fn(&mut ro);
+                                } else {
+                                    let p =
+                                        pass_slot.get_or_insert_with(|| plain_pass(&mut encoder));
+                                    draw_fn(p);
+                                }
+                            },
+                        );
+                        pass = pass_slot.unwrap_or_else(|| plain_pass(&mut encoder));
+                        true
+                    } else {
+                        wp.draw_through(&mut pass, &mut primitive_stage, $stage_idx);
+                        true
+                    };
+                    if drew {
+                        pass.set_bind_group(0, &self.group, &[]);
+                        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    }
+                }};
+            }
             match self
                 .flat
                 .as_ref()
@@ -2706,31 +2795,10 @@ impl Renderer {
             // RenderLevelStageEvent.AfterOpaqueBlocks: after solid and cutout terrain, before
             // entities.
             if world_primitives && !pack_draws_terrain {
-                let drew = if let Some(hooks) = hooks.as_deref_mut() {
-                    let data = hooks.on_render_stage(
-                        mod_api::RenderLevelStage::AfterOpaqueBlocks,
-                        &self.visible_renderable_sections,
-                        oit_on,
-                    );
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_prepared(&mut pass, None, data)
-                } else {
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_through(
-                            &mut pass,
-                            &mut primitive_stage,
-                            world_primitives::STAGE_AFTER_OPAQUE_BLOCKS,
-                        );
-                    true
-                };
-                if drew {
-                    pass.set_bind_group(0, &self.group, &[]);
-                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                }
+                draw_plain_stage!(
+                    mod_api::RenderLevelStage::AfterOpaqueBlocks,
+                    world_primitives::STAGE_AFTER_OPAQUE_BLOCKS
+                );
             }
             if !pack_draws_terrain
                 && frame_graph.as_ref().is_some_and(|fg| {
@@ -2935,31 +3003,10 @@ impl Renderer {
             // the terrain-material model group. This pass owns those draws even when a pack
             // owns the blocks.
             if world_primitives && !after_pack_features {
-                let drew = if let Some(hooks) = hooks.as_deref_mut() {
-                    let data = hooks.on_render_stage(
-                        mod_api::RenderLevelStage::AfterOpaqueFeatures,
-                        &self.visible_renderable_sections,
-                        oit_on,
-                    );
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_prepared(&mut pass, None, data)
-                } else {
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_through(
-                            &mut pass,
-                            &mut primitive_stage,
-                            world_primitives::STAGE_AFTER_OPAQUE_FEATURES,
-                        );
-                    true
-                };
-                if drew {
-                    pass.set_bind_group(0, &self.group, &[]);
-                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                }
+                draw_plain_stage!(
+                    mod_api::RenderLevelStage::AfterOpaqueFeatures,
+                    world_primitives::STAGE_AFTER_OPAQUE_FEATURES
+                );
             }
             if !after_pack_features
                 && frame_graph.as_ref().is_some_and(|fg| {
@@ -3201,31 +3248,10 @@ impl Renderer {
             // RenderLevelStageEvent.AfterTranslucentFeatures: after translucent features, right
             // before translucent terrain (classic path).
             if world_primitives && !oit_on && !after_pack_features {
-                let drew = if let Some(hooks) = hooks.as_deref_mut() {
-                    let data = hooks.on_render_stage(
-                        mod_api::RenderLevelStage::AfterTranslucentFeatures,
-                        &self.visible_renderable_sections,
-                        oit_on,
-                    );
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_prepared(&mut pass, None, data)
-                } else {
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_through(
-                            &mut pass,
-                            &mut primitive_stage,
-                            world_primitives::STAGE_AFTER_TRANSLUCENT_FEATURES,
-                        );
-                    true
-                };
-                if drew {
-                    pass.set_bind_group(0, &self.group, &[]);
-                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                }
+                draw_plain_stage!(
+                    mod_api::RenderLevelStage::AfterTranslucentFeatures,
+                    world_primitives::STAGE_AFTER_TRANSLUCENT_FEATURES
+                );
             }
             if !oit_on
                 && !after_pack_features
@@ -3585,31 +3611,10 @@ impl Renderer {
             // RenderLevelStageEvent.AfterTranslucentBlocks: after translucent terrain (classic
             // path).
             if world_primitives && !pack_draws_water && !pack_draws_terrain && !oit_on {
-                let drew = if let Some(hooks) = hooks.as_deref_mut() {
-                    let data = hooks.on_render_stage(
-                        mod_api::RenderLevelStage::AfterTranslucentBlocks,
-                        &self.visible_renderable_sections,
-                        oit_on,
-                    );
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_prepared(&mut pass, None, data)
-                } else {
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_through(
-                            &mut pass,
-                            &mut primitive_stage,
-                            world_primitives::STAGE_AFTER_TRANSLUCENT_BLOCKS,
-                        );
-                    true
-                };
-                if drew {
-                    pass.set_bind_group(0, &self.group, &[]);
-                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                }
+                draw_plain_stage!(
+                    mod_api::RenderLevelStage::AfterTranslucentBlocks,
+                    world_primitives::STAGE_AFTER_TRANSLUCENT_BLOCKS
+                );
             }
             if !pack_draws_water
                 && !pack_draws_terrain
@@ -3690,31 +3695,10 @@ impl Renderer {
             // RenderLevelStageEvent.AfterTranslucentParticles: after translucent particles
             // (classic path).
             if world_primitives && !oit_on {
-                let drew = if let Some(hooks) = hooks.as_deref_mut() {
-                    let data = hooks.on_render_stage(
-                        mod_api::RenderLevelStage::AfterTranslucentParticles,
-                        &self.visible_renderable_sections,
-                        oit_on,
-                    );
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_prepared(&mut pass, None, data)
-                } else {
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_through(
-                            &mut pass,
-                            &mut primitive_stage,
-                            world_primitives::STAGE_AFTER_TRANSLUCENT_PARTICLES,
-                        );
-                    true
-                };
-                if drew {
-                    pass.set_bind_group(0, &self.group, &[]);
-                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                }
+                draw_plain_stage!(
+                    mod_api::RenderLevelStage::AfterTranslucentParticles,
+                    world_primitives::STAGE_AFTER_TRANSLUCENT_PARTICLES
+                );
             }
             if !oit_on
                 && frame_graph.as_ref().is_some_and(|fg| {
@@ -3813,31 +3797,10 @@ impl Renderer {
             }
             // RenderLevelStageEvent.AfterWeather: after the rain and snow this pass drew.
             if world_primitives && !pack_draws_weather && !oit_on {
-                let drew = if let Some(hooks) = hooks.as_deref_mut() {
-                    let data = hooks.on_render_stage(
-                        mod_api::RenderLevelStage::AfterWeather,
-                        &self.visible_renderable_sections,
-                        oit_on,
-                    );
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_prepared(&mut pass, None, data)
-                } else {
-                    self.world_primitives
-                        .as_ref()
-                        .expect("world primitives")
-                        .draw_through(
-                            &mut pass,
-                            &mut primitive_stage,
-                            world_primitives::STAGE_AFTER_WEATHER,
-                        );
-                    true
-                };
-                if drew {
-                    pass.set_bind_group(0, &self.group, &[]);
-                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                }
+                draw_plain_stage!(
+                    mod_api::RenderLevelStage::AfterWeather,
+                    world_primitives::STAGE_AFTER_WEATHER
+                );
             }
             if !pack_draws_weather
                 && !oit_on
@@ -3905,14 +3868,34 @@ impl Renderer {
                     primitive_stage = world_primitives::STAGE_CUSTOM_GEOMETRY;
                 }
                 pass.stage(self.own_timing.as_mut(), "mod primitives");
-                self.world_primitives
-                    .as_ref()
-                    .expect("world primitives")
-                    .draw_through(
+                let wp = self.world_primitives.as_ref().expect("world primitives");
+                if wp.stage_reads_world_depth(
+                    primitive_stage,
+                    world_primitives::STAGE_CUSTOM_GEOMETRY,
+                ) {
+                    let mut pass_slot = Some(pass);
+                    wp.draw_through_split(
+                        &mut primitive_stage,
+                        world_primitives::STAGE_CUSTOM_GEOMETRY,
+                        |reads_depth, draw_fn| {
+                            if reads_depth {
+                                drop(pass_slot.take());
+                                let mut ro = read_only_depth_pass(&mut encoder);
+                                draw_fn(&mut ro);
+                            } else {
+                                let p = pass_slot.get_or_insert_with(|| plain_pass(&mut encoder));
+                                draw_fn(p);
+                            }
+                        },
+                    );
+                    pass = pass_slot.unwrap_or_else(|| plain_pass(&mut encoder));
+                } else {
+                    wp.draw_through(
                         &mut pass,
                         &mut primitive_stage,
                         world_primitives::STAGE_CUSTOM_GEOMETRY,
                     );
+                }
             }
             if hand_in_world {
                 pass.stage(self.own_timing.as_mut(), "hand");

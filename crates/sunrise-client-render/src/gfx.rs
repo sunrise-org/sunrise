@@ -61,7 +61,7 @@ use border::BorderUniform;
 use gpu_checks::GpuChecks;
 use outline::{debug_line_opaque, debug_lines_opaque_first, outline_vertices_into};
 pub use outline::{outline_params, outline_vertices, outline_width};
-use overlay::Overlay;
+use overlay::{Overlay, OverlayDepth};
 mod dynamic_entity;
 mod entity_batch;
 mod entity_outline;

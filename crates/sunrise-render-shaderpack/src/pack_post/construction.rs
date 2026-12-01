@@ -1706,6 +1706,7 @@ pub fn build_pass(
         image_copies,
         snapshots: 0,
         rewrites,
+        depth_write: geometry.is_some_and(|g| g.depth_write),
     })
 }
 
@@ -1761,6 +1762,7 @@ fn no_draw(device: &wgpu::Device, name: String, group: Group, flip: u16, storage
         viewport: None,
         image_copies: 0,
         snapshots: 0,
+        depth_write: false,
     }
 }
 
@@ -1926,6 +1928,7 @@ pub fn build_compute(
         image_copies,
         snapshots,
         viewport: None,
+        depth_write: false,
     })
 }
 
@@ -2122,12 +2125,8 @@ pub struct PackPost {
     /// None when it would write nothing: colortex0 holds integers and there is no depth to copy
     /// nor buffer to clear.
     pub blit: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
-    /// The blit also writes depthtex0 (some program reads it) and clears these buffers.
-    /// Whether any gbuffer pass in this pack writes `targets.depth` (and therefore
-    /// `fs_export_depth` should write the pack's final depth back to Sunrise's `world_depth`).
-    pub draws_depth: bool,
-    /// Whether `targets.depth` receives the world's depth (`blit_depth` includes post-only
-    /// depth readers in addition to `draws_depth`).
+    /// Whether `targets.depth` receives the world's depth (the blit copies depth whenever a
+    /// gbuffer pass writes depth or a post pass reads depth).
     pub blit_depth: bool,
     pub blit_clears: Vec<usize>,
     /// Buffers cleared in passes of their own (more than the blit's eight attachments).
@@ -2154,6 +2153,15 @@ pub struct PackPost {
     pub export_depth: (wgpu::RenderPipeline, wgpu::BindGroupLayout),
     /// Cached bind group for `export_depth`, keyed by the pack's `targets.depth` view.
     pub export_depth_group: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    /// Whether `targets.depth` has been written or cleared since `world_depth` was last synced.
+    pub world_depth_stale: bool,
+    /// Number of on-demand `fs_export_depth` passes encoded by this pack.
+    pub world_depth_exports: u64,
+    /// Whether this frame's `[solid, translucent]` terrain lists have draws (and whether flat
+    /// terrain draws are active for geometry-stage terrain programs). Defaults to all `true` so
+    /// direct fixture callbacks run unchanged.
+    pub terrain_nonempty: [bool; 2],
+    pub terrain_has_flat: bool,
     /// The picture `final` draws while the world's size is not the window's.
     pub final_target: Option<FinalTarget>,
     pub screen: wgpu::TextureFormat,
@@ -3266,6 +3274,7 @@ impl PackPost {
         // Terrain tests against the world's depth (entities...), so the blit copies it then.
         let draws_depth = terrain.is_some()
             || terrain_cutout.is_some()
+            || terrain_undrawn
             || water.is_some()
             || sky.is_some()
             || entities.as_ref().is_some_and(Entities::drawn)
@@ -3273,6 +3282,7 @@ impl PackPost {
             || lines.is_some()
             || weather.is_some()
             || hand.is_some()
+            || hand_water.is_some()
             || mod_passes
                 .iter()
                 .any(|m| m.pass_slot != ModPassSlot::Shadow && m.depth_target.is_none());
@@ -3573,7 +3583,6 @@ impl PackPost {
             storage,
             copied,
             sizes,
-            draws_depth,
             blit_depth,
             blit_clears: cleared,
             other_clears,
@@ -3683,6 +3692,10 @@ impl PackPost {
             upscale,
             export_depth,
             export_depth_group: None,
+            world_depth_stale: false,
+            world_depth_exports: 0,
+            terrain_nonempty: [true, true],
+            terrain_has_flat: true,
             final_target: None,
             screen,
             uniforms: {

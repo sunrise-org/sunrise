@@ -2,15 +2,29 @@
 
 use super::*;
 
+/// The world depth buffer available to post effects during [`Renderer::draw_overlay`].
+pub(super) enum OverlayDepth<'a> {
+    /// No world depth for post effects (frame generation's interpolated frame).
+    None,
+    /// The renderer's window depth (`Renderer::depth`).
+    Window,
+    /// The scaled world pass's depth (`world_post`); `pack_ran` is true when a shader pack ran
+    /// this frame and may need its main depth exported on demand.
+    Scaled {
+        depth: &'a wgpu::TextureView,
+        pack_ran: bool,
+    },
+}
+
 /// Counts and offsets `Renderer::draw_overlay` draws from this frame's buffers.
-pub(super) struct Overlay {
+pub(super) struct Overlay<'a> {
     /// Zero when a shader pack draws the hand.
     pub(super) hand_quads: u32,
     pub(super) first_hand_vertex: i32,
     pub(super) crosshair: u32,
     pub(super) first_crosshair: u32,
-    /// The world drew into `depth` (post effects may read it), not a scaled target's.
-    pub(super) world_depth: bool,
+    /// The world depth buffer post effects may sample on demand.
+    pub(super) world_depth: OverlayDepth<'a>,
     /// The real frame, not frame generation's made one: the world icon grabs it.
     pub(super) real: bool,
     /// The game drew the first-person hand, in its own pass or at the end of the world's
@@ -33,7 +47,7 @@ impl Renderer {
         frame: &Frame,
         view_target: &wgpu::TextureView,
         target_texture: &wgpu::Texture,
-        overlay: &Overlay,
+        overlay: &Overlay<'_>,
     ) -> Option<(ScreenshotRequest, wgpu::Buffer)> {
         // Sunrise's own pass timings (#5887) time the real frame's overlay only: a made frame's
         // would count the same passes twice.
@@ -197,27 +211,38 @@ impl Renderer {
                 .contains(wgpu::TextureUsages::COPY_SRC)
         {
             let device = &self.device;
+            let queue = &self.queue;
+            let window_depth = &self.depth;
+            let pack_post = &mut self.pack_post;
             let post = self
                 .post_effects
                 .get_or_insert_with(|| crate::post_chain::PostEffects::new(device));
             // The chains a spectated mob applies compile in the background from the
             // first frame in a world, not in the frame that first needs one.
             post.preload(
-                &self.device,
-                &self.queue,
+                device,
+                queue,
                 frame.post_effects.root,
                 crate::spectator_shaders::chains(),
                 target_texture.format(),
             );
-            post.apply(
-                &self.device,
-                &self.queue,
+            post.apply_with_depth(
+                device,
+                queue,
                 encoder,
                 target_texture,
                 view_target,
                 [self.config.width, self.config.height],
-                // The scaled world pass drew its own depth buffer.
-                overlay.world_depth.then_some(&self.depth),
+                |encoder| match overlay.world_depth {
+                    OverlayDepth::None => None,
+                    OverlayDepth::Window => Some(window_depth),
+                    OverlayDepth::Scaled { depth, pack_ran } => {
+                        if pack_ran && let Some((_, Some(pack))) = pack_post.as_mut() {
+                            pack.ensure_world_depth_exported(device, encoder, depth);
+                        }
+                        Some(depth)
+                    }
+                },
                 &frame.post_effects,
                 timing.as_mut(),
             );

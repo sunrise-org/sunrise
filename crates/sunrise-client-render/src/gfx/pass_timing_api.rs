@@ -2,22 +2,23 @@
 use super::pack_post::PackPostExt as _;
 use super::{Renderer, pack_post, pack_timing};
 
-pub(super) fn world_pass_after_culling<'e>(
-    encoder: &'e mut wgpu::CommandEncoder,
+pub(super) fn world_pass_after_culling(
+    encoder: &mut wgpu::CommandEncoder,
     view: &wgpu::TextureView,
     depth: &wgpu::TextureView,
     keep_depth: bool,
     mut timing: Option<&mut pack_timing::PassTiming>,
     name: &str,
     pixels: u64,
-) -> pack_timing::CountedPass<'e> {
+) -> pack_timing::CountedPass<'static> {
     let pass = after_culling_pass(
         encoder,
         view,
         depth,
         keep_depth,
         timing.as_deref_mut().and_then(|t| t.writes(name)),
-    );
+    )
+    .forget_lifetime();
     pack_timing::counted(timing, pass, pixels, "before translucent")
 }
 /// The pixels of a depth attachment, for `fragments_per_pixel`.

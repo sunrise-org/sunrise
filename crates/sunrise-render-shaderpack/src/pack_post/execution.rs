@@ -64,6 +64,98 @@ pub enum WorldBoundary<'a> {
     AfterLevel,
 }
 
+/// On-demand synchronization between the pack's main depth (`targets.depth`) and Sunrise's
+/// screen-rows, reversed-Z `world_depth` during a [`WorldBoundary`] callback.
+pub struct PackWorldDepth<'a> {
+    device: &'a wgpu::Device,
+    targets_depth: &'a wgpu::TextureView,
+    world_depth: &'a wgpu::TextureView,
+    export_depth: &'a (wgpu::RenderPipeline, wgpu::BindGroupLayout),
+    export_depth_group: &'a mut Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    blit_depth: bool,
+    stale: &'a mut bool,
+    exports: &'a mut u64,
+}
+
+impl PackWorldDepth<'_> {
+    /// Whether `targets.depth` is stale and eligible to export into `world_depth`.
+    pub fn is_stale(&self) -> bool {
+        *self.stale && self.blit_depth
+    }
+
+    /// Marks the exported `world_depth` stale because the caller wrote or cleared the pack's
+    /// main depth (`targets.depth`).
+    pub fn mark_stale(&mut self) {
+        *self.stale = true;
+    }
+
+    /// Exports `targets.depth` to `world_depth` once when stale, clearing the stale flag so
+    /// subsequent clean rereads do not export again. Returns whether an export ran.
+    pub fn ensure_current(&mut self, encoder: &mut wgpu::CommandEncoder) -> bool {
+        export_world_depth(
+            self.device,
+            encoder,
+            self.targets_depth,
+            self.world_depth,
+            self.export_depth,
+            self.export_depth_group,
+            self.blit_depth,
+            self.stale,
+            self.exports,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_world_depth(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    targets_depth: &wgpu::TextureView,
+    world_depth: &wgpu::TextureView,
+    export_depth: &(wgpu::RenderPipeline, wgpu::BindGroupLayout),
+    export_depth_group: &mut Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    blit_depth: bool,
+    stale: &mut bool,
+    exports: &mut u64,
+) -> bool {
+    if !*stale || !blit_depth {
+        return false;
+    }
+    if export_depth_group
+        .as_ref()
+        .is_none_or(|g| g.0 != *targets_depth)
+    {
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Shader pack depth export"),
+            layout: &export_depth.1,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(targets_depth),
+            }],
+        });
+        *export_depth_group = Some((targets_depth.clone(), group));
+    }
+    let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("Shader pack depth export"),
+        color_attachments: &[],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: world_depth,
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(0.0),
+                store: wgpu::StoreOp::Store,
+            }),
+            stencil_ops: None,
+        }),
+        ..Default::default()
+    });
+    rp.set_pipeline(&export_depth.0);
+    rp.set_bind_group(0, export_depth_group.as_ref().map(|g| &g.1), &[]);
+    rp.draw(0..3, 0..1);
+    *stale = false;
+    *exports += 1;
+    true
+}
+
 const OPAQUE_FEATURES: [usize; 3] = [ENTITY, BLOCK, PARTICLE];
 const TRANSLUCENT_FEATURES: [usize; 4] = [TRANSLUCENT, DESTROY, BEAM, BLOCK_TRANSLUCENT];
 
@@ -120,6 +212,7 @@ impl PackPost {
         self.center_depth = None;
         self.targets = None;
         self.export_depth_group = None;
+        self.world_depth_stale = false;
         self.main = 0;
         self.mips_valid = 0;
         self.rgb_unset = true;
@@ -303,29 +396,97 @@ impl PackPost {
         })
     }
 
-    fn target_boundary(
+    /// Number of on-demand `fs_export_depth` passes encoded by this pack.
+    pub fn world_depth_exports(&self) -> u64 {
+        self.world_depth_exports
+    }
+
+    /// Exports the pack's main depth (`targets.depth`) into Sunrise's screen-rows, reversed-Z
+    /// `world_depth` once when stale. Clean rereads do not export.
+    pub fn ensure_world_depth_exported(
         &mut self,
+        device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        boundary: &mut impl FnMut(&mut wgpu::CommandEncoder, WorldBoundary<'_>) -> bool,
+        world_depth: &wgpu::TextureView,
+    ) -> bool {
+        let Some(targets) = &self.targets else {
+            return false;
+        };
+        export_world_depth(
+            device,
+            encoder,
+            &targets.depth,
+            world_depth,
+            &self.export_depth,
+            &mut self.export_depth_group,
+            self.blit_depth,
+            &mut self.world_depth_stale,
+            &mut self.world_depth_exports,
+        )
+    }
+
+    fn run_boundary(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        world_depth: &wgpu::TextureView,
+        boundary: &mut impl FnMut(
+            &mut wgpu::CommandEncoder,
+            WorldBoundary<'_>,
+            &mut PackWorldDepth<'_>,
+        ) -> bool,
         make: impl for<'a> FnOnce(&'a wgpu::TextureView, &'a wgpu::TextureView) -> WorldBoundary<'a>,
-    ) {
+    ) -> bool {
         let targets = self.targets.as_ref().expect("resized");
         let color = &targets.color[0].as_ref().expect("colortex0")[usize::from(self.main & 1 != 0)];
-        if boundary(encoder, make(color, &targets.depth)) {
+        let mut depth_sync = PackWorldDepth {
+            device,
+            targets_depth: &targets.depth,
+            world_depth,
+            export_depth: &self.export_depth,
+            export_depth_group: &mut self.export_depth_group,
+            blit_depth: self.blit_depth,
+            stale: &mut self.world_depth_stale,
+            exports: &mut self.world_depth_exports,
+        };
+        boundary(encoder, make(color, &targets.depth), &mut depth_sync)
+    }
+
+    fn target_boundary(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        world_depth: &wgpu::TextureView,
+        boundary: &mut impl FnMut(
+            &mut wgpu::CommandEncoder,
+            WorldBoundary<'_>,
+            &mut PackWorldDepth<'_>,
+        ) -> bool,
+        make: impl for<'a> FnOnce(&'a wgpu::TextureView, &'a wgpu::TextureView) -> WorldBoundary<'a>,
+    ) {
+        if self.run_boundary(device, encoder, world_depth, boundary, make) {
             self.mips_valid &= !1;
         }
     }
 
     fn feature_boundary(
         &mut self,
+        device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
+        world_depth: &wgpu::TextureView,
         translucent: bool,
-        boundary: &mut impl FnMut(&mut wgpu::CommandEncoder, WorldBoundary<'_>) -> bool,
+        boundary: &mut impl FnMut(
+            &mut wgpu::CommandEncoder,
+            WorldBoundary<'_>,
+            &mut PackWorldDepth<'_>,
+        ) -> bool,
     ) {
-        self.target_boundary(encoder, boundary, |color, depth| WorldBoundary::Features {
-            translucent,
-            color,
-            depth,
+        self.target_boundary(device, encoder, world_depth, boundary, |color, depth| {
+            WorldBoundary::Features {
+                translucent,
+                color,
+                depth,
+            }
         });
     }
 
@@ -357,6 +518,14 @@ impl PackPost {
     /// The rain and snow to draw this frame (`None`: none).
     pub fn set_weather(&mut self, weather: Option<Weather>) {
         self.weather_draw = weather;
+    }
+
+    /// Records whether this frame's solid/translucent terrain lists have draws (and whether flat
+    /// draws are available for geometry-stage programs) so empty terrain passes are skipped
+    /// without invalidating clean `world_depth`.
+    pub fn set_terrain_draws(&mut self, solid: bool, translucent: bool, has_flat: bool) {
+        self.terrain_nonempty = [solid, translucent];
+        self.terrain_has_flat = has_flat;
     }
 
     pub fn has_terrain(&self) -> bool {
@@ -446,7 +615,11 @@ impl PackPost {
         ticks: u64,
         day_time: i64,
         boundaries: WorldBoundaries,
-        mut boundary: impl FnMut(&mut wgpu::CommandEncoder, WorldBoundary<'_>) -> bool,
+        mut boundary: impl FnMut(
+            &mut wgpu::CommandEncoder,
+            WorldBoundary<'_>,
+            &mut PackWorldDepth<'_>,
+        ) -> bool,
         lost: &std::sync::atomic::AtomicBool,
         poll: PollLive,
     ) -> Result<(), String> {
@@ -765,8 +938,10 @@ impl PackPost {
             pass.draw(0..3, 0..1);
         }
 
-        // The world and the clears just rewrote the buffers' first levels.
+        // The world and the clears just rewrote the buffers' first levels; `targets.depth` now
+        // matches `world_depth` (or is unused when `!blit_depth`), so exported depth starts clean.
         self.mips_valid = 0;
+        self.world_depth_stale = false;
         let mut passes = std::mem::take(&mut self.passes);
         let mut seen = (false, false);
         let mut shown = false;
@@ -831,6 +1006,7 @@ impl PackPost {
                     queue,
                     encoder,
                     size,
+                    world_depth,
                     frame_view,
                     sky,
                     hand,
@@ -851,12 +1027,15 @@ impl PackPost {
                         queue,
                         encoder,
                         size,
+                        world_depth,
                         terrain,
                         boundaries,
                         &mut boundary,
                     );
                 }
-                boundary(encoder, WorldBoundary::AfterLevel);
+                self.run_boundary(device, encoder, world_depth, &mut boundary, |_, _| {
+                    WorldBoundary::AfterLevel
+                });
                 world_finished = true;
             }
             if pass.group == Group::Deferred && !seen.0 {
@@ -969,6 +1148,7 @@ impl PackPost {
                 queue,
                 encoder,
                 size,
+                world_depth,
                 frame_view,
                 sky,
                 hand,
@@ -983,54 +1163,21 @@ impl PackPost {
                 queue,
                 encoder,
                 size,
+                world_depth,
                 terrain,
                 boundaries,
                 &mut boundary,
             );
         }
         if !world_finished {
-            boundary(encoder, WorldBoundary::AfterLevel);
+            self.run_boundary(device, encoder, world_depth, &mut boundary, |_, _| {
+                WorldBoundary::AfterLevel
+            });
         }
         let targets = self.targets.as_ref().expect("resized");
         // depthtex0 as the frame leaves it, for next frames' `centerDepthSmooth`.
         if let Some(center) = &mut self.center_depth {
             center.copy(device, encoder, &targets.depth_texture);
-        }
-        // Export the pack's final GL depth (`targets.depth`) back to Sunrise's screen-rows,
-        // reversed-Z `world_depth` whenever the pack wrote depth, so post-pack consumers
-        // (`world_drawn`, overlays, secondary views) depth-test against pack-drawn geometry.
-        if self.draws_depth {
-            if self
-                .export_depth_group
-                .as_ref()
-                .is_none_or(|g| g.0 != targets.depth)
-            {
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("Shader pack depth export"),
-                    layout: &self.export_depth.1,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&targets.depth),
-                    }],
-                });
-                self.export_depth_group = Some((targets.depth.clone(), group));
-            }
-            let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Shader pack depth export"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: world_depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
-            rp.set_pipeline(&self.export_depth.0);
-            rp.set_bind_group(0, self.export_depth_group.as_ref().map(|g| &g.1), &[]);
-            rp.draw(0..3, 0..1);
         }
         let view = |m: u16, i: usize, alt: bool| {
             targets.color[i]
@@ -1535,17 +1682,20 @@ impl PackPost {
                     .and_then(|t| attach(&t[usize::from(self.main & 1 << buffer != 0)], load)),
             };
         }
-        let depth_view = if let Some(s) = shadow {
-            &s.depth.1
+        let (depth_view, targets_main_depth) = if let Some(s) = shadow {
+            (&s.depth.1, false)
         } else if water_mask && let Some((_, view)) = &targets.water_mask {
-            view
+            (view, false)
         } else if let Some(idx) = mod_depth
             && let Some(Some((_, view))) = targets.mod_depth.get(idx)
         {
-            view
+            (view, false)
         } else {
-            &targets.depth
+            (&targets.depth, true)
         };
+        if targets_main_depth && pass.depth_write {
+            self.world_depth_stale = true;
+        }
         let timestamp_writes = self.timing.as_mut().and_then(|t| t.writes(&pass.name));
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(&pass.name),
@@ -1566,6 +1716,7 @@ impl PackPost {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         size: [u32; 2],
+        world_depth: Option<&wgpu::TextureView>,
         slot: ModPassSlot,
     ) {
         if self.mod_passes.is_empty() || self.mod_draws.is_empty() {
@@ -1582,6 +1733,15 @@ impl PackPost {
                 .any(|d| d.slot == m.slot && !d.is_empty());
             if !has_draws {
                 continue;
+            }
+            if let Some(world_depth) = world_depth
+                && m.has_mod_bind_group
+                && self
+                    .mod_draws
+                    .iter()
+                    .any(|d| d.slot == m.slot && !d.is_empty() && d.reads_world_depth)
+            {
+                self.ensure_world_depth_exported(device, encoder, world_depth);
             }
             let group = self.bind(device, queue, encoder, &mut m.pass, size);
             {
@@ -1713,6 +1873,15 @@ impl PackPost {
         let Some(mut pass) = self.terrain_slot(list, cutout).take() else {
             return;
         };
+        let nonempty = match list {
+            TerrainList::Solid => self.terrain_nonempty[0],
+            TerrainList::Translucent => self.terrain_nonempty[1],
+            TerrainList::ShadowSolid | TerrainList::ShadowTranslucent => true,
+        };
+        if !nonempty || (pass.geometry > 0 && !self.terrain_has_flat) {
+            *self.terrain_slot(list, cutout) = Some(pass);
+            return;
+        }
         let translucent = list.translucent();
         let group = self.bind(device, queue, encoder, &mut pass, size);
         {
@@ -2164,33 +2333,47 @@ impl PackPost {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         size: [u32; 2],
+        world_depth: &wgpu::TextureView,
         view: &UniformFrameView<'_>,
         sky: &SkyInputs<'_>,
         hand: &HandInputs<'_>,
         terrain: &mut TerrainDraw<'_>,
         boundaries: WorldBoundaries,
-        boundary: &mut impl FnMut(&mut wgpu::CommandEncoder, WorldBoundary<'_>) -> bool,
+        boundary: &mut impl FnMut(
+            &mut wgpu::CommandEncoder,
+            WorldBoundary<'_>,
+            &mut PackWorldDepth<'_>,
+        ) -> bool,
     ) {
         if sky.visible || sky.end_fog_sky {
             self.draw_sky(device, queue, encoder, size, view, sky);
         }
         if boundaries.sky {
-            boundary(encoder, WorldBoundary::AfterSky);
+            self.run_boundary(device, encoder, world_depth, boundary, |_, _| {
+                WorldBoundary::AfterSky
+            });
         }
-        self.draw_mod_slot(device, queue, encoder, size, ModPassSlot::AfterSky);
+        self.draw_mod_slot(
+            device,
+            queue,
+            encoder,
+            size,
+            Some(world_depth),
+            ModPassSlot::AfterSky,
+        );
         self.draw_terrain(device, queue, encoder, size, TerrainList::Solid, terrain);
         if boundaries.opaque_blocks {
-            self.target_boundary(encoder, boundary, |color, depth| {
+            self.target_boundary(device, encoder, world_depth, boundary, |color, depth| {
                 WorldBoundary::AfterOpaqueBlocks { color, depth }
             });
         }
         self.draw_entities(device, queue, encoder, size, false, &OPAQUE_FEATURES);
         if boundaries.features {
-            self.feature_boundary(encoder, false, boundary);
+            self.feature_boundary(device, encoder, world_depth, false, boundary);
         }
         self.draw_entities(device, queue, encoder, size, false, &TRANSLUCENT_FEATURES);
         if boundaries.features && !self.has_late_features() {
-            self.feature_boundary(encoder, true, boundary);
+            self.feature_boundary(device, encoder, world_depth, true, boundary);
         }
         self.draw_lines(device, queue, encoder, size);
         self.draw_clouds(device, queue, encoder, size);
@@ -2220,6 +2403,7 @@ impl PackPost {
             queue,
             encoder,
             size,
+            Some(world_depth),
             ModPassSlot::AfterOpaqueGbuffers,
         );
         // Snapshot each allocated auxiliary depth target after opaque mod geometry so
@@ -2386,9 +2570,14 @@ impl PackPost {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         size: [u32; 2],
+        world_depth: &wgpu::TextureView,
         terrain: &mut TerrainDraw<'_>,
         boundaries: WorldBoundaries,
-        boundary: &mut impl FnMut(&mut wgpu::CommandEncoder, WorldBoundary<'_>) -> bool,
+        boundary: &mut impl FnMut(
+            &mut wgpu::CommandEncoder,
+            WorldBoundary<'_>,
+            &mut PackWorldDepth<'_>,
+        ) -> bool,
     ) {
         self.draw_terrain(
             device,
@@ -2399,13 +2588,13 @@ impl PackPost {
             terrain,
         );
         if boundaries.translucent_blocks {
-            self.target_boundary(encoder, boundary, |color, depth| {
+            self.target_boundary(device, encoder, world_depth, boundary, |color, depth| {
                 WorldBoundary::AfterTranslucentBlocks { color, depth }
             });
         }
         self.draw_entities(device, queue, encoder, size, true, &TRANSLUCENT_FEATURES);
         if boundaries.features && self.has_late_features() {
-            self.feature_boundary(encoder, true, boundary);
+            self.feature_boundary(device, encoder, world_depth, true, boundary);
         }
         self.draw_entities(
             device,
@@ -2421,17 +2610,25 @@ impl PackPost {
             queue,
             encoder,
             size,
+            Some(world_depth),
             ModPassSlot::AfterTranslucentGbuffers,
         );
         self.draw_weather(device, queue, encoder, size);
         if boundaries.weather {
-            self.target_boundary(encoder, boundary, |color, depth| {
+            self.target_boundary(device, encoder, world_depth, boundary, |color, depth| {
                 WorldBoundary::AfterWeather { color, depth }
             });
         }
-        self.draw_mod_slot(device, queue, encoder, size, ModPassSlot::AfterWeather);
+        self.draw_mod_slot(
+            device,
+            queue,
+            encoder,
+            size,
+            Some(world_depth),
+            ModPassSlot::AfterWeather,
+        );
         if boundaries.custom_geometry {
-            self.target_boundary(encoder, boundary, |color, depth| {
+            self.target_boundary(device, encoder, world_depth, boundary, |color, depth| {
                 WorldBoundary::CustomGeometry { color, depth }
             });
         }
@@ -2961,7 +3158,7 @@ impl PackPost {
             TerrainList::ShadowTranslucent,
             terrain,
         );
-        self.draw_mod_slot(device, queue, encoder, size, ModPassSlot::Shadow);
+        self.draw_mod_slot(device, queue, encoder, size, None, ModPassSlot::Shadow);
         let mut comp = std::mem::take(&mut self.shadow_comp);
         for pass in &mut comp {
             let mut compute = std::mem::take(&mut pass.compute);

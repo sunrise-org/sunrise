@@ -854,15 +854,18 @@ impl Drop for PostEffects {
 /// shaders read it so.
 const GL_DEPTH_WGSL: &str = r#"
 @group(0) @binding(0) var depth: texture_depth_2d;
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+struct Full {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
 }
-@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Full {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return Full(vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0), p);
+}
+@fragment fn fs(in: Full) -> @location(0) vec4<f32> {
     let size = textureDimensions(depth);
-    let x = min(u32(at.x), size.x - 1u);
-    let y = size.y - 1u - min(u32(at.y), size.y - 1u);
-    return vec4<f32>(textureLoad(depth, vec2<u32>(x, y), 0), 0.0, 0.0, 1.0);
+    let coord = vec2<u32>(clamp(in.uv * vec2<f32>(size), vec2<f32>(0.0), vec2<f32>(size - 1u)));
+    return vec4<f32>(textureLoad(depth, coord, 0), 0.0, 0.0, 1.0);
 }
 "#;
 
@@ -1622,6 +1625,35 @@ impl PostEffects {
         size: [u32; 2],
         depth: Option<&wgpu::TextureView>,
         req: &Request,
+        timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
+    ) -> bool {
+        self.apply_with_depth(
+            device,
+            queue,
+            encoder,
+            frame,
+            target,
+            size,
+            |_| depth,
+            req,
+            timing,
+        )
+    }
+
+    /// Like [`Self::apply`], resolving main depth through `resolve_depth` on demand only when an
+    /// applied chain actually reads `minecraft:main`'s depth buffer, and preparing it once per
+    /// frame.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_with_depth<'d>(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &wgpu::Texture,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+        resolve_depth: impl FnOnce(&mut wgpu::CommandEncoder) -> Option<&'d wgpu::TextureView>,
+        req: &Request,
         mut timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
     ) -> bool {
         self.use_root(req.root);
@@ -1741,6 +1773,33 @@ impl PostEffects {
             timing.as_deref_mut(),
         );
         self.staging = Some(staging);
+        let reads_main_depth = |chain: &Chain| {
+            chain.passes.iter().any(|p| {
+                p.translated.as_ref().is_some_and(|translated| {
+                    translated.samplers.iter().any(|&(_, slot)| {
+                        p.refs.get(slot).is_some_and(|r| {
+                            matches!(
+                                r.src,
+                                Src::Target {
+                                    index: 0,
+                                    depth: true
+                                }
+                            )
+                        })
+                    })
+                })
+            })
+        };
+        let depth = if self.applied.iter().any(|&slot| {
+            self.chains[slot]
+                .chain
+                .as_ref()
+                .is_some_and(reads_main_depth)
+        }) {
+            resolve_depth(encoder)
+        } else {
+            None
+        };
         if let Some(view) = depth {
             self.gl_depth(device, encoder, view, size);
         }
@@ -3416,6 +3475,116 @@ mod tests {
         assert!(ran);
         // 0.25 of 255, not 0.75.
         assert!(red.abs_diff(64) <= 1, "{red}");
+
+        // Asymmetric scaled depth (`4x2` depth with top row 0.75 and bottom row 0.25 sampled into
+        // an `8x4` frame): verifies both Y orientation and normalized-UV resampling.
+        let half_depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 4,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let half_depth_view = half_depth.create_view(&Default::default());
+        let top_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("top-half depth writer"),
+            source: wgpu::ShaderSource::Wgsl(
+                "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n\
+                   var p = array<vec2<f32>, 3>(vec2(-1.0, 0.0), vec2(3.0, 0.0), vec2(-1.0, 2.0));\n\
+                   return vec4<f32>(p[i], 0.75, 1.0);\n\
+                 }\n\
+                 @fragment fn fs() {}\n"
+                    .into(),
+            ),
+        });
+        let top_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("top-half depth writer"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &top_shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &top_shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &half_depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.25),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            rp.set_pipeline(&top_pipeline);
+            rp.draw(0..3, 0..1);
+        }
+        let ran_scaled = effects.apply(
+            &device,
+            &queue,
+            &mut encoder,
+            &frame,
+            &view,
+            [8, 4],
+            Some(&half_depth_view),
+            &Request {
+                effects: &["minecraft:depth".to_owned()],
+                root: &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
+                menu_blur_radius: 0.0,
+                globals: Globals::default(),
+                extras: None,
+                poly_globals: None,
+            },
+            None,
+        );
+        let scaled_buf = crate::gfx::copy_frame(&device, &mut encoder, &frame, [8, 4]);
+        queue.submit([encoder.finish()]);
+        scaled_buf.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let stride = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
+        let mapped = scaled_buf.get_mapped_range(..).unwrap();
+        let top_red = mapped[0];
+        let bottom_red = mapped[3 * stride];
+        assert!(ran_scaled);
+        assert_eq!(
+            top_red, 191,
+            "top row of 8x4 frame must sample top row (0.75 -> 191) of 4x2 depth"
+        );
+        assert_eq!(
+            bottom_red, 64,
+            "bottom row of 8x4 frame must sample bottom row (0.25 -> 64) of 4x2 depth"
+        );
+        drop(mapped);
         std::fs::remove_dir_all(root).unwrap();
     }
 

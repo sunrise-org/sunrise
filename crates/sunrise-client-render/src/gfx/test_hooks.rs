@@ -57,6 +57,13 @@ impl Renderer {
         self.device_lost
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    /// Number of on-demand `fs_export_depth` passes the active shader pack has encoded.
+    pub fn pack_world_depth_exports(&self) -> Option<u64> {
+        self.pack_post
+            .as_ref()
+            .and_then(|(_, post)| post.as_ref())
+            .map(|post| post.world_depth_exports())
+    }
 }
 
 impl PendingScreenshot {

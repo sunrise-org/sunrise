@@ -414,6 +414,19 @@ impl WorldGeometry {
         self.depth_override().unwrap_or(base)
     }
 
+    /// Effective [`mod_api::PipelineState`] after applying the active modifier stack
+    /// (outermost wins).
+    pub fn effective_pipeline_state(&self, base: mod_api::PipelineState) -> mod_api::PipelineState {
+        if self.modifier_stack.is_empty() {
+            return base;
+        }
+        crate::mod_pipelines::ModifierStacks::apply_slots(
+            &self.modifier_stack,
+            base,
+            crate::mod_pipelines::registered_modifiers(),
+        )
+    }
+
     /// Effective [`mod_api::PrimitiveTopology`] after applying the active modifier stack
     /// (outermost wins).
     pub fn effective_topology(

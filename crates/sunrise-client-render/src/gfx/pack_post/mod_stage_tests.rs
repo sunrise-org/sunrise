@@ -261,10 +261,10 @@ fn render_stage_quads(inside_pack: bool, quads: &[Vertex]) -> [[u8; 3]; 3] {
             opaque_blocks: inside_pack,
             ..Default::default()
         },
-        |enc, boundary| {
+        |enc, boundary, pack_depth| {
             if let WorldBoundary::AfterOpaqueBlocks { color, depth } = boundary {
                 boundary_called = true;
-                return primitives.draw_pack_prepared(enc, color, depth, &draws);
+                return primitives.draw_pack_prepared(enc, color, depth, &draws, Some(pack_depth));
             }
             false
         },
@@ -274,6 +274,7 @@ fn render_stage_quads(inside_pack: bool, quads: &[Vertex]) -> [[u8; 3]; 3] {
     .unwrap();
     assert_eq!(boundary_called, inside_pack);
     if !inside_pack {
+        assert!(post.ensure_world_depth_exported(&gpu.device, &mut encoder, &depth));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Post-pack exported depth draw"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -509,7 +510,7 @@ fn pack_boundaries_fire_in_order_and_draw_pack_custom_depth_tests_mod_pipelines(
             weather: true,
             custom_geometry: true,
         },
-        |enc, boundary| match boundary {
+        |enc, boundary, pack_depth| match boundary {
             WorldBoundary::AfterSky => {
                 seen.push("AfterSky");
                 false
@@ -532,7 +533,7 @@ fn pack_boundaries_fire_in_order_and_draw_pack_custom_depth_tests_mod_pipelines(
             }
             WorldBoundary::CustomGeometry { color, depth } => {
                 seen.push("CustomGeometry");
-                custom_drew = primitives.draw_pack_custom(enc, color, depth);
+                custom_drew = primitives.draw_pack_custom(enc, color, depth, Some(pack_depth));
                 custom_drew
             }
             WorldBoundary::AfterLevel => {
@@ -742,7 +743,7 @@ fn pack_composite_inverts_mod_glsl_quad_drawn_once_after_opaque_blocks() {
             custom_geometry: true,
             ..Default::default()
         },
-        |enc, boundary| {
+        |enc, boundary, pack_depth| {
             if let WorldBoundary::CustomGeometry { color, depth } = boundary {
                 draw_count += 1;
                 return primitives.draw_pack_stages(
@@ -751,6 +752,7 @@ fn pack_composite_inverts_mod_glsl_quad_drawn_once_after_opaque_blocks() {
                     depth,
                     0,
                     world_primitives::STAGE_CUSTOM_GEOMETRY,
+                    Some(pack_depth),
                 );
             }
             false

@@ -471,6 +471,8 @@ pub struct Pass {
     /// `scale.<program>` (scale, offset x, offset y): the pass draws only that part of its
     /// buffers and keeps the rest.
     pub viewport: Option<[f32; 3]>,
+    /// Whether this pass's pipeline writes to its depth attachment (`DepthStencilState::depth_write_enabled`).
+    pub depth_write: bool,
 }
 
 impl Pass {
