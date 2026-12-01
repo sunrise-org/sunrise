@@ -22,7 +22,7 @@ impl LevelId {
     }
 
     #[inline(always)]
-    fn residence(self, game: &ServerGame<'_>) -> Option<LevelResidence> {
+    pub(super) fn residence(self, game: &ServerGame<'_>) -> Option<LevelResidence> {
         game.server.levels.0.locate_exact(
             self,
             game.common.native_lifecycle.epoch(),

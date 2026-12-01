@@ -58,6 +58,8 @@ impl TravelCause {
 pub struct Trip {
     arrival_actor: Option<ActorInLevel>,
     arrival_level: Option<LevelId>,
+    /// The exact level the trip left, which a vehicle it carries waits in.
+    departure_level: Option<LevelId>,
     pub conn: u32,
     pub dim: Dim,
     /// The level the player came from: the vehicle it rides waits there
@@ -327,6 +329,7 @@ impl crate::game::ServerGame<'_> {
         self.server.server_trips.push(Trip {
             arrival_actor: None,
             arrival_level: None,
+            departure_level: None,
             conn,
             dim: self.common.dim,
             source: self.common.dim,
@@ -978,7 +981,8 @@ impl crate::game::ServerGame<'_> {
         let player =
             (target == Dim::End && plan.is_none() && g.spectator()).then(|| PlayerId::guest(g));
         let source = self.common.dim;
-        let source_level = player.and_then(|_| LevelId::loaded(self, source));
+        let departure_level = LevelId::loaded(self, source);
+        let source_level = player.and_then(|_| departure_level);
         let end = plan.is_none();
         // Coordinates scale by the levels' coordinate scales (8 between the Overworld
         // and the Nether); an End portal has fixed destinations.
@@ -1067,6 +1071,7 @@ impl crate::game::ServerGame<'_> {
         self.server.server_trips.push(Trip {
             arrival_actor,
             arrival_level,
+            departure_level,
             conn,
             dim: target,
             source,
@@ -1170,6 +1175,7 @@ impl crate::game::ServerGame<'_> {
         let trip = Trip {
             arrival_actor: None,
             arrival_level: None,
+            departure_level: None,
             conn,
             dim,
             source,
@@ -1360,6 +1366,7 @@ impl crate::game::ServerGame<'_> {
         self.server.server_trips.push(Trip {
             arrival_actor: None,
             arrival_level: None,
+            departure_level: None,
             conn,
             dim: self.common.dim,
             source: self.common.dim,
@@ -1501,7 +1508,9 @@ impl crate::game::ServerGame<'_> {
             // passengers).
             if let Some(vehicle) = trip.vehicle {
                 let vehicle_yaw = if nether { source_yaw + yaw } else { yaw };
-                self.arrive_vehicle(trip.source, vehicle, position, vehicle_yaw);
+                if let Some((departure, arrival)) = trip.departure_level.zip(trip.arrival_level) {
+                    self.arrive_vehicle(departure, arrival, vehicle, position, vehicle_yaw);
+                }
             }
             // Player.getDimensionChangingDelay.
             let slot = trip
@@ -1542,11 +1551,34 @@ impl crate::game::ServerGame<'_> {
         self.release_held_arrivals();
     }
 
+    /// [`Self::arrive_vehicle`] for the levels now installed and parked as `source`.
+    pub fn adapter_installed_arrive_vehicle(&mut self, source: Dim, id: u32, at: Vec3, yaw: f32) {
+        if let Some((departure, arrival)) =
+            LevelId::loaded(self, source).zip(LevelId::loaded(self, self.common.dim))
+        {
+            self.arrive_vehicle(departure, arrival, id, at, yaw);
+        }
+    }
+
     /// The vehicle the player rode arrives with it, at the point the player
     /// arrives: it keeps its entity id, so the ride is never broken
     /// (`Entity.teleportCrossDimension` recreates the vehicle in the other
     /// dimension, and its passengers ride it again).
-    pub fn arrive_vehicle(&mut self, source: Dim, id: u32, at: Vec3, yaw: f32) {
+    pub(in crate::game) fn arrive_vehicle(
+        &mut self,
+        departure: LevelId,
+        arrival: LevelId,
+        id: u32,
+        at: Vec3,
+        yaw: f32,
+    ) {
+        use crate::game::server_side::levels::LevelResidence;
+        let (Some(LevelResidence::Parked(source)), Some(LevelResidence::Installed)) =
+            (departure.residence(self), arrival.residence(self))
+        else {
+            return;
+        };
+        let destination = arrival.dim;
         let Some(id) = self.parked_vehicle_root(source, id) else {
             return;
         };
@@ -1616,7 +1648,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let root_membership =
-            parked.transfer_root_membership(source, self.common.dim, id, source_join, &vehicle);
+            parked.transfer_root_membership(source, destination, id, source_join, &vehicle);
         let left = parked
             .portal_states
             .entities
@@ -1805,6 +1837,7 @@ impl crate::game::ServerGame<'_> {
                 self.server.server_trips.push(Trip {
                     arrival_actor: None,
                     arrival_level: None,
+                    departure_level: None,
                     conn: t.conn,
                     dim: t.dim,
                     source,

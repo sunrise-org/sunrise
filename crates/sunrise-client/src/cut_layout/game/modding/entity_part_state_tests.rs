@@ -715,7 +715,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
             "still in its level while it waits"
         );
         enter_nether(game);
-        game.arrive_vehicle(Dim::Overworld, pig.id(), Vec3::new(1.0, 70.0, 3.0), 0.0);
+        game.adapter_installed_arrive_vehicle(Dim::Overworld, pig.id(), Vec3::new(1.0, 70.0, 3.0), 0.0);
         assert_eq!(
             game.server.lan.as_ref().unwrap().hub.guests[0].vehicle,
             Some(pig.id())

@@ -968,3 +968,57 @@ fn a_falling_block_returns_to_the_level_it_was_held_out_of() {
         );
     });
 }
+
+fn mounted_vehicle_arrival(stale_source: bool) {
+    with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
+        let scratch = tempfile::tempdir().unwrap();
+        game.server.world_root = scratch.path().to_path_buf();
+        game.native_level_opened(Dim::Overworld);
+        game.server_lifecycle_world_ready();
+        let id = game.server.next_entity + 1;
+        game.server.next_entity += 2;
+        game.entities
+            .carts
+            .push(sunrise_gameplay_common::game::minecarts::Minecart::new(
+                id,
+                sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
+                sunrise_core::geometry::Vec3::ZERO,
+            ));
+        let departure = LevelId::loaded(game, Dim::Overworld).unwrap();
+        game.enter_level(Dim::Nether).unwrap();
+        game.native_joins_flush(false, 0);
+        let arrival = LevelId::loaded(game, Dim::Nether).unwrap();
+        if stale_source {
+            game.native_level_closed(Dim::Overworld);
+            game.native_level_opened(Dim::Overworld);
+        }
+        let at = sunrise_core::geometry::Vec3::new(1.5, 70.0, 1.5);
+        game.arrive_vehicle(departure, arrival, id, at, 0.0);
+        let arrived = game.entities.carts.iter().any(|cart| cart.core.id == id);
+        assert_eq!(arrived, !stale_source);
+        assert!(
+            game.server.levels.0.parked[&Dim::Overworld]
+                .entities
+                .carts
+                .iter()
+                .all(|cart| cart.core.id != id || stale_source)
+        );
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_carried_vehicle_arrives_only_from_the_exact_level_it_left() {
+    if run_fresh_cases(
+        "game::state_seam::tests::a_carried_vehicle_arrives_only_from_the_exact_level_it_left",
+        "SUNRISE_SEAM_VEHICLE_CHILD",
+        &["same", "reopened"],
+    ) {
+        return;
+    }
+    run_with_game_stack(|| {
+        mounted_vehicle_arrival(
+            std::env::var("SUNRISE_SEAM_VEHICLE_CHILD").is_ok_and(|case| case == "reopened"),
+        );
+    });
+}

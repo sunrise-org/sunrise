@@ -345,7 +345,7 @@ fn a_collider_travels_with_its_entity() {
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.server.streaming.forced.insert((0, 0));
-        game.arrive_vehicle(source, id, Vec3::new(1.5, 70.0, 1.5), 0.0);
+        game.adapter_installed_arrive_vehicle(source, id, Vec3::new(1.5, 70.0, 1.5), 0.0);
         for _ in 0..3 {
             tick_level(game);
         }

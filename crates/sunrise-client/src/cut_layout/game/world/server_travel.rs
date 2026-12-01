@@ -267,7 +267,7 @@ pub(crate) mod tests {
                     Vec3::ZERO,
                 ));
                 game.native_joins_flush(false, 0);
-                game.arrive_vehicle(source, base + 1, Vec3::ZERO, 0.0);
+                game.adapter_installed_arrive_vehicle(source, base + 1, Vec3::ZERO, 0.0);
                 assert!(
                     game.mob_object(base + 10).is_some(),
                     "natural carrier arrival must transfer retained passenger"
@@ -377,7 +377,7 @@ pub(crate) mod tests {
                     // A player's direct mount may be nested below a retained object;
                     // arrival must still carry the actual source root and every sibling.
                     let destination = Vec3::new(32.0, 90.0, 48.0);
-                    game.arrive_vehicle(source, leaf, destination, 90.0);
+                    game.adapter_installed_arrive_vehicle(source, leaf, destination, 90.0);
                     assert!(ids.iter().all(|id| game.mob_object(*id).is_some()));
                     assert!(game.persist.off_level.contains_key(&root));
                     assert!(game.persist.off_level.contains_key(&sibling));
@@ -419,7 +419,7 @@ pub(crate) mod tests {
                         "arrival must not construct again"
                     );
                     // Another player from the same stack arrives without duplicating it.
-                    game.arrive_vehicle(source, leaf, destination, 90.0);
+                    game.adapter_installed_arrive_vehicle(source, leaf, destination, 90.0);
                     assert_eq!(
                         game.mob_objects()
                             .filter(|m| ids.contains(&m.core.id))
@@ -469,7 +469,7 @@ pub(crate) mod tests {
                 let source = game.dim;
                 game.enter_level(Dim::Nether).unwrap();
                 fixture_resident_column(&mut game.world, (2, 3));
-                game.arrive_vehicle(source, chicken, Vec3::new(32.0, 90.0, 48.0), 0.0);
+                game.adapter_installed_arrive_vehicle(source, chicken, Vec3::new(32.0, 90.0, 48.0), 0.0);
                 assert!(game.entity(pig).is_some());
                 assert!(game.entity(chicken).is_some());
                 assert!(game.entity(root).is_none());
@@ -551,7 +551,7 @@ pub(crate) mod tests {
             );
             assert_eq!(game.dim, source);
             game.enter_level(Dim::Nether).unwrap();
-            game.arrive_vehicle(source, held, Vec3::new(32.0, 90.0, 48.0), 0.0);
+            game.adapter_installed_arrive_vehicle(source, held, Vec3::new(32.0, 90.0, 48.0), 0.0);
             assert!(game.mob_object(root).is_some());
             assert!(game.mob_object(held).is_some());
             assert_eq!(game.mob_object(held).unwrap().extra.mount, Some(root));
@@ -643,7 +643,7 @@ pub(crate) mod transfer_lifetime_tests {
                     let destination_ref =
                         mod_api::EntityRef::new(game.level(game.dim.id()).unwrap().epoch(), id);
                     assert_eq!(source_ref, destination_ref);
-                    game.arrive_vehicle(source, id, Vec3::ZERO, 0.0);
+                    game.adapter_installed_arrive_vehicle(source, id, Vec3::ZERO, 0.0);
                     macro_rules! transferred {
                         ($list:ident) => {{
                             let parked = game.server.levels.0.parked_mut(source).unwrap();
