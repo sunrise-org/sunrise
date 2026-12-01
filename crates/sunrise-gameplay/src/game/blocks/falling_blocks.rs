@@ -1,6 +1,7 @@
 //! Falling block entities (`FallingBlockEntity.tick`): one block's tick (`tick_one_falling`), its move
 //! (`fall_step`) and the item entity it leaves as a drop (`drop_falling_block`, `Entity.spawnAtLocation`).
 use super::*;
+use crate::game::{server_side::levels::LevelId, state_seam::EntitiesWrite};
 
 impl crate::game::ServerGame<'_> {
     /// The end of a piston's `Entity.move(MoverType.PISTON, …)` for falling
@@ -110,25 +111,33 @@ impl crate::game::ServerGame<'_> {
             Ok(())
         })
     }
+    /// Runs the block's own continuation with its row held out of its level. The row goes back to that exact
+    /// level, wherever the continuation left the installed one; a level that closed meanwhile takes nothing.
     #[inline(always)]
-    fn with_extracted_falling<R>(
+    pub(in crate::game) fn with_extracted_falling<R>(
         &mut self,
         index: usize,
         id: u32,
         join: sunrise_sim::join_seq::JoinSeq,
         work: impl FnOnce(&mut Self, FallingBlock) -> Option<(FallingBlock, R)>,
     ) -> Option<R> {
-        let owner = self.common.entities.falling.extract(join)?;
+        let level = LevelId::loaded(self, self.common.dim)?;
+        let owner = EntitiesWrite::resolve(self, level)?
+            .entities
+            .falling
+            .extract(join)?;
         match work(self, owner) {
             Some((kept, result)) => {
-                let falling = &mut self.common.entities.falling;
+                let falling = &mut EntitiesWrite::resolve(self, level)?.entities.falling;
                 falling.put_back(index.min(falling.len()), kept);
                 Some(result)
             }
             None => {
-                self.common.entities.falling.retire_extracted(id, join);
+                if let Some(store) = EntitiesWrite::resolve(self, level) {
+                    store.entities.falling.retire_extracted(id, join);
+                }
                 crate::game::record_departure!(
-                    self.common.dim,
+                    level.dim,
                     id,
                     "minecraft:falling_block",
                     Some("discarded")

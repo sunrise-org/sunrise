@@ -903,3 +903,68 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
         });
     });
 }
+
+fn falling_continuation_in_a_moving_level(level_closes: bool) {
+    with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
+        let scratch = tempfile::tempdir().unwrap();
+        game.server.world_root = scratch.path().to_path_buf();
+        game.native_level_opened(Dim::Overworld);
+        game.server_lifecycle_world_ready();
+        let sand = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:sand")
+            .unwrap();
+        let damage = sunrise_sim::falling_block::Damage::falling("minecraft:sand");
+        let at = sunrise_core::geometry::Vec3::new(4.5, 70.0, 0.5);
+        let id = game
+            .spawn_falling_block_entity(sand, at, Default::default(), true, damage)
+            .unwrap();
+        let join = game.entities.falling[0].core.join;
+        let outcome = game.with_extracted_falling(0, id, join, |game, owner| {
+            game.enter_level(Dim::Nether).unwrap();
+            if level_closes {
+                game.native_level_closed(Dim::Overworld);
+                game.native_level_opened(Dim::Overworld);
+            }
+            Some((owner, 7))
+        });
+        let home = &game.server.levels.0.parked[&Dim::Overworld]
+            .entities
+            .falling;
+        assert_eq!(game.dim, Dim::Nether);
+        assert!(
+            game.entities.falling.is_empty(),
+            "nothing lands in the installed level"
+        );
+        if level_closes {
+            assert_eq!(outcome, None);
+            assert!(home.is_empty(), "a closed incarnation takes no late write");
+        } else {
+            assert_eq!(outcome, Some(7));
+            assert_eq!(
+                home.iter().map(|f| f.core.id).collect::<Vec<_>>(),
+                [id],
+                "it goes back to the level it was held out of"
+            );
+        }
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_falling_block_returns_to_the_level_it_was_held_out_of() {
+    if run_fresh_cases(
+        "game::state_seam::tests::a_falling_block_returns_to_the_level_it_was_held_out_of",
+        "SUNRISE_SEAM_FALLING_CHILD",
+        &["moves", "closes"],
+    ) {
+        return;
+    }
+    run_with_game_stack(|| {
+        falling_continuation_in_a_moving_level(
+            std::env::var("SUNRISE_SEAM_FALLING_CHILD").is_ok_and(|case| case == "closes"),
+        );
+    });
+}

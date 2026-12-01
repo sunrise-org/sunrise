@@ -8,11 +8,7 @@ use sunrise_gameplay_common::game::{Dim, lan_actions::TurnRefused};
 use sunrise_level::{world::World, worldborder::WorldBorder};
 use sunrise_sim::{
     join_seq::JoinSeq,
-    lan::{
-        guest::Guest,
-        bodies::PlayerBodyId,
-        guest_list::GuestList,
-    },
+    lan::{bodies::PlayerBodyId, guest::Guest, guest_list::GuestList},
     ticket_levels::ChunkTickets,
 };
 
@@ -283,6 +279,21 @@ impl<'a> LevelWrite<'a> {
     #[inline(always)]
     pub(super) fn add_portal(&mut self, chunk: (i32, i32)) {
         self.tickets.add_portal(chunk);
+    }
+}
+
+pub(super) struct EntitiesWrite<'a> {
+    pub(super) entities: &'a mut sunrise_gameplay_common::game::entity_store::EntityStore,
+}
+
+impl<'a> EntitiesWrite<'a> {
+    #[inline(always)]
+    pub(super) fn resolve(game: &'a mut ServerGame<'_>, level: LevelId) -> Option<Self> {
+        let entities = match level.residence(game)? {
+            LevelResidence::Installed => &mut game.common.entities,
+            LevelResidence::Parked(dim) => &mut game.server.levels.0.parked.get_mut(&dim)?.entities,
+        };
+        Some(Self { entities })
     }
 }
 
