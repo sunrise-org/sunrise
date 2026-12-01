@@ -469,7 +469,12 @@ pub(crate) mod tests {
                 let source = game.dim;
                 game.enter_level(Dim::Nether).unwrap();
                 fixture_resident_column(&mut game.world, (2, 3));
-                game.adapter_installed_arrive_vehicle(source, chicken, Vec3::new(32.0, 90.0, 48.0), 0.0);
+                game.adapter_installed_arrive_vehicle(
+                    source,
+                    chicken,
+                    Vec3::new(32.0, 90.0, 48.0),
+                    0.0,
+                );
                 assert!(game.entity(pig).is_some());
                 assert!(game.entity(chicken).is_some());
                 assert!(game.entity(root).is_none());
