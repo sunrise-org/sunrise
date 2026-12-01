@@ -982,7 +982,7 @@ impl crate::game::ServerGame<'_> {
             (target == Dim::End && plan.is_none() && g.spectator()).then(|| PlayerId::guest(g));
         let source = self.common.dim;
         let departure_level = LevelId::loaded(self, source);
-        let source_level = player.and_then(|_| departure_level);
+        let source_level = player.and(departure_level);
         let end = plan.is_none();
         // Coordinates scale by the levels' coordinate scales (8 between the Overworld
         // and the Nether); an End portal has fixed destinations.
