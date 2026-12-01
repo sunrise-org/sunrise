@@ -1209,7 +1209,11 @@ impl crate::game::ServerGame<'_> {
                     // its motion, and moves every passenger in the same operation.
                     self.teleport_to_in_level(target, [at.x, at.y, at.z], None, [false; 3], false);
                     self.set_portal_cooldown(id);
-                    self.place_portal_ticket(key);
+                    if let Some(level) =
+                        crate::game::state_seam::LevelId::loaded(self, self.common.dim)
+                    {
+                        self.place_portal_ticket(level, key);
+                    }
                 }
             }
             Arriving::Pearl(mut pearl) => {

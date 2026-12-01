@@ -11,6 +11,7 @@
 //! saved compound until its destination chunks are loaded.
 use super::{Dim, Result};
 use crate::game::entity_server::ServerEntity as _;
+use crate::game::state_seam::{LevelId, LevelWrite};
 use std::collections::HashMap;
 use sunrise_core::{
     geometry::{Aabb, Axis, Vec3},
@@ -659,7 +660,9 @@ impl crate::game::ServerGame<'_> {
         if let Some((found, rectangle)) = self.find_exit_portal(plan) {
             // NetherPortalBlock.getExitPortal: the ticket goes on the chunk
             // of the portal found.
-            self.place_portal_ticket((found.x >> 4, found.z >> 4));
+            if let Some(level) = LevelId::loaded(self, self.common.dim) {
+                self.place_portal_ticket(level, (found.x >> 4, found.z >> 4));
+            }
             return Some(rectangle);
         }
         let created = self.create_exit_portal(plan);
@@ -667,7 +670,9 @@ impl crate::game::ServerGame<'_> {
             // A portal built for the entity: the ticket goes on the chunk it
             // arrives in (`TeleportTransition.PLACE_PORTAL_TICKET`).
             let (at, _) = self.arrival(plan, exit);
-            self.place_portal_ticket(Self::chunk_of(at));
+            if let Some(level) = LevelId::loaded(self, self.common.dim) {
+                self.place_portal_ticket(level, Self::chunk_of(at));
+            }
         }
         created
     }
@@ -698,13 +703,15 @@ impl crate::game::ServerGame<'_> {
         ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4)
     }
     /// `Entity.placePortalTicket`: a `TicketType.PORTAL` ticket of radius 3
-    /// on `chunk` in the level in place, which keeps the area running for 300
+    /// on `chunk` in the destination level, which keeps the area running for 300
     /// ticks with no player in it (the entity that just came through ticks
     /// there, and goes back through the portal when its cooldown ends).
     /// Only a server holds levels with tickets of their own.
-    pub(in crate::game::server_side) fn place_portal_ticket(&mut self, chunk: (i32, i32)) {
-        if !self.common.options.execution_role.is_client() {
-            crate::game::state_seam::LevelWrite::active(self).add_portal(chunk);
+    pub(in crate::game) fn place_portal_ticket(&mut self, level: LevelId, chunk: (i32, i32)) {
+        if !self.common.options.execution_role.is_client()
+            && let Some(mut level) = LevelWrite::resolve(self, level)
+        {
+            level.add_portal(chunk);
         }
     }
 
@@ -2010,7 +2017,9 @@ impl crate::game::ServerGame<'_> {
                 // Relative.DELTA: the motion is kept.
                 let at = self.end_portal_exit(&plan);
                 // EndPortalBlock.getPortalDestination: PLACE_PORTAL_TICKET.
-                self.place_portal_ticket(Self::chunk_of(at));
+                if let Some(level) = LevelId::loaded(self, self.common.dim) {
+                    self.place_portal_ticket(level, Self::chunk_of(at));
+                }
                 let turn = end_portal_rotation(
                     !plan.from_end,
                     [yaw, pitch],

@@ -56,6 +56,7 @@ impl TravelCause {
 /// chunks are loading around `target`.
 pub struct Trip {
     arrival_actor: Option<ActorInLevel>,
+    arrival_level: Option<LevelId>,
     pub conn: u32,
     pub dim: Dim,
     /// The level the player came from: the vehicle it rides waits there
@@ -324,6 +325,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.server_trips.push(Trip {
             arrival_actor: None,
+            arrival_level: None,
             conn,
             dim: self.common.dim,
             source: self.common.dim,
@@ -1011,6 +1013,7 @@ impl crate::game::ServerGame<'_> {
         if !self.enter_travel_destination(conn, target, retired_window, &mut menu_hold) {
             return;
         }
+        let arrival_level = LevelId::loaded(self, target);
         let Some(i) = self.guest_index(conn) else {
             if let Some(hold) = menu_hold {
                 self.resume_menu_opens(hold);
@@ -1023,7 +1026,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let arrival_actor = player
-            .zip(LevelId::loaded(self, target))
+            .zip(arrival_level)
             .map(|(player, level)| ActorInLevel { player, level });
         let destination = match plan {
             Some(plan) => self.arrival_centre(&plan),
@@ -1062,6 +1065,7 @@ impl crate::game::ServerGame<'_> {
         });
         self.server.server_trips.push(Trip {
             arrival_actor,
+            arrival_level,
             conn,
             dim: target,
             source,
@@ -1164,6 +1168,7 @@ impl crate::game::ServerGame<'_> {
         self.server.server_trips.retain(|t| !t.is(conn));
         let trip = Trip {
             arrival_actor: None,
+            arrival_level: None,
             conn,
             dim,
             source,
@@ -1353,6 +1358,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.server_trips.push(Trip {
             arrival_actor: None,
+            arrival_level: None,
             conn,
             dim: self.common.dim,
             source: self.common.dim,
@@ -1453,7 +1459,9 @@ impl crate::game::ServerGame<'_> {
                 match arrival {
                     Ok(Some((at, [turned, tilted]))) => {
                         // EndPortalBlock.getPortalDestination: PLACE_PORTAL_TICKET.
-                        self.place_portal_ticket(Self::chunk_of(at));
+                        if let Some(level) = trip.arrival_level {
+                            self.place_portal_ticket(level, Self::chunk_of(at));
+                        }
                         if let Some(pitch) = tilted
                             && let Some(host) = self.server.lan.as_mut()
                         {
@@ -1795,6 +1803,7 @@ impl crate::game::ServerGame<'_> {
                 self.server.server_trips.retain(|trip| !trip.is(t.conn));
                 self.server.server_trips.push(Trip {
                     arrival_actor: None,
+                    arrival_level: None,
                     conn: t.conn,
                     dim: t.dim,
                     source,

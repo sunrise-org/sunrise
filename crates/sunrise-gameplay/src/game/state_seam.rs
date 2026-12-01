@@ -277,10 +277,23 @@ pub(super) struct LevelWrite<'a> {
 
 impl<'a> LevelWrite<'a> {
     #[inline(always)]
-    pub(super) fn active(game: &'a mut ServerGame<'_>) -> Self {
-        Self {
-            tickets: &mut game.server.chunk_ticking.tickets,
+    pub(super) fn resolve(game: &'a mut ServerGame<'_>, level: LevelId) -> Option<Self> {
+        if !level.current(game) {
+            return None;
         }
+        let tickets = if level.dim == game.common.dim {
+            &mut game.server.chunk_ticking.tickets
+        } else {
+            &mut game
+                .server
+                .levels
+                .0
+                .parked
+                .get_mut(&level.dim)?
+                .chunk_ticking
+                .tickets
+        };
+        Some(Self { tickets })
     }
 
     #[inline(always)]

@@ -192,7 +192,7 @@ pub struct Parked {
     pub entities: EntityStore,
     block_ticks: Ticks,
     tick_chunks: TickChunkMembership,
-    chunk_ticking: ChunkTickingLevelState,
+    pub(in crate::game) chunk_ticking: ChunkTickingLevelState,
     level_events: Vec<LevelEvent>,
     /// Entity portal processes and cooldowns belong to this level's entities.
     pub portal_states: PortalLevelState,
@@ -2137,7 +2137,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The portal tickets of `dim`'s level (`placePortalTicket`, or saved).
-    pub(in crate::game::server_side) fn portal_tickets_in(&self, dim: Dim) -> &[PortalTicket] {
+    pub(in crate::game) fn portal_tickets_in(&self, dim: Dim) -> &[PortalTicket] {
         if dim == self.common.dim {
             self.server.chunk_ticking.tickets.portal_tickets()
         } else {

@@ -452,7 +452,8 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
                     );
                 }
             });
-            assert_eq!(tickets, [(false, false), (true, true)]);
+            let ticket_expected = mode != Travel::ReopenDestination;
+            assert_eq!(tickets, [(false, false), (true, ticket_expected)]);
             game.enter_level(Dim::End).unwrap();
             let expected: &[_] = if mode == Travel::ReopenDestination {
                 &["travel", "load", "load", "platform", "changed"]
@@ -462,13 +463,11 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             assert_eq!(*events.lock().unwrap(), expected);
             assert_eq!(&*game.block_name([x, y - 2, z]), "minecraft:obsidian");
             assert_eq!(&*game.block_name([x, y - 1, z]), "minecraft:air");
-            assert!(
-                game.server
-                    .chunk_ticking
-                    .tickets
-                    .portal_tickets()
+            assert_eq!(
+                game.portal_tickets_in(Dim::End)
                     .iter()
-                    .any(|ticket| ticket.chunk == (cx, cz))
+                    .any(|ticket| ticket.chunk == (cx, cz)),
+                ticket_expected
             );
             assert!(!game.has_pending_travel(A));
             if mode == Travel::DisconnectAtPlatform {
@@ -502,6 +501,25 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
                     .any(|p| matches!(p, C::Respawn(_) | C::PlayerPosition(_))
                         || receipt(p, 7).is_some())
             );
+
+            if mode == Travel::Allow {
+                let destination = LevelId::loaded(game, Dim::End).unwrap();
+                game.server.chunk_ticking.tickets.tick_portal(|_| true);
+                game.enter_level(Dim::Overworld).unwrap();
+                let chunk = (cx, cz);
+                let active = LevelId::loaded(game, Dim::Overworld).unwrap();
+                game.place_portal_ticket(active, chunk);
+                game.server.chunk_ticking.tickets.tick_portal(|_| true);
+                let before = game.portal_tickets_in(Dim::Overworld).to_vec();
+                game.place_portal_ticket(destination, chunk);
+                assert_eq!(game.portal_tickets_in(Dim::Overworld), before);
+                let ticket = game
+                    .portal_tickets_in(Dim::End)
+                    .iter()
+                    .find(|ticket| ticket.chunk == chunk)
+                    .unwrap();
+                assert_eq!(ticket.ticks_left, 300);
+            }
         });
     });
 }
