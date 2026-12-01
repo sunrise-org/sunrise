@@ -101,7 +101,8 @@ impl GameLevel {
 }
 struct ViewDistances { furthest: f64 }
 impl ViewDistances { fn renders(&self, state: u32) -> bool { state != 2 } }
-struct CommonGame { world: World, res: Res }
+struct CommonLevel { world: World }
+struct CommonGame { lv: Box<CommonLevel>, res: Res }
 struct ClientGame { common: CommonGame }
 impl ClientGame {
     // The parts' view distances are their own test (`view_distances_are_asked_once_per_mod_block`).
@@ -198,8 +199,8 @@ fn a_carry_answer_moves_mod_and_vanilla_block_entities_alike() {
 fn the_render_list_holds_mod_entities_of_templates_without_one() {
     let game = ClientGame {
         common: CommonGame {
-            world: World { block_entities: Entities([((0, 64, 0), BlockEntity::Mod(0)), ((1, 64, 0), BlockEntity::Mod(0)),
-                                            ((2, 64, 0), BlockEntity::Chest(0)), ((3, 64, 0), BlockEntity::Mod(0))].into_iter().collect()) },
+            lv: Box::new(CommonLevel { world: World { block_entities: Entities([((0, 64, 0), BlockEntity::Mod(0)), ((1, 64, 0), BlockEntity::Mod(0)),
+                                            ((2, 64, 0), BlockEntity::Chest(0)), ((3, 64, 0), BlockEntity::Mod(0))].into_iter().collect()) } }),
             res: Res,
         },
     };
