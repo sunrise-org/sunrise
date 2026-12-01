@@ -1760,7 +1760,7 @@ impl crate::game::ServerGame<'_> {
             host.hub
                 .lan
                 .shared
-                .set_capture_tick(self.common.world.game_time);
+                .set_capture_tick(self.common.lv.world.game_time);
         }
         // A panic something caught left a game that carried on: its record ends with the tick.
         self.server.interrupted_turns.clear();
@@ -2718,7 +2718,7 @@ impl crate::game::ServerGame<'_> {
                 host.hub
                     .lan
                     .shared
-                    .set_capture_tick(self.common.world.game_time);
+                    .set_capture_tick(self.common.lv.world.game_time);
             }
         } else if self.common.clock.still() {
             // Under `SUNRISE_STILL` a frozen world's rain and thunder sit at their levels, as a
