@@ -914,3 +914,137 @@ fn a_drain_unwind_discards_the_unconsumed_batch_and_allows_the_next_drain() {
     assert!(view.get(pending.address()).is_none());
     assert_eq!(view.by_id(next.id).unwrap().location.join, next.join);
 }
+
+#[test]
+fn lifecycle_states_answer_weak_reads_writes_and_late_results_wherever_the_payload_sits() {
+    let journal = Journal::default();
+    let mut table = EntityTable::new(journal.clone());
+    let mut scratch = MembershipSnapshot::default();
+    let mob = owner(Kind::Mob);
+    let identity = Identity::new(7, JoinSeq::next()).unwrap();
+    let at = location(Kind::Mob, identity.join, Source::Ordinary);
+    let id = identity.id;
+    let mut payload = Some(SourceEntity { id: 7, value: 1u8 });
+    let lookup = |table: &mut EntityTable, payload: &Option<SourceEntity<u8>>| {
+        table.entity_lookup(&HOME, 7, |found| {
+            (found == at).then_some(*payload).flatten()
+        })
+    };
+
+    // Resident in its level.
+    emit(&journal, mob, Change::Install(identity));
+    assert_eq!(
+        lookup(&mut table, &payload),
+        EntityLookup::Found {
+            location: at,
+            value: 1
+        }
+    );
+    let view = table.membership_snapshot(HOME, &mut scratch);
+    let record = *view.by_id(id).unwrap();
+    assert_eq!(
+        record.state_at(MembershipAvailability::Present),
+        MembershipState::Resident
+    );
+    assert_eq!(
+        record
+            .effective_policy(MembershipAvailability::Present)
+            .turn,
+        TurnRoute::Simulated
+    );
+
+    // Held out of its level while its own continuation runs: a third party reads taken, never absent and
+    // never resident, and the continuation's own write lands on the same member.
+    payload = None;
+    emit(&journal, mob, Change::Extract(identity));
+    assert_eq!(lookup(&mut table, &payload), EntityLookup::Taken);
+    let view = table.membership_snapshot(HOME, &mut scratch);
+    let held = *view.by_id(id).unwrap();
+    assert_eq!(
+        view.availability(held.address(), None),
+        Ok(MembershipAvailability::Taken)
+    );
+    assert_eq!(
+        held.state_at(MembershipAvailability::Taken),
+        MembershipState::Loaned
+    );
+    let taken = held.effective_policy(MembershipAvailability::Taken);
+    assert_eq!(
+        (
+            taken.turn,
+            taken.save,
+            taken.pairing,
+            taken.join_hook,
+            taken.leave_hook
+        ),
+        (TurnRoute::None, SaveRoute::None, false, false, false)
+    );
+    payload = Some(SourceEntity { id: 7, value: 2 });
+    emit(&journal, mob, Change::PutBack(identity));
+    assert_eq!(
+        lookup(&mut table, &payload),
+        EntityLookup::Found {
+            location: at,
+            value: 2
+        }
+    );
+
+    // In transit between levels: the old address is gone for every reader and the arrival is found at its own.
+    let away = Owner {
+        dimension: AWAY,
+        ..mob
+    };
+    emit(&journal, mob, Change::Remove(identity));
+    payload = None;
+    let arrived = Identity::new(7, JoinSeq::next()).unwrap();
+    let there = Location {
+        owner: away,
+        join: arrived.join,
+        source: Source::Ordinary,
+    };
+    emit(&journal, away, Change::Install(arrived));
+    assert_eq!(lookup(&mut table, &payload), EntityLookup::Missing);
+    assert_eq!(
+        table.server_entity_lookup(7, |found| (found == there)
+            .then_some(SourceEntity { id: 7, value: 3u8 })),
+        EntityLookup::Found {
+            location: there,
+            value: 3
+        }
+    );
+
+    // Removed but retained, then released: a late result addressed to the old object finds nothing.
+    emit(&journal, away, Change::Remove(arrived));
+    let kept = MembershipRecord::retained(
+        there,
+        id,
+        IdentityDetails::default(),
+        RetainedReason::RefusedAdmission,
+    );
+    journal.push_membership(MembershipChange::Install(kept));
+    let view = table.membership_snapshot(AWAY, &mut scratch);
+    let record = *view.by_id(id).unwrap();
+    assert_eq!(
+        record.state_at(MembershipAvailability::MetadataOnly),
+        MembershipState::Retained(RetainedReason::RefusedAdmission)
+    );
+    assert_eq!(
+        view.availability(kept.address(), None),
+        Ok(MembershipAvailability::MetadataOnly)
+    );
+    assert_eq!(
+        table.server_entity_lookup(7, |_| Some(SourceEntity { id: 7, value: 4u8 })),
+        EntityLookup::Missing
+    );
+    journal.push_membership(MembershipChange::Remove(kept.address()));
+    assert!(
+        table
+            .membership_snapshot(AWAY, &mut scratch)
+            .by_id(id)
+            .is_none()
+    );
+    assert_eq!(
+        table.server_entity_lookup(7, |_| Some(SourceEntity { id: 7, value: 5u8 })),
+        EntityLookup::Missing
+    );
+}

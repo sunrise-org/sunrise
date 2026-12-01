@@ -6,6 +6,7 @@
 //! game thread inside the tick, only when the world is open to the network.
 use super::{
     Lan, NetEvent,
+    bodies::{BodyPose, BodyResolution},
     chunk_watch::{ChunkWatchKind, ChunkWatchLog},
     chunks::ChunkEncoder,
     data::SyncData,
@@ -2252,6 +2253,28 @@ impl Hub {
         self.teleport_relative(i, position, 0, [0.0; 3]);
     }
 
+    /// `ServerGamePacketListenerImpl.teleport` inside `PlayerList.respawn`: the destination is written on the body
+    /// the listener still holds, which is the removed old one, and its acknowledgement is sampled there.
+    pub(super) fn respawn_teleport(&mut self, i: usize) {
+        let g = &self.guests[i];
+        let held = self
+            .guests
+            .listener_body(g.conn)
+            .filter(|id| self.guests.resolve_body(*id) == BodyResolution::Retained);
+        let Some(old) = held else {
+            return self.resend_teleport(i, None);
+        };
+        let pose = BodyPose {
+            position: g.position,
+            previous_position: g.position,
+            yaw: g.yaw,
+            pitch: g.pitch,
+        };
+        self.guests.write_retained_pose(old, |held| *held = pose);
+        let baseline = self.guests.retained_pose(old).map(|held| held.position);
+        self.send_position_correction_from(i, None, 0, [0.0; 3], 0.0, None, baseline);
+    }
+
     /// A teleport to `position` that keeps the player's motion and look
     /// (`Relative.DELTA` and `Relative.ROTATION`: an End gateway's).
     pub fn teleport_keeping_motion(&mut self, i: usize, position: [f64; 3]) {
@@ -2338,6 +2361,30 @@ impl Hub {
         yaw_shift: f32,
         travel_velocity: Option<[f64; 3]>,
     ) {
+        self.send_position_correction_from(
+            i,
+            position,
+            relatives,
+            shift,
+            yaw_shift,
+            travel_velocity,
+            None,
+        );
+    }
+
+    /// [`Self::send_position_correction`] with the acknowledgement baseline sampled from the body the
+    /// listener holds, when that is not the row's own.
+    #[allow(clippy::too_many_arguments)]
+    fn send_position_correction_from(
+        &mut self,
+        i: usize,
+        position: Option<[f64; 3]>,
+        relatives: i32,
+        shift: [f64; 3],
+        yaw_shift: f32,
+        travel_velocity: Option<[f64; 3]>,
+        baseline: Option<[f64; 3]>,
+    ) {
         let ticks = self.ticks;
         self.guests.update(i, |g| {
             g.teleport_tick = ticks;
@@ -2355,7 +2402,7 @@ impl Hub {
             g.last_reported = (g.position, [g.yaw, g.pitch]);
             g.teleport_counter = (g.teleport_counter + 1) & 0x7FFF_FFFF;
             let id = g.teleport_counter;
-            g.awaiting_teleport = Some((id, g.position));
+            g.awaiting_teleport = Some((id, baseline.unwrap_or(g.position)));
             g.pending_travel_velocity = travel_velocity;
             use play::relative::{X_ROT, Y_ROT};
             // A relative axis (X, Y, Z: bits 0 to 2) goes as its shift: none for a rotation or
@@ -3871,6 +3918,7 @@ fn equipment_source(g: &Guest, index: usize) -> Option<&ItemStack> {
 
 #[cfg(test)]
 pub(super) mod tests {
+    mod body_respawn_tests;
     mod carried_check_tests;
     mod cave_air_tests;
     mod collision_exclusion_tests;

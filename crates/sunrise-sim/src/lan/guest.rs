@@ -176,6 +176,8 @@ pub struct GuestMove {
 pub struct Guest {
     /// Identity generation and journal binding travel with the actual player record.
     pub residency: crate::join_seq::residency::member::Member,
+    /// The body this row holds now; a respawn gives the row a new one (`GuestList::retain_body`).
+    pub body: super::bodies::BodySeq,
     pub kind: GuestKind,
     pub conn: u32,
     address: SocketAddr,
@@ -917,6 +919,7 @@ impl Guest {
     ) -> Self {
         Self {
             residency: Default::default(),
+            body: super::bodies::BodySeq::next(),
             kind,
             conn: j.conn,
             address: j.address,

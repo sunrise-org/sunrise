@@ -15,6 +15,7 @@ pub use advancements::ServerAdvancements;
 pub mod arrivals;
 pub mod attributes;
 mod biome_resend;
+pub mod bodies;
 mod body;
 pub mod border;
 pub mod chunk_watch;

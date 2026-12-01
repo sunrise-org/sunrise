@@ -10,7 +10,8 @@ use sunrise_sim::{
     join_seq::JoinSeq,
     lan::{
         guest::Guest,
-        guest_list::{GuestList, PlayerBodyId},
+        bodies::PlayerBodyId,
+        guest_list::GuestList,
     },
     ticket_levels::ChunkTickets,
 };

@@ -160,6 +160,9 @@ impl Hub {
     /// ServerLevel.removePlayerImmediately: remove the old body and its pairs, not
     /// the connection or the tab-list entry. `respawn` places the new body later.
     pub fn remove_player_for_respawn(&mut self, i: usize) {
+        if !self.guests[i].respawning {
+            self.guests.retain_body(i);
+        }
         let id = self.guests.update(i, |g| {
             g.stop_riding();
             g.placed = false;
@@ -253,7 +256,7 @@ impl Hub {
             g.tracker.clear();
             g.viewed.own.reset();
         });
-        self.resend_teleport(i, None);
+        self.respawn_teleport(i);
         let spawn = self.default_spawn(ctx.spawn, ctx.spawn_angle, ctx.spawn_dimension);
         self.guests.update(i, |g| {
             g.send(&spawn);
@@ -276,6 +279,12 @@ impl Hub {
         self.send_active_effects(i);
         self.send_level_info(i, ctx, true, None);
         self.send_permission_level(i);
+    }
+
+    /// `ServerGamePacketListenerImpl.handleClientCommand` taking the player `PlayerList.respawn` returned: the
+    /// listener moves to the fresh body and the old one is released.
+    pub fn adopt_respawned_body(&mut self, i: usize) {
+        self.guests.adopt_body(i);
     }
 
     /// The rest of PlayerList.respawn, after sending the command tree.

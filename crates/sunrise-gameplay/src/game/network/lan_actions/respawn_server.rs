@@ -746,6 +746,7 @@ impl crate::game::ServerGame<'_> {
             let (uuid, name) = (guest.uuid, guest.name.clone());
             self.as_guest(conn, |g| g.native_player_respawned(uuid, &name, !was_death));
         }
+        self.adopt_respawned_body(conn);
         if !was_death {
             self.as_guest(conn, |g| {
                 g.trigger_changed_dimension(
@@ -824,6 +825,14 @@ impl crate::game::ServerGame<'_> {
                     Some(self.common.collision),
                 );
             }
+        }
+    }
+    /// `handleClientCommand` takes the player `PlayerList.respawn` returned.
+    fn adopt_respawned_body(&mut self, conn: u32) {
+        if let Some(host) = self.server.lan.as_mut()
+            && let Some(i) = host.hub.guests.connection_index(conn)
+        {
+            host.hub.adopt_respawned_body(i);
         }
     }
     /// Player.remove in the source level. The close hook still writes the old player's map.

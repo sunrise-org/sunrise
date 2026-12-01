@@ -1,24 +1,10 @@
 //! Ordered guests with indexes for connection and exact player identity.
-use super::guest::{Guest, GuestKind};
-use crate::{fast_hash::FxHashMap, join_seq::JoinSeq};
+use super::{
+    bodies::{BodyDirectory, BodyPose, BodyResolution, PlayerBodyId},
+    guest::Guest,
+};
+use crate::fast_hash::FxHashMap;
 use std::ops::Deref;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlayerBodyId {
-    conn: u32,
-    kind: GuestKind,
-    join: JoinSeq,
-}
-
-impl PlayerBodyId {
-    pub fn of(body: &Guest) -> Self {
-        Self {
-            conn: body.conn,
-            kind: body.kind,
-            join: body.residency.join(),
-        }
-    }
-}
 
 /// Collection-owned mutation keeps identity and material-body indexes current.
 /// Ordinary state writes compare only the indexed fields; membership or key
@@ -26,6 +12,7 @@ impl PlayerBodyId {
 #[derive(Default)]
 pub struct GuestList {
     rows: Vec<Guest>,
+    bodies: BodyDirectory,
     simulation: Vec<usize>,
     connections: FxHashMap<u32, usize>,
     identities: FxHashMap<(u128, u32), usize>,
@@ -307,9 +294,54 @@ impl GuestList {
         self.connections.get(&conn).copied()
     }
 
+    /// The roster row of exactly this body, never a body that a respawn replaced.
     pub fn body_index(&self, id: PlayerBodyId) -> Option<usize> {
-        let slot = self.connection_index(id.conn)?;
+        let slot = self.connection_index(id.conn())?;
         (PlayerBodyId::of(self.rows.get(slot)?) == id).then_some(slot)
+    }
+
+    pub fn resolve_body(&self, id: PlayerBodyId) -> BodyResolution {
+        if let Some(index) = self.body_index(id) {
+            BodyResolution::Resident(index)
+        } else if self.bodies.is_retained(id) {
+            BodyResolution::Retained
+        } else {
+            BodyResolution::Gone
+        }
+    }
+
+    /// The body the connection's listener holds: a retained one between a respawn's removal and its adoption.
+    pub fn listener_body(&self, conn: u32) -> Option<PlayerBodyId> {
+        self.bodies.listener_body(conn)
+    }
+
+    /// `ServerLevel.removePlayerImmediately` for a respawn: the listener keeps the old body and the row starts a fresh one.
+    pub fn retain_body(&mut self, index: usize) -> PlayerBodyId {
+        let id = self.bodies.retain(&mut self.rows[index]);
+        self.reindex();
+        id
+    }
+
+    /// `handleClientCommand` taking the body `PlayerList.respawn` returned: the listener moves to the row's body.
+    pub fn adopt_body(&mut self, index: usize) {
+        let _ = self.bodies.adopt(&self.rows[index]);
+    }
+
+    pub fn retained_pose(&self, id: PlayerBodyId) -> Option<BodyPose> {
+        Some(self.bodies.retained(id)?.pose)
+    }
+
+    /// `ServerPlayer.teleportSetPosition` on the retained old body, as the listener's teleport writes it.
+    pub fn write_retained_pose(
+        &mut self,
+        id: PlayerBodyId,
+        write: impl FnOnce(&mut BodyPose),
+    ) -> bool {
+        let Some(body) = self.bodies.retained_mut(id) else {
+            return false;
+        };
+        write(&mut body.pose);
+        true
     }
     pub fn identity_index(&self, uuid: u128, entity: u32) -> Option<usize> {
         self.identities.get(&(uuid, entity)).copied()
@@ -359,6 +391,7 @@ impl GuestList {
         if let Some(pos) = block_mod_menu_pos(&guest) {
             self.block_mod_menus.entry(pos).or_default().push(index);
         }
+        self.bodies.admit(&guest);
         self.rows.push(guest);
         if !self.bind_guest(index) {
             self.rows[index].residency.put_back();
@@ -372,6 +405,7 @@ impl GuestList {
     /// Move a still-resident record out while saving it; its binding travels with it.
     pub fn take_for_save(&mut self, index: usize) -> Guest {
         let guest = self.rows.remove(index);
+        self.bodies.forget(guest.conn);
         guest.residency.extract();
         self.reindex();
         guest
@@ -386,10 +420,17 @@ impl GuestList {
     pub fn retain(&mut self, keep: impl FnMut(&Guest) -> bool) {
         // Vec::retain may have removed earlier rows when the predicate unwinds.
         // Publish the surviving order on both the success and unwind paths.
+        let before: Vec<u32> = self.rows.iter().map(|row| row.conn).collect();
         let repair = Reindex(self);
         repair.0.rows.retain(keep);
+        for conn in before {
+            if !repair.0.rows.iter().any(|row| row.conn == conn) {
+                repair.0.bodies.forget(conn);
+            }
+        }
     }
     pub fn insert(&mut self, index: usize, guest: Guest) {
+        self.bodies.admit(&guest);
         self.rows.insert(index, guest);
         if !self.bind_guest(index) {
             self.rows[index].residency.put_back();
@@ -397,7 +438,11 @@ impl GuestList {
         self.reindex();
     }
     pub fn replace(&mut self, index: usize, guest: Guest) -> Guest {
+        self.bodies.admit(&guest);
         let mut old = std::mem::replace(&mut self.rows[index], guest);
+        if old.conn != self.rows[index].conn {
+            self.bodies.forget(old.conn);
+        }
         old.residency.retire();
         if !self.bind_guest(index) {
             self.rows[index].residency.put_back();
@@ -411,6 +456,7 @@ impl GuestList {
             guest.attachments.retire();
         }
         self.rows.clear();
+        self.bodies.clear();
         self.simulation.clear();
         self.connections.clear();
         self.identities.clear();
@@ -583,6 +629,58 @@ mod tests {
         assert_eq!(list.body_index(new), Some(1));
         list.remove(1);
         assert_eq!(list.body_index(new), None);
+    }
+
+    #[test]
+    fn an_exact_body_handle_resolves_the_same_in_every_lifecycle_state() {
+        let mut list = GuestList::default();
+        list.push(guest(1));
+        list.push(guest(2));
+        let resident = PlayerBodyId::of(&list[0]);
+        let other = PlayerBodyId::of(&list[1]);
+        assert_eq!(list.resolve_body(resident), BodyResolution::Resident(0));
+
+        // Lent to its own continuation: where the payload sits does not change who it is.
+        list[0].residency.extract();
+        list.update(0, |g| g.position = [1.0, 64.0, 1.0]);
+        assert_eq!(list.resolve_body(resident), BodyResolution::Resident(0));
+        list[0].residency.put_back();
+
+        // In transit to another level: the body stays the same one.
+        list.update(0, |g| g.dimension = "minecraft:the_end".into());
+        assert_eq!(list.resolve_body(resident), BodyResolution::Resident(0));
+
+        // Removed but retained by its listener: no roster row, a pose its listener's teleport writes.
+        let wire_id = list[0].entity_id;
+        let died_at = list[0].position;
+        list.retain_body(0);
+        let fresh = PlayerBodyId::of(&list[0]);
+        assert_eq!(list[0].entity_id, wire_id, "the wire id is reused");
+        assert_ne!(fresh, resident);
+        assert_eq!(list.resolve_body(resident), BodyResolution::Retained);
+        assert_eq!(list.body_index(resident), None);
+        assert_eq!(list.resolve_body(fresh), BodyResolution::Resident(0));
+        assert_eq!(list.retained_pose(resident).unwrap().position, died_at);
+        assert!(list.write_retained_pose(resident, |pose| pose.position = [9.0; 3]));
+        assert_eq!(list.retained_pose(resident).unwrap().position, [9.0; 3]);
+        assert_eq!(
+            list[0].position, died_at,
+            "the fresh body is not written by it"
+        );
+        assert_eq!(list.listener_body(list[0].conn), Some(resident));
+
+        // Released: nothing answers to the old handle, and a late write has no body to land on.
+        list.adopt_body(0);
+        assert_eq!(list.resolve_body(resident), BodyResolution::Gone);
+        assert!(!list.write_retained_pose(resident, |pose| pose.position = [7.0; 3]));
+        assert_eq!(list.listener_body(list[0].conn), Some(fresh));
+
+        // Removed from the roster: the connection's last handle goes with it.
+        let gone = list.remove(0);
+        assert_eq!(list.resolve_body(fresh), BodyResolution::Gone);
+        assert_eq!(list.listener_body(gone.conn), None);
+        assert_eq!(list.resolve_body(other), BodyResolution::Resident(0));
+        assert_eq!(list.listener_body(list[0].conn), Some(other));
     }
 
     fn check(list: &GuestList) {
