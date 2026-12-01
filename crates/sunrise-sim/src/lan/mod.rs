@@ -1202,12 +1202,11 @@ impl Lan {
         }
         let events = self.events.take_turn();
         #[cfg(feature = "test-support")]
-        {
+        let events = {
             let mut staged = self.test_events.take();
             staged.extend(events);
-            return staged;
-        }
-        #[cfg(not(feature = "test-support"))]
+            staged
+        };
         events
     }
 
