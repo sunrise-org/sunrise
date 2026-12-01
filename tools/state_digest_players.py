@@ -389,6 +389,25 @@ def integrated_state(command, host):
 
 
 def main():
+    if sys.argv[1:2] == ['--tape']:
+        from tools import route_tapes
+        route_tapes.main(sys.argv[2:])
+        return
+    if sys.argv[1:2] == ['--compare-tapes']:
+        from tools.route_tapes import compare_runs
+        try:
+            report = compare_runs(Path(sys.argv[2]), Path(sys.argv[3]))
+        except (IndexError, ValueError, OSError) as error:
+            raise SystemExit(str(error)) from error
+        print(json.dumps(report, indent=2))
+        exclusions = report['parent_findings']
+        if (not report['equal_ledger']
+                or (not report['equal_level_visit_order'] and 'level_visit_order' not in exclusions)
+                or any(report['missing_samples'].values()) or set(report['different_digest_groups']) - exclusions.keys()
+                or any(entry['change'] not in {'region_framing', 'gzip_framing', 'wall_clock_metadata'}
+                       for entry in report['saved_differences'].values())):
+            raise SystemExit(1)
+        return
     if '--compare' in sys.argv[1:]:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument('--compare', nargs=2, required=True, type=Path, metavar=('LEFT', 'RIGHT'))

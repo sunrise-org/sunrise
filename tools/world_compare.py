@@ -27,6 +27,7 @@ import argparse
 import collections
 import gzip
 import os
+from pathlib import Path
 import struct
 import sys
 import zlib
@@ -110,29 +111,42 @@ def region_folder(world, dimension):
     return base if os.path.isdir(base) else os.path.join(world, 'region')
 
 
+def region_records(path):
+    """Yield absolute chunk coordinates and decompressed named NBT bytes."""
+    _, rx, rz = path.stem.split('.')
+    data = path.read_bytes()
+    if len(data) < 8192:
+        raise ValueError(f'{path}: incomplete region header')
+    for i in range(1024):
+        sector = int.from_bytes(data[4 * i:4 * i + 3], 'big')
+        if sector == 0:
+            continue
+        chunk = (int(rx) * 32 + i % 32, int(rz) * 32 + i // 32)
+        at = sector * 4096
+        if sector < 2 or at + 5 > len(data):
+            raise ValueError(f'{path}: invalid region offset for {chunk}')
+        length = struct.unpack_from('>I', data, at)[0]
+        if length < 1 or at + 4 + length > len(data):
+            raise ValueError(f'{path}: invalid region length for {chunk}')
+        kind, body = data[at + 4], data[at + 5:at + 4 + length]
+        if kind & 128:
+            x, z = chunk
+            body = path.with_name(f'c.{x}.{z}.mcc').read_bytes()
+            kind &= 127
+        if kind == 1:
+            body = gzip.decompress(body)
+        elif kind == 2:
+            body = zlib.decompress(body)
+        elif kind != 3:
+            raise ValueError(f'{path}: unsupported region compression {kind} for {chunk}')
+        yield chunk, body
+
+
 def read_chunks(folder):
     """{(chunk x, chunk z): chunk NBT} of every chunk saved in the region files of `folder`."""
-    out = {}
-    if not os.path.isdir(folder):
-        return out
-    for name in sorted(os.listdir(folder)):
-        if not name.endswith('.mca'):
-            continue
-        _, rx, rz, _ = name.split('.')
-        data = open(os.path.join(folder, name), 'rb').read()
-        for i in range(1024):
-            sector = int.from_bytes(data[4 * i:4 * i + 3], 'big')
-            if sector == 0:
-                continue
-            at = sector * 4096
-            length = struct.unpack('>I', data[at:at + 4])[0]
-            kind, body = data[at + 4], data[at + 5:at + 4 + length]
-            if kind == 2:
-                body = zlib.decompress(body)
-            elif kind != 3:
-                continue
-            out[(int(rx) * 32 + i % 32, int(rz) * 32 + i // 32)] = parse_nbt(body)
-    return out
+    return {chunk: parse_nbt(body)
+            for path in sorted(Path(folder).glob('*.mca'))
+            for chunk, body in region_records(path)}
 
 
 def entry(p):

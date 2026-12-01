@@ -238,6 +238,56 @@ runs, the comparators print player component differences at the first tick where
 - `tools/state_digest_compare.py A/digest.txt B/digest.txt` names the earliest differing group and reports each group’s first differing step and game time. First compare two runs of the same binary. With either comparator, repeat `--ignore-group GROUP` for observed run-to-run differences that should remain visible without failing the comparison. The player comparator also accepts `player_summary` for `players.txt`. Compare runs built with the same digest groups and Rust toolchain.
 - Keep the measured window free of chunk loading, generation and lighting, and of trial spawners, ominous item spawners and `/item modify` (clock-seeded UUIDs and loot random).
 
+### Fixed TCP route tapes
+
+Use a dedicated 26.3 binary built with state digest and the scene tick gate, plus the bot binary from this branch.
+The fixture under `tools/fixtures/route-tapes/` pins setup, player names and starting levels, server invocations,
+actions, barrier deadlines and expected operation counts. Generate the scene once per fixture and reuse that
+saved world for every arm. Use a new output directory for each invocation.
+
+```sh
+driver=tools/state_digest_players.py
+tape=tools/fixtures/route-tapes/end-arrival.jsonl
+python3 "$driver" --tape "$tape" --binary "$server" --resources "$resources" --out "$scene" --generate
+python3 "$driver" --tape "$tape" --binary "$server" --resources "$resources" --bots "$bots" \
+  --template "$scene" --out "$proof" --mode proof
+python3 "$driver" --tape "$tape" --binary "$server" --resources "$resources" --bots "$bots" \
+  --template "$scene" --out "$timing" --mode timing
+python3 "$driver" --compare-tapes "$proof_a" "$proof_b"
+```
+
+The scene gate releases numbered server invocations. The bot sends a scripted action before the preceding
+odd pong. The runner checks its send receipt and a command or receive-side result. These receipts and
+terminal effects are the observable admission evidence. Handler-entry, ticket-refresh and internal save
+counts require their own source witnesses. The final invocation drains an explicit closing marker.
+Read `result.json` for exact counts and individual results. A missed barrier, a wrong clock delta or a
+wrong count invalidates the run.
+
+The stored scene pre-generates the route areas. Scene preparation runs one frozen invocation to load
+generated End crystals, then retires the unrelated fight and clears its crystals. Replay checks placement
+ages, pins entity counters at the join boundaries and creates fixture carts at a held boundary after warming.
+Proof rejects a newly saved terrain coordinate absent from the template.
+
+Proof keeps the route barrier transcript, level digests and full TCP payloads at the proxy. The ordered
+packet comparison is pending #7642. Compare two runs of the parent first. Digest samples pair by tick
+and level, with server-wide fields paired by tick. The report keeps visit order and the first difference
+in each field. A documented exclusion identifies the exact parent binary and cause. Any other differing
+digest field fails.
+
+Saved-file comparison reports the file path and coordinates for changed, added or removed region records.
+Region record payloads are compared as decompressed named NBT bytes. Region framing and the known
+wall-clock stamps in level metadata and advancement criteria are reported separately. Changes to any
+other saved payload fail.
+
+Timing skips packet capture and state digests and reports the stepped window and built-in rolling tick
+query. The scene gate inserts ping fences and bypasses normal pacing, so the stepped window includes
+fixture latency. Qualify release-default timing separately.
+
+The harness accepts `--control zero`, `suppress`, `repeat-input` and `skip-transfer` for negative cases.
+The first two keep the positive ledger expectations. Use `skip-transfer` with the mixed-level fixture.
+The empty, frozen and paused variants exercise their own clock expectations. Keep the same saved template
+for control and positive runs.
+
 ### State transcript
 
 The state transcript compares what the integrated server does with the same scripted scene in vanilla and
