@@ -18,7 +18,7 @@ impl ServerGame<'_> {
         let ran = self.native_as_player_handle(player, |game| {
             rest = game.give_acting_stack(stack, owner);
             // containerMenu.broadcastChanges: InventoryChangeTrigger.
-            if game.player.is_some() {
+            if game.pl.player.is_some() {
                 game.after_commit(
                     sunrise_gameplay_common::game::transactions::After::InventoryTrigger(
                         player.uuid(),

@@ -41,17 +41,17 @@ impl crate::game::CommonGame<'_> {
     #[inline(always)]
     pub fn stack_in(&self, slot: usize) -> Option<&ItemStack> {
         if slot == OFFHAND_SLOT {
-            self.offhand.as_ref()
+            self.pl.offhand.as_ref()
         } else {
-            self.inventory.get(slot)?.as_ref()
+            self.pl.inventory.get(slot)?.as_ref()
         }
     }
 
     pub fn stack_in_mut(&mut self, slot: usize) -> &mut Option<ItemStack> {
         if slot == OFFHAND_SLOT {
-            &mut self.offhand
+            &mut self.pl.offhand
         } else {
-            &mut self.inventory[slot]
+            &mut self.pl.inventory[slot]
         }
     }
 
@@ -71,9 +71,9 @@ impl crate::game::CommonGame<'_> {
     pub fn glider_worn(&self) -> bool {
         super::glide_wear::gliding_slots(
             self.res.items(),
-            &self.armor,
-            self.inventory[self.selected].as_ref(),
-            self.offhand.as_ref(),
+            &self.pl.armor,
+            self.pl.inventory[self.pl.selected].as_ref(),
+            self.pl.offhand.as_ref(),
         )
         .next()
         .is_some()
@@ -87,7 +87,8 @@ impl crate::game::CommonGame<'_> {
             .items()
             .item_tags
             .get("minecraft:freeze_immune_wearables");
-        self.armor
+        self.pl
+            .armor
             .iter()
             .flatten()
             .any(|s| immune.is_some_and(|t| t.contains(&*s.item)))
@@ -96,21 +97,21 @@ impl crate::game::CommonGame<'_> {
     #[inline(always)]
     pub fn held_slot(&self) -> usize {
         match self.hand {
-            Hand::Main => self.selected,
+            Hand::Main => self.pl.selected,
             Hand::Off => OFFHAND_SLOT,
         }
     }
 
     /// `LivingEntity.getUsedItemHand`: the hand of the item in use.
     pub fn used_hand(&self) -> Option<Hand> {
-        item_use_common::hand_of(self.using)
+        item_use_common::hand_of(self.pl.using)
     }
 
     fn insert_stack_into_player_slots(&mut self, stack: &mut ItemStack, max: u32) -> bool {
         inventory_add(
-            &mut self.inventory,
-            &mut self.offhand,
-            self.selected,
+            &mut self.pl.inventory,
+            &mut self.pl.offhand,
+            self.pl.selected,
             max,
             stack,
         )
@@ -118,8 +119,9 @@ impl crate::game::CommonGame<'_> {
 
     /// `getAttributeValue` of an interaction range of the acting player.
     pub fn interaction_range(&mut self, attribute: &str, survival: f64, creative: f64) -> f64 {
-        let otherwise = if self.creative { creative } else { survival };
-        self.player
+        let otherwise = if self.pl.creative { creative } else { survival };
+        self.pl
+            .player
             .as_mut()
             .and_then(|p| p.attribute(attribute).ok())
             .unwrap_or(otherwise)
@@ -127,8 +129,9 @@ impl crate::game::CommonGame<'_> {
 
     /// `Player.entityInteractionRange`/`blockInteractionRange` for the tick's picks.
     pub fn update_interaction_ranges(&mut self) {
-        self.entity_reach = self.interaction_range("minecraft:entity_interaction_range", 3.0, 5.0);
-        self.block_reach = self.interaction_range("minecraft:block_interaction_range", 4.5, 5.0);
+        self.pl.entity_reach =
+            self.interaction_range("minecraft:entity_interaction_range", 3.0, 5.0);
+        self.pl.block_reach = self.interaction_range("minecraft:block_interaction_range", 4.5, 5.0);
     }
 
     /// A stack's `minecraft:attack_range` component, with spear default fallback unless removed.
@@ -158,8 +161,9 @@ impl crate::game::CommonGame<'_> {
     /// `LocalPlayer.raycastHitResult`'s active item `attack_range` component.
     pub fn active_attack_range(&self) -> Option<serde_json::Value> {
         let active = self
+            .pl
             .using
-            .and_then(|(slot, _)| self.inventory.get(slot).and_then(Option::as_ref))
+            .and_then(|(slot, _)| self.pl.inventory.get(slot).and_then(Option::as_ref))
             .or_else(|| self.held())?;
         self.attack_range_component(active)
     }
@@ -188,8 +192,8 @@ impl crate::game::CommonGame<'_> {
     /// The armour (head first) and off hand in `EquipmentSlot` order.
     #[allow(dead_code)]
     pub(in crate::game) fn player_equipment(&self) -> [Option<ItemStack>; 5] {
-        let [head, chest, legs, feet] = self.armor.clone();
-        [head, chest, legs, feet, self.offhand.clone()]
+        let [head, chest, legs, feet] = self.pl.armor.clone();
+        [head, chest, legs, feet, self.pl.offhand.clone()]
     }
 
     /// `ThrowableProjectile.tick`'s `applyGravity` and `applyInertia`.
@@ -225,7 +229,8 @@ impl crate::game::CommonGame<'_> {
 
     /// `Attributes.MINING_EFFICIENCY`, which `Player.getDestroySpeed` adds to tool speed > 1.
     pub(in crate::game) fn mining_efficiency(&mut self) -> f32 {
-        self.player
+        self.pl
+            .player
             .as_mut()
             .and_then(|player| player.attribute("minecraft:mining_efficiency").ok())
             .unwrap_or(0.0) as f32
@@ -233,7 +238,8 @@ impl crate::game::CommonGame<'_> {
 
     /// `Player.getDestroySpeed`'s final `Attributes.BLOCK_BREAK_SPEED` factor.
     pub(in crate::game) fn block_break_speed(&mut self) -> f32 {
-        self.player
+        self.pl
+            .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:block_break_speed").ok())
             .map_or(1.0, |v| v as f32)
@@ -241,14 +247,14 @@ impl crate::game::CommonGame<'_> {
 
     /// Stops player sprinting after extra knockback.
     pub fn stop_sprint_after_extra_knockback(&mut self) {
-        if let Some(p) = self.player.as_mut() {
+        if let Some(p) = self.pl.player.as_mut() {
             let _ = p.set_sprinting(false);
         }
     }
 
     /// Horizontal attacker slowdown and sprint stop after `causeExtraKnockback`.
     pub fn attacker_slowdown(&mut self) {
-        if let Some(player) = self.player.as_mut() {
+        if let Some(player) = self.pl.player.as_mut() {
             player.velocity.x *= sunrise_sim::attack_strength::ATTACKER_SLOWDOWN;
             player.velocity.z *= sunrise_sim::attack_strength::ATTACKER_SLOWDOWN;
         }
@@ -291,7 +297,7 @@ impl crate::game::CommonGame<'_> {
         };
         let stack = self.held().cloned();
         let default = self.interaction_range("minecraft:entity_interaction_range", 3.0, 5.0);
-        let reach = self.stack_attack_range(stack.as_ref(), true, self.creative, default);
+        let reach = self.stack_attack_range(stack.as_ref(), true, self.pl.creative, default);
         let distance = target
             .distance_squared_to_point(Vec3::new(eye[0], eye[1], eye[2]))
             .sqrt();
@@ -379,7 +385,7 @@ impl crate::game::CommonGame<'_> {
 
     /// The hook's position this frame.
     pub fn hook_position(&self, alpha: f64) -> Option<glam::DVec3> {
-        let h = self.hook.as_ref()?;
+        let h = self.pl.hook.as_ref()?;
         let lerp = |a: f64, b: f64| a + (b - a) * alpha;
         Some(glam::DVec3::new(
             lerp(h.previous.x, h.position.x),
@@ -390,7 +396,7 @@ impl crate::game::CommonGame<'_> {
 
     /// The hook for `sunrise-ctl status`.
     pub fn hook_status(&self) -> Option<serde_json::Value> {
-        let h = self.hook.as_ref()?;
+        let h = self.pl.hook.as_ref()?;
         Some(serde_json::json!({
             "state": format!("{:?}", h.state),
             "nibble": h.nibble,
@@ -480,20 +486,21 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// Shared equipment base-attribute modifier pass used by both server and client roles.
     fn apply_equipment_modifiers_with(&mut self, applied: &mut Vec<(String, String)>) -> bool {
-        if self.player.is_none() {
+        if self.pl.player.is_none() {
             return false;
         }
         let items = self.items();
         let slots = ["head", "chest", "legs", "feet"];
         let mut to_add: Vec<(String, String, f64, String)> = Vec::new();
         let equipped = self
+            .pl
             .armor
             .iter()
             .zip(slots)
             .map(|(s, n)| (s.as_ref(), n))
             .chain([
-                (self.inventory[self.selected].as_ref(), "mainhand"),
-                (self.offhand.as_ref(), "offhand"),
+                (self.pl.inventory[self.pl.selected].as_ref(), "mainhand"),
+                (self.pl.offhand.as_ref(), "offhand"),
             ]);
         for (stack, slot) in equipped {
             let Some(stack) = stack else { continue };
@@ -508,7 +515,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 }
             }
         }
-        let Some(player) = self.player.as_mut() else {
+        let Some(player) = self.pl.player.as_mut() else {
             return false;
         };
         for (attribute, id) in std::mem::take(applied) {
@@ -551,7 +558,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn apply_effect_status(&mut self) {
         self.refresh_armor_protection();
         let mut status = self.potions.effects.status();
-        if let Some(p) = self.player.as_mut() {
+        if let Some(p) = self.pl.player.as_mut() {
             status.protection = std::mem::take(&mut p.status.protection);
             p.status = status;
         }
@@ -584,7 +591,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `EnchantmentHelper.getDamageProtection` after equipment changes.
     fn refresh_armor_protection(&mut self) {
-        let armor: Vec<Option<ItemStack>> = self.armor.to_vec();
+        let armor: Vec<Option<ItemStack>> = self.pl.armor.to_vec();
         if !self
             .potions
             .protection_for
@@ -595,7 +602,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         {
             let table = self.armor_damage_protection(&armor);
             self.potions.protection_for = Some((self.damage_tag_generation, armor));
-            if let Some(p) = self.player.as_mut() {
+            if let Some(p) = self.pl.player.as_mut() {
                 p.status.protection = table;
             }
         }
@@ -604,7 +611,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Attributes.SUBMERGED_MINING_SPEED` (0.2, raised by aqua affinity).
     fn submerged_mining_speed(&self) -> f32 {
         let mut total = 0.0;
-        for stack in self.armor.iter().flatten() {
+        for stack in self.pl.armor.iter().flatten() {
             for (attr, _, amount, op) in self.stations().enchantments.attributes(stack) {
                 if attr == "minecraft:submerged_mining_speed" && op == "add_multiplied_total" {
                     total += amount;
@@ -719,7 +726,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         state: sunrise_world::registry::BlockStateId,
     ) -> bool {
         let facts = self.res.facts().get(state);
-        let tool = self.stack_in(self.selected);
+        let tool = self.stack_in(self.pl.selected);
         let mut harvest = !facts.requires_tool || self.items().correct_for_drops(tool, &facts.name);
         self.mod_harvest_check(pos, state, &mut harvest);
         harvest
@@ -776,7 +783,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             submerged_mining_speed: self
                 .mining_eyes_in_water()
                 .then(|| self.submerged_mining_speed()),
-            on_ground: self.player.as_ref().is_none_or(|p| p.ground.on_ground),
+            on_ground: self.pl.player.as_ref().is_none_or(|p| p.ground.on_ground),
         };
         let mut speed = sunrise_items::mining::destroy_speed(tool_speed, &player);
         let mut canceled = false;
@@ -877,7 +884,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `LivingEntity.startUsingItem` for the acting player's hand.
     fn start_using_item(&mut self) -> bool {
-        let Some(stack) = self.held().cloned().filter(|_| self.using.is_none()) else {
+        let Some(stack) = self.held().cloned().filter(|_| self.pl.using.is_none()) else {
             return false;
         };
         let own = self.use_duration(&stack);
@@ -893,9 +900,9 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(ticks_set) = super::item_use_common::start_of(own, duration, canceled) else {
             return false;
         };
-        self.using = Some((self.held_slot(), 0));
-        self.use_duration = duration;
-        self.use_start = super::item_use_common::UseStart {
+        self.pl.using = Some((self.held_slot(), 0));
+        self.pl.use_duration = duration;
+        self.pl.use_start = super::item_use_common::UseStart {
             ticks_set,
             item: Some(stack.clone()),
         };
@@ -955,7 +962,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `LivingEntityUseItemEvent.Tick` for `stack` in use `ticks` so far.
     fn use_item_ticked(&mut self, stack: &ItemStack, ticks: u32) -> bool {
-        let before = super::item_use_common::ticks_left(self.use_duration, ticks);
+        let before = super::item_use_common::ticks_left(self.pl.use_duration, ticks);
         let (mut remaining, mut canceled) = (before, false);
         let hand = self.used_hand().unwrap_or(self.hand);
         self.native_living_entity_use_item_tick(
@@ -969,35 +976,35 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             before,
             remaining,
             canceled,
-            self.use_start.ticks_set,
+            self.pl.use_start.ticks_set,
         );
-        self.use_start.ticks_set = set;
-        self.use_duration = super::item_use_common::duration_leaving(ticks, left);
+        self.pl.use_start.ticks_set = set;
+        self.pl.use_duration = super::item_use_common::duration_leaving(ticks, left);
         left > 0
     }
 
     /// A mod's `Item.onUseTick` of `stack` used `ticks`, while ticks are left.
     fn item_on_use_tick(&mut self, stack: &ItemStack, ticks: u32) -> bool {
-        let using = self.using;
-        let remaining = super::item_use_common::ticks_left(self.use_duration, ticks);
+        let using = self.pl.using;
+        let remaining = super::item_use_common::ticks_left(self.pl.use_duration, ticks);
         if remaining > 0 {
             self.native_on_use_tick(stack, Some(self.own_entity_id()), remaining);
         }
-        self.using == using
+        self.pl.using == using
     }
 
     /// How long `stack`, used `ticks`, counts as held.
     fn ticks_held(&self, stack: &ItemStack, ticks: u32) -> u32 {
         super::item_use_common::held(
             self.use_duration(stack),
-            super::item_use_common::ticks_left(self.use_duration, ticks),
+            super::item_use_common::ticks_left(self.pl.use_duration, ticks),
         )
     }
 
     /// `LivingEntityUseItemEvent.Stop` as `releaseUsingItem` lets go of `stack`.
     fn use_item_stopped(&mut self, stack: &ItemStack, ticks: u32) -> bool {
         let mut canceled = false;
-        let remaining = super::item_use_common::ticks_left(self.use_duration, ticks);
+        let remaining = super::item_use_common::ticks_left(self.pl.use_duration, ticks);
         let hand = self.hand;
         self.native_living_entity_use_item_stop(
             stack,
@@ -1012,7 +1019,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// A mod's `Item.releaseUsing` of `stack` used `ticks`.
     fn mod_release_using(&mut self, stack: &ItemStack, ticks: u32) {
         let mut used = false;
-        let remaining = super::item_use_common::ticks_left(self.use_duration, ticks);
+        let remaining = super::item_use_common::ticks_left(self.pl.use_duration, ticks);
         self.native_release_using(stack, Some(self.own_entity_id()), remaining, &mut used);
         if used {
             self.side_apply_use_cooldown(stack);
@@ -1022,8 +1029,9 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Player.canEat(canAlwaysEat)` for `stack`.
     fn can_eat(&self, stack: Option<&ItemStack>, can_always_eat: bool) -> bool {
         let vanilla = can_always_eat
-            || self.creative
+            || self.pl.creative
             || self
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.health.food.food < 20);
@@ -1040,8 +1048,8 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Player.getProjectile` for `weapon` (`projectile_slot`).
     fn projectile_slot(&self, weapon: &str) -> Option<usize> {
-        let hands = [OFFHAND_SLOT, self.selected].map(|slot| (slot, self.stack_in(slot)));
-        projectile_slot(weapon, hands, &self.inventory, self.items())
+        let hands = [OFFHAND_SLOT, self.pl.selected].map(|slot| (slot, self.stack_in(slot)));
+        projectile_slot(weapon, hands, &self.pl.inventory, self.items())
     }
 
     /// `Player.getProjectile` for `weapon`, as `LivingGetProjectileEvent` leaves it.
@@ -1050,6 +1058,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let vanilla = match slot {
             Some(i) => self.stack_in(i).cloned(),
             None => self
+                .pl
                 .creative
                 .then(|| ItemStack::new(super::crossbow_common::ARROW, 1)),
         };
@@ -1119,7 +1128,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn bucket_liquid_user(&self) -> sunrise_world::level::LiquidUser {
         sunrise_world::level::LiquidUser {
             entity_id: self.side_bucket_liquid_user_entity_id(),
-            creative: self.creative,
+            creative: self.pl.creative,
         }
     }
 
@@ -1153,7 +1162,9 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn in_water_or_rain(&mut self) -> bool {
-        let Some(p) = &self.player else { return false };
+        let Some(p) = &self.pl.player else {
+            return false;
+        };
         let (x, y, z) = (
             p.position.x.floor() as i32,
             p.position.y.floor() as i32,
@@ -1177,11 +1188,11 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     where
         '__sg: '__loan,
     {
-        self.hook.as_ref()?;
+        self.pl.hook.as_ref()?;
         if self.main_hand_rod() {
             self.held()
         } else {
-            self.offhand.as_ref()
+            self.pl.offhand.as_ref()
         }
     }
 
@@ -1280,7 +1291,8 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
             State::Hooked(id) => {
                 let hooked = if self.side_remote_owns_bobber_target(id) {
-                    self.player
+                    self.pl
+                        .player
                         .as_ref()
                         .map(|p| (p.position, f64::from(p.dimensions.height)))
                 } else {

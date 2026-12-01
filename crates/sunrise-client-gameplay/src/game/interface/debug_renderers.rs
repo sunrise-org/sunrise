@@ -62,7 +62,7 @@ impl ClientGame<'_> {
         if !self.debug_entry("visualize_collision_boxes") {
             return;
         }
-        let Some(p) = &self.common.player else {
+        let Some(p) = &self.common.pl.player else {
             return;
         };
         let bounds = p.bounds().inflate(Vec3::new(6.0, 6.0, 6.0));
@@ -109,7 +109,7 @@ impl ClientGame<'_> {
         let block_light = self.debug_entry("visualize_block_light_levels");
         let sky_light = self.debug_entry("visualize_sky_light_levels");
         let solid = self.debug_entry("visualize_solid_faces");
-        let Some(p) = &self.common.player else {
+        let Some(p) = &self.common.pl.player else {
             return;
         };
         if !(water || heightmap || block_light || sky_light || solid) {

@@ -1117,14 +1117,14 @@ fn show_tooltip_with_item_in_hand_controls_carried_visibility() {
         let stick = ItemStack::new("minecraft:stick", 1);
         let apple = ItemStack::new("minecraft:apple", 1);
         game.set_screen(Screen::Inventory);
-        game.inventory[9] = Some(stick.clone());
-        game.inventory[10] = Some(apple.clone());
+        game.pl.inventory[9] = Some(stick.clone());
+        game.pl.inventory[10] = Some(apple.clone());
 
-        game.carried = None;
+        game.pl.carried = None;
         assert!(game.tooltip_with_carried(&stick));
         assert!(game.tooltip_with_carried(&apple));
 
-        game.carried = Some(ItemStack::new("minecraft:stone", 1));
+        game.pl.carried = Some(ItemStack::new("minecraft:stone", 1));
         assert!(game.tooltip_with_carried(&stick));
         assert!(!game.tooltip_with_carried(&apple));
 
@@ -2625,8 +2625,8 @@ fn only_hovered_slots_check_show_tooltip_with_item_in_hand() {
             ),
         );
         game.station_changed();
-        game.inventory[9] = Some(ItemStack::new("minecraft:stick", 1));
-        game.carried = Some(ItemStack::new("minecraft:stone", 1));
+        game.pl.inventory[9] = Some(ItemStack::new("minecraft:stick", 1));
+        game.pl.carried = Some(ItemStack::new("minecraft:stone", 1));
 
         let mut batch = HudBatch::scratch([512, 512]);
         let (ox, oy) = game.inventory_origin(&batch);
@@ -2671,10 +2671,10 @@ fn only_hovered_slots_check_show_tooltip_with_item_in_hand() {
             .iter()
             .position(|r| r.result.item.as_ref() == "minecraft:deepslate_tile_slab")
             .expect("stonecutter must have a deepslate tile slab recipe");
-        let station = game.station.as_mut().unwrap();
+        let station = game.pl.station.as_mut().unwrap();
         station.inputs[0] = Some(ItemStack::new("minecraft:deepslate", 1));
         station.stone.recipes = vec![recipe];
-        game.carried = Some(ItemStack::new("minecraft:stone", 1));
+        game.pl.carried = Some(ItemStack::new("minecraft:stone", 1));
         let mut batch = HudBatch::scratch([512, 512]);
         let (ox, oy) = game.inventory_origin(&batch);
         game.client.cursor = (ox + 60.0, oy + 25.0);
@@ -2707,7 +2707,7 @@ fn only_hovered_slots_check_show_tooltip_with_item_in_hand() {
             ),
             None,
         );
-        game.carried = Some(ItemStack::new("minecraft:stone", 1));
+        game.pl.carried = Some(ItemStack::new("minecraft:stone", 1));
         let mut batch = HudBatch::scratch([512, 512]);
         let (ox, oy) = game.inventory_origin(&batch);
         // Merchant screen is shifted left 50px; hover the first payment in the first offer.

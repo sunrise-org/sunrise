@@ -10,14 +10,14 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
     game.options.dedicated = None;
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 4.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 4.5)));
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
         game,
         1,
         (413u128 << 96) | 1,
     );
     game.level.health = 20.0;
-    game.creative = false;
+    game.pl.creative = false;
     // A world of its own under the temporary folder, never the cwd.
     game.server.world_root = std::env::temp_dir().join(format!(
         "sunrise-leash-criterion-world-{}",

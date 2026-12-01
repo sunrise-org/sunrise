@@ -43,7 +43,7 @@ impl crate::game::ServerGame<'_> {
         living: LivingRef,
     ) -> Option<&mut Stuck> {
         match self.native_living_target(living)? {
-            Target::Player => Some(&mut self.server.combat.0.stuck),
+            Target::Player => Some(&mut self.server.pl.combat.0.stuck),
             Target::Guest(conn) => {
                 Some(&mut self.server.guest_combat.0.entry(conn).or_default().stuck)
             }
@@ -82,17 +82,17 @@ impl crate::game::ServerGame<'_> {
                 };
                 let mut started = false;
                 self.native_as_player(uuid, |game| {
-                    let before = game.swings_started;
+                    let before = game.pl.swings_started;
                     game.swing_hand(hand, SwingAnimation::DEFAULT);
-                    started = game.swings_started != before;
-                    let current = game.swing.current;
+                    started = game.pl.swings_started != before;
+                    let current = game.pl.swing.current;
                     if let (true, true, Some(c), Some(id)) = (
                         started,
                         send_to_self,
                         current,
-                        game.server.lan_acting_entity,
+                        game.server.pl.lan_acting_entity,
                     ) {
-                        game.server.guest_packets.push(
+                        game.server.pl.guest_packets.push(
                             sunrise_gameplay_common::game::lan_actions::swing_packet(
                                 id as i32,
                                 c.hand,
@@ -156,8 +156,8 @@ impl crate::game::ServerGame<'_> {
         match self.native_living_target(living)? {
             Target::Player => Some(
                 sunrise_gameplay_common::game::item_use_common::remaining_of(
-                    self.common.using,
-                    self.common.use_duration,
+                    self.common.pl.using,
+                    self.common.pl.use_duration,
                 ),
             ),
             Target::Guest(conn) => Some(self.server.lan.as_ref()?.play.get(&conn)?.use_remaining()),
@@ -181,8 +181,8 @@ impl crate::game::ServerGame<'_> {
         match self.native_living_target(living) {
             Some(Target::Mob(id)) => self.mob_set_item_use_remaining(id, ticks),
             Some(Target::Player) => sunrise_gameplay_common::game::item_use_common::set_remaining(
-                self.common.using,
-                &mut self.common.use_duration,
+                self.common.pl.using,
+                &mut self.common.pl.use_duration,
                 ticks,
             ),
             Some(Target::Guest(conn)) => self
@@ -255,7 +255,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         self.native_living_as_player(living, |game| {
-            let Some(p) = game.player.as_mut() else {
+            let Some(p) = game.pl.player.as_mut() else {
                 return false;
             };
             let spinning = ticks > 0;
@@ -337,7 +337,7 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn tick_cancel_and_nonpositive_durations_finish_without_releasing() {
         with_uses(|game, uses, player| {
-            game.creative = false;
+            game.pl.creative = false;
             for (cancel, duration) in [
                 (true, None),
                 (false, Some(0)),
@@ -352,21 +352,21 @@ pub(in crate::game) mod tests {
                     };
                     game.potions.effects.clear();
                     let stack = ItemStack::new(item, 2);
-                    game.common.inventory[game.common.selected] =
+                    game.common.pl.inventory[game.common.pl.selected] =
                         Some(if item == "minecraft:potion" {
                             stack.with_potion("minecraft:swiftness")
                         } else {
                             stack
                         });
-                    game.inventory[5] = Some(ItemStack::new("minecraft:arrow", 8));
+                    game.pl.inventory[5] = Some(ItemStack::new("minecraft:arrow", 8));
                     assert!(game.living_start_using_item(player, Hand::Main));
                     let projectiles = game.lv.entities.projectiles.len();
                     game.tick_using_server();
-                    assert_eq!(game.using, None, "{item} {cancel} {duration:?}");
+                    assert_eq!(game.pl.using, None, "{item} {cancel} {duration:?}");
                     assert_eq!(game.lv.entities.projectiles.len(), projectiles);
                     let expected_count = if item == "minecraft:bow" { 2 } else { 1 };
                     assert_eq!(
-                        game.inventory[game.selected].as_ref().unwrap().count,
+                        game.pl.inventory[game.pl.selected].as_ref().unwrap().count,
                         expected_count
                     );
                     let uses = uses.lock().unwrap();
@@ -401,7 +401,7 @@ pub(in crate::game) mod tests {
                     tick_duration: duration,
                     ..Uses::default()
                 };
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(ItemStack::new("minecraft:crossbow", 1));
                 assert!(game.living_start_using_item(player, Hand::Main));
                 game.tick_using_server();
@@ -413,7 +413,7 @@ pub(in crate::game) mod tests {
                 assert_eq!(game.living_used_item_hand(player), Some(Hand::Main));
                 assert_eq!(uses.lock().unwrap().finishes, 0);
                 assert!(game.living_release_using_item(player));
-                assert_eq!(game.using, None);
+                assert_eq!(game.pl.using, None);
                 let uses = uses.lock().unwrap();
                 assert_eq!(uses.stops, [(Some(20), Hand::Main, second)]);
                 assert_eq!(uses.tick_remaining.last(), Some(&first));
@@ -432,17 +432,18 @@ pub(in crate::game) mod tests {
     fn the_item_use_hooks_name_the_player_who_uses() {
         with_uses(|game, uses, player| {
             assert_eq!(game.own_entity_id(), 20);
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:apple", 2));
             uses.lock().unwrap().start_duration = Some(2);
             assert!(game.living_start_using_item(player, Hand::Main));
             for _ in 0..3 {
                 game.tick_using_server();
             }
-            assert_eq!(game.using, None);
+            assert_eq!(game.pl.using, None);
             assert_eq!(uses.lock().unwrap().finishes, 1);
             uses.lock().unwrap().start_duration = None;
-            game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:bow", 1));
+            game.common.pl.inventory[game.common.pl.selected] =
+                Some(ItemStack::new("minecraft:bow", 1));
             assert!(game.living_start_using_item(player, Hand::Main));
             game.tick_using_server();
             assert!(game.living_release_using_item(player));
@@ -473,7 +474,7 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn tick_completion_applies_the_finish_listeners_result_stack() {
         with_uses(|game, uses, player| {
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:apple", 2));
             {
                 let mut uses = uses.lock().unwrap();
@@ -482,8 +483,8 @@ pub(in crate::game) mod tests {
             }
             assert!(game.living_start_using_item(player, Hand::Main));
             game.tick_using_server();
-            assert_eq!(game.using, None);
-            assert!(game.inventory[game.selected].is_none());
+            assert_eq!(game.pl.using, None);
+            assert!(game.pl.inventory[game.pl.selected].is_none());
             let uses = uses.lock().unwrap();
             assert_eq!(uses.finishes, 1);
             assert!(uses.stops.is_empty());
@@ -495,12 +496,13 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn a_zero_start_begins_but_a_cancelled_stop_only_skips_release() {
         with_uses(|game, uses, player| {
-            game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:bow", 1));
+            game.common.pl.inventory[game.common.pl.selected] =
+                Some(ItemStack::new("minecraft:bow", 1));
             uses.lock().unwrap().start_duration = Some(0);
             assert!(game.living_start_using_item(player, Hand::Main));
-            assert!(game.using.is_some());
+            assert!(game.pl.using.is_some());
             game.tick_using_server();
-            assert_eq!(game.using, None);
+            assert_eq!(game.pl.using, None);
             assert_eq!(uses.lock().unwrap().finishes, 1);
             *uses.lock().unwrap() = Uses {
                 cancel_stop: true,
@@ -508,7 +510,7 @@ pub(in crate::game) mod tests {
             };
             assert!(game.living_start_using_item(player, Hand::Main));
             assert!(game.living_release_using_item(player));
-            assert_eq!(game.using, None);
+            assert_eq!(game.pl.using, None);
             let uses = uses.lock().unwrap();
             assert_eq!(uses.stops.len(), 1);
             assert!(uses.releases.is_empty());
@@ -520,7 +522,7 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn a_tick_replaces_the_remaining_counter_rather_than_the_original_duration() {
         with_uses(|game, uses, player| {
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:shield", 1));
             assert!(game.living_start_using_item(player, Hand::Main));
             for _ in 0..10 {
@@ -538,7 +540,7 @@ pub(in crate::game) mod tests {
                 assert_eq!(game.living_item_use_remaining(player), Some(expected));
             }
             game.tick_using_server();
-            assert_eq!(game.using, None);
+            assert_eq!(game.pl.using, None);
             let uses = uses.lock().unwrap();
             assert_eq!(uses.tick_remaining, [71_990, 4, 3, 2, 1]);
             assert_eq!(uses.effects, 5);
@@ -558,7 +560,7 @@ pub(in crate::game) mod tests {
                     remaining_on_use_tick: Some((player, replacement)),
                     ..Uses::default()
                 };
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(ItemStack::new("minecraft:shield", 1));
                 assert!(game.living_start_using_item(player, Hand::Main));
                 game.tick_using_server();
@@ -570,13 +572,16 @@ pub(in crate::game) mod tests {
                     assert_eq!(uses.lock().unwrap().finishes, 0);
                     game.tick_using_server();
                 }
-                assert_eq!(game.using, None);
+                assert_eq!(game.pl.using, None);
                 let uses = uses.lock().unwrap();
                 assert_eq!(uses.effects, effects);
                 assert_eq!(uses.finishes, 1);
                 assert!(uses.stops.is_empty());
                 assert!(uses.releases.is_empty());
-                assert_eq!(game.inventory[game.selected].as_ref().unwrap().count, 1);
+                assert_eq!(
+                    game.pl.inventory[game.pl.selected].as_ref().unwrap().count,
+                    1
+                );
             }
         });
     }
@@ -586,16 +591,16 @@ pub(in crate::game) mod tests {
     fn an_item_used_in_either_hand_is_released_once() {
         with_uses(|game, uses, player| {
             uses.lock().unwrap().release_on_stop = Some(player);
-            game.selected = 3;
-            game.inventory[5] = Some(ItemStack::new("minecraft:arrow", 8));
+            game.pl.selected = 3;
+            game.pl.inventory[5] = Some(ItemStack::new("minecraft:arrow", 8));
             for (round, hand) in [Hand::Main, Hand::Off].into_iter().enumerate() {
                 let bow = Some(ItemStack::new("minecraft:bow", 1));
-                game.inventory[3] = None;
-                game.offhand = None;
+                game.pl.inventory[3] = None;
+                game.pl.offhand = None;
                 assert!(!game.living_start_using_item(player, hand));
                 match hand {
-                    Hand::Main => game.inventory[3] = bow,
-                    Hand::Off => game.offhand = bow,
+                    Hand::Main => game.pl.inventory[3] = bow,
+                    Hand::Off => game.pl.offhand = bow,
                 }
                 assert_eq!(game.living_used_item_hand(player), None);
                 assert!(game.living_start_using_item(player, hand));
@@ -629,7 +634,7 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn a_start_a_mod_refuses_starts_nothing() {
         with_uses(|game, uses, player| {
-            game.offhand = Some(ItemStack::new("minecraft:bow", 1));
+            game.pl.offhand = Some(ItemStack::new("minecraft:bow", 1));
             uses.lock().unwrap().refuse = true;
             assert!(!game.living_start_using_item(player, Hand::Off));
             assert_eq!(game.living_used_item_hand(player), None);
@@ -642,7 +647,7 @@ pub(in crate::game) mod tests {
     fn a_use_with_the_button_up_is_released_on_its_next_tick() {
         with_uses(|game, uses, player| {
             game.server_set_acting_use(false);
-            game.offhand = Some(ItemStack::new("minecraft:bow", 1));
+            game.pl.offhand = Some(ItemStack::new("minecraft:bow", 1));
             assert!(game.living_start_using_item(player, Hand::Off));
             game.tick_using_server();
             assert_eq!(game.living_used_item_hand(player), None);
@@ -659,7 +664,7 @@ pub(in crate::game) mod tests {
             let items = ["minecraft:apple", "minecraft:potion", "minecraft:shield"];
             for (item, from_item) in items.into_iter().flat_map(|i| [(i, false), (i, true)]) {
                 let stack = ItemStack::new(item, 2);
-                game.offhand = Some(stack.clone());
+                game.pl.offhand = Some(stack.clone());
                 assert!(game.living_start_using_item(player, Hand::Off));
                 {
                     let mut uses = uses.lock().unwrap();
@@ -674,7 +679,7 @@ pub(in crate::game) mod tests {
                 }
                 game.tick_using_server();
                 assert_eq!(game.living_used_item_hand(player), None);
-                assert_eq!(game.offhand, Some(stack));
+                assert_eq!(game.pl.offhand, Some(stack));
             }
             assert_eq!(uses.lock().unwrap().stops.len(), 6);
         });

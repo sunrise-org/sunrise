@@ -70,7 +70,7 @@ fn packets_ask_client_level_before_playback_not_ui() {
     mod_platform::testing::with_mods(mods, || {
         with_sound_playback_client(|pair| {
             let game = &mut *pair.client;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 4.0)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 4.0)));
             let inputs = Arc::new(LoadInputs::new(
                 Default::default(),
                 game.options.resources.clone(),
@@ -149,7 +149,7 @@ fn packets_ask_client_level_before_playback_not_ui() {
             let bound = game.test_audio_mut().engine.bound_entities();
             assert_eq!(bound.len(), 1);
             assert_eq!(bound[0].id, 7);
-            game.player.as_mut().unwrap().position.x = 9.0;
+            game.pl.player.as_mut().unwrap().position.x = 9.0;
             game.tick_sound_engine();
             assert_eq!(bound[0].state().position, [9.0, 64.0, 4.0]);
             deliver(game, entity(999));

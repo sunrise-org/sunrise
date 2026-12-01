@@ -357,7 +357,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// Items (and block items) with any non-zero column.
     fn stat_items(&self) -> Vec<String> {
-        let mut items = item_rows(&self.common.stats, |block| {
+        let mut items = item_rows(&self.common.pl.stats, |block| {
             self.common
                 .pack
                 .assets
@@ -389,7 +389,7 @@ impl crate::game::ClientGame<'_> {
         items
     }
     fn stat_item(&self, ty: &str, item: &str) -> Option<i32> {
-        item_stat(&self.common.stats, ty, item, |i| {
+        item_stat(&self.common.pl.stats, ty, item, |i| {
             let state = self.common.res.items().get(i)?.block?;
             Some(self.common.res.facts().get(state).name.to_string())
         })
@@ -398,7 +398,7 @@ impl crate::game::ClientGame<'_> {
     /// (network id) order, the types killed or killing the player.
     fn stat_mobs(&self) -> Vec<String> {
         let counted = |ty: &str| {
-            let map = self.common.stats.values.get(&format!("minecraft:{ty}"));
+            let map = self.common.pl.stats.values.get(&format!("minecraft:{ty}"));
             map.into_iter()
                 .flatten()
                 .filter(|(_, v)| **v > 0)
@@ -421,8 +421,8 @@ impl crate::game::ClientGame<'_> {
     /// colours (grey when none).
     fn mob_row(&self, mob: &str) -> (Text, Text, Text, (u32, u32)) {
         let name = Text::translate(&format!("entity.{}", mob.replace(':', ".")), &[]);
-        let kills = self.common.stats.get("killed", mob);
-        let by = self.common.stats.get("killed_by", mob);
+        let kills = self.common.pl.stats.get("killed", mob);
+        let by = self.common.pl.stats.get("killed_by", mob);
         let k = if kills == 0 {
             Text::translate(
                 "stat_type.minecraft.killed.none",
@@ -552,7 +552,11 @@ impl crate::game::ClientGame<'_> {
                     .iter()
                     .map(|(k, f)| {
                         let label = Text::translate(&format!("stat.minecraft.{k}"), &[]);
-                        let v = self.common.stats.get("custom", &format!("minecraft:{k}"));
+                        let v = self
+                            .common
+                            .pl
+                            .stats
+                            .get("custom", &format!("minecraft:{k}"));
                         (label, format(*f, v))
                     })
                     .collect();

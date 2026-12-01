@@ -206,10 +206,10 @@ fn the_client_count_follows_the_entity_tick_not_the_motion() {
                     assert_eq!(counts(game), [Some(1); 3]);
                     game.client.remote.as_mut().unwrap().loaded_sent = true;
                     // Asleep.
-                    game.sleeping = Some([0, 64, 0]);
+                    game.pl.sleeping = Some([0, 64, 0]);
                     game.tick_remote().unwrap();
                     assert_eq!(counts(game), [Some(2); 3]);
-                    game.sleeping = None;
+                    game.pl.sleeping = None;
                     // A frozen level: the player and the cart it rides, not the pig.
                     game.handle_packet(C::TickingState(play::TickingState {
                         rate: 20.0,
@@ -513,7 +513,7 @@ fn a_respawned_player_counts_from_its_admission() {
                     keep: 0,
                 }))
                 .unwrap();
-                assert!(game.player.is_none());
+                assert!(game.pl.player.is_none());
                 let me = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), PLAYER);
                 let count = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
                     me.tick_count(game as &dyn ClientHost)

@@ -110,9 +110,9 @@ fn a_refused_sting_leaves_the_bee_alone() {
 
     game.lv.entities.mobs.clear();
     game.start_audio_capture();
-    game.creative = true;
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-    game.player.as_mut().unwrap().invulnerable = true;
+    game.pl.creative = true;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player.as_mut().unwrap().invulnerable = true;
     let bee = spawn(game, 43, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));
     sting(game, bee, Who::Player);
     let bee_mob = game
@@ -127,12 +127,12 @@ fn a_refused_sting_leaves_the_bee_alone() {
 
     game.lv.entities.mobs.clear();
     game.start_audio_capture();
-    game.creative = false;
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-    game.yaw = 0.0;
-    game.offhand = Some(ItemStack::new("minecraft:shield", 1));
+    game.pl.creative = false;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.yaw = 0.0;
+    game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
     // `BlocksAttacks.blockDelayTicks` of the shield: 0.25s.
-    game.using = Some((sunrise_gameplay::game::server_side::shield::OFFHAND_SLOT, 5));
+    game.pl.using = Some((sunrise_gameplay::game::server_side::shield::OFFHAND_SLOT, 5));
     let bee = spawn(game, 44, "minecraft:bee", Vec3::new(0.5, 64.0, 2.5));
     sting(game, bee, Who::Player);
     let bee_mob = game

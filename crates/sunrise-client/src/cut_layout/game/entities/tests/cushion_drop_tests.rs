@@ -114,7 +114,7 @@ fn events() -> Vec<(&'static str, [f64; 3], Option<Who>)> {
 fn a_placed_cushion_keeps_its_stacks_custom_name() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.creative = true;
+    game.pl.creative = true;
     assert!(game.place_cushion(&top_hit(), &named_stack()));
     assert_eq!(game.lv.entities.cushions.len(), 1);
     assert_eq!(
@@ -163,20 +163,20 @@ fn a_creative_blast_leaves_no_cushion_item() {
         // `self.lan` while it acts): no item.
         (true, true, Some(7), 0),
     ] {
-        game.creative = creative;
+        game.pl.creative = creative;
         game.lv.entities.cushions.clear();
         game.lv.entities.dropped.clear();
         assert!(game.place_cushion(&top_hit(), &named_stack()));
         // `Explosion.getIndirectSourceEntity` of a player's TNT is the player.
-        game.server.combat.0 = Default::default();
-        game.server.combat.0.blast_owner = Some(if owner_player {
+        game.server.pl.combat.0 = Default::default();
+        game.server.pl.combat.0.blast_owner = Some(if owner_player {
             (1, Text::literal("Steve"))
         } else {
             (700, Text::literal("Zombie"))
         });
-        game.server.combat.0.blast_owner_player = owner_player;
-        game.server.combat.0.blast_guest = guest;
-        game.server.lan_acting = guest;
+        game.server.pl.combat.0.blast_owner_player = owner_player;
+        game.server.pl.combat.0.blast_guest = guest;
+        game.server.pl.lan_acting = guest;
         game.server_explode(
             [4.5, 200.5, 4.5],
             2.0,
@@ -184,7 +184,7 @@ fn a_creative_blast_leaves_no_cushion_item() {
             false,
         )
         .unwrap();
-        game.server.lan_acting = None;
+        game.server.pl.lan_acting = None;
         assert!(
             game.lv.entities.cushions.is_empty(),
             "the blast breaks the cushion"
@@ -213,7 +213,7 @@ fn a_creative_blast_leaves_no_cushion_item() {
 fn a_cushion_that_loses_its_support_is_discarded_silently() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.creative = true;
+    game.pl.creative = true;
     assert!(game.place_cushion(&top_hit(), &named_stack()));
     capture();
     game.break_cushion(0, true);
@@ -297,7 +297,7 @@ fn a_loaded_cushion_keeps_its_motion_and_pitch_through_tick_and_reload() {
     assert_eq!(again.get("Rotation"), Some(&floats([90.0, 10.0])));
 
     game.lv.entities.cushions.clear();
-    game.creative = true;
+    game.pl.creative = true;
     assert!(game.place_cushion(&top_hit(), &named_stack()));
     let placed = saved_cushion(&mut game);
     assert_eq!(placed.get("Motion"), Some(&doubles([0.0, 0.0, 0.0])));

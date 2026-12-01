@@ -154,7 +154,7 @@ impl ServerGame<'_> {
             join_seq::residency::{Kind, Source},
         };
 
-        if self.server.lan_acting.is_some()
+        if self.server.pl.lan_acting.is_some()
             || !self.server.lan_guest_swaps.is_empty()
             || !self.server.lan_displaced_players.0.is_empty()
             || super::lan_actions_server::BUILDING_CACHE.with_borrow(Option::is_some)
@@ -210,8 +210,8 @@ impl ServerGame<'_> {
         if (g.vehicle.is_none() && acting_rotation != [g.yaw, g.pitch])
             || acting_abilities != g.abilities
             || !self.server.interrupted_turns.is_empty()
-            || self.server.ender_open.is_some()
-            || self.common.hook.is_some()
+            || self.server.pl.ender_open.is_some()
+            || self.common.pl.hook.is_some()
             || play.hook.is_some()
             || (self.common.adv.remote_tree.is_none() && self.common.adv.tree.list.is_empty())
             || play.craft_grid.len() != 9
@@ -423,11 +423,11 @@ impl ServerGame<'_> {
                     ..
                 }
         ) {
-            self.server.combat.0.melee_mob = Some(mob);
+            self.server.pl.combat.0.melee_mob = Some(mob);
         }
         let _ = self.handle_mob_events(vec![e]);
         // Used up by the hit; a blow that hurt nobody leaves it to no other.
-        self.server.combat.0.melee_mob = None;
+        self.server.pl.combat.0.melee_mob = None;
     }
 
     /// The guests' boxes for the blocks entities trigger (pressure plates,
@@ -518,13 +518,13 @@ impl ServerGame<'_> {
         f: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
         let (result, pushed) = self.as_guest(conn, |g| {
-            let before = g.player.as_ref().map(|p| p.velocity);
+            let before = g.pl.player.as_ref().map(|p| p.velocity);
             let result = f(g);
-            let pushed = g
-                .player
-                .as_ref()
-                .filter(|p| !p.health.sync_velocity && Some(p.velocity) != before)
-                .map(|p| p.velocity);
+            let pushed =
+                g.pl.player
+                    .as_ref()
+                    .filter(|p| !p.health.sync_velocity && Some(p.velocity) != before)
+                    .map(|p| p.velocity);
             (result, pushed)
         })?;
         self.send_guest_motion(conn, pushed);
@@ -536,9 +536,9 @@ impl ServerGame<'_> {
     /// the server's copy goes back to the velocity it had before the hit.
     pub fn guest_struck_by<R>(&mut self, conn: u32, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
         let (result, sent) = self.as_guest(conn, |g| {
-            let before = g.player.as_ref().map(|p| p.velocity);
+            let before = g.pl.player.as_ref().map(|p| p.velocity);
             let result = f(g);
-            let sent = g.player.as_mut().zip(before).and_then(|(p, before)| {
+            let sent = g.pl.player.as_mut().zip(before).and_then(|(p, before)| {
                 std::mem::take(&mut p.health.sync_velocity)
                     .then(|| std::mem::replace(&mut p.velocity, before))
             });
@@ -582,7 +582,7 @@ impl ServerGame<'_> {
             .map(|g| {
                 let [x, y, z] = g.position;
                 // The acting guest's effects are on the game while their turn runs.
-                let effects = if self.server.lan_acting == Some(g.conn) {
+                let effects = if self.server.pl.lan_acting == Some(g.conn) {
                     &self.common.potions.effects
                 } else {
                     &g.effects
@@ -603,6 +603,7 @@ impl ServerGame<'_> {
     /// The UUID of the player acting: the guest `as_guest` runs, else the host.
     pub fn acting_uuid(&self) -> [i32; 4] {
         self.server
+            .pl
             .lan_acting_uuid
             .map(sunrise_sim::lan::playerdata::uuid_ints)
             .or(self.common.level.player_uuid)

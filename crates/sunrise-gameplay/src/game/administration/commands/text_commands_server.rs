@@ -11,8 +11,10 @@ impl crate::game::ServerGame<'_> {
         );
         for &t in players {
             match t {
-                Target::Player if self.server.lan_acting.is_some() || self.server.lan.is_none() => {
-                    self.server.guest_packets.push(packet.clone());
+                Target::Player
+                    if self.server.pl.lan_acting.is_some() || self.server.lan.is_none() =>
+                {
+                    self.server.pl.guest_packets.push(packet.clone());
                 }
                 Target::Player => {}
                 Target::Guest(conn) => {

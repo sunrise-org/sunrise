@@ -56,7 +56,7 @@ pub(crate) fn attach_offscreen_window(
         game.set_renderer(renderer);
     }
     game.client.title.0 = None;
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::ZERO,
     ));
@@ -2260,9 +2260,9 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             send_mouse_button(game, win_id, MouseButton::Left, false);
 
             // Rebound close skips Post; a rebound slot swap runs even when Post cancels.
-            let saved_player = game.player.take();
+            let saved_player = game.pl.player.take();
             let _pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
-            game.player = saved_player;
+            game.pl.player = saved_player;
             game.client
                 .settings
                 .keys
@@ -2273,7 +2273,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 .set("key.hotbar.1", "key.keyboard.k");
             game.open_player_inventory();
             assert_eq!(game.client.screen, Screen::Inventory);
-            game.inventory[9] = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 2));
+            game.pl.inventory[9] = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 2));
             let batch = game.gui_batch().unwrap();
             let layout = game.built_container(&batch).unwrap();
             let &(_, [x, y, _, _]) = layout.slots.iter().find(|(slot, _)| *slot == 9).unwrap();
@@ -2282,9 +2282,9 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             take_log(&log);
             game.dispatch_window_keyboard(&NoLoop, Some(KeyCode::KeyK), true, false, None, None)
                 .unwrap();
-            assert!(game.inventory[9].is_none());
+            assert!(game.pl.inventory[9].is_none());
             assert_eq!(
-                game.inventory[0].as_ref().unwrap().item.as_ref(),
+                game.pl.inventory[0].as_ref().unwrap().item.as_ref(),
                 "minecraft:stick"
             );
             assert_eq!(
@@ -2355,7 +2355,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 .unwrap()
                 .menu
                 .set(Some((1, "minecraft:generic_9x3".to_owned())));
-            game.container = Some(pos);
+            game.pl.container = Some(pos);
             game.client
                 .settings
                 .keys
@@ -3451,7 +3451,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // InventoryScreen + RecipeBookComponent: unlabelled ImageButtons (`message == None`)
             // appear in `children()` with stable IDs and can be moved and hidden, while labelled
             // sub-components carry vanilla `AbstractWidget.getMessage()`.
-            game.common.creative = false;
+            game.common.pl.creative = false;
             game.set_screen(Screen::Inventory);
             game.observe_screen();
             let search_msg = ApiText::translate("itemGroup.search", vec![]);
@@ -4183,6 +4183,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             };
             if let Some(m) = game
                 .common
+                .pl
                 .station
                 .as_mut()
                 .and_then(|s| s.merchant.as_mut())
@@ -4206,6 +4207,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             send_mouse_button(game, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.common
+                    .pl
                     .station
                     .as_ref()
                     .and_then(|s| s.merchant.as_ref())
@@ -4220,13 +4222,13 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // 3) Programmatic press(id) on an Inventory widget must not leak skip_release into
             // a subsequent real slot click/release, and a physical bound widget press/release
             // consumes its own skip_release on release.
-            let saved_player = game.player.take();
+            let saved_player = game.pl.player.take();
             let _inv_pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
-            game.player = saved_player;
-            game.common.creative = false;
-            game.common.carried = None;
-            game.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 8));
-            game.common.inventory[1] = None;
+            game.pl.player = saved_player;
+            game.common.pl.creative = false;
+            game.common.pl.carried = None;
+            game.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 8));
+            game.common.pl.inventory[1] = None;
             game.common.level.recipe_book.open = [false; 4];
             game.common.level.recipe_book.filtering = [false; 4];
             {
@@ -4373,11 +4375,12 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             send_mouse_button(game, win_id, MouseButton::Left, true);
             send_mouse_button(game, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.inventory[0], None,
+                game.common.pl.inventory[0], None,
                 "real left click/release on slot 0 after press(id) must pick up the stack"
             );
             assert_eq!(
                 game.common
+                    .pl
                     .carried
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
@@ -4397,11 +4400,11 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             assert!(game.screen_widgets().unwrap().press(inv_filter_id));
             send_mouse_button(game, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.carried, None,
+                game.common.pl.carried, None,
                 "programmatic press(id) must not leak skip_release into a real slot release"
             );
             assert_eq!(
-                game.common.inventory[1]
+                game.common.pl.inventory[1]
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
                 Some(("minecraft:stone", 8)),
@@ -4426,20 +4429,21 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             send_mouse_button(game, win_id, MouseButton::Left, true);
             send_mouse_button(game, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.inventory[1], None,
+                game.common.pl.inventory[1], None,
                 "slot 1 click after physical bound widget press/release must pick up stack"
             );
             assert_eq!(
                 game.common
+                    .pl
                     .carried
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
                 Some(("minecraft:stone", 8)),
                 "slot click after physical bound widget press/release must move stack into carried"
             );
-            game.common.carried = None;
-            game.common.inventory[0] = None;
-            game.common.inventory[1] = None;
+            game.common.pl.carried = None;
+            game.common.pl.inventory[0] = None;
+            game.common.pl.inventory[1] = None;
             game.common.level.recipe_book.open = [false; 4];
             game.apply_packet(sunrise_protocol::packets::play::Clientbound::RecipeBookAdd(
                 sunrise_protocol::packets::recipes::RecipeBookAdd {
@@ -4456,11 +4460,11 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
 
             // 4) Programmatic press(id) on a Creative page button must not leak skip_release into
             // a subsequent real slot click/release.
-            game.common.creative = true;
-            game.common.carried = None;
-            game.common.inventory[0] = Some(ItemStack::new("minecraft:diamond", 4));
-            game.common.inventory[1] = None;
-            game.common.inventory[2] = None;
+            game.common.pl.creative = true;
+            game.common.pl.carried = None;
+            game.common.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond", 4));
+            game.common.pl.inventory[1] = None;
+            game.common.pl.inventory[2] = None;
             let added_creative_page_tab = if game.client.creative_screen.0.pages() < 2 {
                 let mut extra_tab = game.client.creative_screen.0.tabs[0].clone();
                 extra_tab.id = "test:page2".into();
@@ -4509,11 +4513,12 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             send_mouse_button(game, win_id, MouseButton::Left, true);
             send_mouse_button(game, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.inventory[0], None,
+                game.common.pl.inventory[0], None,
                 "real left click/release on Creative slot 0 after press(id) must pick up the stack"
             );
             assert_eq!(
                 game.common
+                    .pl
                     .carried
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
@@ -4534,11 +4539,11 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             assert_eq!(game.client.creative_screen.0.page, 0);
             send_mouse_button(game, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.carried, None,
+                game.common.pl.carried, None,
                 "programmatic Creative page press(id) must not leak skip_release into slot release"
             );
             assert_eq!(
-                game.common.inventory[1]
+                game.common.pl.inventory[1]
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
                 Some(("minecraft:diamond", 4)),
@@ -4549,8 +4554,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             assert!(game.screen_widgets().unwrap().set_alpha(next_page_id, 0.9));
             let _ = game.hud([640, 480]);
             sunrise_client::widgets::end_frame(52_016);
-            game.common.inventory[1] = None;
-            game.common.carried = Some(ItemStack::new("minecraft:diamond", 4));
+            game.common.pl.inventory[1] = None;
+            game.common.pl.carried = Some(ItemStack::new("minecraft:diamond", 4));
             move_mouse(
                 game,
                 win_id,
@@ -4565,6 +4570,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             assert_eq!(
                 game.common
+                    .pl
                     .carried
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
@@ -4584,24 +4590,24 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             send_mouse_button(game, win_id, MouseButton::Left, true);
             send_mouse_button(game, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.carried, None,
+                game.common.pl.carried, None,
                 "slot 2 release after declined Creative page right-click must place carried stack"
             );
             assert_eq!(
-                game.common.inventory[2]
+                game.common.pl.inventory[2]
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
                 Some(("minecraft:diamond", 4)),
                 "slot 2 must receive the 4 diamonds after declined Creative page right-click"
             );
-            game.common.carried = None;
-            game.common.inventory[0] = None;
-            game.common.inventory[1] = None;
-            game.common.inventory[2] = None;
+            game.common.pl.carried = None;
+            game.common.pl.inventory[0] = None;
+            game.common.pl.inventory[1] = None;
+            game.common.pl.inventory[2] = None;
             if added_creative_page_tab {
                 game.client.creative_screen.0.tabs.pop();
             }
-            game.common.creative = false;
+            game.common.pl.creative = false;
             game.close_container_client();
             game.set_screen(Screen::Playing);
             game.observe_screen();

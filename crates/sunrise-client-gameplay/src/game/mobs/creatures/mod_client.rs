@@ -149,7 +149,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn beam_target(&self, who: Option<Who>, alpha: f64) -> Option<glam::DVec3> {
         match who? {
             Who::Player => {
-                let p = self.common.player.as_ref()?;
+                let p = self.common.pl.player.as_ref()?;
                 let (a, b) = (self.common.previous_position, p.position);
                 Some(glam::DVec3::new(
                     a.x + (b.x - a.x) * alpha,
@@ -224,10 +224,15 @@ impl crate::game::ClientGame<'_> {
                 Dim::Nether => -1.0,
                 Dim::End => 1.0,
             },
-            player: self.common.player.as_ref().map_or(camera.to_array(), |p| {
-                [p.position.x, p.position.y, p.position.z]
-            }),
-            player_rot: [self.common.pitch, self.common.yaw],
+            player: self
+                .common
+                .pl
+                .player
+                .as_ref()
+                .map_or(camera.to_array(), |p| {
+                    [p.position.x, p.position.y, p.position.z]
+                }),
+            player_rot: [self.common.pl.pitch, self.common.pl.yaw],
             paused: self.common.pause,
             first_person: self.client.camera_type.is_first_person(),
             third_person_reversed: self.client.camera_type
@@ -559,8 +564,11 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) {
         let atlas = &self.client.gui.atlas;
-        let (right, up) =
-            thrown_item_axes(self.client.camera_type, self.common.yaw, self.common.pitch);
+        let (right, up) = thrown_item_axes(
+            self.client.camera_type,
+            self.common.pl.yaw,
+            self.common.pl.pitch,
+        );
         // A glowing projectile's outline: what it drew up to the next one.
         let mut glowing = None;
         for (a, at) in projectiles {
@@ -661,7 +669,7 @@ impl crate::game::ClientGame<'_> {
                     out,
                 );
                 if a.arrow.as_ref().is_some_and(|s| s.on_fire()) {
-                    flame_geometry(atlas, c, 0.5, 0.5, self.common.yaw, light, out);
+                    flame_geometry(atlas, c, 0.5, 0.5, self.common.pl.yaw, light, out);
                 }
                 continue;
             }
@@ -786,7 +794,7 @@ impl crate::game::ClientGame<'_> {
             // over its box as any other entity renderer does.
             if a.on_fire() {
                 let size = a.kind.size() as f32;
-                flame_geometry(atlas, c, size, size, self.common.yaw, light, out);
+                flame_geometry(atlas, c, size, size, self.common.pl.yaw, light, out);
             }
             // `ThrownItemRenderer` for a fireball: the item `Fireball.getItem`
             // returns (a fire charge until `setItem` gave it another), its model

@@ -15,7 +15,8 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(RespawnRefusal::Client);
         }
-        if self.server.lan_acting.is_some() || !self.common.player_state.cloning_players.is_empty()
+        if self.server.pl.lan_acting.is_some()
+            || !self.common.player_state.cloning_players.is_empty()
         {
             return Err(RespawnRefusal::InPlayerHook);
         }
@@ -56,7 +57,7 @@ impl crate::game::ServerGame<'_> {
             .player_handle_read(player)
             .ok_or(RespawnTargetUnavailable::Stale)?
         {
-            PlayerRead::Acting { .. } => self.server.respawn_config.map(|c| c.saved()),
+            PlayerRead::Acting { .. } => self.server.pl.respawn_config.map(|c| c.saved()),
             PlayerRead::Guest(guest) => guest.respawn_elsewhere.clone(),
         };
         let config = saved.as_ref().and_then(RespawnConfig::from_saved);
@@ -89,7 +90,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Result<T, RespawnTargetUnavailable>> {
         let dim = dim?;
         if dim != self.common.lv.dim
-            && (self.server.lan_acting.is_some()
+            && (self.server.pl.lan_acting.is_some()
                 || !self.common.player_state.cloning_players.is_empty())
         {
             return Some(Err(RespawnTargetUnavailable::InPlayerHook));

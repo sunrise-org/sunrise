@@ -338,7 +338,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
     }
     fn land<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(game: &mut G) {
         // The player's centre is over air. Only the edge overlaps the slab.
-        game.player.as_mut().unwrap().position = Vec3::new(1.125, 65.0, 0.5);
+        game.pl.player.as_mut().unwrap().position = Vec3::new(1.125, 65.0, 0.5);
         game.move_local_player(SelfMovement, Vec3::new(0.0, -1.0, 0.0), false)
             .unwrap();
     }
@@ -410,7 +410,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
         let player = game.local_player().unwrap();
         let mut body = PlayerMotion::new(game.motion, Vec3::ZERO);
         body.entity_id = player.entity().id() as i32;
-        game.player = Some(body);
+        game.pl.player = Some(body);
         game.client
             .streaming
             .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));

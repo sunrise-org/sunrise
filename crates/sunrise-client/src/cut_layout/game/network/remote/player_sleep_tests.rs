@@ -56,7 +56,7 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
         remote.level_players.insert(66, 789);
         let kind = remote.player_type.as_ref().unwrap().clone();
         let authoritative = Vec3::new(8.5, 70.0, 8.5);
-        game.player = Some(PlayerMotion::new(game.motion, authoritative));
+        game.pl.player = Some(PlayerMotion::new(game.motion, authoritative));
         game.lv
             .entities
             .mobs
@@ -130,12 +130,12 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
             other.previous = authoritative;
             other.head_pitch = 30.0;
             other.previous_head_pitch = 30.0;
-            game.sleep_timer = 17;
+            game.pl.sleep_timer = 17;
             deliver(game, metadata(66, Some(head)));
             deliver(game, metadata(42, Some(head)));
             let at = expected.unwrap_or(authoritative);
             assert_eq!(
-                game.player.as_ref().unwrap().position,
+                game.pl.player.as_ref().unwrap().position,
                 at,
                 "own metadata: {case:?}"
             );
@@ -148,18 +148,21 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
             assert_eq!(other.core.position, at, "other metadata: {case:?}");
             assert_eq!(other.previous, at, "other old position: {case:?}");
             assert_eq!((other.head_pitch, other.previous_head_pitch), (0.0, 0.0));
-            assert_eq!(game.sleeping, Some(head));
-            assert_eq!(game.sleep_timer, 0);
+            assert_eq!(game.pl.sleeping, Some(head));
+            assert_eq!(game.pl.sleep_timer, 0);
 
             // A correct authoritative teleport cannot be overwritten by
             // the next sleeping tick, even while this client's bed is absent.
             deliver(game, teleport(at));
-            game.player.as_mut().unwrap().velocity = Vec3::new(0.3, -0.4, 0.2);
+            game.pl.player.as_mut().unwrap().velocity = Vec3::new(0.3, -0.4, 0.2);
             for timer in 1..=2 {
                 game.tick_remote_player(true, false).unwrap();
-                assert_eq!(game.sleep_timer, timer, "local tick must execute: {case:?}");
-                assert_eq!(game.sleeping, Some(head));
-                let player = game.player.as_ref().unwrap();
+                assert_eq!(
+                    game.pl.sleep_timer, timer,
+                    "local tick must execute: {case:?}"
+                );
+                assert_eq!(game.pl.sleeping, Some(head));
+                let player = game.pl.player.as_ref().unwrap();
                 assert_eq!(player.position, at, "own tick: {case:?}");
                 assert_eq!(player.velocity, Vec3::ZERO);
                 assert_eq!(player.pitch, 0.0);
@@ -177,9 +180,9 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
 
             deliver(game, metadata(66, None));
             deliver(game, metadata(42, None));
-            assert_eq!(game.sleeping, None);
+            assert_eq!(game.pl.sleeping, None);
             assert_eq!(
-                game.player.as_ref().unwrap().position,
+                game.pl.player.as_ref().unwrap().position,
                 at,
                 "clearing metadata does not relocate"
             );
@@ -192,14 +195,14 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
             assert_eq!(other.extra.ints[1], 0);
             assert_eq!(other.extra.synced_pose, 0);
             deliver(game, C::Animate(play::Animate { id: 42, action: 0 }));
-            assert_eq!(game.sleep_timer, 100);
+            assert_eq!(game.pl.sleep_timer, 100);
             let wake = Vec3::new(9.5, 70.1, 9.5);
             deliver(game, teleport(wake));
-            assert_eq!(game.player.as_ref().unwrap().position, wake);
+            assert_eq!(game.pl.player.as_ref().unwrap().position, wake);
             game.tick_remote_player(true, false).unwrap();
-            assert_eq!(game.sleeping, None);
-            assert_eq!(game.sleep_timer, 101);
-            let player = game.player.as_ref().unwrap();
+            assert_eq!(game.pl.sleeping, None);
+            assert_eq!(game.pl.sleep_timer, 101);
+            let player = game.pl.player.as_ref().unwrap();
             assert_eq!(
                 (player.position.x, player.position.z),
                 (wake.x, wake.z),

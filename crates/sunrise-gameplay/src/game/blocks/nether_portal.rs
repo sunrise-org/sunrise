@@ -532,7 +532,7 @@ impl crate::game::ServerGame<'_> {
             return self.portal_plan(entry, at, width, height, reset_forward);
         }
         let spawn = self.common.level.world_spawn.unwrap_or_else(|| {
-            self.common.spawn.map_or([0, 64, 0], |s| {
+            self.common.pl.spawn.map_or([0, 64, 0], |s| {
                 [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32]
             })
         });
@@ -1006,7 +1006,7 @@ impl crate::game::ServerGame<'_> {
                 .carts
                 .iter()
                 .any(|c| c.core.id == id)
-            || self.server.lan_acting_entity == Some(id)
+            || self.server.pl.lan_acting_entity == Some(id)
             || self
                 .server
                 .lan
@@ -1147,7 +1147,7 @@ impl crate::game::ServerGame<'_> {
     /// the mobs riding it, and on a server the players, cross with it.
     pub(in crate::game::server_side) fn vehicle_can_use_portal(&self, id: u32) -> bool {
         // The window's player is moved by its own trip, not by the vehicle's.
-        if self.common.riding == Some(id) {
+        if self.common.pl.riding == Some(id) {
             return false;
         }
         // Mob riders always go along; server players only on a server.

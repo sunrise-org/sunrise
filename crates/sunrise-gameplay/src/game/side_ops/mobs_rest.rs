@@ -30,7 +30,7 @@ impl SideOps for crate::game::server_side::ServerState {
             .map(|g| g.entity_id as u32)
     }
     fn side_boat_client_controlled(game: &Self::Game<'_>, id: u32) -> bool {
-        game.common.riding == Some(id) || game.ridden_by_guest(id)
+        game.common.pl.riding == Some(id) || game.ridden_by_guest(id)
     }
     fn side_remote_general_rotation(&self, id: u32) -> Option<[f32; 2]> {
         None

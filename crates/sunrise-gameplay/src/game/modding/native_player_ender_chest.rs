@@ -27,11 +27,12 @@ impl crate::game::ServerGame<'_> {
             // An open ender chest menu holds the live copy until it closes.
             PlayerRead::Acting { .. } => match self
                 .server
+                .pl
                 .ender_open
                 .and_then(|key| self.common.lv.world.block_entities.get(&key))
             {
                 Some(sunrise_level::containers::BlockEntity::Chest(items)) => items,
-                _ => &self.server.ender_items,
+                _ => &self.server.pl.ender_items,
             },
             PlayerRead::Guest(g) => &g.ender_items,
         };
@@ -60,11 +61,11 @@ impl crate::game::ServerGame<'_> {
         }
         let set = turn.run(self, |game| {
             game.journal_player(player.uuid());
-            if let Some(key) = game.server.ender_open {
+            if let Some(key) = game.server.pl.ender_open {
                 game.journal_block_entity(key);
             }
-            if game.server.ender_items.len() < SLOTS {
-                game.server.ender_items.resize(SLOTS, None);
+            if game.server.pl.ender_items.len() < SLOTS {
+                game.server.pl.ender_items.resize(SLOTS, None);
             }
             game.slot_set(&Slot::Ender(slot as usize), stack.filter(|s| s.count > 0))
         });

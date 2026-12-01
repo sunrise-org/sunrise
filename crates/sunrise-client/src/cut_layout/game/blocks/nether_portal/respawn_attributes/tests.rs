@@ -54,15 +54,16 @@ fn a_new_player_after_a_portal_keeps_the_old_ones_modifiers() {
         game.handle_packet(position(1)).unwrap();
         // A diamond chestplate (ArmorMaterials.DIAMOND: 8 defence, 2 toughness) and a
         // modifier a command or a datapack gave.
-        game.armor[1] = Some(ItemStack::new("minecraft:diamond_chestplate", 1));
+        game.pl.armor[1] = Some(ItemStack::new("minecraft:diamond_chestplate", 1));
         game.apply_equipment();
-        game.player
+        game.pl
+            .player
             .as_mut()
             .unwrap()
             .set_modifier("minecraft:armor", "test:bonus", 3.0, "add_value", true)
             .unwrap();
         let read = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, name: &str| {
-            game.player.as_mut().unwrap().attribute(name).unwrap()
+            game.pl.player.as_mut().unwrap().attribute(name).unwrap()
         };
         assert_eq!(read(game, "minecraft:armor"), 11.0);
         assert_eq!(read(game, "minecraft:armor_toughness"), 2.0);
@@ -72,7 +73,7 @@ fn a_new_player_after_a_portal_keeps_the_old_ones_modifiers() {
             keep: 3,
         }))
         .unwrap();
-        assert!(game.player.is_none());
+        assert!(game.pl.player.is_none());
         game.handle_packet(position(2)).unwrap();
         assert_eq!(read(game, "minecraft:armor"), 11.0);
         assert_eq!(read(game, "minecraft:armor_toughness"), 2.0);

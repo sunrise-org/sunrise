@@ -8,7 +8,7 @@ impl ServerGame<'_> {
         match who {
             Some(sunrise_sim::mobs::Who::Mob(id)) => id as i32,
             Some(sunrise_sim::mobs::Who::Player) => {
-                self.common.player.as_ref().map_or(0, |p| p.entity_id)
+                self.common.pl.player.as_ref().map_or(0, |p| p.entity_id)
             }
             None => 0,
         }
@@ -24,7 +24,7 @@ impl ServerGame<'_> {
             sunrise_gameplay_common::game::entity_ids::entity_id_bits(id),
         ));
         match self.native_living_target(living)? {
-            Target::Guest(conn) if self.server.lan_acting != Some(conn) => Some(conn),
+            Target::Guest(conn) if self.server.pl.lan_acting != Some(conn) => Some(conn),
             _ => None,
         }
     }

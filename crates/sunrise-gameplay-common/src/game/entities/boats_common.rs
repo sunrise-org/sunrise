@@ -286,7 +286,8 @@ impl crate::game::CommonGame<'_> {
 
     /// Whether the player rides a chest boat (`HasCustomInventoryScreen`).
     pub fn riding_chest_boat(&self) -> bool {
-        self.riding
+        self.pl
+            .riding
             .and_then(|id| self.lv.entities.boats.iter().find(|b| b.core.id == id))
             .is_some_and(|b| b.chest)
     }
@@ -688,7 +689,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             0,
             Arc::from(wood),
             Vec3::new(hit[0], hit[1], hit[2]),
-            self.yaw,
+            self.pl.yaw,
         );
         if chest {
             boat = boat.with_chest();
@@ -1306,7 +1307,7 @@ pub trait BoatItemHitGameExt<'g>: crate::game::SideGame<'g> {
     fn boat_item_hit(&self) -> Option<[f64; 3]> {
         let [x, y, z] = self.eye_position()?;
         let start = Vec3::new(x, y, z);
-        let dir = sunrise_world::view_direction::view_vector(self.pitch, self.yaw);
+        let dir = sunrise_world::view_direction::view_vector(self.pl.pitch, self.pl.yaw);
         let end = start.add_vector(dir.scale(self.reach()));
         let hit = clip_world(
             &mut OutlineFluidRay(self, std::marker::PhantomData),

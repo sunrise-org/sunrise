@@ -19,7 +19,7 @@ impl ClientGame<'_> {
         self.machine_screen().map(|s| s == Screen::Hopper)
     }
     pub(in crate::game::client_side) fn machine_screen(&self) -> Option<Screen> {
-        let key = self.common.container?;
+        let key = self.common.pl.container?;
         // A mod's screen over a hopper or dispenser menu lays out its own slots.
         if self.native_screen_inventory_y().is_some() {
             return None;
@@ -51,6 +51,7 @@ impl ClientGame<'_> {
         }
         if self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == sunrise_gameplay_common::game::stations_common::Kind::Beacon)

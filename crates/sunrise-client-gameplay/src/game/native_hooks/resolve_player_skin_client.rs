@@ -23,7 +23,7 @@ impl ClientGame<'_> {
     ) -> Option<(Option<String>, bool)> {
         if !mod_api::__private::listened(HookId::ResolvePlayerSkin)
             || panorama
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || self.client.player_model.is_none()
         {
             return None;

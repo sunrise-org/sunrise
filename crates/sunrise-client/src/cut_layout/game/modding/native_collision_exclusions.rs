@@ -63,6 +63,7 @@ mod tests {
             // body's at once.
             let in_turn = game.as_guest(12, |game| {
                 let before = game
+                    .pl
                     .player
                     .as_ref()
                     .unwrap()
@@ -71,6 +72,7 @@ mod tests {
                     .len();
                 assert_eq!(entity.set_collision_exclusions(game, &[]), Ok(()));
                 let after = game
+                    .pl
                     .player
                     .as_ref()
                     .unwrap()
@@ -139,7 +141,7 @@ mod tests {
             };
             game.handle_packet(position(1)).unwrap();
             let held = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 player.collision_exclusions.boxes().len()
             };
             assert_eq!(game.set_collision_exclusions(&OPENING), Ok(()));
@@ -154,7 +156,7 @@ mod tests {
             let sixty_five = sixty_five_with_opening();
             assert_eq!(game.set_collision_exclusions(&sixty_five), Ok(()));
             assert_eq!(held(game), 65);
-            let player = game.player.as_ref().unwrap();
+            let player = game.pl.player.as_ref().unwrap();
             assert!(player.collision_exclusions.spares(BlockPos::new(2, 64, 5)));
             assert!(!player.collision_exclusions.spares(BlockPos::new(2, 66, 5)));
             assert_eq!(game.set_collision_exclusions(&nan), Err(Refusal::NotFinite));

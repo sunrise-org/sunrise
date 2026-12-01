@@ -34,8 +34,9 @@ impl crate::game::ServerGame<'_> {
                         sunrise_level::spans::time("tick_effects", || self.tick_effects(running));
                     }
                     LegacyStep::PlayerUsing => {
-                        self.server.shield_cooldown = self.server.shield_cooldown.saturating_sub(1);
-                        self.common.cooldowns.tick();
+                        self.server.pl.shield_cooldown =
+                            self.server.pl.shield_cooldown.saturating_sub(1);
+                        self.common.pl.cooldowns.tick();
                         sunrise_level::spans::time("tick_using", || {
                             crate::rng_count::in_consumer(
                                 crate::rng_count::Consumer::PlayerUsing,

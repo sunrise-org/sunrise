@@ -33,10 +33,10 @@ fn a_remote_non_grid_menu_can_request_a_recipe_check_only_in_an_eligible_screen(
             assert!(game.transfer_recipe_check(recipe).is_none());
             assert!(game.client.recipe_ui.0.checks.asked.is_none());
             game.client.screen = Screen::Inventory;
-            game.mode = sunrise_command::args::GameMode::Spectator;
+            game.pl.mode = sunrise_command::args::GameMode::Spectator;
             assert!(game.transfer_recipe_check(recipe).is_none());
             assert!(game.client.recipe_ui.0.checks.asked.is_none());
-            game.mode = sunrise_command::args::GameMode::Survival;
+            game.pl.mode = sunrise_command::args::GameMode::Survival;
             assert!(
                 !game.mod_recipe_screen(),
                 "the fixture has no crafting grid"

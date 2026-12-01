@@ -72,8 +72,8 @@ pub(in crate::game) fn finish(game: &mut crate::game::ServerGame<'_>, mut steps:
 
 pub(in crate::game) fn teleport_player(game: &mut crate::game::ServerGame<'_>, to: Vec3) {
     game.stop_riding();
-    let from = game.player.as_ref().map(|player| player.position);
-    if let Some(player) = game.player.as_mut() {
+    let from = game.pl.player.as_ref().map(|player| player.position);
+    if let Some(player) = game.pl.player.as_mut() {
         player.position = to;
         player.velocity = Vec3::ZERO;
         player.fall_distance = 0.0;

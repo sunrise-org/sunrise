@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 }
                 self.native_player_sleep_write(target, |game| {
-                    game.player.is_some() && game.random_teleport(at, avoid)
+                    game.pl.player.is_some() && game.random_teleport(at, avoid)
                 })
             }
             Some(Target::Mob(id)) => {

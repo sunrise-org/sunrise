@@ -39,8 +39,8 @@ fn a_part_names_the_selected_stick_while_its_name_shows() {
                 sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
                 crate::game::native_entity_refs::tests::with_client_game(|game| {
                     game.client.settings.notification_display_time = 1.0;
-                    game.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
-                    game.selected = 0;
+                    game.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
+                    game.pl.selected = 0;
                     game.tick_hud();
                     assert_eq!(game.client.tool_highlight.timer, 40);
                     assert_eq!(
@@ -54,7 +54,7 @@ fn a_part_names_the_selected_stick_while_its_name_shows() {
                     assert_eq!(ASKED.load(Ordering::Relaxed), 40);
                     assert_eq!(game.client.tool_highlight.tip, None);
                     // An apple has no part: vanilla's name, never asked.
-                    game.inventory[0] = Some(ItemStack::new("minecraft:apple", 1));
+                    game.pl.inventory[0] = Some(ItemStack::new("minecraft:apple", 1));
                     game.tick_hud();
                     assert_eq!(game.client.tool_highlight.timer, 40);
                     assert_eq!(game.client.tool_highlight.tip, None);

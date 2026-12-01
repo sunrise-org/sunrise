@@ -1687,10 +1687,11 @@ impl<'a> crate::game::ServerGame<'a> {
             .chain(self.guests_placed_in(dimension).map(|g| g.uuid))
     }
     fn local_player_in_level(&self) -> bool {
-        self.common.player.is_some()
-            && !self.server.lan_acting_fake
+        self.common.pl.player.is_some()
+            && !self.server.pl.lan_acting_fake
             && self
                 .server
+                .pl
                 .lan_acting
                 .is_none_or(|conn| self.command_guest(conn).is_some_and(|g| g.placed))
     }
@@ -1708,10 +1709,9 @@ impl<'a> crate::game::ServerGame<'a> {
         dimension: &'s str,
     ) -> impl Iterator<Item = &'s sunrise_sim::lan::guest::Guest> + 's {
         self.server.lan.iter().flat_map(move |h| {
-            h.hub
-                .guests
-                .iter()
-                .filter(move |g| g.placed_in(dimension) && self.server.lan_acting != Some(g.conn))
+            h.hub.guests.iter().filter(move |g| {
+                g.placed_in(dimension) && self.server.pl.lan_acting != Some(g.conn)
+            })
         })
     }
     /// `Level.hasNearbyAlivePlayer` before a level is built for the spawn
@@ -3094,7 +3094,7 @@ mod tests {
     fn spawn_check_world(game: &mut crate::game::ServerGame<'_>, at: Vec3) {
         use std::sync::Arc;
         use sunrise_level::chunk::Chunk;
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
         for cx in -2..=4 {
             for cz in -2..=4 {
                 let mut chunk = Chunk::empty(cx, cz);
@@ -4637,7 +4637,7 @@ mod tests {
                         })
                         .collect();
                     if move_player {
-                        let pos = game.player.as_ref().unwrap().position;
+                        let pos = game.pl.player.as_ref().unwrap().position;
                         assert_eq!([pos.x, pos.y, pos.z], MOVED_PLAYER);
                         // The join moved the player before the next search: every remaining
                         // attempt is within 24 blocks and only consumes the offsets.

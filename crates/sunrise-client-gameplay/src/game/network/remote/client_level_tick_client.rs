@@ -69,8 +69,8 @@ impl crate::game::ClientGame<'_> {
         let w = &mut self.common.lv.world.weather;
         w.rain_level.0 = w.rain_level.1;
         w.thunder_level.0 = w.thunder_level.1;
-        if self.common.use_delay > 0 {
-            self.common.use_delay -= 1;
+        if self.common.pl.use_delay > 0 {
+            self.common.pl.use_delay -= 1;
         }
         // Minecraft.handleKeybinds precedes entity ticking and sendChanges.
         // Window callbacks only queue clicks, so an interaction cannot leak

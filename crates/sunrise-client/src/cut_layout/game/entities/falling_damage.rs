@@ -84,10 +84,10 @@ mod tests {
         mod_platform::testing::with_mods(mods.clone(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
             with_game(|game| {
-                game.server.lan_acting_uuid = Some(123);
-                game.server.lan_acting_entity = Some(20);
-                game.server.lan_acting_name = Some("Steve".into());
-                game.server.lan_acting_permission = Some(0);
+                game.server.pl.lan_acting_uuid = Some(123);
+                game.server.pl.lan_acting_entity = Some(20);
+                game.server.pl.lan_acting_name = Some("Steve".into());
+                game.server.pl.lan_acting_permission = Some(0);
                 test(game, &log);
             })
         });
@@ -98,8 +98,8 @@ mod tests {
         log: &Mutex<Log>,
         helmet: Option<ItemStack>,
     ) {
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-        game.armor[0] = helmet;
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.armor[0] = helmet;
         game.apply_equipment();
         game.refresh_armor_protection();
         *log.lock().unwrap() = Log::default();
@@ -114,7 +114,7 @@ mod tests {
         );
     }
     fn health(game: &sunrise_gameplay::game::ServerGame<'_>) -> f32 {
-        game.player.as_ref().unwrap().health.health()
+        game.pl.player.as_ref().unwrap().health.health()
     }
     fn iron_helmet() -> ItemStack {
         ItemStack::new("minecraft:iron_helmet", 1)
@@ -127,7 +127,7 @@ mod tests {
             start(game, log, Some(iron_helmet()));
             log.lock().unwrap().cancel_wear = true;
             hit(game);
-            assert_eq!(game.armor[0], Some(iron_helmet()));
+            assert_eq!(game.pl.armor[0], Some(iron_helmet()));
             {
                 let log = log.lock().unwrap();
                 assert_eq!(
@@ -144,10 +144,10 @@ mod tests {
             assert!((health(game) - 14.096).abs() < 0.001, "{}", health(game));
 
             // Both equipment operations already ran; draining events cannot repeat them.
-            let events = std::mem::take(&mut game.player.as_mut().unwrap().events);
+            let events = std::mem::take(&mut game.pl.player.as_mut().unwrap().events);
             game.wear_armor(&events);
             assert_eq!(log.lock().unwrap().armor.len(), 2);
-            assert_eq!(game.armor[0], Some(iron_helmet()));
+            assert_eq!(game.pl.armor[0], Some(iron_helmet()));
         });
     }
 
@@ -158,14 +158,14 @@ mod tests {
             start(game, log, Some(iron_helmet()));
             log.lock().unwrap().new_damage = Some(7.0);
             hit(game);
-            assert_eq!(game.armor[0].as_ref().unwrap().damage, 14);
+            assert_eq!(game.pl.armor[0].as_ref().unwrap().damage, 14);
             assert_eq!(log.lock().unwrap().worn, [(7, true), (7, true)]);
             let after_first = health(game);
 
             // The cooldown takes the same hit whole, after `hurtHelmet` has worn the piece.
             log.lock().unwrap().new_damage = None;
             hit(game);
-            assert_eq!(game.armor[0].as_ref().unwrap().damage, 16);
+            assert_eq!(game.pl.armor[0].as_ref().unwrap().damage, 16);
             assert_eq!(health(game), after_first);
             assert_eq!(log.lock().unwrap().incoming, 2);
         });
@@ -179,10 +179,10 @@ mod tests {
             helmet.damage = game.items().get(&helmet.item).unwrap().max_damage - 1;
             helmet.enchant("minecraft:protection", 4);
             start(game, log, Some(helmet));
-            let status = &game.player.as_ref().unwrap().status;
+            let status = &game.pl.player.as_ref().unwrap().status;
             assert_eq!(status.protection(ANVIL), 4.0);
             hit(game);
-            assert_eq!(game.armor[0], None);
+            assert_eq!(game.pl.armor[0], None);
             // The quarter stays: `hurtServer` takes it whatever the helmet became.
             assert_eq!(health(game), 14.0);
             assert_eq!(log.lock().unwrap().incoming, 1);
@@ -202,7 +202,7 @@ mod tests {
             log.lock().unwrap().refuse_hit = true;
             hit(game);
             assert!(log.lock().unwrap().armor.is_empty());
-            assert_eq!(game.armor[0], Some(iron_helmet()));
+            assert_eq!(game.pl.armor[0], Some(iron_helmet()));
             assert_eq!(health(game), 20.0);
         });
     }

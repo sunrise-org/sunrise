@@ -367,7 +367,7 @@ pub(crate) mod tests {
                     inside: false,
                 };
                 game.lv.world.set(0, 64, 4, lever).unwrap();
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
                 for (answer, item_uses, powered, swings) in [
                     (Answer::Success, 0, false, 1),
@@ -378,8 +378,8 @@ pub(crate) mod tests {
                     (Answer::TryWithEmptyHand, 2, true, 1),
                 ] {
                     *user.answer.lock().unwrap() = Some(answer);
-                    game.swing = Default::default();
-                    let before = game.swings_started;
+                    game.pl.swing = Default::default();
+                    let before = game.pl.swings_started;
                     let empty_before = user.empty_clicks.lock().unwrap().len();
                     assert!(game.use_hand(Some(&hit)).unwrap());
                     assert_eq!(
@@ -387,13 +387,13 @@ pub(crate) mod tests {
                         usize::from(answer == Answer::TryWithEmptyHand),
                     );
                     assert_eq!(
-                        game.common.inventory[game.common.selected]
+                        game.common.pl.inventory[game.common.pl.selected]
                             .as_ref()
                             .unwrap()
                             .count,
                         1
                     );
-                    assert_eq!(game.swings_started - before, swings);
+                    assert_eq!(game.pl.swings_started - before, swings);
                     assert_eq!(user.item_uses.load(SeqCst), item_uses);
                     assert_eq!(game.lv.world.block(0, 64, 4) != lever, powered);
                 }
@@ -425,20 +425,20 @@ pub(crate) mod tests {
                     point: [5.5, 65.0, 4.5],
                     ..hit
                 };
-                game.creative = false;
+                game.pl.creative = false;
                 for (answer, expected, bucket, item_calls) in [
                     (Some(Answer::Success), cauldron, "minecraft:water_bucket", 3),
                     (None, full, "minecraft:bucket", 3),
                     (Some(Answer::Pass), cauldron, "minecraft:water_bucket", 4),
                 ] {
                     game.lv.world.set(5, 64, 4, cauldron).unwrap();
-                    game.common.inventory[game.common.selected] = Some(
+                    game.common.pl.inventory[game.common.pl.selected] = Some(
                         sunrise_items::items::ItemStack::new("minecraft:water_bucket", 1),
                     );
                     *user.answer.lock().unwrap() = answer;
                     assert!(game.use_hand(Some(&cauldron_hit)).unwrap());
                     assert_eq!(game.lv.world.block(5, 64, 4), expected);
-                    let held = game.common.inventory[game.common.selected]
+                    let held = game.common.pl.inventory[game.common.pl.selected]
                         .as_ref()
                         .unwrap();
                     assert_eq!((&*held.item, held.count), (bucket, 1));
@@ -549,10 +549,10 @@ pub(crate) mod tests {
                     game.lv.world.set(8, 64, 4, floor_lever).unwrap();
                     *user.empty_answer.lock().unwrap() = Some(answer);
                     let calls = user.empty_clicks.lock().unwrap().len();
-                    let before = game.swings_started;
+                    let before = game.pl.swings_started;
                     assert!(game.use_hand(Some(&replaced_hit)).unwrap());
                     assert_eq!(
-                        game.swings_started - before,
+                        game.pl.swings_started - before,
                         u32::from(answer != Answer::Consume)
                     );
                     assert_eq!(game.lv.world.block(8, 64, 4), floor_lever);
@@ -573,14 +573,14 @@ pub(crate) mod tests {
                 assert_eq!(game.lv.world.block(8, 64, 4), floor_lever);
                 *user.answer.lock().unwrap() = Some(Answer::TryWithEmptyHand);
                 game.hand = Hand::Off;
-                game.offhand = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
+                game.pl.offhand = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
                 let calls = user.empty_clicks.lock().unwrap().len();
                 assert!(game.use_hand(Some(&replaced_hit)).unwrap());
                 assert_eq!(user.empty_clicks.lock().unwrap().len(), calls);
                 item_uses += 1;
                 assert_eq!(user.item_uses.load(SeqCst), item_uses);
                 game.hand = Hand::Main;
-                game.offhand = None;
+                game.pl.offhand = None;
 
                 // Ore's item-method PASS must not be mistaken for TRY.
                 let ore = game
@@ -590,7 +590,7 @@ pub(crate) mod tests {
                     .default_state("minecraft:redstone_ore")
                     .unwrap();
                 game.lv.world.set(11, 64, 4, ore).unwrap();
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(sunrise_items::items::ItemStack::new("minecraft:stone", 1));
                 let ore_hit = sunrise_gameplay_common::game::Hit {
                     pos: [11, 64, 4],
@@ -608,7 +608,7 @@ pub(crate) mod tests {
                     game.with_props(ore, &[("lit", "true")]).unwrap()
                 );
                 *user.answer.lock().unwrap() = Some(Answer::TryWithEmptyHand);
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
 
                 // The hook precedes the pot's wobble and the bookshelf's removal.
@@ -879,7 +879,7 @@ pub(crate) mod tests {
                     (2, 64, 0),
                     sunrise_level::containers::BlockEntity::Beehive(Box::default()),
                 );
-                game.creative = true;
+                game.pl.creative = true;
                 game.break_block([2, 64, 0]).unwrap();
                 assert!(
                     game.lv
@@ -897,16 +897,16 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn fake_body_does_not_count_toward_sleep() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
-            game.server.lan_acting_fake = false;
+            game.server.pl.lan_acting_fake = false;
             let real = game.sleep_counts();
             assert_eq!(real.0, 1);
-            game.server.lan_acting_fake = true;
+            game.server.pl.lan_acting_fake = true;
             assert_eq!(game.sleep_counts(), (0, 0, 0));
-            game.server.lan_acting_fake = false;
+            game.server.pl.lan_acting_fake = false;
             assert_eq!(game.sleep_counts(), real);
         });
     }
@@ -968,7 +968,7 @@ pub(crate) mod respawn_world_point_tests {
         let world = [0, 100, 0];
         let personal = [5.5, 101.0, 5.5];
         game.level.world_spawn = Some(world);
-        game.spawn = Some(Vec3::new(0.5, 100.0, 0.5));
+        game.pl.spawn = Some(Vec3::new(0.5, 100.0, 0.5));
         game.lan_host(
             sunrise_gameplay::game::server_side::lan::LanSettings {
                 port: 0,

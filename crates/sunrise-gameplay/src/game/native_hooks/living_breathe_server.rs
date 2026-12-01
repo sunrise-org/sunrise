@@ -51,7 +51,8 @@ impl crate::game::ServerGame<'_> {
         let id = self.native_acting_entity();
         let living = self.entity(id).and_then(|entity| self.living(entity))?;
         self.ask_breath(living, step.vanilla, move |game| {
-            game.player
+            game.pl
+                .player
                 .as_ref()
                 .is_some_and(|player| player.air == step.air && player.entity_id as u32 == id)
         })

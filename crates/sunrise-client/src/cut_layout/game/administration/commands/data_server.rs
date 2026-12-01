@@ -278,7 +278,7 @@ pub(crate) mod tests {
         }
         with_game(|game| {
             fixture_resident_column(&mut game.lv.world, (0, 0));
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(AT[0], AT[1], AT[2]),
             ));

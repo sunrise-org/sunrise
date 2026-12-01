@@ -567,8 +567,8 @@ pub(crate) mod tests {
         }
         game.sync_tick_chunks();
         game.set_mode_id(0);
-        game.player = None;
-        game.selected = 0;
+        game.pl.player = None;
+        game.pl.selected = 0;
         let target = game
             .pack
             .assets
@@ -656,8 +656,8 @@ pub(crate) mod tests {
             }
         }
         client.set_local_mode(sunrise_command::args::GameMode::Survival);
-        client.player = None;
-        client.selected = 0;
+        client.pl.player = None;
+        client.pl.selected = 0;
         let target = client
             .pack
             .assets
@@ -753,11 +753,11 @@ pub(crate) mod tests {
         )
         .unwrap();
         game.init_remote_for_replay().unwrap();
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         let me = game.client.remote.as_ref().unwrap().entity_id;
         let speed = game.remote_effect_network_id("speed").unwrap();
         let attribute = {
-            let p = game.player.as_ref().unwrap();
+            let p = game.pl.player.as_ref().unwrap();
             let key = p.attributes.key("minecraft:movement_speed").unwrap();
             key.attribute().registry_id()
         };
@@ -788,7 +788,8 @@ pub(crate) mod tests {
                 game.handle_packet(packet).unwrap();
             }
             game.tick_client_effects();
-            game.player
+            game.pl
+                .player
                 .as_mut()
                 .unwrap()
                 .attribute("minecraft:movement_speed")

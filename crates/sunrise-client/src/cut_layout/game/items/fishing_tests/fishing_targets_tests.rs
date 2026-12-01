@@ -122,7 +122,7 @@ pub(crate) fn setup_game<'a>(
     ] {
         let _ = game.run_command(command);
     }
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(0.5, 64.0, 4.5),
     ));
@@ -132,7 +132,7 @@ pub(crate) fn setup_game<'a>(
 }
 
 pub(crate) fn clear_entities(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.hook.discard();
+    game.pl.hook.discard();
     game.lv.entities.mobs.clear();
     game.lv.entities.dropped.clear();
     game.lv.entities.boats.clear();
@@ -348,7 +348,7 @@ pub(crate) fn check_hook_tick(
         ));
     }
 
-    let Some(h) = game.hook.as_ref() else {
+    let Some(h) = game.pl.hook.as_ref() else {
         errors.push(format!("{label} t={}: hook vanished", expected.tick));
         return;
     };

@@ -322,7 +322,7 @@ impl ClientGame<'_> {
         let mut players = Vec::new();
         for uuid in &vault.connected_players {
             if *uuid == me {
-                if let Some(p) = self.common.player.as_ref() {
+                if let Some(p) = self.common.pl.player.as_ref() {
                     let at = [p.position.x, p.position.y, p.position.z];
                     players.push((at, p.dimensions.height));
                 }

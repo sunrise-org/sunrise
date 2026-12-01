@@ -105,7 +105,7 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .chat_capture
                 .as_ref()
-                .and(self.server.lan_acting);
+                .and(self.server.pl.lan_acting);
             if let Some(host) = &self.server.lan {
                 let content = sunrise_sim::lan::data::component_nbt(&line.component());
                 match captured {
@@ -116,7 +116,7 @@ impl crate::game::ServerGame<'_> {
             // MinecraftServer.sendSystemMessage: the server's log, unless the
             // console's captured reply below is what logs it (`console_reply`).
             if self.common.options.dedicated.is_some()
-                && (self.server.lan_acting.is_some() || self.server.chat_capture.is_none())
+                && (self.server.pl.lan_acting.is_some() || self.server.chat_capture.is_none())
             {
                 super::super::dedicated::log("INFO", &format!("System chat: {}", line.plain()));
             }
@@ -148,7 +148,7 @@ impl crate::game::ServerGame<'_> {
         };
         let sender = match entity {
             Target::Guest(conn) => Some(conn),
-            Target::Player => self.server.lan_acting,
+            Target::Player => self.server.pl.lan_acting,
             _ => None,
         };
         let board = &self.common.score.board;

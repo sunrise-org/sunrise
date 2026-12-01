@@ -864,11 +864,11 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn put_on_player(&mut self, slot: Slot, one: &ItemStack) {
         let name = match slot.armor_index() {
             Some(i) => {
-                self.common.armor[i] = Some(one.clone());
+                self.common.pl.armor[i] = Some(one.clone());
                 ["head", "chest", "legs", "feet"][i]
             }
             None => {
-                self.common.offhand = Some(one.clone());
+                self.common.pl.offhand = Some(one.clone());
                 "offhand"
             }
         };
@@ -2072,10 +2072,10 @@ impl crate::game::ServerGame<'_> {
             Target::Player => {
                 allows(self.own_entity_id() as u32, "minecraft:player")
                     && match slot {
-                        Slot::OffHand => self.common.offhand.is_none(),
+                        Slot::OffHand => self.common.pl.offhand.is_none(),
                         _ => slot
                             .armor_index()
-                            .is_some_and(|i| self.common.armor[i].is_none()),
+                            .is_some_and(|i| self.common.pl.armor[i].is_none()),
                     }
             }
             Target::Guest(conn) => self
@@ -2599,6 +2599,7 @@ impl crate::game::ServerGame<'_> {
             }
             _ => (
                 self.common
+                    .pl
                     .player
                     .as_ref()
                     .map_or(Vec3::ZERO, |p| p.position),

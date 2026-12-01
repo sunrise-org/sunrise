@@ -7,7 +7,7 @@ impl ServerGame<'_> {
     /// `AbstractNautilus.mobInteract`. Returns whether the click was used.
     pub fn interact_nautilus(&mut self, index: usize, item: &str) -> bool {
         let m = &self.common.lv.entities.mobs[index];
-        if !m.alive() || Some(m.core.id) == self.common.riding {
+        if !m.alive() || Some(m.core.id) == self.common.pl.riding {
             return false;
         }
         let taming: Vec<String> = self
@@ -65,7 +65,7 @@ impl ServerGame<'_> {
                     self.set_event_ai_target(
                         self.common.lv.entities.mobs[index].core.id,
                         None,
-                        self.server.lan_acting,
+                        self.server.pl.lan_acting,
                     );
                 }
                 let sound = nautilus::eat_sound(&self.common.lv.entities.mobs[index]);
@@ -107,7 +107,7 @@ impl ServerGame<'_> {
             }
             // Equippable.equipOnInteract: a saddle or nautilus armour on a
             // tame adult.
-            let wears_body = self.common.inventory[self.common.selected]
+            let wears_body = self.common.pl.inventory[self.common.pl.selected]
                 .as_ref()
                 .is_some_and(|stack| {
                     equippable_in_slot(
@@ -121,7 +121,7 @@ impl ServerGame<'_> {
                 });
             let m = &mut self.common.lv.entities.mobs[index];
             if item == "minecraft:saddle" && tame && !m.extra.saddled() {
-                let held = self.common.inventory[self.common.selected].clone();
+                let held = self.common.pl.inventory[self.common.pl.selected].clone();
                 m.set_saddle(held.map(|s| ItemStack { count: 1, ..s }));
                 let sound = nautilus::saddle_sound(m);
                 self.nautilus_sound(index, sound);
@@ -132,7 +132,7 @@ impl ServerGame<'_> {
                 return true;
             }
             if wears_body && tame && m.extra.body_id().is_none() {
-                let held = self.common.inventory[self.common.selected].clone();
+                let held = self.common.pl.inventory[self.common.pl.selected].clone();
                 m.extra
                     .set_body_stack(held.map(|s| ItemStack { count: 1, ..s }));
                 self.nautilus_sound(index, "item.armor.equip_nautilus");
@@ -151,7 +151,7 @@ impl ServerGame<'_> {
                 return true;
             }
             self.break_leash(id, true, false);
-            self.common.mount.reset_jump();
+            self.common.pl.mount.reset_jump();
             self.start_riding(id);
             return true;
         }
@@ -164,9 +164,9 @@ impl ServerGame<'_> {
             m.extra.love_player = true;
             let sound = nautilus::eat_sound(m);
             let id = m.core.id;
-            self.server.love_cause.insert(id, self.server.lan_acting);
+            self.server.love_cause.insert(id, self.server.pl.lan_acting);
             let kind = self.common.lv.entities.mobs[index].kind.id.clone();
-            self.native_entity_enter_love_mode(id, &kind, self.server.lan_acting_uuid);
+            self.native_entity_enter_love_mode(id, &kind, self.server.pl.lan_acting_uuid);
             self.use_nautilus_food(item);
             self.nautilus_sound(index, sound);
             // Animal.setInLove: entity event 18.
@@ -208,10 +208,10 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn use_nautilus_food(&mut self, item: &str) {
         let bucket = self.item_tagged("minecraft:nautilus_bucket_food", item);
         self.consume_held();
-        if bucket && !self.common.creative {
+        if bucket && !self.common.pl.creative {
             let water = ItemStack::new("minecraft:water_bucket", 1);
-            if self.common.inventory[self.common.selected].is_none() {
-                self.common.inventory[self.common.selected] = Some(water);
+            if self.common.pl.inventory[self.common.pl.selected].is_none() {
+                self.common.pl.inventory[self.common.pl.selected] = Some(water);
             } else if let Some(rest) = self.add_stack_to_inventory(water) {
                 let at = self.common.eye_position().unwrap_or([0.0; 3]);
                 self.spawn_item(rest, at, [0.0; 3], 40);

@@ -84,7 +84,7 @@ pub(crate) fn access<'a, 'g>(
 }
 
 pub(crate) fn enable_block_ticks(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::new(8.5, 65.0, 8.5),
     ));
@@ -459,11 +459,11 @@ pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) 
             panic!("expected a mod container");
         };
         row.items = vec![Some(taken.clone()), Some(left.clone())];
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
         bind_local_player(game, 20, 123);
         let player = game.player(123).unwrap();
-        game.selected = 0;
-        assert!(game.inventory[0].is_none());
+        game.pl.selected = 0;
+        assert!(game.pl.inventory[0].is_none());
 
         let mut access = access(game, subject);
         let mut scope = BlockEntityScope::new(&mut access);
@@ -509,7 +509,7 @@ pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) 
         if commit {
             assert_eq!(game.lv.world.block(POS.0, POS.1, POS.2), replacement);
             assert!(game.lv.world.block_entities.get(&POS).is_none());
-            assert_eq!(game.inventory[0], Some(taken));
+            assert_eq!(game.pl.inventory[0], Some(taken));
             let [drop] = game.lv.entities.dropped.as_ref() else {
                 panic!("expected exactly the item left in the replaced container");
             };
@@ -520,7 +520,7 @@ pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) 
                 game.lv.world.block_entities.get(&POS).unwrap().slots(),
                 [Some(taken), Some(left)]
             );
-            assert!(game.inventory[0].is_none());
+            assert!(game.pl.inventory[0].is_none());
             assert!(game.lv.entities.dropped.is_empty());
         }
     });

@@ -652,7 +652,7 @@ pub mod tests {
                             assert_eq!(
                                 game.as_guest(12, |game| {
                                     game.spectator_open_menu(at);
-                                    game.container == Some(pos)
+                                    game.pl.container == Some(pos)
                                 }),
                                 Some(true)
                             );
@@ -858,13 +858,13 @@ pub mod tests {
                 };
                 assert!(game.use_hand(Some(&hit)).unwrap());
                 assert_eq!(game.lv.world.block(0, 64, 4), note);
-                assert_eq!(game.stats.get("custom", "minecraft:tune_noteblock"), 0);
+                assert_eq!(game.pl.stats.get("custom", "minecraft:tune_noteblock"), 0);
 
                 // Delegating still runs the actual method and awards its stat.
                 replace.store(false, SeqCst);
                 assert!(game.use_hand(Some(&hit)).unwrap());
                 assert_ne!(game.lv.world.block(0, 64, 4), note);
-                assert_eq!(game.stats.get("custom", "minecraft:tune_noteblock"), 1);
+                assert_eq!(game.pl.stats.get("custom", "minecraft:tune_noteblock"), 1);
             });
         });
     }
@@ -1579,13 +1579,13 @@ pub(in crate::game) mod pickup_xp_tests {
         let mut out = (None, 0, 0);
         mod_platform::testing::with_mods(mods.into(), || {
             with_game(|game| {
-                game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     Vec3::new(0.5, 70.0, 0.5),
                 ));
                 crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-                game.server.xp_delay = 0;
-                game.experience = Default::default();
+                game.server.pl.xp_delay = 0;
+                game.pl.experience = Default::default();
                 game.lv
                     .entities
                     .orbs
@@ -1594,8 +1594,8 @@ pub(in crate::game) mod pickup_xp_tests {
                 let surviving = game.lv.entities.orbs.iter().find(|o| o.core.id == 40);
                 out = (
                     surviving.map(|o| (o.value, o.count)),
-                    game.experience.total,
-                    game.server.xp_delay,
+                    game.pl.experience.total,
+                    game.server.pl.xp_delay,
                 );
             });
         });

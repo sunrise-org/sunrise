@@ -65,24 +65,26 @@ fn client_tick_cancellation_skips_one_tick_and_countdown_continues() {
                 heard.lock().unwrap().clear();
                 effects.lock().unwrap().clear();
                 *answer.lock().unwrap() = Some((cancel, replacement));
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(ItemStack::new("minecraft:apple", 2));
-                game.using = Some((game.selected, 0));
-                game.use_duration = 32;
-                game.use_start = sunrise_gameplay_common::game::item_use_common::UseStart::of(
-                    game.common.inventory[game.common.selected].clone().unwrap(),
+                game.pl.using = Some((game.pl.selected, 0));
+                game.pl.use_duration = 32;
+                game.pl.use_start = sunrise_gameplay_common::game::item_use_common::UseStart::of(
+                    game.common.pl.inventory[game.common.pl.selected]
+                        .clone()
+                        .unwrap(),
                 );
                 game.set_mapping_held("key.use", true);
                 game.remote_tick_using();
-                assert_eq!(game.using, Some((game.selected, 1)));
+                assert_eq!(game.pl.using, Some((game.pl.selected, 1)));
                 assert_eq!(
-                    crate::game::item_use_common::ticks_left(game.use_duration, 1),
+                    crate::game::item_use_common::ticks_left(game.pl.use_duration, 1),
                     after_first
                 );
                 game.remote_tick_using();
-                assert_eq!(game.using, Some((game.selected, 2)));
+                assert_eq!(game.pl.using, Some((game.pl.selected, 2)));
                 assert_eq!(
-                    crate::game::item_use_common::ticks_left(game.use_duration, 2),
+                    crate::game::item_use_common::ticks_left(game.pl.use_duration, 2),
                     after_second
                 );
                 assert_eq!(*heard.lock().unwrap(), [32, after_first]);
@@ -96,7 +98,7 @@ fn client_tick_cancellation_skips_one_tick_and_countdown_continues() {
                 assert_eq!(*effects.lock().unwrap(), expected_effects);
                 // No client-side completion or consumption.
                 assert_eq!(
-                    game.common.inventory[game.common.selected]
+                    game.common.pl.inventory[game.common.pl.selected]
                         .as_ref()
                         .unwrap()
                         .count,

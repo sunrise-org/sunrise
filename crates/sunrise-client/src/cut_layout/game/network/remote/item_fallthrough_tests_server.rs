@@ -27,7 +27,7 @@ pub(crate) fn assert_block_item_before_fallthrough(
             game.lv.world.set(0, 63, 0, dirt).unwrap();
             game.lv.world.set(0, 64, 0, state).unwrap();
             game.set_test_forced_hit(Some(hit()));
-            game.common.inventory[game.common.selected] = Some(ItemStack::new(item, 2));
+            game.common.pl.inventory[game.common.pl.selected] = Some(ItemStack::new(item, 2));
             *observer.0.lock().unwrap() = Controls {
                 air_answer: Some(Answer::Fail),
                 ..Controls::default()
@@ -74,8 +74,8 @@ fn block_pass_falls_through_but_fail_and_success_stop_the_apple() {
             game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
             for (answer, expected) in [(Answer::Pass, 1), (Answer::Fail, 0), (Answer::Success, 0)] {
-                let selected = game.selected;
-                game.inventory[selected] = Some(ItemStack::new("minecraft:apple", 1));
+                let selected = game.pl.selected;
+                game.pl.inventory[selected] = Some(ItemStack::new("minecraft:apple", 1));
                 *observer.0.lock().unwrap() = Controls {
                     hands: Some(Vec::new()),
                     block_answer: Some(Answer::Pass),
@@ -94,7 +94,7 @@ fn block_pass_falls_through_but_fail_and_success_stop_the_apple() {
                     expected
                 );
                 assert!(!state.steps.contains(&Step::ItemPart));
-                assert!(game.using.is_none());
+                assert!(game.pl.using.is_none());
             }
         });
     });
@@ -195,12 +195,12 @@ fn targeted_item_fallthrough_keeps_hand_and_fail_vetoes_item_action() {
                 air_answer: Some(Answer::Fail),
                 ..Controls::default()
             };
-            let selected = game.selected;
-            game.inventory[selected] = Some(ItemStack::new("minecraft:apple", 1));
-            game.offhand = Some(ItemStack::new("minecraft:apple", 1));
+            let selected = game.pl.selected;
+            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:apple", 1));
+            game.pl.offhand = Some(ItemStack::new("minecraft:apple", 1));
             assert!(!S::interaction_use_air_hand(game, hand));
             assert_eq!(observer.0.lock().unwrap().steps, [Step::Air(side, hand)]);
-            assert!(game.using.is_none());
+            assert!(game.pl.using.is_none());
             assert!(!observer.0.lock().unwrap().steps.contains(&Step::ItemPart));
         }
     }

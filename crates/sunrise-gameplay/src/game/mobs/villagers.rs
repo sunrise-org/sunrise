@@ -16,7 +16,7 @@ pub(in crate::game::server_side) fn block_of(p: Vec3) -> [i32; 3] {
 }
 impl villager_brain::TradingPlayers for ServerGame<'_> {
     fn trading_player(&self, villager: u32) -> Option<villager_brain::TradingPlayer> {
-        if let Some(station) = &self.common.station
+        if let Some(station) = &self.common.pl.station
             && station
                 .merchant
                 .as_ref()
@@ -512,7 +512,9 @@ impl ServerGame<'_> {
         let uuid = match who {
             None => return self.common.level.player_uuid,
             // While that guest acts its own UUID is swapped in.
-            Some(conn) if self.server.lan_acting == Some(conn) => self.server.lan_acting_uuid?,
+            Some(conn) if self.server.pl.lan_acting == Some(conn) => {
+                self.server.pl.lan_acting_uuid?
+            }
             Some(conn) => self.server.lan.as_ref()?.hub.guest(conn)?.uuid,
         };
         Some(sunrise_sim::lan::playerdata::uuid_ints(uuid))
@@ -600,7 +602,7 @@ impl ServerGame<'_> {
     /// Retain the accepted trade's actual player until the eligible mob AI
     /// phase, including across menu close. XP and rewards stay in the session.
     pub(in crate::game::server_side) fn villager_trade_pending(&mut self, id: u32) {
-        let Some(player) = self.player_uuid_of(self.server.lan_acting) else {
+        let Some(player) = self.player_uuid_of(self.server.pl.lan_acting) else {
             return;
         };
         let Some(i) = self.villager_index(id) else {

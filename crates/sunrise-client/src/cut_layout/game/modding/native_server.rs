@@ -666,7 +666,7 @@ pub(crate) mod fake_action_tests {
             let offers = mob.extra.trade.as_ref().map_or(0, |t| t.offers.len());
             assert!(offers > 0, "a wandering trader has offers");
             assert!(!mob.extra.flag2, "the trader is not left trading");
-            assert!(game.station.is_none(), "the session is not left open");
+            assert!(game.pl.station.is_none(), "the session is not left open");
             assert_eq!(
                 game.player_perform_action(player, interact),
                 Ok(ActionOutcome::Consumed),
@@ -722,7 +722,7 @@ pub(crate) mod fake_action_tests {
                         game.lv.world.block_entities.get(&key).is_none(),
                         "vehicle {id} left a stand-in",
                     );
-                    assert!(game.container.is_none());
+                    assert!(game.pl.container.is_none());
                     let items = game
                         .lv
                         .entities
@@ -1499,10 +1499,10 @@ pub(crate) mod player_rule_tests {
             // while a disconnected guest returns `None`.
             game.server.lan = None;
             assert_eq!(a.language(&*game), None);
-            game.server.lan_acting_uuid = Some(99);
-            game.server.lan_acting_entity = Some(20);
-            game.server.lan_acting_name = Some("Acting".into());
-            game.server.lan_acting_permission = Some(0);
+            game.server.pl.lan_acting_uuid = Some(99);
+            game.server.pl.lan_acting_entity = Some(20);
+            game.server.pl.lan_acting_name = Some("Acting".into());
+            game.server.pl.lan_acting_permission = Some(0);
             let acting = game.native_acting_player().unwrap();
             assert_eq!(acting.language(&*game), Some("en_us"));
         });

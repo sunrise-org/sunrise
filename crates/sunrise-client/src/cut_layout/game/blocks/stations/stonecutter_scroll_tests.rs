@@ -51,7 +51,7 @@ fn the_stonecutter_list_returns_to_the_top_when_its_input_changes() {
         *g.slot_mut(9) = Some(deepslate(2));
         assert!(g.click_open_inventory(Some(9), 0, Input::Pickup));
         assert!(g.click_open_inventory(Some(INPUT), 0, Input::Pickup));
-        let s = g.station.as_ref().unwrap();
+        let s = g.pl.station.as_ref().unwrap();
         assert_eq!(s.inputs[0].as_ref().map(|i| i.count), Some(2));
         assert_eq!(
             s.stone.recipes.len(),
@@ -67,7 +67,7 @@ fn the_stonecutter_list_returns_to_the_top_when_its_input_changes() {
         *g.slot_mut(RESULT) = Some(ItemStack::new("minecraft:polished_deepslate", 1));
         scroll_to_bottom(g);
         assert!(g.click_open_inventory(Some(RESULT), 0, Input::Pickup));
-        let s = g.station.as_ref().unwrap();
+        let s = g.pl.station.as_ref().unwrap();
         assert_eq!(s.inputs[0].as_ref().map(|i| i.count), Some(1));
         assert_eq!(shown(g), (0, 0.0), "taking a result left the list scrolled");
 
@@ -77,11 +77,15 @@ fn the_stonecutter_list_returns_to_the_top_when_its_input_changes() {
         // A click in the player's inventory swaps the carried result for the
         // deepslate and does not touch the input: the list stays.
         assert!(g.click_open_inventory(Some(10), 0, Input::Pickup));
-        assert_eq!(g.carried, Some(deepslate(1)), "the swap took the deepslate");
+        assert_eq!(
+            g.pl.carried,
+            Some(deepslate(1)),
+            "the swap took the deepslate"
+        );
         assert_eq!(shown(g), (8, 1.0), "an inventory click scrolled the list");
         assert!(g.click_open_inventory(Some(INPUT), 0, Input::Pickup));
-        assert_eq!(g.carried, None, "the deepslate went into the input");
-        let s = g.station.as_ref().unwrap();
+        assert_eq!(g.pl.carried, None, "the deepslate went into the input");
+        let s = g.pl.station.as_ref().unwrap();
         assert_eq!(s.inputs[0].as_ref().map(|i| i.count), Some(2));
         assert_eq!(shown(g), (0, 0.0), "adding to the input left it scrolled");
 

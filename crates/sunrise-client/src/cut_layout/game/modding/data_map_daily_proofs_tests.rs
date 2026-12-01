@@ -273,7 +273,7 @@ fn with_joined_data_map_pair(
                         pump_until(server, client, |client| {
                             client.client.remote.as_ref().is_some_and(|remote| {
                                 remote.logged_in && remote.client_data_maps_received
-                            }) && client.player.is_some()
+                            }) && client.pl.player.is_some()
                         });
 
                         test(&pack, server, client, &client_syncs);

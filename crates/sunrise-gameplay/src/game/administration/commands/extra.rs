@@ -440,7 +440,7 @@ impl crate::game::ServerGame<'_> {
             geometry::{Vec3, traverse_blocks},
             position::BlockPos,
         };
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return [0; 3];
         };
         let eye = Vec3::new(
@@ -449,8 +449,8 @@ impl crate::game::ServerGame<'_> {
             p.position.z,
         );
         let (yaw, pitch) = (
-            f64::from(self.common.yaw).to_radians(),
-            f64::from(self.common.pitch).to_radians(),
+            f64::from(self.common.pl.yaw).to_radians(),
+            f64::from(self.common.pl.pitch).to_radians(),
         );
         let dir = [
             -yaw.sin() * pitch.cos(),

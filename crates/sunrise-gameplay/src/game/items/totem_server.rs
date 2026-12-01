@@ -22,12 +22,13 @@ impl ServerGame<'_> {
     /// Broadcast the guest's activation before the hit's Post callback.
     fn apply_totem(&mut self, entity: i32, protection: sunrise_sim::health::PlayerProtection) {
         let slot = protection.hand.map(|hand| match hand {
-            mod_api::Hand::Main => self.common.selected,
+            mod_api::Hand::Main => self.common.pl.selected,
             mod_api::Hand::Off => OFFHAND_SLOT,
         });
         let protector = protection.stack;
         if self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.entity_id == entity)
@@ -43,6 +44,7 @@ impl ServerGame<'_> {
         self.trigger_item("minecraft:used_totem", &protector);
         let Some(feet) = self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.entity_id == entity)
@@ -55,6 +57,7 @@ impl ServerGame<'_> {
         self.post_game_event("minecraft:item_interact_finish", feet, ctx);
         let Some(p) = self
             .common
+            .pl
             .player
             .as_mut()
             .filter(|p| p.entity_id == entity)
@@ -67,7 +70,7 @@ impl ServerGame<'_> {
         for effect in self.death_effects(&protector) {
             self.apply_consume_effect(&protector, &effect, None, user);
         }
-        if self.server.lan_acting.is_some()
+        if self.server.pl.lan_acting.is_some()
             && let Some(host) = &self.server.lan
         {
             host.hub.entity_event(entity, TOTEM_EVENT);
@@ -77,7 +80,8 @@ impl ServerGame<'_> {
     pub(in crate::game) fn finish_guest_damage_before_resume(
         &mut self,
     ) -> Result<(), Vec<MotionEvent>> {
-        let (Some(conn), Some(player)) = (self.server.lan_acting, self.common.player.as_mut())
+        let (Some(conn), Some(player)) =
+            (self.server.pl.lan_acting, self.common.pl.player.as_mut())
         else {
             return Err(Vec::new());
         };
@@ -122,9 +126,10 @@ impl ServerGame<'_> {
         if let Some(post) = hit.post {
             self.finish_damage_post(entity, "minecraft:player", post);
         }
-        if self.server.lan_acting == Some(conn)
+        if self.server.pl.lan_acting == Some(conn)
             && let Some(player) = self
                 .common
+                .pl
                 .player
                 .as_mut()
                 .filter(|p| p.entity_id == entity)

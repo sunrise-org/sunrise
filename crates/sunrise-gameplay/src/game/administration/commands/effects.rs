@@ -224,7 +224,7 @@ impl crate::game::ServerGame<'_> {
         }
         stack.enchant(id, level);
         match t {
-            Target::Player => self.common.inventory[self.common.selected] = Some(stack),
+            Target::Player => self.common.pl.inventory[self.common.pl.selected] = Some(stack),
             Target::Mob(id) => {
                 let Some(mob) = self
                     .common

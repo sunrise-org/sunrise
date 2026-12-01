@@ -14,6 +14,7 @@ impl crate::game::ServerGame<'_> {
         }
         let Some(player) = self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|p| !p.health.dead_or_dying())
@@ -32,7 +33,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let own = player.bounds();
-        let vehicle = self.common.riding.and_then(|id| {
+        let vehicle = self.common.pl.riding.and_then(|id| {
             self.entity_handles().find_map(
                 |h| with_entity!(self,h,e => (e.id()==id && !e.is_removed()).then(||e.bounds())),
             )
@@ -81,6 +82,7 @@ impl crate::game::ServerGame<'_> {
     /// no player of its own, so the packet is the only way to reach it.
     pub(in crate::game) fn puffer_fish_sting(&mut self) {
         self.server
+            .pl
             .guest_packets
             .push(Clientbound::GameEvent(GameEvent {
                 event: PUFFER_FISH_STING,

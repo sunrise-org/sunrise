@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
         let focus = match serving.load.focus {
             Some(focus) => focus,
             None => {
-                let Some(spawn) = self.common.spawn else {
+                let Some(spawn) = self.common.pl.spawn else {
                     return;
                 };
                 let focus = ((spawn.x.floor() as i32) >> 4, (spawn.z.floor() as i32) >> 4);
@@ -294,7 +294,7 @@ impl crate::game::ServerGame<'_> {
                     #[cfg(any(test, feature = "test-support"))]
                     if flags.fail_tick.swap(false, Ordering::Relaxed) {
                         self.common.level.name = "saved after integrated tick panic".into();
-                        self.common.experience.total = 37;
+                        self.common.pl.experience.total = 37;
                         panic!("integrated tick fixture");
                     }
                     if paused && !was_paused {

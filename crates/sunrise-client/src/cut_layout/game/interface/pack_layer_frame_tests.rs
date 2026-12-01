@@ -162,11 +162,11 @@ pub(super) fn scene_of(
     game.client.chat_ui.hide_gui = true;
     game.client.screen_fx.vignette_brightness = 0.0;
     game.lv.world.day_time = 6000;
-    game.pitch = 90.0;
-    game.yaw = 0.0;
+    game.pl.pitch = 90.0;
+    game.pl.yaw = 0.0;
     game.client.view.fov_modifier = 1.0;
     game.client.view.old_fov_modifier = 1.0;
-    let player = game.player.as_mut().unwrap();
+    let player = game.pl.player.as_mut().unwrap();
     player.position = sunrise_core::geometry::Vec3::new(8.5, 64.0, 8.5);
     game.previous_position = player.position;
     let [bottom, top] = blocks(game);

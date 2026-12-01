@@ -178,17 +178,22 @@ pub(crate) mod tests {
                     .unwrap();
                 game.lv.world.set(0, 65, 1, stone).unwrap();
                 game.lv.world.set(0, 66, 1, stone).unwrap();
-                game.as_guest(1, |guest| guest.server.attack_ticks = 20)
+                game.as_guest(1, |guest| guest.server.pl.attack_ticks = 20)
                     .unwrap();
                 assert_eq!(
                     game.guest_attack(1, 0, id),
                     Ok(false),
                     "an unclaimed hit cannot hurt a plain row"
                 );
-                assert_eq!(game.as_guest(1, |guest| guest.server.attack_ticks), Some(0));
+                assert_eq!(
+                    game.as_guest(1, |guest| guest.server.pl.attack_ticks),
+                    Some(0)
+                );
                 assert!(game.lv.entities.general.row(id as u32).is_some());
-                game.as_guest(1, |guest| guest.player.as_mut().unwrap().position.z = -64.5)
-                    .unwrap();
+                game.as_guest(1, |guest| {
+                    guest.pl.player.as_mut().unwrap().position.z = -64.5
+                })
+                .unwrap();
                 let too_far = Err(mod_api::ActionRefused::OutOfReach);
                 assert_eq!(
                     game.guest_interact(1, 0, id, Hand::Main, [0.0, 1.65, -0.25]),

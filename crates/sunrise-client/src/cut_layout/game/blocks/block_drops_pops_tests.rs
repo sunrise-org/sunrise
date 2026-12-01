@@ -203,7 +203,7 @@ fn harvest_game<'a>(
 ) {
     let (published, mut game) = isolated_server_game(resources);
     set_up(&mut game);
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::new(12.5, 100.0, 2.5),
     ));
@@ -272,7 +272,12 @@ fn a_harvest_rolls_with_its_interacting_player_and_block_origin() {
         ["minecraft:diamond", "minecraft:stick"],
         "the player is the interacting entity and nothing is `this`; the stone below holds"
     );
-    game.player.as_mut().unwrap().ignite_for_ticks(100).unwrap();
+    game.pl
+        .player
+        .as_mut()
+        .unwrap()
+        .ignite_for_ticks(100)
+        .unwrap();
     assert_eq!(
         harvest(&mut game),
         ["minecraft:apple", "minecraft:diamond", "minecraft:stick"],
@@ -352,7 +357,7 @@ fn a_harvest_reads_the_vehicle_the_player_rides() {
     let (_published, mut game) = harvest_game(&mut resources, table);
     assert!(harvest(&mut game).is_empty(), "no vehicle, no drop");
     assert!(game.run_command("summon minecraft:pig 12.5 100 2.5 {NoAI:1b}"));
-    game.riding = Some(game.lv.entities.mobs.last().unwrap().core.id);
+    game.pl.riding = Some(game.lv.entities.mobs.last().unwrap().core.id);
     assert_eq!(harvest(&mut game), ["minecraft:apple"]);
 }
 

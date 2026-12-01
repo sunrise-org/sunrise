@@ -57,7 +57,7 @@ fn advancements_file(root: &Path, uuid: u128) -> PathBuf {
 
 /// A half-done turn: the engine panics after the player's inventory changes.
 fn taking_turn(game: &mut crate::game::ServerGame<'_>) {
-    game.inventory[0] = Some(sunrise_items::items::ItemStack {
+    game.pl.inventory[0] = Some(sunrise_items::items::ItemStack {
         item: "minecraft:diamond".into(),
         count: 3,
         damage: 0,
@@ -149,7 +149,7 @@ fn scenario(interruption: Interruption) {
             crate::game::dedicated::panic_message(panic.as_ref()),
             "engine panic in a turn"
         );
-        assert!(game.server.lan_guest_swaps.is_empty() && game.server.lan_acting.is_none());
+        assert!(game.server.lan_guest_swaps.is_empty() && game.server.pl.lan_acting.is_none());
 
         let initially_interrupted: &[u32] = match interruption {
             Interruption::Nested => &[12, 13],
@@ -166,7 +166,7 @@ fn scenario(interruption: Interruption) {
                 .expect_err("the later turn must also unwind");
             let message = crate::game::dedicated::panic_message(panic.as_ref());
             assert_eq!(message, "engine panic in a turn");
-            assert!(game.server.lan_guest_swaps.is_empty() && game.server.lan_acting.is_none());
+            assert!(game.server.lan_guest_swaps.is_empty() && game.server.pl.lan_acting.is_none());
             assert_eq!(game.server.interrupted_turns, [12, 13]);
             game.finish_server_save(true, false).unwrap();
         } else {

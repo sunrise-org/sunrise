@@ -13,34 +13,34 @@ impl crate::game::ClientGame<'_> {
         };
         match (r.menu.as_ref().is_some(), menu.is_some()) {
             (false, true) => {
-                r.inventory_carried = self.common.carried.take();
+                r.inventory_carried = self.common.pl.carried.take();
                 r.inventory_state_id = std::mem::take(&mut r.state_id);
                 for (saved, active) in r
                     .inventory_craft_grid
                     .iter_mut()
-                    .zip(&mut self.common.craft_grid)
+                    .zip(&mut self.common.pl.craft_grid)
                 {
                     *saved = active.take();
                 }
                 r.inventory_craft_result = r.craft_result.take();
             }
             (true, false) => {
-                self.common.carried = r.inventory_carried.take();
+                self.common.pl.carried = r.inventory_carried.take();
                 r.state_id = std::mem::take(&mut r.inventory_state_id);
-                self.common.craft_grid.fill(None);
+                self.common.pl.craft_grid.fill(None);
                 for (saved, active) in r
                     .inventory_craft_grid
                     .iter_mut()
-                    .zip(&mut self.common.craft_grid)
+                    .zip(&mut self.common.pl.craft_grid)
                 {
                     *active = saved.take();
                 }
                 r.craft_result = r.inventory_craft_result.take();
             }
             (true, true) => {
-                self.common.carried = None;
+                self.common.pl.carried = None;
                 r.state_id = 0;
-                self.common.craft_grid.fill(None);
+                self.common.pl.craft_grid.fill(None);
                 r.craft_result = None;
             }
             (false, false) => {}
@@ -96,7 +96,7 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game::client_side) fn creative_drop_features(&self) -> Option<&Arc<[String]>> {
         // Screen::Inventory covers the non-creative AbstractContainerScreens.
-        (self.common.creative
+        (self.common.pl.creative
             && self.client.remote.is_some()
             && self.client.screen != Screen::Inventory)
             .then(|| self.enabled_feature_ids())
@@ -171,7 +171,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let one = right && !self.creative_inventory_open();
-        let Some(carried) = self.common.carried.as_mut().filter(|s| !s.is_empty()) else {
+        let Some(carried) = self.common.pl.carried.as_mut().filter(|s| !s.is_empty()) else {
             return;
         };
         let thrown = if one && carried.count > 1 {
@@ -181,7 +181,7 @@ impl crate::game::ClientGame<'_> {
                 ..carried.clone()
             }
         } else {
-            self.common.carried.take().expect("carried")
+            self.common.pl.carried.take().expect("carried")
         };
         self.creative_screen_drop(thrown);
     }
@@ -246,6 +246,7 @@ impl crate::game::ClientGame<'_> {
         let mut threw = false;
         if self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == crate::game::stations::Kind::Anvil)
@@ -354,6 +355,7 @@ impl crate::game::ClientGame<'_> {
             .collect();
         if let Some(m) = self
             .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -597,8 +599,8 @@ impl crate::game::ClientGame<'_> {
         if let Some(remote) = self.client.remote.as_mut() {
             remote.menu.opening = opening;
         }
-        self.common.craft_size = if menu == "minecraft:crafting" { 3 } else { 2 };
-        self.common.container = None;
+        self.common.pl.craft_size = if menu == "minecraft:crafting" { 3 } else { 2 };
+        self.common.pl.container = None;
         if let Some(entity) = entity {
             // The clicked block shows the menu when it holds that container;
             // an ender chest's or a double chest's slots are no one block's,
@@ -617,7 +619,7 @@ impl crate::game::ClientGame<'_> {
             let key = target.filter(holds).unwrap_or((i32::MIN, 0, 0));
             let backing_slots = entity.slots().len();
             self.common.lv.world.block_entities.insert(key, entity);
-            self.common.container = Some(key);
+            self.common.pl.container = Some(key);
             if !self.open_native_screen(key, target, backing_slots, extra) {
                 if mod_type.is_some() || key.0 == i32::MIN {
                     self.common.lv.world.block_entities.remove(&key);
@@ -644,6 +646,7 @@ impl crate::game::ClientGame<'_> {
         let mut prepared = None;
         if self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == crate::game::stations::Kind::Anvil)
@@ -755,7 +758,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
 
-        let saved_craft_grid = self.common.craft_grid.clone();
+        let saved_craft_grid = self.common.pl.craft_grid.clone();
         let saved_craft_result = self
             .client
             .remote
@@ -796,7 +799,7 @@ impl crate::game::ClientGame<'_> {
                     let pickup = game.stacked_pickup(
                         local_pickup_id(),
                         frozen.clone(),
-                        move |game| (game.carried == carried).then(|| frozen.clone()),
+                        move |game| (game.pl.carried == carried).then(|| frozen.clone()),
                         |game, carried, clicked| {
                             let mut took = false;
                             let _ = game.menu_session(|menu, env, _| {
@@ -822,7 +825,7 @@ impl crate::game::ClientGame<'_> {
                         |game, answer| {
                             let player = game.native_acting_id();
                             game.journal_player(player);
-                            if let Some(key) = game.container {
+                            if let Some(key) = game.pl.container {
                                 game.journal_block_entity(key);
                             }
                             game.menu_session(|m, env, _| {
@@ -853,7 +856,7 @@ impl crate::game::ClientGame<'_> {
                 } else {
                     let player = game.native_acting_id();
                     game.journal_player(player);
-                    if let Some(key) = game.container {
+                    if let Some(key) = game.pl.container {
                         game.journal_block_entity(key);
                     }
                     let mut step_result: Option<(Vec<Predicted>, bool)> = None;
@@ -891,7 +894,7 @@ impl crate::game::ClientGame<'_> {
         let (all_predicted, packets, threw) = match outcome {
             Ok(ready) => ready,
             Err(early) => {
-                self.common.craft_grid = saved_craft_grid;
+                self.common.pl.craft_grid = saved_craft_grid;
                 if let Some(r) = self.client.remote.as_mut() {
                     r.craft_result = saved_craft_result;
                 }
@@ -931,7 +934,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .and_then(|r| r.menu.as_ref())
             .map_or(0, |m| m.0);
-        let mut predicted = self.common.carried.clone();
+        let mut predicted = self.common.pl.carried.clone();
         let threw = input == Input::Pickup && predicted.is_some();
         if input == Input::Pickup
             && let Some(c) = predicted.as_mut()
@@ -951,7 +954,7 @@ impl crate::game::ClientGame<'_> {
             }
         };
         if threw {
-            self.common.carried = predicted;
+            self.common.pl.carried = predicted;
             self.swing_arm();
         }
         let state = self.client.remote.as_ref().map_or(0, |r| r.state_id);
@@ -982,8 +985,8 @@ impl crate::game::ClientGame<'_> {
         self.mount_menu_reset();
         // The client's menu has no level access: what it holds is the server's.
         self.clear_station_client();
-        self.common.craft_size = 2;
-        if let Some(key) = self.common.container.take() {
+        self.common.pl.craft_size = 2;
+        if let Some(key) = self.common.pl.container.take() {
             // Server containers stay renderable but lose their copied slots.
             if let Some(entity) = self.common.lv.world.block_entities.get_mut(&key) {
                 for s in entity.slots_mut() {
@@ -1023,7 +1026,7 @@ impl crate::game::ClientGame<'_> {
         clicks: impl IntoIterator<Item = (i16, i32, Input)>,
     ) {
         let state = self.client.remote.as_ref().map_or(0, |r| r.state_id);
-        let carried = match self.hashed_stack(&self.common.carried) {
+        let carried = match self.hashed_stack(&self.common.pl.carried) {
             Ok(carried) => carried,
             Err(error) => {
                 log::warn!("Cannot hash the carried stack for a menu click: {error}");

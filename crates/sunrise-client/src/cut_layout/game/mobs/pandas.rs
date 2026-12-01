@@ -68,10 +68,10 @@ pub(crate) mod pickup_tests {
         let mut fixture = server_game(&mut resources);
         let game = fixture.game_mut();
         game.options.dedicated = None;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 4.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 4.5)));
         game.level.player_uuid = Some(THROWER);
         game.level.health = 20.0;
-        game.creative = false;
+        game.pl.creative = false;
         game.server.world_root = world.path().to_owned();
         game.set_allow_commands(true);
         // Opening the world installs its staged advancement tree. Install the

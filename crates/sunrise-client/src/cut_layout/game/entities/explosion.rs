@@ -127,9 +127,9 @@ mod shulker_lock_drop_tests {
                 .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS),
             "actual drop rule must be enabled"
         );
-        game.creative = false;
-        game.selected = 0;
-        game.inventory[0] = Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
+        game.pl.creative = false;
+        game.pl.selected = 0;
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
         let clock = game.lv.world.game_time;
         let mut missing = Vec::new();
         for (x, z, kind, locked, route) in [
@@ -281,16 +281,16 @@ mod explicit_source_tests {
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             game.options.dedicated = None;
-            game.creative = false;
+            game.pl.creative = false;
             game.ui.difficulty = 2;
             game.build_registries();
             for mode in 0..5 {
                 let nested = mode == 4;
-                game.server.combat.0 = Default::default();
+                game.server.pl.combat.0 = Default::default();
                 game.lv.entities.mobs.clear();
                 game.lv.entities.orbs.clear();
                 game.lv.entities.dropped.clear();
-                game.player = Some(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 8.5)));
+                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 8.5)));
                 let kind = game.res.mob_types().get("minecraft:husk").unwrap().clone();
                 let species = kind.species;
                 if mode == 2 || nested {
@@ -302,8 +302,9 @@ mod explicit_source_tests {
                     ));
                 }
                 // An enclosing blast must not leak its owner into an explicit source.
-                game.server.combat.0.explosion_owner = Some(99);
+                game.server.pl.combat.0.explosion_owner = Some(99);
                 game.server
+                    .pl
                     .combat
                     .0
                     .exploded
@@ -316,10 +317,11 @@ mod explicit_source_tests {
                 });
                 if nested {
                     game.options.dedicated = Some(Vec::new());
-                    game.server.combat.0.explicit_explosion_cause = Some(cause);
-                    game.server.combat.0.explicit_explosion_direct = Some(Text::literal("Outer"));
-                    game.server.combat.0.blast_owner = Some((99, Text::literal("Outer")));
-                    game.server.combat.0.blast_guest = Some(17);
+                    game.server.pl.combat.0.explicit_explosion_cause = Some(cause);
+                    game.server.pl.combat.0.explicit_explosion_direct =
+                        Some(Text::literal("Outer"));
+                    game.server.pl.combat.0.blast_owner = Some((99, Text::literal("Outer")));
+                    game.server.pl.combat.0.blast_guest = Some(17);
                     let center = [8.5, 64.0, 8.5];
                     let level = game.level("minecraft:overworld").unwrap();
                     assert_eq!(
@@ -335,12 +337,13 @@ mod explicit_source_tests {
                         Ok(())
                     );
                     assert!(matches!(
-                        game.server.combat.0.explicit_explosion_cause,
+                        game.server.pl.combat.0.explicit_explosion_cause,
                         Some(Some(_))
                     ));
-                    assert!(game.server.combat.0.explicit_explosion_direct.is_some());
+                    assert!(game.server.pl.combat.0.explicit_explosion_direct.is_some());
                     assert_eq!(
                         game.server
+                            .pl
                             .combat
                             .0
                             .blast_owner
@@ -348,7 +351,7 @@ mod explicit_source_tests {
                             .map(|owner| owner.0),
                         Some(99)
                     );
-                    assert_eq!(game.server.combat.0.blast_guest, Some(17));
+                    assert_eq!(game.server.pl.combat.0.blast_guest, Some(17));
                 } else {
                     game.server_explode_from_cause(
                         [8.5, 64.0, 8.5],
@@ -373,10 +376,11 @@ mod explicit_source_tests {
                     )
                     .unwrap();
                 }
-                let events = std::mem::take(&mut game.player.as_mut().unwrap().events);
+                let events = std::mem::take(&mut game.pl.player.as_mut().unwrap().events);
                 game.record_combat(&events);
                 assert_eq!(
                     game.server
+                        .pl
                         .combat
                         .0
                         .last_blow()
@@ -392,7 +396,7 @@ mod explicit_source_tests {
                     ))
                 );
                 assert_eq!(
-                    game.server.combat.0.kill_credit(game.lv.world.game_time),
+                    game.server.pl.combat.0.kill_credit(game.lv.world.game_time),
                     (mode == 2).then_some(43)
                 );
                 if mode == 1 || mode == 3 || nested {
@@ -405,9 +409,9 @@ mod explicit_source_tests {
                         assert_eq!(death["with"][1]["text"].as_str(), Some("Igniter"));
                     }
                 }
-                assert_eq!(game.server.combat.0.explosion_owner, Some(99));
+                assert_eq!(game.server.pl.combat.0.explosion_owner, Some(99));
                 assert_eq!(
-                    game.server.combat.0.explicit_explosion_cause.is_some(),
+                    game.server.pl.combat.0.explicit_explosion_cause.is_some(),
                     nested
                 );
             }

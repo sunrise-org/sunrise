@@ -18,7 +18,7 @@ fn game<'a>(
     let game = fixture.game_mut();
     game.build_registries();
     game.set_allow_commands(true);
-    game.player = None;
+    game.pl.player = None;
     fixture
 }
 
@@ -74,7 +74,7 @@ fn client_game<'a>(
         (0, 0),
         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
     );
-    game.player = None;
+    game.pl.player = None;
     game
 }
 
@@ -211,7 +211,7 @@ fn an_adventure_placement_is_predicted_when_can_place_on_names_the_clicked_block
                     .world
                     .set(pos[0], pos[1] + 1, pos[2], game.common.res.facts().air)
                     .unwrap();
-                game.mode = GameMode::Adventure;
+                game.pl.mode = GameMode::Adventure;
                 let hit = hit(pos);
                 // No `can_place_on`, and one that names another block: nothing to predict.
                 for stack in [

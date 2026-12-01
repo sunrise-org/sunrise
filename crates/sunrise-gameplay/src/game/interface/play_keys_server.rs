@@ -11,8 +11,8 @@ impl crate::game::ServerGame<'_> {
         }
         let heard = mod_api::__private::listened(mod_api::HookId::PlayerSwapHands).then(|| {
             (
-                self.common.inventory[self.common.selected].clone(),
-                self.common.offhand.clone(),
+                self.common.pl.inventory[self.common.pl.selected].clone(),
+                self.common.pl.offhand.clone(),
             )
         });
         if let Some((old_main, old_off)) = &heard {
@@ -23,18 +23,18 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             (
-                self.common.inventory[self.common.selected],
-                self.common.offhand,
+                self.common.pl.inventory[self.common.pl.selected],
+                self.common.pl.offhand,
             ) = (to_main, to_off);
         } else {
             std::mem::swap(
-                &mut self.common.offhand,
-                &mut self.common.inventory[self.common.selected],
+                &mut self.common.pl.offhand,
+                &mut self.common.pl.inventory[self.common.pl.selected],
             );
         }
         let (offhand, main) = (
-            self.common.offhand.clone(),
-            self.common.inventory[self.common.selected].clone(),
+            self.common.pl.offhand.clone(),
+            self.common.pl.inventory[self.common.pl.selected].clone(),
         );
         let (old_main, old_off) = match &heard {
             Some((old_main, old_off)) => (old_main.as_ref(), old_off.as_ref()),
@@ -43,7 +43,7 @@ impl crate::game::ServerGame<'_> {
         self.player_on_equip("offhand", old_off, offhand.as_ref());
         self.player_on_equip("mainhand", old_main, main.as_ref());
         // handlePlayerAction ends with stopUsingItem.
-        if self.common.using.is_some() {
+        if self.common.pl.using.is_some() {
             self.stop_active_item_use();
         }
     }

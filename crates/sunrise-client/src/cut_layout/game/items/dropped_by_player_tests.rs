@@ -101,8 +101,8 @@ fn a_part_keeps_the_stack_in_the_slot() {
             let stats = game
                 .as_guest(12, |g| {
                     (
-                        g.stats.get("dropped", "minecraft:stick"),
-                        g.stats.get("custom", "minecraft:drop"),
+                        g.pl.stats.get("dropped", "minecraft:stick"),
+                        g.pl.stats.get("custom", "minecraft:drop"),
                     )
                 })
                 .unwrap();
@@ -112,8 +112,8 @@ fn a_part_keeps_the_stack_in_the_slot() {
             assert_eq!(
                 game.as_guest(12, |g| {
                     (
-                        g.stats.get("dropped", "minecraft:stick"),
-                        g.stats.get("custom", "minecraft:drop"),
+                        g.pl.stats.get("dropped", "minecraft:stick"),
+                        g.pl.stats.get("custom", "minecraft:drop"),
                     )
                 })
                 .unwrap(),

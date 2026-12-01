@@ -14,7 +14,7 @@ impl ClientGame<'_> {
             "tick_sniffer_client called on Server role"
         );
         let mut players: Vec<Vec3> = Vec::new();
-        if let Some(p) = self.common.player.as_ref()
+        if let Some(p) = self.common.pl.player.as_ref()
             && !p.health.dead_or_dying()
         {
             players.push(p.position);

@@ -31,9 +31,9 @@ pub(crate) mod player_status_tests {
             assert!(game.pack_player_status().wet, "rain");
             rain_on_the_player(game, false);
             assert!(!game.pack_player_status().wet);
-            game.player.as_mut().unwrap().fluids.was_touching_water = true;
+            game.pl.player.as_mut().unwrap().fluids.was_touching_water = true;
             assert!(game.pack_player_status().wet, "water");
-            game.player.as_mut().unwrap().fluids.was_touching_water = false;
+            game.pl.player.as_mut().unwrap().fluids.was_touching_water = false;
 
             game.potions
                 .effects
@@ -63,7 +63,7 @@ pub(crate) mod player_status_tests {
             let mut world = MotionWorld {
                 side: &side,
                 entities: &[],
-                player: game.common.player.as_mut().unwrap(),
+                player: game.common.pl.player.as_mut().unwrap(),
                 scene: &mut game.common.lv.world,
                 assets: &game.common.pack.assets,
                 collision_binding: game.common.collision,
@@ -77,7 +77,8 @@ pub(crate) mod player_status_tests {
             world.fluid_base_tick().unwrap();
             assert!(game.pack_player_status().in_lava);
 
-            game.player
+            game.pl
+                .player
                 .as_mut()
                 .unwrap()
                 .set_health(0.0, false)

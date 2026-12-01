@@ -383,7 +383,7 @@ impl ClientGame<'_> {
 
     fn dialog_receiver_changed(&mut self) {
         self.refresh_screen_widgets();
-        if self.common.player.is_some()
+        if self.common.pl.player.is_some()
             && self.client.screen == super::Screen::Playing
             && !self.screen_over_playing()
             && self.client.title.0.is_none()
@@ -452,7 +452,7 @@ impl ClientGame<'_> {
             }
             Some(Click::RunCommand(command)) => {
                 // In configuration there is nothing to run it (vanilla warns).
-                if self.common.player.is_some() {
+                if self.common.pl.player.is_some() {
                     let sent = self.send_unattended_command(&command);
                     if wait {
                         // openSendConfirmationWindow's `currentScreen`: Back
@@ -606,7 +606,7 @@ impl ClientGame<'_> {
         let (w, h) = (batch.width, batch.height);
         let cursor = self.client.cursor;
         let atlas = &self.client.gui.atlas;
-        draw_background(batch, atlas, self.common.player.is_some());
+        draw_background(batch, atlas, self.common.pl.player.is_some());
         if self.client.dialogs.0.warning {
             let (title, message, [disconnect, back]) = self.warning_texts();
             // DialogScreen.WarningScreen, a ConfirmScreen: its title and its

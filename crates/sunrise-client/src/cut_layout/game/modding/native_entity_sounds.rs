@@ -22,7 +22,7 @@ mod tests {
     }
 
     fn acting_player(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 7, 7);
     }
 
@@ -126,7 +126,7 @@ mod tests {
             acting_player(game);
             let player = game.entity(7).unwrap();
             assert_eq!(game.entity_spectator(player), Some(false));
-            game.mode = GameMode::Spectator;
+            game.pl.mode = GameMode::Spectator;
             assert_eq!(game.entity_spectator(player), Some(true));
             assert_eq!(game.entity_spectator(cow), Some(false));
         });

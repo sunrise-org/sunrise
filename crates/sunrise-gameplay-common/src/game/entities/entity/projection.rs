@@ -386,7 +386,7 @@ pub fn with_common_entity_projection<R>(
     visit: impl FnOnce(&dyn EntityProjection) -> R,
 ) -> Option<R> {
     match target {
-        Target::Player => common.player.as_ref().map(|p| visit(p)),
+        Target::Player => common.pl.player.as_ref().map(|p| visit(p)),
         Target::Mob(id) => common
             .lv
             .entities
@@ -507,6 +507,7 @@ pub fn with_common_entity_projection<R>(
             .find(|e| e.id == id)
             .map(|e| visit(e)),
         Target::Hook(id) => common
+            .pl
             .hook
             .as_ref()
             .filter(|h| h.id() == id)

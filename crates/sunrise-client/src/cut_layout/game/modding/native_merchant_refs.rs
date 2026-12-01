@@ -40,7 +40,7 @@ pub(crate) mod tests {
             assert_eq!(villager.offers(game), Some(Vec::new()));
             assert!(!villager.set_profession(game, "minecraft:farmer"));
             assert!(game.interact_trader(0, "minecraft:air").unwrap());
-            assert!(game.station.is_none());
+            assert!(game.pl.station.is_none());
             assert_eq!(
                 game.lv.entities.mobs[0]
                     .extra

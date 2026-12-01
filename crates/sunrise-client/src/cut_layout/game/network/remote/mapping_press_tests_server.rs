@@ -15,7 +15,8 @@ fn a_creative_drop_sends_no_creative_slot() {
     with_pressing_game(|game, packets, _| {
         game.set_local_mode(sunrise_command::args::GameMode::Creative);
         game.set_test_forced_hit(None);
-        game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:stone", 16));
+        game.common.pl.inventory[game.common.pl.selected] =
+            Some(ItemStack::new("minecraft:stone", 16));
         // The setup's stack is the server's as well.
         game.remote_synced();
         game.key_pressed(
@@ -35,7 +36,7 @@ fn a_creative_drop_sends_no_creative_slot() {
             "{sent:?}"
         );
         assert_eq!(
-            game.common.inventory[game.common.selected]
+            game.common.pl.inventory[game.common.pl.selected]
                 .as_ref()
                 .map(|s| s.count),
             Some(15)
@@ -53,11 +54,13 @@ fn a_toolbar_load_goes_out_before_a_drop_in_its_tick() {
     with_pressing_game(|game, packets, _| {
         game.set_local_mode(sunrise_command::args::GameMode::Creative);
         game.set_test_forced_hit(None);
-        game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:stone", 16));
+        game.common.pl.inventory[game.common.pl.selected] =
+            Some(ItemStack::new("minecraft:stone", 16));
         game.remote_synced();
         // handleHotbarLoadOrSave puts the saved stack in the slot and sends it.
-        game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:dirt", 16));
-        game.remote_creative_slot_add(game.selected);
+        game.common.pl.inventory[game.common.pl.selected] =
+            Some(ItemStack::new("minecraft:dirt", 16));
+        game.remote_creative_slot_add(game.pl.selected);
         game.key_pressed(
             winit::keyboard::KeyCode::KeyQ,
             winit::keyboard::KeyCode::KeyQ,
@@ -79,7 +82,7 @@ fn a_toolbar_load_goes_out_before_a_drop_in_its_tick() {
             "{sent:?}"
         );
         assert_eq!(
-            game.common.inventory[game.common.selected]
+            game.common.pl.inventory[game.common.pl.selected]
                 .as_ref()
                 .map(|s| (s.item.as_ref(), s.count)),
             Some(("minecraft:dirt", 15))

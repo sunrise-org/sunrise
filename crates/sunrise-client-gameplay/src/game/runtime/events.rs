@@ -201,6 +201,7 @@ impl ClientGame<'_> {
             },
             vitals: self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|_| world.is_some())
@@ -216,7 +217,7 @@ impl ClientGame<'_> {
 
     pub(in crate::game::client_side) fn loaded(&self) -> bool {
         self.client.title.0.is_none()
-            && self.common.player.is_some()
+            && self.common.pl.player.is_some()
             && self.client.streaming.pending() + self.client.pending_uploads.0.len() == 0
     }
 
@@ -241,6 +242,7 @@ impl ClientGame<'_> {
             };
             let at = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]);

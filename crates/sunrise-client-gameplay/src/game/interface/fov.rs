@@ -31,9 +31,10 @@ fn valid_fov_modifier(modifier: f32, fallback: f32) -> f32 {
 impl ClientGame<'_> {
     /// `Player.isScoping`: the active use began with a spyglass.
     pub(in crate::game) fn scoping(&self) -> bool {
-        self.common.using.is_some()
+        self.common.pl.using.is_some()
             && self
                 .common
+                .pl
                 .use_start
                 .item
                 .as_ref()
@@ -75,9 +76,9 @@ impl ClientGame<'_> {
     }
     /// What `AbstractClientPlayer.getFieldOfViewModifier` reads.
     pub(in crate::game::client_side) fn fov_player(&self) -> Option<FovPlayer> {
-        let p = self.common.player.as_ref()?;
-        let using = self.common.using.and_then(|(_, ticks)| {
-            let stack = self.common.use_start.item.as_ref()?;
+        let p = self.common.pl.player.as_ref()?;
+        let using = self.common.pl.using.and_then(|(_, ticks)| {
+            let stack = self.common.pl.use_start.item.as_ref()?;
             let item = match &*stack.item {
                 "minecraft:bow" => UseItem::Bow,
                 _ if self.stack_scopes(stack) => UseItem::Spyglass,
@@ -116,8 +117,8 @@ impl ClientGame<'_> {
             ),
             _ => (
                 self.fov_player(),
-                self.common.player.as_ref().map(|p| {
-                    if self.common.sleeping.is_some() {
+                self.common.pl.player.as_ref().map(|p| {
+                    if self.common.pl.sleeping.is_some() {
                         0.2
                     } else {
                         p.dimensions.eye_height
@@ -146,7 +147,7 @@ impl ClientGame<'_> {
     /// `LivingEntity.tickDeath`, so `deathTime + partialTicks` in
     /// `Camera.extractRenderState` rises smoothly across frames.
     pub(in crate::game::client_side) fn death_time(&self) -> Option<i32> {
-        let p = self.common.player.as_ref()?;
+        let p = self.common.pl.player.as_ref()?;
         p.health
             .dead_or_dying()
             .then(|| self.client.chat_ui.death_time.min(i32::MAX as u32) as i32)
@@ -253,7 +254,7 @@ impl ClientGame<'_> {
         before: (bool, [f64; 3], [f64; 3]),
         riding: bool,
     ) {
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         let (ground, velocity, start) = before;

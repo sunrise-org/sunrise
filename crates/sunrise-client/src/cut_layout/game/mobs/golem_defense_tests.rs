@@ -68,7 +68,7 @@ fn game<'a>(
         game.load_ticking_neighbourhood(x, 0);
     }
     assert!(game.run_command("fill 0 99 0 31 99 15 stone"));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(28.5, 100.0, 10.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(28.5, 100.0, 10.5)));
     let net = NetConfig {
         announce: false,
         ..NetConfig::lan(0, "golem-defense-test".into(), 2)
@@ -247,7 +247,7 @@ fn control_a_hated_host_does_not_turn_the_golem_on_the_selected_guest() {
     );
     // The guest leaves; the host, hated, is the player the golem now sees.
     assert!(game.run_command(&format!("tp {GUEST} 28.5 100 3.5")));
-    if let Some(p) = game.player.as_mut() {
+    if let Some(p) = game.pl.player.as_mut() {
         p.position = Vec3::new(12.5, 100.0, 10.5);
     }
     // Judged on the tick the golem takes its target: left to run on, the

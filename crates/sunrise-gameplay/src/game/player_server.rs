@@ -39,9 +39,9 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_wear_glider(&mut self, points: u32) {
         let mut pieces: Vec<usize> = sunrise_gameplay_common::game::glide_wear::gliding_slots(
             self.common.res.items(),
-            &self.common.armor,
-            self.common.inventory[self.common.selected].as_ref(),
-            self.common.offhand.as_ref(),
+            &self.common.pl.armor,
+            self.common.pl.inventory[self.common.pl.selected].as_ref(),
+            self.common.pl.offhand.as_ref(),
         )
         .collect();
         if pieces.is_empty() {
@@ -51,18 +51,18 @@ impl crate::game::ServerGame<'_> {
         let pick = sunrise_level::random_source::entity().next_int_bound(pieces.len() as i32);
         let slot = pieces[pick.unwrap_or(0) as usize];
         let stack = match slot {
-            4 => self.common.inventory[self.common.selected].clone(),
-            5 => self.common.offhand.clone(),
-            i => self.common.armor[i].clone(),
+            4 => self.common.pl.inventory[self.common.pl.selected].clone(),
+            5 => self.common.pl.offhand.clone(),
+            i => self.common.pl.armor[i].clone(),
         };
         if let Some(stack) = stack
             && sunrise_sim::stations::is_damageable(self.common.res.items(), &stack)
         {
             let loss = self.wear(&stack, points);
             let target = match slot {
-                4 => &mut self.common.inventory[self.common.selected],
-                5 => &mut self.common.offhand,
-                i => &mut self.common.armor[i],
+                4 => &mut self.common.pl.inventory[self.common.pl.selected],
+                5 => &mut self.common.pl.offhand,
+                i => &mut self.common.pl.armor[i],
             };
             if let Some(piece) = target.as_mut() {
                 piece.damage += loss;
@@ -73,15 +73,15 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_on_inventory_item_added(&mut self, _stack: &ItemStack) {}
 
     pub(in crate::game) fn server_reset_attack_strength(&mut self) {
-        self.server.attack_ticks = 0;
+        self.server.pl.attack_ticks = 0;
     }
 
     pub(in crate::game) fn server_main_hand_attack_speed(&self) -> f64 {
-        if let Some(player) = &self.common.player
+        if let Some(player) = &self.common.pl.player
             && let Ok(speed) = player
                 .attributes
                 .computed_value_of("minecraft:attack_speed")
-            && (!self.server.applied_modifiers.is_empty()
+            && (!self.server.pl.applied_modifiers.is_empty()
                 || self.common.potions.effects.get("haste").is_some()
                 || self.common.potions.effects.get("mining_fatigue").is_some())
         {
@@ -89,6 +89,7 @@ impl crate::game::ServerGame<'_> {
         }
         let base = self
             .common
+            .pl
             .player
             .as_ref()
             .and_then(|p| {
@@ -113,7 +114,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_known_player_movement(&self) -> Vec3 {
-        if let Some(i) = self.common.riding.and_then(|v| {
+        if let Some(i) = self.common.pl.riding.and_then(|v| {
             self.common
                 .lv
                 .entities
@@ -123,10 +124,10 @@ impl crate::game::ServerGame<'_> {
         }) {
             return self.common.mob_speed(i).scale(1.0 / 20.0);
         }
-        if self.server.lan_acting.is_some() {
-            return self.server.known_movement;
+        if self.server.pl.lan_acting.is_some() {
+            return self.server.pl.known_movement;
         }
-        self.common.player.as_ref().map_or(Vec3::ZERO, |p| {
+        self.common.pl.player.as_ref().map_or(Vec3::ZERO, |p| {
             p.position.subtract(self.common.previous_position)
         })
     }
@@ -140,20 +141,21 @@ impl crate::game::ServerGame<'_> {
 
     // Game mode & abilities.
     pub(in crate::game) fn server_may_build(&self) -> bool {
-        self.server.acting_abilities.map_or(
-            matches!(self.mode, GameMode::Survival | GameMode::Creative),
+        self.server.pl.acting_abilities.map_or(
+            matches!(self.pl.mode, GameMode::Survival | GameMode::Creative),
             |a| a.may_build,
         )
     }
 
     pub(in crate::game) fn server_instabuild(&self) -> bool {
         self.server
+            .pl
             .acting_abilities
-            .map_or(self.common.creative, |a| a.instabuild)
+            .map_or(self.common.pl.creative, |a| a.instabuild)
     }
 
     pub(in crate::game) fn server_player_info_game_mode(&self) -> Option<GameMode> {
-        Some(self.common.mode)
+        Some(self.common.pl.mode)
     }
 
     pub(in crate::game) fn server_player_abilities(
@@ -173,13 +175,14 @@ impl crate::game::ServerGame<'_> {
 
     // Player identity & residency.
     pub(in crate::game) fn server_own_entity_id(&self) -> i32 {
-        self.common.player.as_ref().map_or(0, |p| p.entity_id)
+        self.common.pl.player.as_ref().map_or(0, |p| p.entity_id)
     }
 
     /// Acting guest's UUID during a turn; legacy local body's saved UUID only when that body exists.
     pub(in crate::game) fn server_own_profile_uuid(&self) -> Option<u128> {
-        self.server.lan_acting_uuid.or_else(|| {
+        self.server.pl.lan_acting_uuid.or_else(|| {
             self.common
+                .pl
                 .player
                 .as_ref()
                 .and(self.common.level.player_uuid)
@@ -196,18 +199,18 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn server_remove_local_player_body(&mut self) {
-        self.common.hook.discard();
+        self.common.pl.hook.discard();
         self.common.resident_entities.local_player.retire();
         self.common.player_state.attachments.retire();
-        self.common.player = None;
+        self.common.pl.player = None;
     }
 
     pub(in crate::game) fn server_bind_local_player_residency(&mut self) {
-        if self.server.lan_acting.is_some() {
+        if self.server.pl.lan_acting.is_some() {
             return;
         }
         let journal = self.common.resident_entities.table.borrow().producer();
-        let Some(player) = &self.common.player else {
+        let Some(player) = &self.common.pl.player else {
             self.common.resident_entities.local_player.retire();
             return;
         };
@@ -227,7 +230,7 @@ impl crate::game::ServerGame<'_> {
     // Aim, raycast & targeting.
     pub(in crate::game) fn server_aim(&self) -> Option<([f64; 3], [f64; 3])> {
         let eye = self.common.eye_position()?;
-        Some((eye, view_vector(self.common.yaw, self.common.pitch)))
+        Some((eye, view_vector(self.common.pl.yaw, self.common.pl.pitch)))
     }
 
     pub(in crate::game) fn server_pick_unfiltered(&self) -> Option<Hit> {
@@ -238,7 +241,7 @@ impl crate::game::ServerGame<'_> {
         self.clip_ray(
             origin,
             dir,
-            self.common.block_reach.max(self.common.entity_reach),
+            self.common.pl.block_reach.max(self.common.pl.entity_reach),
         )
     }
 
@@ -345,7 +348,7 @@ impl crate::game::ServerGame<'_> {
 
         let filter_block = |hit: Hit| {
             let d2 = eye.distance_squared(v3(hit.point));
-            if d2 < self.common.block_reach * self.common.block_reach {
+            if d2 < self.common.pl.block_reach * self.common.pl.block_reach {
                 AttackRangePickResult::Block(hit)
             } else {
                 AttackRangePickResult::Miss
@@ -432,7 +435,7 @@ impl crate::game::ServerGame<'_> {
             return CrosshairDecision::Miss;
         };
         let from = v3(eye);
-        let max_distance = self.common.block_reach.max(self.common.entity_reach);
+        let max_distance = self.common.pl.block_reach.max(self.common.pl.entity_reach);
         let block_hit = self.server_pick_unfiltered();
         let (entity_max_distance, search_max_distance_sq, block_distance_sq) = match block_hit {
             Some(block) => {
@@ -450,6 +453,7 @@ impl crate::game::ServerGame<'_> {
         let (seg_from, seg_to) = pick_ray_segment(eye, dir, entity_max_distance);
         let search_box = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or_else(|| Aabb::new(seg_from, seg_from), |p| p.bounds())
@@ -471,7 +475,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(hit) = pick.hovered
             && hit.distance_sq < block_distance_sq
         {
-            return if hit.distance_sq < self.common.entity_reach * self.common.entity_reach {
+            return if hit.distance_sq < self.common.pl.entity_reach * self.common.pl.entity_reach {
                 CrosshairDecision::Entity(hit)
             } else {
                 CrosshairDecision::Miss
@@ -479,7 +483,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(block) = block_hit
             && from.distance_squared(v3(block.point))
-                < self.common.block_reach * self.common.block_reach
+                < self.common.pl.block_reach * self.common.pl.block_reach
         {
             CrosshairDecision::Block(block)
         } else {
@@ -526,7 +530,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn server_frame_hit(&self) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -540,7 +544,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn server_boat_hit(&self) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -554,7 +558,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn server_cart_hit(&self) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -568,7 +572,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn server_armor_stand_hit(&self) -> Option<(usize, f64, [f64; 3])> {
         let (eye, dir) = self.server_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -586,7 +590,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn server_painting_hit(&self) -> Option<(usize, f64)> {
         let (eye, dir) = self.server_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -600,7 +604,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn server_dragon_hit(&self) -> Option<(u32, f64)> {
         let (eye, dir) = self.server_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -618,7 +622,7 @@ impl crate::game::ServerGame<'_> {
 
     fn server_pick_vehicle_step(&self, entity: u32) -> Option<u32> {
         if self.server_pick_camera_id() == Some(entity) {
-            return self.common.riding;
+            return self.common.pl.riding;
         }
         self.vehicle_of_any(entity).or_else(|| {
             self.common
@@ -660,6 +664,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|actor| self.server_pick_vehicle_root(actor))
             .or_else(|| {
                 self.common
+                    .pl
                     .riding
                     .and_then(|v| self.server_pick_vehicle_root(v))
             });

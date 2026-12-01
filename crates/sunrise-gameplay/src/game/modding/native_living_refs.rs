@@ -190,8 +190,8 @@ impl ServerGame<'_> {
         let hub = &self.server.lan.as_ref()?.hub;
         let player = match target {
             Target::Player => {
-                hub.guest(self.server.lan_acting?)?;
-                self.common.player.as_ref()?
+                hub.guest(self.server.pl.lan_acting?)?;
+                self.common.pl.player.as_ref()?
             }
             Target::Guest(conn) => hub.guest(conn)?.motion.as_deref()?,
             _ => return None,
@@ -314,7 +314,7 @@ impl ServerGame<'_> {
         living: LivingRef,
     ) -> Option<Option<u32>> {
         match self.server_living_read_target(living)? {
-            Target::Player => Some(self.common.using.map(|(_, ticks)| ticks)),
+            Target::Player => Some(self.common.pl.using.map(|(_, ticks)| ticks)),
             Target::Guest(conn) => Some(
                 self.server
                     .lan
@@ -626,13 +626,17 @@ impl ServerGame<'_> {
         match self.native_living_target(living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
                 .for_player(t, |g| {
-                    let max = g.player.as_mut()?.attribute("minecraft:max_health").ok()? as f32;
+                    let max =
+                        g.pl.player
+                            .as_mut()?
+                            .attribute("minecraft:max_health")
+                            .ok()? as f32;
                     let health = health.min(max);
-                    let revived = g.player.as_ref()?.health.health() <= 0.0 && health > 0.0;
+                    let revived = g.pl.player.as_ref()?.health.health() <= 0.0 && health > 0.0;
                     g.journal_player_health();
-                    g.player.as_mut()?.set_health(health, false).ok()?;
+                    g.pl.player.as_mut()?.set_health(health, false).ok()?;
                     if revived
-                        && let Some(conn) = g.server.lan_acting
+                        && let Some(conn) = g.server.pl.lan_acting
                         && let Some(host) = g.server.lan.as_mut()
                         && let Some(gi) =
                             host.hub.guests.iter().position(|guest| guest.conn == conn)
@@ -642,7 +646,7 @@ impl ServerGame<'_> {
                             guest.death_canceled = false;
                             guest.death_time = 0;
                         });
-                        g.player.as_mut()?.health.dead = false;
+                        g.pl.player.as_mut()?.health.dead = false;
                     }
                     Some(())
                 })
@@ -722,6 +726,7 @@ impl ServerGame<'_> {
         let credit = match self.native_living_target(living)? {
             Target::Player => self
                 .server
+                .pl
                 .combat
                 .0
                 .player_credit(self.common.lv.world.game_time),
@@ -754,6 +759,7 @@ impl ServerGame<'_> {
         match self.native_living_target(living)? {
             Target::Player => self
                 .server
+                .pl
                 .combat
                 .0
                 .kill_credit(self.common.lv.world.game_time)
@@ -790,10 +796,10 @@ impl ServerGame<'_> {
                         let conn =
                             self.resolve_player_credit(*self.server.last_hurt_by_player.get(&id)?)?;
                         match conn {
-                            None if self.server.lan_acting.is_some() => None,
-                            None => Some(self.common.player.as_ref()?.entity_id as u32),
-                            Some(conn) if self.server.lan_acting == Some(conn) => {
-                                Some(self.server.lan_acting_entity?)
+                            None if self.server.pl.lan_acting.is_some() => None,
+                            None => Some(self.common.pl.player.as_ref()?.entity_id as u32),
+                            Some(conn) if self.server.pl.lan_acting == Some(conn) => {
+                                Some(self.server.pl.lan_acting_entity?)
                             }
                             Some(conn) => Some(
                                 self.server
@@ -828,7 +834,7 @@ impl ServerGame<'_> {
         living: LivingRef,
     ) -> Option<(u32, i32)> {
         match self.native_living_target(living)? {
-            Target::Player => self.common.player.as_ref()?.health.last_hurt_mob,
+            Target::Player => self.common.pl.player.as_ref()?.health.last_hurt_mob,
             Target::Guest(conn) => {
                 let guest = self.command_guest(conn)?;
                 match &guest.motion {
@@ -1025,11 +1031,11 @@ impl ServerGame<'_> {
         amount: i32,
     ) -> Option<ItemStack> {
         let stack = player_slot(
-            &self.common.inventory,
-            self.common.selected,
-            &self.common.armor,
-            &self.common.offhand,
-            &self.common.equipment,
+            &self.common.pl.inventory,
+            self.common.pl.selected,
+            &self.common.pl.armor,
+            &self.common.pl.offhand,
+            &self.common.pl.equipment,
             slot,
         )?
         .clone();
@@ -1038,13 +1044,13 @@ impl ServerGame<'_> {
             return None;
         }
         let cell = match slot {
-            EquipmentSlot::MainHand => &mut self.common.inventory[self.common.selected],
-            EquipmentSlot::OffHand => &mut self.common.offhand,
+            EquipmentSlot::MainHand => &mut self.common.pl.inventory[self.common.pl.selected],
+            EquipmentSlot::OffHand => &mut self.common.pl.offhand,
             EquipmentSlot::Body | EquipmentSlot::Saddle => {
-                if self.common.equipment.get(slot as usize) != Some(&stack) {
+                if self.common.pl.equipment.get(slot as usize) != Some(&stack) {
                     return None;
                 }
-                self.common.equipment.set(slot as usize, updated);
+                self.common.pl.equipment.set(slot as usize, updated);
                 if let Some(ref broken) = broken {
                     self.award_stat("broken", &broken.item, 1);
                     self.player_equipment_broke(world_equipment_slot(slot), broken);
@@ -1052,7 +1058,7 @@ impl ServerGame<'_> {
                 }
                 return broken;
             }
-            _ => &mut self.common.armor[armor_index(slot)?],
+            _ => &mut self.common.pl.armor[armor_index(slot)?],
         };
         if cell.as_ref() != Some(&stack) {
             return None;
@@ -1353,7 +1359,7 @@ impl ServerGame<'_> {
             return None;
         }
         let uuid = match self.native_living_target(living)? {
-            Target::Player => self.server.lan_acting_uuid.or_else(|| {
+            Target::Player => self.server.pl.lan_acting_uuid.or_else(|| {
                 self.common
                     .level
                     .player_uuid

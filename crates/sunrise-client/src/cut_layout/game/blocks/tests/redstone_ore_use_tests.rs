@@ -112,7 +112,7 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     // Hungry so a consumable block item (`sweet_berries`) would start eating
                     // if `use_redstone_ore` mistakenly passed and let placement fail.
                     player.health.food.food = 6;
-                    game.player = Some(player);
+                    game.pl.player = Some(player);
                     game.set_mode_id(0);
 
                     let click_server =
@@ -186,7 +186,7 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     assert!(!fell_through);
                     assert!(!game.server.use_failed);
                     assert!(
-                        game.using.is_none(),
+                        game.pl.using.is_none(),
                         "SUCCESS must not fall through to eating"
                     );
                     assert_eq!(probe.0.load(Ordering::SeqCst), before_attempts);
@@ -296,7 +296,8 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                         .block_ticks
                         .add_empty_chunk(ChunkPos::new(0, 0))
                         .unwrap();
-                    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
+                    game.pl.player =
+                        Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
                     game.set_local_mode(sunrise_command::args::GameMode::Survival);
 
                     let registry = game.pack.assets.registry;
@@ -388,17 +389,17 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                     // Off-hand client prediction (`remote_use_item_on` -> `client_block_answer`):
                     // blocked destination consumes as SUCCESS without attempting placement.
                     game.lv.world.set(2, 65, 4, stone).unwrap();
-                    game.offhand = Some(ItemStack::new("minecraft:cobblestone", 2));
-                    let before_swings = game.swings_started;
+                    game.pl.offhand = Some(ItemStack::new("minecraft:cobblestone", 2));
+                    let before_swings = game.pl.swings_started;
                     let before_attempts = probe.0.load(Ordering::SeqCst);
                     assert!(game.remote_use_item_on(
                         Hand::Off,
                         mod_api::InteractionAttempt::Press,
                         Some(top_hit([2, 64, 4])),
                     ));
-                    assert_eq!(game.swings_started, before_swings + 1);
+                    assert_eq!(game.pl.swings_started, before_swings + 1);
                     assert_eq!(probe.0.load(Ordering::SeqCst), before_attempts);
-                    assert_eq!(game.offhand.as_ref().unwrap().count, 2);
+                    assert_eq!(game.pl.offhand.as_ref().unwrap().count, 2);
                     assert_eq!(game.lv.world.block(2, 65, 4), stone);
                 });
             });

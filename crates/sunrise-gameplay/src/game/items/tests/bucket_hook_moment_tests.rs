@@ -42,7 +42,7 @@ fn a_pour_is_heard_by_bucket_empty_alone_and_a_pickup_by_fill_bucket_alone() {
             game.lv.world.set(6, 63, 5, stone).unwrap();
             game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
             game.as_guest(1, |game| {
-                game.creative = false;
+                game.pl.creative = false;
                 // A water bucket on the stone's top pours into the air above it.
                 let full = ItemStack::new("minecraft:water_bucket", 1);
                 *game.held_mut() = Some(full.clone());

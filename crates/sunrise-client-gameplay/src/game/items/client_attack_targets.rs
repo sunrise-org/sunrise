@@ -67,7 +67,7 @@ impl ClientGame<'_> {
             })
         })?;
         let eye = self.common.eye_position()?;
-        let (point, distance) = target_point(eye, bounds, self.common.entity_reach)?;
+        let (point, distance) = target_point(eye, bounds, self.common.pl.entity_reach)?;
         if !self.held_range_allows(distance) {
             return None;
         }

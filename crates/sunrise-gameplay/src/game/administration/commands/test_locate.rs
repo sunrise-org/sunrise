@@ -61,7 +61,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         test_dimensions: &[String],
     ) {
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return;
         };
         let dimension = self.common.lv.dim.id().to_owned();
@@ -82,8 +82,8 @@ impl crate::game::ServerGame<'_> {
             at[0],
             at[1],
             at[2],
-            self.yaw.floor() as i32,
-            self.pitch.floor() as i32
+            self.pl.yaw.floor() as i32,
+            self.pl.pitch.floor() as i32
         );
         let coordinates = link(
             Text::translate(

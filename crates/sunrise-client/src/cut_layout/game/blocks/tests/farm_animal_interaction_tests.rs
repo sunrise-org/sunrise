@@ -63,8 +63,8 @@ fn game_at<'a>(
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-    game.selected = 0;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.selected = 0;
     game.set_mode_id(0);
     game
 }
@@ -117,7 +117,7 @@ fn milk_sounds_carry_pitch_one_and_draw_no_level_random() {
         ),
     ] {
         spawn(&mut game, kind, 7, [2.5, 64.0, 2.5]);
-        game.inventory[0] = Some(ItemStack::new(item, 1));
+        game.pl.inventory[0] = Some(ItemStack::new(item, 1));
         game.start_audio_capture();
         let before = game.lv.world.random.state();
         assert!(game.interact_mob(target(7)).unwrap(), "{kind}");
@@ -169,13 +169,13 @@ fn a_brown_mooshroom_milks_the_effects_of_a_mod_block_item() {
     let mut game = game_at(&mut resources, root);
     spawn(&mut game, "minecraft:mooshroom", 7, [2.5, 64.0, 2.5]);
     game.lv.entities.mobs[0].extra.variant = 1;
-    game.inventory[0] = Some(ItemStack::new("stewtest:herb", 1));
+    game.pl.inventory[0] = Some(ItemStack::new("stewtest:herb", 1));
     assert!(game.interact_mob(target(7)).unwrap());
-    assert!(game.inventory[0].is_none());
+    assert!(game.pl.inventory[0].is_none());
 
-    game.inventory[0] = Some(ItemStack::new("minecraft:bowl", 1));
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:bowl", 1));
     assert!(game.interact_mob(target(7)).unwrap());
-    let stew = game.inventory[0].as_ref().unwrap();
+    let stew = game.pl.inventory[0].as_ref().unwrap();
     assert_eq!((&*stew.item, stew.count), ("minecraft:suspicious_stew", 1));
     assert_eq!(
         stew.data().unwrap().stew_effects,
@@ -194,7 +194,7 @@ fn a_brown_mooshroom_milks_the_effects_of_a_mod_block_item() {
 fn shearing_by_hand_posts_the_shear_game_event() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.inventory[0] = Some(ItemStack::new("minecraft:shears", 1));
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:shears", 1));
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|events| *events.borrow_mut() = Some(Vec::new()));
     for (kind, id, at) in [

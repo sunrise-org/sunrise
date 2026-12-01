@@ -121,10 +121,10 @@ impl ServerGame<'_> {
     /// in (the oracle's player is not ticked, so neither is the wait).
     fn harness_portal(&mut self) -> Result<()> {
         let (conn, plan) = self.harness_owner(|g| {
-            let p = g
-                .player
-                .as_ref()
-                .ok_or("command harness: portal without a player")?;
+            let p =
+                g.pl.player
+                    .as_ref()
+                    .ok_or("command harness: portal without a player")?;
             let entry = sunrise_core::position::BlockPos::containing(p.position);
             let block = g.lv.world.block(entry.x, entry.y, entry.z);
             if &*g.res.facts().get(block).name != "minecraft:nether_portal" {
@@ -139,6 +139,7 @@ impl ServerGame<'_> {
             );
             Ok((
                 g.server
+                    .pl
                     .lan_acting
                     .ok_or("command harness: no acting owner")?,
                 plan,
@@ -176,7 +177,7 @@ impl ServerGame<'_> {
             // DistanceManager updates); a tick would refresh these too, but a
             // settle runs none, and `/execute if loaded` reads them.
             self.update_chunk_tickets();
-            if let Some(p) = &self.common.player {
+            if let Some(p) = &self.common.pl.player {
                 let (cx, cz) = (
                     (p.position.x.floor() as i32) >> 4,
                     (p.position.z.floor() as i32) >> 4,
@@ -220,7 +221,7 @@ impl ServerGame<'_> {
             if std::env::var_os("SUNRISE_HARNESS_DEBUG").is_some() {
                 eprintln!(
                     "settle: player {:?} center {:?} chunks {} pending {}",
-                    self.player.as_ref().map(|p| p.position),
+                    self.pl.player.as_ref().map(|p| p.position),
                     self.server.lv.streaming.center,
                     self.lv.world.chunks.len(),
                     self.server.lv.streaming.pending()
@@ -673,7 +674,8 @@ impl ServerGame<'_> {
                     }
                     let ticks = op["n"].as_u64().unwrap_or(1);
                     let count = |g: &mut Self| {
-                        Ok(g.stats
+                        Ok(g.pl
+                            .stats
                             .values
                             .get("minecraft:custom")
                             .and_then(|m| m.get("minecraft:play_time"))
@@ -699,7 +701,7 @@ impl ServerGame<'_> {
                 }
                 "player_state" => {
                     let state = self.harness_owner(|g| {
-                        let p = g.player.as_ref().ok_or("player state: no actor")?;
+                        let p = g.pl.player.as_ref().ok_or("player state: no actor")?;
                         let mut loaded = Vec::new();
                         let mut done = std::collections::BTreeMap::new();
                         for a in g.adv.tree.list.iter().filter(|a| a.id.starts_with("h311:")) {
@@ -1212,7 +1214,7 @@ impl ServerGame<'_> {
                 "merchant_saved_stats" => {
                     let (state, raw) = self.harness_owner(|g| {
                         g.load_stats();
-                        if !g.stats.loaded { return Err("merchant stats not loaded".into()); }
+                        if !g.pl.stats.loaded { return Err("merchant stats not loaded".into()); }
                         g.save_stats();
                         let uuid = g.level.player_uuid.ok_or("merchant stats UUID")?;
                         let path = super::stats::player_json(&g.server.world_root, "stats", uuid);
@@ -1447,7 +1449,7 @@ impl ServerGame<'_> {
                     sunrise_level::random_source::set_thread_uniquifier(uniquifier)?;
                     self.harness_owner(|g| {
                         #[cfg(feature = "state-digest")]
-                        if player_seed.is_some() && g.common.player.is_none() {
+                        if player_seed.is_some() && g.common.pl.player.is_none() {
                             return Err("sync_randoms: player_seed requested with no player".into());
                         }
                         g.server.next_entity = u32::try_from(entity_id)?;
@@ -1461,7 +1463,7 @@ impl ServerGame<'_> {
                         }
                         #[cfg(feature = "state-digest")]
                         if let Some(ps) = player_seed
-                            && let Some(player) = g.common.player.as_mut()
+                            && let Some(player) = g.common.pl.player.as_mut()
                         {
                             sunrise_core::random::RandomSource::set_seed(&mut player.random, ps);
                         }
@@ -1480,7 +1482,7 @@ impl ServerGame<'_> {
                 "destroy_progress" => {
                     let pos = std::array::from_fn(|i| op["pos"][i].as_i64().unwrap_or(0) as i32);
                     let bits = self.harness_owner(|g| {
-                        if let Some(player) = g.player.as_mut() {
+                        if let Some(player) = g.pl.player.as_mut() {
                             player.ground.on_ground = true;
                         }
                         Ok(g.destroy_progress(pos).to_bits())

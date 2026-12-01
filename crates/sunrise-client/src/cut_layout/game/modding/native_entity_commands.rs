@@ -133,7 +133,7 @@ mod tests {
                     let level = PermissionLevel::from_level(i32::from(
                         player.permission_level(game).unwrap(),
                     ));
-                    let before = game.server.guest_packets.len();
+                    let before = game.server.pl.guest_packets.len();
                     // A surrounding command's output must stay separate from this run.
                     game.server.chat_capture = Some(vec![Text::literal("outer command")]);
                     let result = player.entity().run_command_with_output(
@@ -156,7 +156,7 @@ mod tests {
                         assert_eq!(result.feedback, ["Set own game mode to Creative Mode"]);
                         assert_eq!(player.game_mode(game), Some(GameMode::Creative));
                     }
-                    let chat: Vec<_> = game.server.guest_packets[before..]
+                    let chat: Vec<_> = game.server.pl.guest_packets[before..]
                         .iter()
                         .filter_map(|packet| match packet {
                             C::SystemChat(chat) if !chat.overlay => {
@@ -220,7 +220,7 @@ mod tests {
                     "the operator hears unsuppressed feedback"
                 );
 
-                let before = game.server.guest_packets.len();
+                let before = game.server.pl.guest_packets.len();
                 let quiet = entity.run_command_with_output(
                     game,
                     "gamemode survival",
@@ -232,7 +232,7 @@ mod tests {
                 assert_eq!(player.game_mode(game), Some(GameMode::Survival));
                 assert!(!entity.run_command(game, "gamemode creative", PermissionLevel::All, true));
                 assert!(
-                    !game.server.guest_packets[before..]
+                    !game.server.pl.guest_packets[before..]
                         .iter()
                         .any(|p| matches!(p, C::SystemChat(_)))
                 );

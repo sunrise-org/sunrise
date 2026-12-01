@@ -105,17 +105,18 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game::client_side) fn show_mount_menu(&mut self) {
         if self.common.is_logical_server() {
-            self.common.carried = None;
+            self.common.pl.carried = None;
         }
         self.clear_station_client();
-        self.common.container = None;
-        self.common.craft_size = 2;
+        self.common.pl.container = None;
+        self.common.pl.craft_size = 2;
         self.set_screen(Screen::Inventory);
         self.capture(false);
     }
     /// Riding a mount that has a horse inventory (`HasCustomInventoryScreen`).
     pub(in crate::game::client_side) fn riding_mount_with_menu(&self) -> bool {
         self.common
+            .pl
             .riding
             .and_then(|id| self.mount_mob_index(id))
             .is_some_and(|i| has_mount_menu(self.common.lv.entities.mobs[i].species()))

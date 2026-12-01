@@ -1156,7 +1156,7 @@ impl crate::game::ServerGame<'_> {
                 links.entry(vehicle).or_default().push(mob.core.id);
             }
         }
-        for vehicle in self.common.riding.into_iter().chain(
+        for vehicle in self.common.pl.riding.into_iter().chain(
             self.server
                 .lan
                 .iter()

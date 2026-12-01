@@ -43,7 +43,7 @@ impl crate::game::ServerGame<'_> {
                 .native_lifecycle
                 .epoch()
                 .unwrap_or(mod_api::WorldEpoch::new(0)),
-            if self.server.lan_acting.is_some() {
+            if self.server.pl.lan_acting.is_some() {
                 self.native_acting_entity()
             } else {
                 self.own_entity_id() as u32
@@ -54,8 +54,9 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.completeUsingItem`: the player's own client is told
     /// first, and completes the use itself (eating the food there too).
     pub(in crate::game::server_side) fn send_use_item_complete(&mut self) {
-        if self.server.lan_acting.is_some() {
+        if self.server.pl.lan_acting.is_some() {
             self.server
+                .pl
                 .guest_entity_events
                 .push(USE_ITEM_COMPLETE_EVENT);
         }
@@ -67,7 +68,7 @@ impl crate::game::ServerGame<'_> {
         stack: &ItemStack,
         count: i32,
     ) {
-        if self.common.player.is_some() {
+        if self.common.pl.player.is_some() {
             let Ok(()) = consumable.emit(&mut Emitter(self), (), stack.clone(), count);
         }
     }
@@ -78,7 +79,9 @@ impl crate::game::ServerGame<'_> {
         self.apply_use_cooldown(stack);
     }
     pub(in crate::game::server_side) fn apply_use_remainder(&mut self, used: &ItemStack) {
-        if self.common.creative || self.common.held().map_or(0, |stack| stack.count) >= used.count {
+        if self.common.pl.creative
+            || self.common.held().map_or(0, |stack| stack.count) >= used.count
+        {
             return;
         }
         if let Some(remainder) =
@@ -93,13 +96,14 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn feet(&self) -> Option<[f64; 3]> {
         self.common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])
     }
     /// `TeleportRandomlyConsumeEffect.apply` for the local player.
     pub fn teleport_randomly(&mut self, teleport: &TeleportConsume, consumed: &ItemStack) -> bool {
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return false;
         }
         let dim = self.common.lv.dim;
@@ -413,7 +417,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let entities = self.entity_collisions(Mover::Player);
-        let Some(player) = self.common.player.as_mut() else {
+        let Some(player) = self.common.pl.player.as_mut() else {
             return false;
         };
         let bounds = player.dimensions.bounds(at);
@@ -454,14 +458,14 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             p.position = at;
         }
         // The position packet moves the old position along (absolute xyz).
         self.common.previous_position = at;
         // `broadcastEntityEvent(46)` after the teleport. A server-thread window
         // is a remote client, so the packet is what draws the particles there.
-        if let Some(id) = self.server.lan_acting_entity {
+        if let Some(id) = self.server.pl.lan_acting_entity {
             self.lan_entity_event(id as i32, 46, [at.x, at.y, at.z]);
         }
         true
@@ -481,7 +485,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LivingEntity.stopRiding`.
     pub fn stop_riding(&mut self) {
-        let Some(id) = self.common.riding else {
+        let Some(id) = self.common.pl.riding else {
             return;
         };
         let removed_y = self
@@ -563,7 +567,7 @@ impl crate::game::ServerGame<'_> {
         vehicle: u32,
         y: f64,
     ) {
-        if self.native_may_leave(vehicle) && self.common.riding == Some(vehicle) {
+        if self.native_may_leave(vehicle) && self.common.pl.riding == Some(vehicle) {
             self.common.dismount_removed_vehicle(y);
             self.release_removed_vehicle(vehicle);
         }
@@ -584,7 +588,7 @@ impl crate::game::ServerGame<'_> {
         self.trigger_item("minecraft:consume_item", stack);
         // FoodProperties.onConsume, the player's one ConsumableListener.
         if let Some((nutrition, saturation)) = sunrise_sim::item_sync::food(stack, info.food)
-            && let Some(player) = self.common.player.as_mut()
+            && let Some(player) = self.common.pl.player.as_mut()
         {
             let at = [player.position.x, player.position.y, player.position.z];
             let eat_pitch = player.random.triangle_float(1.0, 0.4);
@@ -640,15 +644,15 @@ impl EmissionWorld for Emitter<'_, '_> {
     type Random = ();
     type Source = EntityRandom;
     fn random_source(&mut self, (): ()) -> &mut EntityRandom {
-        &mut self.0.player.as_mut().expect("emitting player").random
+        &mut self.0.pl.player.as_mut().expect("emitting player").random
     }
     /// `LivingEntity.spawnItemParticles`.
     fn spawn_item_particles(&mut self, _: ItemStack, count: i32) -> Result<(), Infallible> {
-        let Some(position) = self.0.player.as_ref().map(|player| player.position) else {
+        let Some(position) = self.0.pl.player.as_ref().map(|player| player.position) else {
             return Ok(());
         };
         let eye_y = self.0.eye_position().map_or(position.y, |eye| eye[1]);
-        let (pitch, yaw) = (self.0.pitch, self.0.yaw);
+        let (pitch, yaw) = (self.0.pl.pitch, self.0.pl.yaw);
         // The headless server still advances the player's random source for each crumb.
         sunrise_level::particle_options::item_use_particles(
             self.random_source(()),
@@ -674,9 +678,10 @@ impl EmissionWorld for Emitter<'_, '_> {
         let Some(at) = self.0.feet() else {
             return Ok(());
         };
-        if self.0.server.lan_acting.is_some() {
+        if self.0.server.pl.lan_acting.is_some() {
             self.0
                 .server
+                .pl
                 .guest_player_sounds
                 .push((sound, at, volume, pitch));
         } else {
@@ -693,7 +698,7 @@ pub(in crate::game) struct Teleporter<'a, 'g>(
 );
 impl Teleporter<'_, '_> {
     pub(in crate::game::server_side) fn at(&self) -> Vec3 {
-        self.0.player.as_ref().map_or(Vec3::ZERO, |p| p.position)
+        self.0.pl.player.as_ref().map_or(Vec3::ZERO, |p| p.position)
     }
 }
 impl TeleportConsumeWorld for Teleporter<'_, '_> {
@@ -708,7 +713,13 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(())
     }
     fn random_source(&mut self, (): ()) -> &mut EntityRandom {
-        &mut self.0.player.as_mut().expect("teleporting player").random
+        &mut self
+            .0
+            .pl
+            .player
+            .as_mut()
+            .expect("teleporting player")
+            .random
     }
     fn min_y(&mut self, level: Dim) -> Result<i32, Infallible> {
         Ok(self.0.server.level_shapes.get(level.id()).min_y)
@@ -717,7 +728,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(self.0.server.level_shapes.get(level.id()).logical_height)
     }
     fn is_passenger(&mut self) -> Result<bool, Infallible> {
-        Ok(self.0.riding.is_some())
+        Ok(self.0.pl.riding.is_some())
     }
     fn stop_riding(&mut self) -> Result<(), Infallible> {
         self.0.stop_riding();
@@ -747,11 +758,12 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         if self.0.lv.dim != dimension
             || self
                 .0
+                .pl
                 .player
                 .as_ref()
                 .is_none_or(|p| p.position != from || p.health.dead_or_dying())
-            || self.0.sleeping.is_some()
-            || self.0.riding.is_some()
+            || self.0.pl.sleeping.is_some()
+            || self.0.pl.riding.is_some()
             || self.0.native_acting_player() != Some(player)
         {
             return Ok(false);
@@ -804,13 +816,13 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(())
     }
     fn reset_fall_distance(&mut self) -> Result<(), Infallible> {
-        if let Some(p) = self.0.player.as_mut() {
+        if let Some(p) = self.0.pl.player.as_mut() {
             p.fall_distance = 0.0;
         }
         Ok(())
     }
     fn reset_impulse(&mut self) -> Result<(), Infallible> {
-        if let Some(p) = self.0.player.as_mut() {
+        if let Some(p) = self.0.pl.player.as_mut() {
             p.impulse.reset();
         }
         Ok(())

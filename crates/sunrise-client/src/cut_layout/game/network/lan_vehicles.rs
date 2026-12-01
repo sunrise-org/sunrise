@@ -247,7 +247,7 @@ pub(crate) mod controller_tests {
             game.lv.entities.boats[0].core.position,
         );
         me.entity_id = 900;
-        game.player = Some(me);
+        game.pl.player = Some(me);
         game.start_riding(boat);
         // A guest's interact packet reaches the boat through the entity handles, which an open
         // world's lifecycle gives (`Entity.startRiding`'s target lookup).

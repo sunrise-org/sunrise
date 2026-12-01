@@ -23,10 +23,10 @@ fn a_mob_the_listener_removed_is_not_sheared() {
             fixture_resident_column(&mut game.lv.world, (0, 0));
             assert!(game.run_command("summon sheep 8.5 100 8.5 {NoAI:1b,Silent:1b}"));
             sheep.store(game.lv.entities.mobs[0].core.id, Ordering::SeqCst);
-            game.server.lan_acting_uuid = Some(7);
-            game.server.lan_acting_name = Some("Alex".into());
-            let selected = game.selected;
-            game.inventory[selected] = Some(ItemStack::new("minecraft:shears", 1));
+            game.server.pl.lan_acting_uuid = Some(7);
+            game.server.pl.lan_acting_name = Some("Alex".into());
+            let selected = game.pl.selected;
+            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:shears", 1));
             gate.arm();
             assert_eq!(game.player_shear(0), Some(true));
             assert!(gate.fired());

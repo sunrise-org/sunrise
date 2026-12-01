@@ -489,7 +489,7 @@ impl crate::game::ServerGame<'_> {
     /// The players who can be told about a bar: the one in place, then guests.
     pub(in crate::game::server_side) fn known_boss_players(&self) -> Vec<([i32; 4], Text)> {
         let mut out = Vec::new();
-        if self.common.player.is_some() && !self.server.lan_acting_fake {
+        if self.common.pl.player.is_some() && !self.server.pl.lan_acting_fake {
             out.push((self.acting_uuid(), self.target_name(Target::Player)));
         }
         if let Some(host) = &self.server.lan {
@@ -885,7 +885,7 @@ pub mod audience_tests {
     use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
 
     pub fn add_real_and_fake(game: &mut crate::game::ServerGame<'_>) {
-        game.player = None;
+        game.pl.player = None;
         let config = HubConfig {
             default_game_mode: 0,
             guest_commands: false,

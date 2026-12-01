@@ -56,6 +56,7 @@ impl crate::game::ServerGame<'_> {
     pub fn combat_player(&self, id: u32) -> Option<CombatPlayer<'_>> {
         if self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.entity_id as u32 == id)
@@ -89,7 +90,7 @@ impl crate::game::ServerGame<'_> {
     /// potion, a warden's darkness, an elder guardian's curse) lands on each
     /// of them, not only on the host. A server has no player of its own.
     pub fn for_each_player(&mut self, mut f: impl FnMut(&mut Self)) {
-        if self.common.player.is_some() && !self.server.lan_acting_fake {
+        if self.common.pl.player.is_some() && !self.server.pl.lan_acting_fake {
             f(self);
         }
         let Some(host) = self.server.lan.as_ref() else {
@@ -122,14 +123,15 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|g| self.spawn_protection_for(host, g.uuid))
         });
         let outer = BuildingPlayer {
-            conn: self.server.lan_acting,
+            conn: self.server.pl.lan_acting,
             dimension: outer_dimension,
             bounds: self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| {
-                    !self.server.lan_acting_fake
+                    !self.server.pl.lan_acting_fake
                         && !self.common.spectator()
                         && !p.health.dead_or_dying()
                 })
@@ -149,6 +151,7 @@ impl crate::game::ServerGame<'_> {
         }
         let other_boxes =
             self.server
+                .pl
                 .lan_building_boxes
                 .0
                 .for_turn(conn, Some(outer), building_players(host));
@@ -203,7 +206,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             self.server.guest_combat.0.remove(&conn).unwrap_or_default()
         };
-        let host_combat = std::mem::replace(&mut self.server.combat.0, guest_combat);
+        let host_combat = std::mem::replace(&mut self.server.pl.combat.0, guest_combat);
         host.hub.guests.update(i, |g| {
             swap_player(&mut self.common.potions, &mut g.effects, &mut play.potions)
         });
@@ -240,7 +243,7 @@ impl crate::game::ServerGame<'_> {
         motion.health.food.food = g.food;
         motion.health.food.saturation = g.saturation;
         let mut player = Some(*motion);
-        match self.server.lan_acting {
+        match self.server.pl.lan_acting {
             Some(outer) => {
                 if let Some(guest) = host.hub.guest(outer) {
                     guest.residency.extract();
@@ -248,30 +251,30 @@ impl crate::game::ServerGame<'_> {
             }
             None => self.common.resident_entities.local_player.extract(),
         }
-        std::mem::swap(&mut self.common.player, &mut player);
-        let eye = (g.eye_height() as f32, self.common.eye);
-        self.common.eye = eye.0;
-        let (yaw, pitch) = (self.common.yaw, self.common.pitch);
-        self.common.yaw = g.yaw;
-        self.common.pitch = g.pitch;
+        std::mem::swap(&mut self.common.pl.player, &mut player);
+        let eye = (g.eye_height() as f32, self.common.pl.eye);
+        self.common.pl.eye = eye.0;
+        let (yaw, pitch) = (self.common.pl.yaw, self.common.pl.pitch);
+        self.common.pl.yaw = g.yaw;
+        self.common.pl.pitch = g.pitch;
         host.hub.guests.update(i, |g| {
-            std::mem::swap(&mut self.common.inventory, &mut g.inventory);
-            std::mem::swap(&mut self.common.armor, &mut g.armor);
-            std::mem::swap(&mut self.server.location_armor, &mut g.location_armor);
-            std::mem::swap(&mut self.common.offhand, &mut g.offhand);
-            std::mem::swap(&mut self.common.equipment, &mut g.equipment);
-            std::mem::swap(&mut self.common.carried, &mut g.carried);
+            std::mem::swap(&mut self.common.pl.inventory, &mut g.inventory);
+            std::mem::swap(&mut self.common.pl.armor, &mut g.armor);
+            std::mem::swap(&mut self.server.pl.location_armor, &mut g.location_armor);
+            std::mem::swap(&mut self.common.pl.offhand, &mut g.offhand);
+            std::mem::swap(&mut self.common.pl.equipment, &mut g.equipment);
+            std::mem::swap(&mut self.common.pl.carried, &mut g.carried);
         });
         let g = &host.hub.guests[i];
-        let selected = std::mem::replace(&mut self.common.selected, g.selected);
-        let (mode, creative) = (self.common.mode, self.common.creative);
-        let outer_abilities = self.server.acting_abilities.replace(g.abilities);
-        let (entity_reach, block_reach) = (self.common.entity_reach, self.common.block_reach);
+        let selected = std::mem::replace(&mut self.common.pl.selected, g.selected);
+        let (mode, creative) = (self.common.pl.mode, self.common.pl.creative);
+        let outer_abilities = self.server.pl.acting_abilities.replace(g.abilities);
+        let (entity_reach, block_reach) = (self.common.pl.entity_reach, self.common.pl.block_reach);
         let (game_mode, guest_previous) = (g.game_mode, g.previous_game_mode);
         self.set_mode_raw(game_mode);
         self.common.sync_main_hand();
         let outer_previous = std::mem::replace(
-            &mut self.common.previous_mode,
+            &mut self.common.pl.previous_mode,
             guest_previous.map(crate::game::game_mode::mode_from_id),
         );
         let Some(host) = self.server.lan.as_mut() else {
@@ -279,16 +282,16 @@ impl crate::game::ServerGame<'_> {
         };
         let g = &host.hub.guests[i];
         let xp = std::mem::replace(
-            &mut self.common.experience,
+            &mut self.common.pl.experience,
             Experience {
                 level: g.xp_level,
                 progress: g.xp_progress,
                 total: g.xp_total,
             },
         );
-        let player_score = std::mem::replace(&mut self.common.player_score, g.score);
+        let player_score = std::mem::replace(&mut self.common.pl.player_score, g.score);
         let level_up_sound =
-            std::mem::replace(&mut self.server.level_up_sound, play.level_up_sound);
+            std::mem::replace(&mut self.server.pl.level_up_sound, play.level_up_sound);
         // The host's held keys stay theirs: the guest holds only sneak, and a
         // screen the guest opens (`keys.clear()`) leaves the host walking.
         let (sneaking, sprinting, guest_vehicle) = (g.sneaking, g.sprinting, g.vehicle);
@@ -300,51 +303,53 @@ impl crate::game::ServerGame<'_> {
         );
         // The host's crafting grid stays theirs; a crafting table the guest
         // opens shows as the 3x3 size.
-        let craft_size = std::mem::replace(&mut self.common.craft_size, 2);
-        let craft_table = self.server.craft_table.take();
+        let craft_size = std::mem::replace(&mut self.common.pl.craft_size, 2);
+        let craft_table = self.server.pl.craft_table.take();
         play.craft_grid.clear();
         play.craft_grid.resize(9, None);
         let craft_grid = std::mem::replace(
-            &mut self.common.craft_grid,
+            &mut self.common.pl.craft_grid,
             std::mem::take(&mut play.craft_grid),
         );
-        let container = self.common.container.take();
-        let mining = std::mem::replace(&mut self.common.mining, play.mining.take());
-        let destroy_delay = std::mem::replace(&mut self.server.destroy_delay, play.destroy_delay);
-        let using = std::mem::replace(&mut self.common.using, play.using.take());
-        let use_duration = std::mem::replace(&mut self.common.use_duration, play.use_duration);
+        let container = self.common.pl.container.take();
+        let mining = std::mem::replace(&mut self.common.pl.mining, play.mining.take());
+        let destroy_delay =
+            std::mem::replace(&mut self.server.pl.destroy_delay, play.destroy_delay);
+        let using = std::mem::replace(&mut self.common.pl.using, play.using.take());
+        let use_duration = std::mem::replace(&mut self.common.pl.use_duration, play.use_duration);
         let use_start = std::mem::replace(
-            &mut self.common.use_start,
+            &mut self.common.pl.use_start,
             std::mem::take(&mut play.use_start),
         );
-        let use_delay = std::mem::replace(&mut self.common.use_delay, play.use_delay);
+        let use_delay = std::mem::replace(&mut self.common.pl.use_delay, play.use_delay);
         let shield_cooldown =
-            std::mem::replace(&mut self.server.shield_cooldown, play.shield_cooldown);
+            std::mem::replace(&mut self.server.pl.shield_cooldown, play.shield_cooldown);
         let cooldowns = std::mem::replace(
-            &mut self.common.cooldowns,
+            &mut self.common.pl.cooldowns,
             std::mem::take(&mut play.cooldowns),
         );
-        let xp_delay = std::mem::replace(&mut self.server.xp_delay, play.xp_delay);
-        let attack_ticks = std::mem::replace(&mut self.server.attack_ticks, play.attack_ticks);
-        let attack_item = std::mem::replace(&mut self.server.attack_item, play.attack_item.take());
-        let swing = std::mem::replace(&mut self.common.swing, play.swing);
-        std::mem::swap(&mut self.common.mount, &mut play.mount);
+        let xp_delay = std::mem::replace(&mut self.server.pl.xp_delay, play.xp_delay);
+        let attack_ticks = std::mem::replace(&mut self.server.pl.attack_ticks, play.attack_ticks);
+        let attack_item =
+            std::mem::replace(&mut self.server.pl.attack_item, play.attack_item.take());
+        let swing = std::mem::replace(&mut self.common.pl.swing, play.swing);
+        std::mem::swap(&mut self.common.pl.mount, &mut play.mount);
         // `Entity.portalCooldown` and `portalProcess` are the player's own.
-        std::mem::swap(&mut self.common.portal_player, &mut play.portal);
+        std::mem::swap(&mut self.common.pl.portal_player, &mut play.portal);
         let outer_input = self.server_replace_acting_input(
             crate::game::server_side::acting_state::ServerActingInput {
                 sneak: sneaking,
                 attack: play.digging.is_some(),
-                use_item: self.common.using.is_some(),
+                use_item: self.common.pl.using.is_some(),
                 sprint: sprinting,
             },
         );
         // The guest's vehicle (Entity.vehicle) for its turn.
-        let riding = std::mem::replace(&mut self.common.riding, guest_vehicle);
+        let riding = std::mem::replace(&mut self.common.pl.riding, guest_vehicle);
         // `Entity.isPassenger()` for that turn, from the same vehicle: the
         // guest's body keeps no swim (`Entity.updateSwimming` needs it false).
         // Taken from `g.vehicle` each turn, so boarding and getting out land.
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             p.is_passenger = guest_vehicle.is_some();
         }
         // Entity.collide: the guest's body collides with the level's world
@@ -354,29 +359,32 @@ impl crate::game::ServerGame<'_> {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
         let g = &host.hub.guests[i];
-        let host_station = self.common.station.take();
+        let host_station = self.common.pl.station.take();
         // The guest's bed, sleep counter and respawn point; the host's
         // respawn point, anchor and action bar stay theirs.
-        let sleeping = std::mem::replace(&mut self.common.sleeping, g.bed);
-        let sleep_timer = std::mem::replace(&mut self.common.sleep_timer, g.sleep_timer);
+        let sleeping = std::mem::replace(&mut self.common.pl.sleeping, g.bed);
+        let sleep_timer = std::mem::replace(&mut self.common.pl.sleep_timer, g.sleep_timer);
         let spawn = std::mem::replace(
-            &mut self.common.spawn,
+            &mut self.common.pl.spawn,
             g.spawn.map(|s| Vec3::new(s[0], s[1], s[2])),
         );
-        let respawn = (self.server.respawn_config.take(), self.common.level.spawn);
-        self.server.respawn_config = g
+        let respawn = (
+            self.server.pl.respawn_config.take(),
+            self.common.level.spawn,
+        );
+        self.server.pl.respawn_config = g
             .respawn_elsewhere
             .as_ref()
             .and_then(RespawnConfig::from_saved);
         // The guest's own ender inventory; one the host has open goes back
         // into the host's while the guest acts.
-        let host_ender = self.server.ender_open;
+        let host_ender = self.server.pl.ender_open;
         self.close_ender_chest();
         let Some(host) = self.server.lan.as_mut() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
         let simulated = host.hub.guests.update(i, |g| {
-            std::mem::swap(&mut self.server.ender_items, &mut g.ender_items);
+            std::mem::swap(&mut self.server.pl.ender_items, &mut g.ender_items);
             g.participates_in_player_simulation()
         });
         // The guest's advancements, recipe book and statistics.
@@ -399,7 +407,7 @@ impl crate::game::ServerGame<'_> {
             self.common.level.player_fall_particles.take(),
         );
         let g = &host.hub.guests[i];
-        self.common.hook.swap_in_loan(&mut play.hook);
+        self.common.pl.hook.swap_in_loan(&mut play.hook);
         let adv_loaded = std::mem::replace(&mut self.common.adv.loaded, true);
         let last_inventory =
             std::mem::replace(&mut self.common.adv.last_inventory, play.last_inventory);
@@ -408,21 +416,25 @@ impl crate::game::ServerGame<'_> {
         let death_cause =
             std::mem::replace(&mut self.common.ui.death_cause, play.death_cause.take());
         let [x, y, z] = g.known_movement;
-        let known_movement = std::mem::replace(&mut self.server.known_movement, Vec3::new(x, y, z));
+        let known_movement =
+            std::mem::replace(&mut self.server.pl.known_movement, Vec3::new(x, y, z));
         let acting = (
-            self.server.lan_acting.replace(conn),
-            self.server.lan_acting_permission.replace(g.permission),
-            self.server.lan_acting_entity.replace(g.entity_id as u32),
+            self.server.pl.lan_acting.replace(conn),
+            self.server.pl.lan_acting_permission.replace(g.permission),
+            self.server.pl.lan_acting_entity.replace(g.entity_id as u32),
             std::mem::replace(
-                &mut self.server.lan_acting_spawn_protection,
+                &mut self.server.pl.lan_acting_spawn_protection,
                 spawn_protection,
             ),
         );
         self.server.lan_displaced_players.0.push(DisplacedPlayer {
             body: player,
-            name: self.server.lan_acting_name.replace(g.name.clone()),
-            uuid: self.server.lan_acting_uuid.replace(g.uuid),
-            fake: std::mem::replace(&mut self.server.lan_acting_fake, !g.participates_online()),
+            name: self.server.pl.lan_acting_name.replace(g.name.clone()),
+            uuid: self.server.pl.lan_acting_uuid.replace(g.uuid),
+            fake: std::mem::replace(
+                &mut self.server.pl.lan_acting_fake,
+                !g.participates_online(),
+            ),
             mode,
             input_sneak,
             record_conn: conn,
@@ -433,20 +445,20 @@ impl crate::game::ServerGame<'_> {
             riding,
             yaw,
             pitch,
-            stats: std::mem::replace(&mut self.common.stats, std::mem::take(&mut play.stats)),
+            stats: std::mem::replace(&mut self.common.pl.stats, std::mem::take(&mut play.stats)),
         });
         g.residency.put_back();
-        self.common.hook.finish_loan();
+        self.common.pl.hook.finish_loan();
         self.bind_current_hook_residency();
-        let packets = std::mem::take(&mut self.server.guest_packets);
-        let entity_events = std::mem::take(&mut self.server.guest_entity_events);
-        let cooldown_events = std::mem::take(&mut self.server.guest_cooldowns);
-        let player_sounds = std::mem::take(&mut self.server.guest_player_sounds);
-        let block_sounds = std::mem::take(&mut self.server.guest_block_sounds);
-        let equipment_breaks = std::mem::take(&mut self.server.guest_equipment_breaks);
-        let swings = self.common.swings_started;
+        let packets = std::mem::take(&mut self.server.pl.guest_packets);
+        let entity_events = std::mem::take(&mut self.server.pl.guest_entity_events);
+        let cooldown_events = std::mem::take(&mut self.server.pl.guest_cooldowns);
+        let player_sounds = std::mem::take(&mut self.server.pl.guest_player_sounds);
+        let block_sounds = std::mem::take(&mut self.server.pl.guest_block_sounds);
+        let equipment_breaks = std::mem::take(&mut self.server.pl.guest_equipment_breaks);
+        let swings = self.common.pl.swings_started;
         let modifiers = std::mem::replace(
-            &mut self.server.applied_modifiers,
+            &mut self.server.pl.applied_modifiers,
             std::mem::take(&mut play.modifiers),
         );
         // The player's effects are on the new body before anything it does
@@ -455,13 +467,14 @@ impl crate::game::ServerGame<'_> {
         if fresh {
             self.apply_effect_status();
         }
-        self.common.entity_reach =
+        self.common.pl.entity_reach =
             self.common
                 .interaction_range("minecraft:entity_interaction_range", 3.0, 5.0);
-        self.common.block_reach =
+        self.common.pl.block_reach =
             self.common
                 .interaction_range("minecraft:block_interaction_range", 4.5, 5.0);
-        let building_boxes = std::mem::replace(&mut self.server.lan_building_boxes.0, other_boxes);
+        let building_boxes =
+            std::mem::replace(&mut self.server.pl.lan_building_boxes.0, other_boxes);
 
         run(self);
 
@@ -476,6 +489,7 @@ impl crate::game::ServerGame<'_> {
         self.record_interrupted_turn(conn);
         let turn_events = self
             .common
+            .pl
             .player
             .as_mut()
             .map(|p| std::mem::take(&mut p.events))
@@ -490,7 +504,7 @@ impl crate::game::ServerGame<'_> {
             // starving...), once for the change it made as a whole, with the
             // guest's state still swapped in; they may change or undo it before it
             // reaches the guest.
-            let now = self.common.player.as_ref().map(|p| p.health.food.food);
+            let now = self.common.pl.player.as_ref().map(|p| p.health.food.food);
             let food = self
                 .server
                 .lan
@@ -503,7 +517,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let (mut to, mut cancel) = (now, false);
                 self.native_food_level_changed(uuid, &name, from, &mut to, &mut cancel);
-                if let Some(p) = self.common.player.as_mut() {
+                if let Some(p) = self.common.pl.player.as_mut() {
                     if cancel {
                         p.health.food.food = from;
                         p.health.food.saturation = saturation;
@@ -516,13 +530,15 @@ impl crate::game::ServerGame<'_> {
             }
             // Player.playSound: everyone near but the guest, in the players' source,
             // through `ServerLevel.playSeededSound` like any level sound.
-            for (name, at, volume, pitch) in std::mem::take(&mut self.server.guest_player_sounds) {
+            for (name, at, volume, pitch) in std::mem::take(&mut self.server.pl.guest_player_sounds)
+            {
                 let sound =
                     LevelSound::new(&name, at, volume, pitch).in_source(SoundSource::Players);
                 self.send_level_sound(sound, Some(conn));
             }
             // Block-source sounds exclude the acting player, like player sounds.
-            for (name, at, volume, pitch) in std::mem::take(&mut self.server.guest_block_sounds) {
+            for (name, at, volume, pitch) in std::mem::take(&mut self.server.pl.guest_block_sounds)
+            {
                 let sound =
                     LevelSound::new(&name, at, volume, pitch).in_source(SoundSource::Blocks);
                 self.send_level_sound(sound, Some(conn));
@@ -536,15 +552,15 @@ impl crate::game::ServerGame<'_> {
         self.common.ui.registries.permission = permission;
         self.server.sculk.swap_player(&mut play.sculk);
         // The guest's damage record back into their slot, the host's in place.
-        let guest_combat = std::mem::replace(&mut self.server.combat.0, host_combat);
+        let guest_combat = std::mem::replace(&mut self.server.pl.combat.0, host_combat);
         self.server.guest_combat.0.insert(conn, guest_combat);
-        play.modifiers = std::mem::replace(&mut self.server.applied_modifiers, modifiers);
+        play.modifiers = std::mem::replace(&mut self.server.pl.applied_modifiers, modifiers);
         // The guest's swings are theirs: the host's own count stays the host's.
-        play.swings += self.common.swings_started.wrapping_sub(swings);
-        self.common.swings_started = swings;
-        self.server.guest_player_sounds = player_sounds;
-        self.server.guest_block_sounds = block_sounds;
-        let outgoing = std::mem::replace(&mut self.server.guest_packets, packets);
+        play.swings += self.common.pl.swings_started.wrapping_sub(swings);
+        self.common.pl.swings_started = swings;
+        self.server.pl.guest_player_sounds = player_sounds;
+        self.server.pl.guest_block_sounds = block_sounds;
+        let outgoing = std::mem::replace(&mut self.server.pl.guest_packets, packets);
         let Some(host) = self.server.lan.as_mut() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
@@ -556,7 +572,7 @@ impl crate::game::ServerGame<'_> {
         // ServerPlayer.connection.send: the guest's own entity events.
         let entity_id = host.hub.guests[i].entity_id;
         let outgoing_events =
-            std::mem::replace(&mut self.server.guest_entity_events, entity_events);
+            std::mem::replace(&mut self.server.pl.guest_entity_events, entity_events);
         if host.hub.guests[i].participates_online() {
             for event in outgoing_events {
                 host.hub.send_to(
@@ -569,12 +585,13 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // LivingEntity.onEquippedItemBroken: `broadcastEntityEvent`, the guest too.
-        for event in std::mem::replace(&mut self.server.guest_equipment_breaks, equipment_breaks) {
+        for event in std::mem::replace(&mut self.server.pl.guest_equipment_breaks, equipment_breaks)
+        {
             host.hub.entity_event(entity_id, event);
         }
         // ServerItemCooldowns.onCooldownStarted: the guest's own cooldown.
         let outgoing_cooldowns =
-            std::mem::replace(&mut self.server.guest_cooldowns, cooldown_events);
+            std::mem::replace(&mut self.server.pl.guest_cooldowns, cooldown_events);
         if host.hub.guests[i].participates_online() {
             for (group, duration) in outgoing_cooldowns {
                 host.hub.send_to(
@@ -587,7 +604,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         host.hub.guests[i].residency.extract();
-        self.common.hook.begin_loan();
+        self.common.pl.hook.begin_loan();
         let outer_player = self
             .server
             .lan_displaced_players
@@ -595,50 +612,52 @@ impl crate::game::ServerGame<'_> {
             .pop()
             .expect("open guest turn");
         (
-            self.server.lan_acting,
-            self.server.lan_acting_permission,
-            self.server.lan_acting_entity,
-            self.server.lan_acting_spawn_protection,
+            self.server.pl.lan_acting,
+            self.server.pl.lan_acting_permission,
+            self.server.pl.lan_acting_entity,
+            self.server.pl.lan_acting_spawn_protection,
         ) = acting;
-        self.server.lan_acting_name = outer_player.name;
-        self.server.lan_acting_uuid = outer_player.uuid;
-        self.server.lan_acting_fake = outer_player.fake;
-        self.server.known_movement = known_movement;
-        self.server.lan_building_boxes.0 = building_boxes;
+        self.server.pl.lan_acting_name = outer_player.name;
+        self.server.pl.lan_acting_uuid = outer_player.uuid;
+        self.server.pl.lan_acting_fake = outer_player.fake;
+        self.server.pl.known_movement = known_movement;
+        self.server.pl.lan_building_boxes.0 = building_boxes;
         play.death_cause = std::mem::replace(&mut self.common.ui.death_cause, death_cause);
         // An ender chest the guest opened: the menu shows their inventory
         // itself (lan_open_container), not a stand-in block entity.
         self.close_ender_chest();
 
         // What the action opened: handed to the guest instead of the host.
-        let opened = self.common.container.take();
-        let guest_table = std::mem::replace(&mut self.server.craft_table, craft_table);
-        let opened_table = (std::mem::replace(&mut self.common.craft_size, craft_size) == 3)
+        let opened = self.common.pl.container.take();
+        let guest_table = std::mem::replace(&mut self.server.pl.craft_table, craft_table);
+        let opened_table = (std::mem::replace(&mut self.common.pl.craft_size, craft_size) == 3)
             .then_some(guest_table)
             .flatten();
-        play.craft_grid = std::mem::replace(&mut self.common.craft_grid, craft_grid);
-        let opened_station = std::mem::replace(&mut self.common.station, host_station);
-        let bed = std::mem::replace(&mut self.common.sleeping, sleeping);
-        let guest_sleep_timer = std::mem::replace(&mut self.common.sleep_timer, sleep_timer);
-        let guest_spawn = std::mem::replace(&mut self.common.spawn, spawn).map(|s| [s.x, s.y, s.z]);
-        let guest_respawn = std::mem::replace(&mut self.server.respawn_config, respawn.0);
+        play.craft_grid = std::mem::replace(&mut self.common.pl.craft_grid, craft_grid);
+        let opened_station = std::mem::replace(&mut self.common.pl.station, host_station);
+        let bed = std::mem::replace(&mut self.common.pl.sleeping, sleeping);
+        let guest_sleep_timer = std::mem::replace(&mut self.common.pl.sleep_timer, sleep_timer);
+        let guest_spawn =
+            std::mem::replace(&mut self.common.pl.spawn, spawn).map(|s| [s.x, s.y, s.z]);
+        let guest_respawn = std::mem::replace(&mut self.server.pl.respawn_config, respawn.0);
         self.common.level.spawn = respawn.1;
-        let guest_vehicle = std::mem::replace(&mut self.common.riding, outer_player.riding);
-        play.mining = std::mem::replace(&mut self.common.mining, mining);
-        play.destroy_delay = std::mem::replace(&mut self.server.destroy_delay, destroy_delay);
-        play.using = std::mem::replace(&mut self.common.using, using);
-        play.use_duration = std::mem::replace(&mut self.common.use_duration, use_duration);
-        play.use_start = std::mem::replace(&mut self.common.use_start, use_start);
-        play.use_delay = std::mem::replace(&mut self.common.use_delay, use_delay);
-        play.shield_cooldown = std::mem::replace(&mut self.server.shield_cooldown, shield_cooldown);
-        play.cooldowns = std::mem::replace(&mut self.common.cooldowns, cooldowns);
-        play.xp_delay = std::mem::replace(&mut self.server.xp_delay, xp_delay);
-        play.attack_ticks = std::mem::replace(&mut self.server.attack_ticks, attack_ticks);
-        play.attack_item = std::mem::replace(&mut self.server.attack_item, attack_item);
-        play.swing = std::mem::replace(&mut self.common.swing, swing);
-        std::mem::swap(&mut self.common.mount, &mut play.mount);
-        std::mem::swap(&mut self.common.portal_player, &mut play.portal);
-        self.common.container = container;
+        let guest_vehicle = std::mem::replace(&mut self.common.pl.riding, outer_player.riding);
+        play.mining = std::mem::replace(&mut self.common.pl.mining, mining);
+        play.destroy_delay = std::mem::replace(&mut self.server.pl.destroy_delay, destroy_delay);
+        play.using = std::mem::replace(&mut self.common.pl.using, using);
+        play.use_duration = std::mem::replace(&mut self.common.pl.use_duration, use_duration);
+        play.use_start = std::mem::replace(&mut self.common.pl.use_start, use_start);
+        play.use_delay = std::mem::replace(&mut self.common.pl.use_delay, use_delay);
+        play.shield_cooldown =
+            std::mem::replace(&mut self.server.pl.shield_cooldown, shield_cooldown);
+        play.cooldowns = std::mem::replace(&mut self.common.pl.cooldowns, cooldowns);
+        play.xp_delay = std::mem::replace(&mut self.server.pl.xp_delay, xp_delay);
+        play.attack_ticks = std::mem::replace(&mut self.server.pl.attack_ticks, attack_ticks);
+        play.attack_item = std::mem::replace(&mut self.server.pl.attack_item, attack_item);
+        play.swing = std::mem::replace(&mut self.common.pl.swing, swing);
+        std::mem::swap(&mut self.common.pl.mount, &mut play.mount);
+        std::mem::swap(&mut self.common.pl.portal_player, &mut play.portal);
+        self.common.pl.container = container;
         let crate::game::server_side::acting_state::ServerPendingGuestUi {
             sign_editor: guest_sign,
             lectern: guest_lectern,
@@ -647,8 +666,9 @@ impl crate::game::ServerGame<'_> {
         } = self.server_replace_pending_guest_ui(outer_ui);
         self.server_set_acting_input(outer_input);
         let new_mode = self.common.mode_id();
-        let turn_previous = std::mem::replace(&mut self.common.previous_mode, outer_previous);
-        let turn_abilities = std::mem::replace(&mut self.server.acting_abilities, outer_abilities);
+        let turn_previous = std::mem::replace(&mut self.common.pl.previous_mode, outer_previous);
+        let turn_abilities =
+            std::mem::replace(&mut self.server.pl.acting_abilities, outer_abilities);
         // ServerPlayer.removeVehicle: the player who got out hears who still rides the vehicle,
         // in their order (`ClientboundSetPassengersPacket(oldVehicle)`), not an empty list.
         let still_aboard: Vec<i32> = self
@@ -696,7 +716,7 @@ impl crate::game::ServerGame<'_> {
             if fell_asleep {
                 g.woke_from = None;
             }
-            std::mem::swap(&mut self.server.ender_items, &mut g.ender_items);
+            std::mem::swap(&mut self.server.pl.ender_items, &mut g.ender_items);
             std::mem::swap(&mut self.common.adv.progress, &mut g.advancements);
             std::mem::swap(&mut self.common.adv.changed, &mut g.advancements_changed);
             std::mem::swap(&mut self.common.adv.unlocked, &mut g.recipes_unlocked);
@@ -705,8 +725,8 @@ impl crate::game::ServerGame<'_> {
             std::mem::swap(&mut self.common.level.last_death, &mut g.last_death);
             self.common.level.player_impulse_grace = player_save_projection.0;
             self.common.level.player_fall_particles = player_save_projection.1;
-            play.stats = std::mem::replace(&mut self.common.stats, outer_player.stats);
-            std::mem::swap(&mut self.common.hook, &mut play.hook);
+            play.stats = std::mem::replace(&mut self.common.pl.stats, outer_player.stats);
+            std::mem::swap(&mut self.common.pl.hook, &mut play.hook);
             self.common.adv.loaded = outer_player.adv_loaded;
             play.last_inventory =
                 std::mem::replace(&mut self.common.adv.last_inventory, last_inventory);
@@ -720,32 +740,32 @@ impl crate::game::ServerGame<'_> {
                     .lv
                     .world
                     .block_entities
-                    .insert(key, BlockEntity::Chest(self.server.ender_items.clone()));
-                self.server.ender_open = Some(key);
+                    .insert(key, BlockEntity::Chest(self.server.pl.ender_items.clone()));
+                self.server.pl.ender_open = Some(key);
             }
             play.level_up_sound =
-                std::mem::replace(&mut self.server.level_up_sound, level_up_sound);
-            let new_xp = std::mem::replace(&mut self.common.experience, outer_player.experience);
+                std::mem::replace(&mut self.server.pl.level_up_sound, level_up_sound);
+            let new_xp = std::mem::replace(&mut self.common.pl.experience, outer_player.experience);
             g.xp_level = new_xp.level;
             g.xp_progress = new_xp.progress;
             g.xp_total = new_xp.total;
-            g.score = std::mem::replace(&mut self.common.player_score, player_score);
-            self.common.mode = outer_player.mode;
-            self.common.creative = creative;
-            self.common.entity_reach = entity_reach;
-            self.common.block_reach = block_reach;
-            g.selected = std::mem::replace(&mut self.common.selected, outer_player.selected);
-            std::mem::swap(&mut self.common.inventory, &mut g.inventory);
-            std::mem::swap(&mut self.common.armor, &mut g.armor);
-            std::mem::swap(&mut self.server.location_armor, &mut g.location_armor);
-            std::mem::swap(&mut self.common.offhand, &mut g.offhand);
-            std::mem::swap(&mut self.common.equipment, &mut g.equipment);
-            std::mem::swap(&mut self.common.carried, &mut g.carried);
+            g.score = std::mem::replace(&mut self.common.pl.player_score, player_score);
+            self.common.pl.mode = outer_player.mode;
+            self.common.pl.creative = creative;
+            self.common.pl.entity_reach = entity_reach;
+            self.common.pl.block_reach = block_reach;
+            g.selected = std::mem::replace(&mut self.common.pl.selected, outer_player.selected);
+            std::mem::swap(&mut self.common.pl.inventory, &mut g.inventory);
+            std::mem::swap(&mut self.common.pl.armor, &mut g.armor);
+            std::mem::swap(&mut self.server.pl.location_armor, &mut g.location_armor);
+            std::mem::swap(&mut self.common.pl.offhand, &mut g.offhand);
+            std::mem::swap(&mut self.common.pl.equipment, &mut g.equipment);
+            std::mem::swap(&mut self.common.pl.carried, &mut g.carried);
             // A teleport with a rotation (commands) turns the guest. `/rotate`
             // (ServerPlayer.forceSetRotation) sends the rotation alone, rider or not.
             let forced = std::mem::take(&mut self.server.rotation_forced);
-            let turned = !forced && [self.common.yaw, self.common.pitch] != [g.yaw, g.pitch];
-            [g.yaw, g.pitch] = [self.common.yaw, self.common.pitch];
+            let turned = !forced && [self.common.pl.yaw, self.common.pl.pitch] != [g.yaw, g.pitch];
+            [g.yaw, g.pitch] = [self.common.pl.yaw, self.common.pl.pitch];
             if forced {
                 g.send(&C::PlayerRotation(play::PlayerRotation {
                     yaw: g.yaw,
@@ -754,10 +774,10 @@ impl crate::game::ServerGame<'_> {
                     relative_pitch: false,
                 }));
             }
-            self.common.yaw = outer_player.yaw;
-            self.common.pitch = outer_player.pitch;
-            self.common.eye = eye.1;
-            if let Some(mut m) = std::mem::replace(&mut self.common.player, outer_player.body) {
+            self.common.pl.yaw = outer_player.yaw;
+            self.common.pl.pitch = outer_player.pitch;
+            self.common.pl.eye = eye.1;
+            if let Some(mut m) = std::mem::replace(&mut self.common.pl.player, outer_player.body) {
                 // Travel can end a glide on a climbable before the next action.
                 g.fall_flying = m.fall_flying;
                 g.health = m.health.health();
@@ -852,7 +872,7 @@ impl crate::game::ServerGame<'_> {
         debug_assert_eq!(finished, Some(conn));
         host.hub.guests[i].residency.put_back();
         host.play[&conn].hook.finish_loan();
-        match self.server.lan_acting {
+        match self.server.pl.lan_acting {
             Some(outer) => {
                 if let Some(guest) = host.hub.guest(outer) {
                     guest.residency.put_back();
@@ -860,7 +880,7 @@ impl crate::game::ServerGame<'_> {
             }
             None => self.common.resident_entities.local_player.put_back(),
         }
-        self.common.hook.finish_loan();
+        self.common.pl.hook.finish_loan();
         if let Some(vehicle) = released_vehicle {
             self.release_removed_vehicle(vehicle);
         }
@@ -909,9 +929,10 @@ impl crate::game::ServerGame<'_> {
             refresh_building_player(host, conn);
         }
         // An inner turn can move, kill, or change the mode of a hub-owned body.
-        if let (Some(actor), Some(host)) = (self.server.lan_acting, self.server.lan.as_ref()) {
-            self.server.lan_building_boxes.0 =
+        if let (Some(actor), Some(host)) = (self.server.pl.lan_acting, self.server.lan.as_ref()) {
+            self.server.pl.lan_building_boxes.0 =
                 self.server
+                    .pl
                     .lan_building_boxes
                     .0
                     .for_turn(actor, None, building_players(host));
@@ -1012,13 +1033,13 @@ impl crate::game::ServerGame<'_> {
                 Some(Some(inner)) => host.hub.guests.swap_loaned_inventory(gi, inner),
                 Some(None) => host.hub.guests.update(gi, |g| {
                     // The fields `guest_turn` swaps.
-                    std::mem::swap(&mut game.common.inventory, &mut g.inventory);
-                    std::mem::swap(&mut game.common.armor, &mut g.armor);
-                    std::mem::swap(&mut game.server.location_armor, &mut g.location_armor);
-                    std::mem::swap(&mut game.common.offhand, &mut g.offhand);
-                    std::mem::swap(&mut game.common.equipment, &mut g.equipment);
-                    std::mem::swap(&mut game.common.carried, &mut g.carried);
-                    std::mem::swap(&mut game.server.ender_items, &mut g.ender_items);
+                    std::mem::swap(&mut game.common.pl.inventory, &mut g.inventory);
+                    std::mem::swap(&mut game.common.pl.armor, &mut g.armor);
+                    std::mem::swap(&mut game.server.pl.location_armor, &mut g.location_armor);
+                    std::mem::swap(&mut game.common.pl.offhand, &mut g.offhand);
+                    std::mem::swap(&mut game.common.pl.equipment, &mut g.equipment);
+                    std::mem::swap(&mut game.common.pl.carried, &mut g.carried);
+                    std::mem::swap(&mut game.server.pl.ender_items, &mut g.ender_items);
                 }),
                 None => {}
             }
@@ -1047,7 +1068,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         f: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        if self.server.lan_acting == Some(conn) {
+        if self.server.pl.lan_acting == Some(conn) {
             return Some(f(self));
         }
         self.as_guest(conn, f)
@@ -1150,8 +1171,8 @@ impl crate::game::ServerGame<'_> {
 
     /// The game mode fields without `set_mode`'s side effects on the host.
     pub(in crate::game) fn set_mode_raw(&mut self, id: i32) {
-        self.common.mode = crate::game::game_mode::mode_from_id(id);
-        self.common.creative = self.common.mode == GameMode::Creative;
+        self.common.pl.mode = crate::game::game_mode::mode_from_id(id);
+        self.common.pl.creative = self.common.pl.mode == GameMode::Creative;
     }
 
     /// `LivingEntity.playHurtSound` for a guest: the server's `Entity.playSound`

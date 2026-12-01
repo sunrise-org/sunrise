@@ -253,7 +253,7 @@ impl crate::game::ServerGame<'_> {
             }
             LocalAttachmentSlot::ActingPlayer => {
                 if access == AttachmentAccess::Store
-                    && let Some(conn) = self.server.lan_acting
+                    && let Some(conn) = self.server.pl.lan_acting
                 {
                     self.bind_player_attachments(conn, true);
                 }
@@ -338,7 +338,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(LocalAttachmentSlot::Entity(id));
         }
         if let mod_api::Holder::Player(uuid) = holder {
-            if self.server.lan_acting_uuid == Some(uuid) {
+            if self.server.pl.lan_acting_uuid == Some(uuid) {
                 return Ok(LocalAttachmentSlot::ActingPlayer);
             }
             let conn = self

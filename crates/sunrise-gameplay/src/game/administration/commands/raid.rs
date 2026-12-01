@@ -6,7 +6,7 @@ use sunrise_sim::mobs::raider;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn cmd_raid(&mut self, id: &str, ctx: &Context) -> R<i32> {
-        let Some(player) = self.common.player.as_ref().map(|p| p.position) else {
+        let Some(player) = self.common.pl.player.as_ref().map(|p| p.position) else {
             return Ok(0);
         };
         let at = [

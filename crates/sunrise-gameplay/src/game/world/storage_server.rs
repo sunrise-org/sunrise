@@ -10,13 +10,13 @@ impl ServerGame<'_> {
     /// `EnderChestBlockEntity` persists across open/close (`close_ender_chest`
     /// must not remove it, or `/data get block` loses it after a use).
     pub fn close_ender_chest(&mut self) {
-        let Some(key) = self.server.ender_open.take() else {
+        let Some(key) = self.server.pl.ender_open.take() else {
             return;
         };
         // The items go back to the player: an `EnderChestBlockEntity` holds none, so
         // nothing of theirs stays in the chunk or in `/data get block`.
         if let Some(BlockEntity::Chest(items)) = self.common.lv.world.block_entities.get_mut(&key) {
-            self.server.ender_items = std::mem::replace(items, vec![None; 27]);
+            self.server.pl.ender_items = std::mem::replace(items, vec![None; 27]);
         }
     }
     /// Opening an ender chest shows the player's ender inventory in its place.
@@ -25,9 +25,9 @@ impl ServerGame<'_> {
             .lv
             .world
             .block_entities
-            .insert(key, BlockEntity::Chest(self.server.ender_items.clone()));
-        self.common.container = Some(key);
-        self.server.ender_open = Some(key);
+            .insert(key, BlockEntity::Chest(self.server.pl.ender_items.clone()));
+        self.common.pl.container = Some(key);
+        self.server.pl.ender_open = Some(key);
     }
     /// `ServerPlayerGameMode.useItemOn` for a spectator: the block's menu
     /// (`BlockState.getMenuProvider`) opens, and nothing else happens. The
@@ -95,7 +95,7 @@ impl ServerGame<'_> {
             .world
             .block_entities
             .get_or_insert_with(key, || entity);
-        self.common.container = Some(key);
+        self.common.pl.container = Some(key);
         self.server.open_container_slots = Some((key, self.common.open_container_size()));
         self.server_set_acting_use(false);
     }
@@ -111,6 +111,7 @@ impl ServerGame<'_> {
         };
         if self
             .common
+            .pl
             .container
             .is_none_or(|k| k.1 == super::minecarts::CART_KEY_Y)
         {
@@ -124,7 +125,7 @@ impl ServerGame<'_> {
             .server
             .open_container_slots
             .is_some_and(|(open, slots)| {
-                self.common.container == Some(open) && self.common.open_container_size() < slots
+                self.common.pl.container == Some(open) && self.common.open_container_size() < slots
             })
         {
             self.close_container_server();
@@ -187,10 +188,11 @@ impl ServerGame<'_> {
     /// reach (a 4-block buffer).
     pub(in crate::game) fn tick_craft_table(&mut self) {
         // A server's menu ends when the server closes it.
-        if !self.common.is_logical_server() || self.common.craft_size != 3 {
+        if !self.common.is_logical_server() || self.common.pl.craft_size != 3 {
             return;
         }
-        let (Some(pos), Some(eye)) = (self.server.craft_table, self.common.eye_position()) else {
+        let (Some(pos), Some(eye)) = (self.server.pl.craft_table, self.common.eye_position())
+        else {
             return;
         };
         let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);
@@ -228,7 +230,7 @@ impl ServerGame<'_> {
         };
         // `LockCode.canUnlock` reads `Player.getMainHandItem`, whichever
         // hand the click came from.
-        let hand = self.common.stack_in(self.common.selected).cloned();
+        let hand = self.common.stack_in(self.common.pl.selected).cloned();
         let spectator = self.common.spectator();
         // The halves in `DoubleBlockCombiner` order: the right half first.
         let halves = match self.common.chest_partner(key) {

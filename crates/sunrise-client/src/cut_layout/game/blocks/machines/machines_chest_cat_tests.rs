@@ -38,7 +38,7 @@ fn game<'a>(
                 .unwrap();
         }
     }
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 64.0, 8.5),
     ));

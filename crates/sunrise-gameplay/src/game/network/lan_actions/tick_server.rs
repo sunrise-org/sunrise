@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         if advanced == Some(None) {
             // Joining players have not borrowed their saved body yet.
             self.as_guest(conn, |game| {
-                if let Some(player) = game.player.as_mut() {
+                if let Some(player) = game.pl.player.as_mut() {
                     player.health.advance_entity_clock();
                 }
             });
@@ -52,7 +52,7 @@ impl crate::game::ServerGame<'_> {
     /// A later attack packet reads the resulting velocity even before travel.
     pub fn guest_jump(&mut self, conn: u32, from: [f64; 3], yaw: f32) {
         self.as_guest(conn, |game| {
-            let Some(player) = game.common.player.as_mut() else {
+            let Some(player) = game.common.pl.player.as_mut() else {
                 return;
             };
             let (position, yaw_after, ground) =
@@ -111,14 +111,14 @@ impl crate::game::ServerGame<'_> {
     /// authoritative, so its `aiStep` does not travel and both boxes vanilla
     /// passes are the current one: no sweep over the tick's moves.
     pub(in crate::game::server_side) fn server_spin_attack(&mut self) {
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         if p.auto_spin_attack_ticks <= 0 {
             return;
         }
         let swept = p.bounds();
-        let riding = self.common.riding;
+        let riding = self.common.pl.riding;
         let Some(index) = first_spin_target(
             swept,
             riding,
@@ -132,7 +132,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         self.attack_mob(index);
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             p.auto_spin_attack_ticks = 0;
             p.auto_spin_attack_dmg = 0.0;
             p.velocity = p.velocity.scale(-0.2);
@@ -158,6 +158,7 @@ impl crate::game::ServerGame<'_> {
                 Some(None) => {
                     let _ = self.as_guest(conn, |game| {
                         if game
+                            .pl
                             .player
                             .as_ref()
                             .is_some_and(|player| player.health.tick_count % 20 == 0)
@@ -278,12 +279,12 @@ impl crate::game::ServerGame<'_> {
                 let outer = std::mem::replace(&mut g.server.stab_players, players);
                 // Player.tick's attackStrengthTicker, part of the body.
                 if body {
-                    g.server.attack_ticks = g.server.attack_ticks.wrapping_add(1);
+                    g.server.pl.attack_ticks = g.server.pl.attack_ticks.wrapping_add(1);
                 }
                 g.tick_using_server();
                 g.server.stab_players = outer;
-                if g.use_delay > 0 {
-                    g.use_delay -= 1;
+                if g.pl.use_delay > 0 {
+                    g.pl.use_delay -= 1;
                 }
             });
             self.land_player_stabs();
@@ -766,7 +767,7 @@ impl crate::game::ServerGame<'_> {
                     self.guest_delayed_destroy(conn);
                     self.guest_dig_feedback(conn);
                     let _ = self.as_guest(conn, |g| {
-                        if let Some(player) = g.common.player.as_mut() {
+                        if let Some(player) = g.common.pl.player.as_mut() {
                             player.health.advance_damage_cooldown();
                         }
                         // ServerPlayer.tick: the TICK and LEVITATION triggers,

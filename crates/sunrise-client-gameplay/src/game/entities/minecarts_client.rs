@@ -421,7 +421,7 @@ impl ClientGame<'_> {
             };
             // LevelExtractor.isEntityVisible: the cart the player rides always draws.
             let mut shown = None;
-            if self.common.riding != Some(c.core.id) {
+            if self.common.pl.riding != Some(c.core.id) {
                 let d = glam::DVec3::new(c.core.position.x, c.core.position.y, c.core.position.z)
                     - camera;
                 if d.length_squared() >= range * range {
@@ -733,6 +733,7 @@ impl ClientGame<'_> {
         }
         let vehicle = self
             .common
+            .pl
             .riding
             .filter(|id| carts.iter().any(|c| c.id == *id));
         if vehicle != self.client.riding_cart_sounds

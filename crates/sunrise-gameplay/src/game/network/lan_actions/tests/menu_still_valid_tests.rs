@@ -448,7 +448,7 @@ fn acting_guest_container_validity_uses_the_loaned_block_reach() {
                 )
                 .unwrap();
             game.as_guest(12, |game| {
-                let body = game.common.player.as_mut().unwrap();
+                let body = game.common.pl.player.as_mut().unwrap();
                 let key = body
                     .attributes
                     .key("minecraft:block_interaction_range")
@@ -518,8 +518,8 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
                 super::super::native_guest_turn_tests::with_guests(|game| {
                     let opener = ItemStack::new("minecraft:stone", 1);
                     let outer = ItemStack::new("minecraft:dirt", 1);
-                    game.common.inventory[0] = Some(outer.clone());
-                    game.common.offhand = Some(outer.clone());
+                    game.common.pl.inventory[0] = Some(outer.clone());
+                    game.common.pl.offhand = Some(outer.clone());
                     for hand in [Hand::Main, Hand::Off] {
                         let hub = &mut game.server.lan.as_mut().unwrap().hub;
                         hub.open_menu_window(
@@ -538,12 +538,12 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
                                 Some((hand, Some(opener.clone())));
                         });
                         game.as_guest(12, |game| {
-                            let body = game.common.player.as_mut().unwrap();
+                            let body = game.common.pl.player.as_mut().unwrap();
                             body.position = Vec3::new(4.0, 65.0, 6.0);
                             body.set_pose(Pose::Crouching).unwrap();
-                            game.common.selected = 5;
-                            game.common.inventory[5] = Some(opener.clone());
-                            game.common.offhand = Some(opener.clone());
+                            game.common.pl.selected = 5;
+                            game.common.pl.inventory[5] = Some(opener.clone());
+                            game.common.pl.offhand = Some(opener.clone());
 
                             let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                             assert!(guest.motion.is_none());
@@ -554,8 +554,8 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
                                 "{hand:?} holds the opener"
                             );
                             match hand {
-                                Hand::Main => game.common.inventory[5] = None,
-                                Hand::Off => game.common.offhand = None,
+                                Hand::Main => game.common.pl.inventory[5] = None,
+                                Hand::Off => game.common.pl.offhand = None,
                             }
                             let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                             assert!(!game.container_menu_valid(guest), "{hand:?} is now empty");

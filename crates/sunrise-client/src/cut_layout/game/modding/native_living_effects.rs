@@ -117,8 +117,8 @@ pub(crate) mod tests {
                 .entities
                 .mobs
                 .push(Mob::new(23, kind, Vec3::ZERO, 0.0));
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-            game.player.as_mut().unwrap().entity_id = 20;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player.as_mut().unwrap().entity_id = 20;
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let key = mod_platform::__private::part_tests::effect_key("minecraft:speed");
             for id in [23, 20] {

@@ -16,7 +16,7 @@ fn player_game(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'_> {
     let mut fixture = server_game(resources);
     let game = fixture.game_mut();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
     // A fixed name: no generated sunrise-player.txt in the working directory.
     game.options.player_name = Some("PotionContents".into());
     game.build_registries();

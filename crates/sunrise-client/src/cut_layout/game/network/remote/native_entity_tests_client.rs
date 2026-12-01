@@ -232,7 +232,7 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
         .expect("the hotbar's first slot");
     assert_eq!((&*stone.item, stone.count), ("minecraft:stone", 5));
     // The hotbar's first slot is the player's inventory slot 0.
-    assert_eq!(game.inventory[0].as_ref().map(|s| s.count), Some(5));
+    assert_eq!(game.pl.inventory[0].as_ref().map(|s| s.count), Some(5));
 
     // SynchedEntityData.assignValues invokes each accessor callback before
     // applying the next value. The enderman only plays its stare sound when

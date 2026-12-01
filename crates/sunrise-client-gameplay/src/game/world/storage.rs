@@ -24,7 +24,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn refuses(&self, slot: usize, stack: &ItemStack) -> bool {
         (300..400).contains(&slot)
             && is_shulker_box(&stack.item)
-            && self.common.container.is_some_and(|k| {
+            && self.common.pl.container.is_some_and(|k| {
                 is_shulker_box(
                     &self
                         .common
@@ -88,7 +88,7 @@ impl ClientGame<'_> {
             .is_some_and(is_shulker_box)
     }
     pub(in crate::game::client_side) fn container_block(&self) -> Option<std::sync::Arc<str>> {
-        let k = self.common.container?;
+        let k = self.common.pl.container?;
         Some(
             self.common
                 .res

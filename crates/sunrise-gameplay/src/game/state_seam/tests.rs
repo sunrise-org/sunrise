@@ -779,7 +779,7 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                     ));
                 });
                 assert!(game.server.command_source.is_none());
-                assert!(game.server.lan_acting.is_none());
+                assert!(game.server.pl.lan_acting.is_none());
                 assert_eq!(
                     *events.lock().unwrap(),
                     ["click", "nested", "restored", "block"]
@@ -853,7 +853,7 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                         );
                     })
                     .unwrap();
-                    assert_eq!(game.server.lan_acting, Some(A));
+                    assert_eq!(game.server.pl.lan_acting, Some(A));
                 })
                 .unwrap();
 

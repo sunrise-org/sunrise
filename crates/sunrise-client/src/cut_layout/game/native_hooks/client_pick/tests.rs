@@ -191,7 +191,7 @@ fn attack_range_indicator_obeys_block_and_miss_replacements() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_pick_game("minecraft:pig", 3.5, |game, _| {
-            game.inventory[0] = Some(ranged_stack());
+            game.pl.inventory[0] = Some(ranged_stack());
             let stone = game
                 .pack
                 .assets
@@ -234,7 +234,7 @@ fn forward_moving_pick_survives_a_noop_listener_and_extended_replacements() {
         };
         mod_platform::testing::with_mods(mods.into(), || {
             with_pick_game("minecraft:pig", 5.5, |game, _| {
-                game.inventory[0] = Some(ranged_stack());
+                game.pl.inventory[0] = Some(ranged_stack());
                 game.previous_position.x -= 1.0;
                 game.refresh_client_pick(1.0);
                 let Some(CrosshairTarget::Entity { entity, point }) = game.crosshair_target()
@@ -281,7 +281,7 @@ fn attack_range_pick_outside_interact_range_falls_through_to_item_use() {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_pick_game(kind, 4.5, |game, server| {
-                game.inventory[0] = Some(ranged_stack());
+                game.pl.inventory[0] = Some(ranged_stack());
                 let entity = game.entity(31).unwrap();
                 let target = CrosshairTarget::Entity {
                     entity,
@@ -320,7 +320,7 @@ pub(crate) fn with_picked_cushion(
     mod_platform::testing::with_mods(mods, || {
         with_pick_game("minecraft:cushion", 2.5, |game, server| {
             game.lv.entities.cushions.update(0, |c| c.position.y = 2.5);
-            game.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
+            game.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
             let stone = game
                 .pack
                 .assets
@@ -440,7 +440,7 @@ fn tick_pick_survives_creative_break_then_use_until_the_next_pick() {
                 .unwrap();
             game.lv.world.set(2, 2, 0, stone).unwrap();
             game.lv.world.set(3, 2, 0, stone).unwrap();
-            game.creative = true;
+            game.pl.creative = true;
             game.refresh_client_pick(1.0);
             assert_eq!(game.pick().unwrap().pos, [2, 2, 0]);
             game.remote_start_attack();
@@ -453,7 +453,7 @@ fn tick_pick_survives_creative_break_then_use_until_the_next_pick() {
                 [2, 2, 0],
                 "the same tick still uses the old hit"
             );
-            game.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
+            game.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
             game.remote_use(mod_api::InteractionAttempt::Press);
             assert!(
                 sent_actions(game, server).contains(&("block", 2)),
@@ -544,7 +544,7 @@ fn pick_origin_is_the_eye_used_for_each_pick_and_isolated_per_listener() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_pick_game("minecraft:pig", 10.0, |game, _| {
-            let player_eye = f64::from(game.player.as_ref().unwrap().dimensions.eye_height);
+            let player_eye = f64::from(game.pl.player.as_ref().unwrap().dimensions.eye_height);
             game.previous_position = Vec3::new(4.5, 5.0, 8.5);
             game.refresh_client_pick(1.0);
             game.refresh_client_pick(0.25);

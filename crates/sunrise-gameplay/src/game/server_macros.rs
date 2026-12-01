@@ -42,7 +42,7 @@ macro_rules! server_game_side {
                 $s.server.levels.0.runtime.generation_of(id),
             ))
         });
-        let player_uuid = $s.server.lan_acting_uuid;
+        let player_uuid = $s.server.pl.lan_acting_uuid;
         let session_lock = $s.server.session_lock.0.is_some();
         sunrise_gameplay_common::game_side!(
             $s.common,

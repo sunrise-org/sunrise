@@ -982,7 +982,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                 with_vehicle_tree(cart, false, |game| {
                     game.server.settings.simulation_distance = 4;
                     game.server.settings.render_distance = 12;
-                    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(8.5, 200.0, 8.5),
                     ));
@@ -1054,12 +1054,12 @@ pub(crate) mod nested_vehicle_discard_tests {
                 with_vehicle_tree(cart, false, |game| {
                     fixture_resident_column(&mut game.lv.world, (0, 1));
                     game.lv.entities.mobs.clear();
-                    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(2.0, 190.0, 3.0),
                     ));
                     super::super::native_entity_refs::tests::bind_local_player(game, 70, 70);
-                    game.riding = Some(71);
+                    game.pl.riding = Some(71);
                     let vehicle = game.entity(71).unwrap();
                     if cart {
                         game.hurt_cart(0, 5.0, false, false, CartHit::default());
@@ -1067,7 +1067,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         assert!(game.hurt_boat(0, 5.0, false));
                     }
                     assert_eq!(calls.load(Ordering::Relaxed), 1);
-                    assert_eq!(game.riding, Some(71));
+                    assert_eq!(game.pl.riding, Some(71));
                     assert!(game.lv.persist.removed_vehicles.contains_key(&71));
                     assert!(game.native_entity_target(vehicle).is_none());
                     assert_eq!(
@@ -1078,12 +1078,12 @@ pub(crate) mod nested_vehicle_discard_tests {
                     );
                     game.stop_riding();
                     assert_eq!(calls.load(Ordering::Relaxed), 2);
-                    assert_eq!(game.riding, Some(71));
+                    assert_eq!(game.pl.riding, Some(71));
                     assert!(game.lv.persist.removed_vehicles.contains_key(&71));
                     cancel.store(false, Ordering::Relaxed);
                     game.stop_riding();
                     assert_eq!(calls.load(Ordering::Relaxed), 3);
-                    assert_eq!(game.riding, None);
+                    assert_eq!(game.pl.riding, None);
                     assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
                 });
             });

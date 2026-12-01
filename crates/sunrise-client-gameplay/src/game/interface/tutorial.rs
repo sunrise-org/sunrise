@@ -52,7 +52,7 @@ impl crate::game::ClientGame<'_> {
         // guest's tutorial is their own client's to record.
         if self.common.options.dedicated.is_some()
             || self.client.title.0.is_some()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
         {
             return;
         }
@@ -75,7 +75,7 @@ impl crate::game::ClientGame<'_> {
         // guest's tutorial is their own client's to record.
         if self.common.options.dedicated.is_some()
             || self.client.title.0.is_some()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
         {
             return;
         }
@@ -91,7 +91,7 @@ impl crate::game::ClientGame<'_> {
         use sunrise_client::actions::Action;
         if self.client.title.0.is_some()
             || self.client.remote.is_none()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || self.common.options.dedicated.is_some()
         {
             return;
@@ -137,17 +137,18 @@ impl crate::game::ClientGame<'_> {
         {
             for stack in self
                 .common
+                .pl
                 .inventory
                 .iter()
-                .chain(self.common.armor.iter())
+                .chain(self.common.pl.armor.iter())
                 .flatten()
-                .chain(self.common.offhand.iter())
+                .chain(self.common.pl.offhand.iter())
             {
                 previous.tree_item |= in_tag("minecraft:completes_find_tree_tutorial", &stack.item);
                 previous.log |= in_tag("minecraft:logs", &stack.item);
                 previous.plank |= in_tag("minecraft:planks", &stack.item);
             }
-            if let Some(mined) = self.common.stats.values.get("minecraft:mined")
+            if let Some(mined) = self.common.pl.stats.values.get("minecraft:mined")
                 && let Some(tree) = items
                     .block_tags
                     .get("minecraft:completes_find_tree_tutorial")
@@ -156,7 +157,7 @@ impl crate::game::ClientGame<'_> {
                     .iter()
                     .any(|(id, count)| *count > 0 && tree.contains(id));
             }
-            if let Some(crafted) = self.common.stats.values.get("minecraft:crafted")
+            if let Some(crafted) = self.common.pl.stats.values.get("minecraft:crafted")
                 && let Some(planks) = items.item_tags.get("minecraft:planks")
             {
                 previous.crafted_plank = crafted
@@ -164,7 +165,7 @@ impl crate::game::ClientGame<'_> {
                     .any(|(id, count)| *count > 0 && planks.contains(id));
             }
         }
-        let survival = self.common.mode == sunrise_command::args::GameMode::Survival;
+        let survival = self.common.pl.mode == sunrise_command::args::GameMode::Survival;
         if self.client.tutorial.tick(survival, &previous) {
             self.persist_tutorial_step();
         }

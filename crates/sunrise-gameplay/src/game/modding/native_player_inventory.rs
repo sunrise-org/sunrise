@@ -52,7 +52,7 @@ impl crate::game::ServerGame<'_> {
         })?;
         let set = turn.run(self, |game| {
             let set = game.slot_set(&target, stack.filter(|s| s.count > 0));
-            if set && game.player.is_some() {
+            if set && game.pl.player.is_some() {
                 game.after_commit(
                     sunrise_gameplay_common::game::transactions::After::InventoryTrigger(
                         player.uuid(),

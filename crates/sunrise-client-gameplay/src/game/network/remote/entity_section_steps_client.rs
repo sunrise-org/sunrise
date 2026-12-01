@@ -141,7 +141,7 @@ impl ClientGame<'_> {
         rotation: (f32, f32),
     ) {
         self.remote_move_vehicle(position, rotation);
-        let boat = self.common.riding.filter(|&id| self.controls_boat(id));
+        let boat = self.common.pl.riding.filter(|&id| self.controls_boat(id));
         if let Some(id) = self.driven_mount().map(|m| m.core.id).or(boat) {
             self.entity_section_moved_id(id);
         }

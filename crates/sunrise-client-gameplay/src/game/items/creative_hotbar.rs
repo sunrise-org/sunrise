@@ -78,12 +78,12 @@ impl ClientGame<'_> {
         let mut rows = hotbar::load(&path, &known);
         if load {
             for (slot, stack) in rows[index].iter().enumerate() {
-                self.common.inventory[slot] = stack.clone();
+                self.common.pl.inventory[slot] = stack.clone();
                 self.remote_creative_slot_add(slot);
             }
             return;
         }
-        rows[index] = self.common.inventory[..hotbar::SIZE].to_vec();
+        rows[index] = self.common.pl.inventory[..hotbar::SIZE].to_vec();
         if let Err(e) = hotbar::save(&path, &rows, self.items()) {
             // saveHotbar sets the message inside its try, so a failed save says nothing.
             log::warn!("the creative hotbar was not saved: {e}");

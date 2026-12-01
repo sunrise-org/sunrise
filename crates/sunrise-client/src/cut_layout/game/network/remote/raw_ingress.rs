@@ -142,7 +142,7 @@ pub(crate) mod tests {
                 .session
                 .start_recording(RecordIds(recorded.clone()), |_| {});
             let delimiter = C::BundleDelimiter(sunrise_protocol::packets::Empty);
-            game.selected = 0;
+            game.pl.selected = 0;
             for packet in [
                 delimiter.clone(),
                 C::SetHeldSlot(play::SetHeldSlot { slot: 1 }),
@@ -185,11 +185,11 @@ pub(crate) mod tests {
                     BundleMember::Packet(C::SetHeldSlot(_)),
                 ]
             ));
-            assert_eq!(game.selected, 0, "no member applied on the reader");
+            assert_eq!(game.pl.selected, 0, "no member applied on the reader");
             let mut turn = ListenerTurn::default();
             game.handle_play_bundle(*bundle, &mut turn).unwrap();
             assert_eq!(
-                game.selected, 1,
+                game.pl.selected, 1,
                 "the prefix applied but the suffix did not"
             );
             assert!(matches!(

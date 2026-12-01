@@ -595,7 +595,7 @@ impl<'g> ServerGame<'g> {
         }
         let (offhand, sneaking) = match self.player_handle_read(player)? {
             PlayerRead::Acting { .. } if self.common.lv.dim.key() == level.dimension() => {
-                (self.common.offhand.as_ref(), self.server_acting_sneak())
+                (self.common.pl.offhand.as_ref(), self.server_acting_sneak())
             }
             PlayerRead::Guest(guest) if guest.dimension == level.dimension_id() => {
                 (guest.offhand.as_ref(), guest.sneaking)

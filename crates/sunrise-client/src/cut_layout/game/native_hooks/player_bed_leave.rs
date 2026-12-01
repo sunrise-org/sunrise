@@ -234,7 +234,8 @@ pub(crate) mod player_bed_leave_tests {
                 game.lv.world.set(5, 64, 5, bed).unwrap();
                 in_bed(game, 12);
                 game.as_guest(12, |game| {
-                    game.player
+                    game.pl
+                        .player
                         .as_mut()
                         .unwrap()
                         .set_health(0.0, false)

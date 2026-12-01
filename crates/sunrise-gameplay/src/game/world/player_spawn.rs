@@ -4,7 +4,7 @@ use super::*;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn spawn_player(&mut self) -> Result<()> {
-        if self.common.player.is_some() || !self.common.is_logical_server() {
+        if self.common.pl.player.is_some() || !self.common.is_logical_server() {
             return Ok(());
         }
         let saved = self
@@ -12,8 +12,8 @@ impl crate::game::ServerGame<'_> {
             .level
             .position
             .map(|p| Vec3::new(p[0], p[1], p[2]));
-        if self.common.spawn.is_none() {
-            self.common.spawn = self
+        if self.common.pl.spawn.is_none() {
+            self.common.pl.spawn = self
                 .common
                 .level
                 .spawn
@@ -29,9 +29,9 @@ impl crate::game::ServerGame<'_> {
             }
             self.common.level.position = None;
             p
-        } else if self.common.spawn.is_none() || self.server.player_spawn.is_some() {
+        } else if self.common.pl.spawn.is_none() || self.server.player_spawn.is_some() {
             // A new world: its spawn, then the first player around it.
-            if self.common.spawn.is_none() && !self.try_initialize_world_spawn(false)? {
+            if self.common.pl.spawn.is_none() && !self.try_initialize_world_spawn(false)? {
                 return Ok(());
             }
             let s = self
@@ -45,7 +45,7 @@ impl crate::game::ServerGame<'_> {
             };
             feet
         } else {
-            let s = self.common.spawn.unwrap_or_default();
+            let s = self.common.pl.spawn.unwrap_or_default();
             let (cx, cz) = ((s.x.floor() as i32) >> 4, (s.z.floor() as i32) >> 4);
             self.server.lv.streaming.center = (cx, cz);
             if !(-1..=1)
@@ -72,7 +72,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let mut player = PlayerMotion::new(self.common.motion, feet);
-        player.yaw = self.common.yaw;
+        player.yaw = self.common.pl.yaw;
         let loading = self.server.restore_player_state;
         player.load_saved_state_once(&mut self.server.restore_player_state, &self.common.level)?;
         // Player.readAdditionalSaveData: a saved player whose XpSeed is missing or 0 draws one
@@ -80,9 +80,9 @@ impl crate::game::ServerGame<'_> {
         if loading && self.common.level.player_extra.is_some() && self.common.level.xp_seed == 0 {
             self.common.level.xp_seed = player.random.next_int();
         }
-        let spectator = self.common.mode == sunrise_command::args::GameMode::Spectator;
-        player.may_fly = self.common.creative || spectator;
-        player.invulnerable = self.common.creative || spectator;
+        let spectator = self.common.pl.mode == sunrise_command::args::GameMode::Spectator;
+        player.may_fly = self.common.pl.creative || spectator;
+        player.invulnerable = self.common.pl.creative || spectator;
         player.spectator = spectator;
         player.local_spectator = spectator;
         if spectator {
@@ -90,19 +90,19 @@ impl crate::game::ServerGame<'_> {
         } else if !player.may_fly {
             player.flying = false;
         }
-        player.respiration = self.common.armor[0]
+        player.respiration = self.common.pl.armor[0]
             .as_ref()
             .map_or(0, |s| s.enchantment_level("minecraft:respiration") as i32);
-        player.pitch = self.common.pitch;
+        player.pitch = self.common.pl.pitch;
         player.glider = self.common.glider_worn();
         self.common.previous_position = feet;
-        self.common.hook.discard();
+        self.common.pl.hook.discard();
         self.common.player_state.attachments.retire();
         self.common.resident_entities.local_player.renew();
-        self.common.player = Some(player);
+        self.common.pl.player = Some(player);
         self.bind_local_player_residency();
         self.apply_equipment();
-        self.common.eye = 1.62;
+        self.common.pl.eye = 1.62;
         self.common.clock.reset();
         Ok(())
     }

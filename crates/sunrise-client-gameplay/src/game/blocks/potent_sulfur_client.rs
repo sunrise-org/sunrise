@@ -87,8 +87,8 @@ impl ClientGame<'_> {
             unobstructed_block_count(&level, [pos.0, pos.1 + 1, pos.2], water_blocks)
         };
         let area = launch_area(pos, height);
-        let (spectator, riding) = (self.common.spectator(), self.common.riding.is_some());
-        let Some(p) = self.common.player.as_mut() else {
+        let (spectator, riding) = (self.common.spectator(), self.common.pl.riding.is_some());
+        let Some(p) = self.common.pl.player.as_mut() else {
             return;
         };
         if spectator || p.health.dead_or_dying() || !p.bounds().intersects(area) {

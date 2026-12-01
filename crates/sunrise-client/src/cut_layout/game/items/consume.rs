@@ -40,17 +40,17 @@ pub(crate) mod teleport_hook_tests {
         mod_api::testing::engine_platform::with_mods(mods, || {
             with_game(|game| {
                 let at = Vec3::new(0.0, 65.0, 0.0);
-                game.player = Some(PlayerMotion::new(game.motion, at));
+                game.pl.player = Some(PlayerMotion::new(game.motion, at));
                 // This body belongs to the guest record installed below, never
                 // to a separately admitted local player with the same runtime ID.
-                game.player.as_mut().unwrap().entity_id = 2;
-                game.server.lan_acting = Some(12);
-                game.server.lan_acting_uuid = Some(7);
-                game.server.lan_acting_name = Some("ConsumedStackTest".into());
-                game.server.lan_acting_entity = Some(2);
-                game.server.lan_acting_permission = Some(4);
+                game.pl.player.as_mut().unwrap().entity_id = 2;
+                game.server.pl.lan_acting = Some(12);
+                game.server.pl.lan_acting_uuid = Some(7);
+                game.server.pl.lan_acting_name = Some("ConsumedStackTest".into());
+                game.server.pl.lan_acting_entity = Some(2);
+                game.server.pl.lan_acting_permission = Some(4);
                 sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game);
-                game.creative = false;
+                game.pl.creative = false;
                 let mut consumed = ItemStack::new("minecraft:chorus_fruit", 7);
                 consumed.damage = 3;
                 consumed.data_mut().set_loot_name(
@@ -58,7 +58,7 @@ pub(crate) mod teleport_hook_tests {
                     &serde_json::json!("Captured fruit"),
                 );
                 let snapshot = test_snapshot(&consumed);
-                game.common.inventory[game.common.selected] = Some(consumed.clone());
+                game.common.pl.inventory[game.common.pl.selected] = Some(consumed.clone());
                 let info = game.items().get(&consumed.item).unwrap().clone();
                 let consumable = consumed.consumable(Some(&info)).unwrap().clone();
                 game.finish_consuming(&info, &consumable, &consumed);
@@ -71,12 +71,12 @@ pub(crate) mod teleport_hook_tests {
                     6,
                     "veto stops teleport, not consumption"
                 );
-                assert_eq!(game.player.as_ref().unwrap().position, at);
+                assert_eq!(game.pl.player.as_ref().unwrap().position, at);
 
                 // The source stack is explicit, even if the hand has since changed.
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(ItemStack::new("minecraft:stone", 1));
-                let mut expected_random = game.player.as_ref().unwrap().random.clone();
+                let mut expected_random = game.pl.player.as_ref().unwrap().random.clone();
                 for _ in 0..3 {
                     expected_random.next_double();
                 }
@@ -89,14 +89,14 @@ pub(crate) mod teleport_hook_tests {
                 ));
                 assert_eq!(*heard.lock().unwrap(), [snapshot.clone(), snapshot]);
                 assert_eq!(
-                    game.player.as_mut().unwrap().random.next_long(),
+                    game.pl.player.as_mut().unwrap().random.next_long(),
                     expected_random.next_long(),
                     "veto ends the effect after the first candidate's three draws"
                 );
-                assert_eq!(game.player.as_ref().unwrap().position, at);
+                assert_eq!(game.pl.player.as_ref().unwrap().position, at);
 
                 moved.store(true, Ordering::SeqCst);
-                expected_random = game.player.as_ref().unwrap().random.clone();
+                expected_random = game.pl.player.as_ref().unwrap().random.clone();
                 for _ in 0..3 {
                     expected_random.next_double();
                 }
@@ -108,12 +108,12 @@ pub(crate) mod teleport_hook_tests {
                     &consumed
                 ));
                 assert_eq!(
-                    game.player.as_ref().unwrap().position,
+                    game.pl.player.as_ref().unwrap().position,
                     Vec3::new(3.0, 70.0, 3.0),
                     "a listener's direct move invalidates the consumption target"
                 );
                 assert_eq!(
-                    game.player.as_mut().unwrap().random.next_long(),
+                    game.pl.player.as_mut().unwrap().random.next_long(),
                     expected_random.next_long()
                 );
             })

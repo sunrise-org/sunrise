@@ -539,9 +539,9 @@ pub(crate) mod h255_mob_piston_ground_tests {
                         .unwrap();
                 }
             }
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
             game.load_ticking_neighbourhood(0, 0);
-            game.creative = true;
+            game.pl.creative = true;
             assert!(game.run_command("fill 0 199 0 31 199 31 stone"));
             game.lv.world.random.set_seed(255);
             game.update_chunk_tickets();
@@ -824,7 +824,7 @@ pub(crate) mod h255_mob_piston_ground_tests {
                 1,
             )));
             assert!(game.run_command("ride @s mount 000000ff-0000-0001-0000-000000000014"));
-            assert_eq!(game.riding, Some(game.lv.entities.mobs[i].core.id));
+            assert_eq!(game.pl.riding, Some(game.lv.entities.mobs[i].core.id));
             added_push(game, i, Vec3::new(0.51, 0.0, 0.0));
             assert!(
                 game.lv.entities.mobs[i].ground.on_ground,
@@ -850,7 +850,7 @@ pub(crate) mod h255_mob_piston_ground_tests {
             );
             assert!(!game.lv.entities.mobs[i].sync_position);
             assert!(game.run_command("ride @s dismount"));
-            assert!(game.riding.is_none());
+            assert!(game.pl.riding.is_none());
             assert!(game.lv.entities.mobs[i].rider.is_none());
             assert!(game.lv.entities.mobs[i].extra.rider.is_none());
             assert!(game.lv.entities.mobs[i].extra.mount.is_none());
@@ -1146,7 +1146,7 @@ pub(crate) mod lid_push_tests {
                 (pig - (201.0 - pig_height)).abs() < 1.0e-9,
                 "the stone stops the pig: {pig}"
             );
-            let player = game.player.as_ref().unwrap().position.y;
+            let player = game.pl.player.as_ref().unwrap().position.y;
             let player_height = f64::from(1.8_f32);
             assert!(
                 (player - (202.0 - player_height)).abs() < 1.0e-9,
@@ -1227,7 +1227,7 @@ pub(crate) mod lid_push_tests {
                 .position(|m| m.core.id == shulker)
                 .unwrap();
             game.lv.entities.mobs[i].extra.mount = Some(boat);
-            game.riding = Some(boat);
+            game.pl.riding = Some(boat);
             let (around, lift) = (area(1.0, 1.0, 4.0, 8.0), Vec3::new(0.0, 0.25, 0.0));
             game.lid_push(Lid::Shulker(shulker), around, lift);
             assert_eq!(
@@ -1235,7 +1235,7 @@ pub(crate) mod lid_push_tests {
                 "the shulker's vehicle stays"
             );
             let player_y = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.player.as_ref().unwrap().position.y
+                game.pl.player.as_ref().unwrap().position.y
             };
             assert_eq!(player_y(game), 200.0, "its fellow passenger stays");
         });

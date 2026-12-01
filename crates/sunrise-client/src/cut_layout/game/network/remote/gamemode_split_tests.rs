@@ -179,16 +179,16 @@ pub(crate) fn assert_row_core(
     let label = row["step"].as_str().unwrap();
     let local_ref = game.local_player().expect("local_player handle");
     let ab = local_ref.abilities(game).expect("client abilities");
-    let p = game.player.as_ref().expect("local player present");
+    let p = game.pl.player.as_ref().expect("local player present");
     let want_ab = &row["abilities"];
 
     assert_eq!(
-        game.mode.name(),
+        game.pl.mode.name(),
         row["local_game_mode"].as_str().unwrap(),
         "{label}: local_game_mode"
     );
     assert_eq!(
-        game.previous_mode.map(GameMode::name),
+        game.pl.previous_mode.map(GameMode::name),
         row["previous_local_game_mode"].as_str(),
         "{label}: previous_local_game_mode"
     );
@@ -616,7 +616,7 @@ pub(crate) fn run_respawn_keep_data_spectator_info_clears_pending_y_26_3() {
                 let (_peer, _writer) = setup_client(game, 0, None, [0.5, 64.0, 0.5]);
                 game.handle_packet(player_info_add_mode(SELF_UUID, SELF_NAME, 0))
                     .unwrap();
-                game.player.as_mut().unwrap().velocity = Vec3::new(0.25, 0.42, -0.1);
+                game.pl.player.as_mut().unwrap().velocity = Vec3::new(0.25, 0.42, -0.1);
 
                 game.handle_packet(C::Respawn(play::Respawn {
                     spawn: spawn_info(0, None),
@@ -725,7 +725,7 @@ fn player_info_hook_fires_after_motion_clear_and_for_tab_only_profiles() {
                     let (_peer, _writer) = setup_client(game, 0, None, [0.5, 64.0, 0.5]);
                     game.handle_packet(player_info_add_mode(SELF_UUID, SELF_NAME, 0))
                         .unwrap();
-                    game.player.as_mut().unwrap().velocity = Vec3::new(0.2, 0.5, -0.3);
+                    game.pl.player.as_mut().unwrap().velocity = Vec3::new(0.2, 0.5, -0.3);
                     game.handle_packet(player_info_mode(SELF_UUID, 3)).unwrap();
 
                     let other_uuid = 0xaaaa_bbbb_cccc_dddd_eeee_ffff_0000_1111_u128;
@@ -875,12 +875,12 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                     game.camera_fog_type(game.eye_position().unwrap()),
                     FogType::Water
                 );
-                assert!(!game.player.as_ref().unwrap().is_eye_in_fluid(WATER));
+                assert!(!game.pl.player.as_ref().unwrap().is_eye_in_fluid(WATER));
                 // Before the 1-block neighbor chunks around `(0.5, 64.0, 0.5)` are loaded,
                 // `EntityFluidInteraction.hasFluidAndLoaded` skips sampling so `isEyeInFluid`
                 // stays false even while `camera_fog_type` is Water.
                 game.tick_remote_level().unwrap();
-                assert!(!game.player.as_ref().unwrap().is_eye_in_fluid(WATER));
+                assert!(!game.pl.player.as_ref().unwrap().is_eye_in_fluid(WATER));
                 assert_eq!(game.client.fog.water_vision_time, 0);
 
                 // Load the neighbor chunks required by `EntityFluidInteraction.hasFluidAndLoaded`
@@ -899,7 +899,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 game.handle_packet(change_mode_packet(3.0)).unwrap();
                 game.handle_packet(player_info_mode(SELF_UUID, 2)).unwrap();
                 game.tick_remote_level().unwrap();
-                assert!(game.player.as_ref().unwrap().is_eye_in_fluid(WATER));
+                assert!(game.pl.player.as_ref().unwrap().is_eye_in_fluid(WATER));
                 assert_eq!(
                     game.client.fog.water_vision_time,
                     water_rows[0]["water_vision_time"].as_i64().unwrap() as i32
@@ -907,7 +907,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 game.handle_packet(change_mode_packet(2.0)).unwrap();
                 game.handle_packet(player_info_mode(SELF_UUID, 3)).unwrap();
                 game.tick_remote_level().unwrap();
-                assert!(game.player.as_ref().unwrap().is_eye_in_fluid(WATER));
+                assert!(game.pl.player.as_ref().unwrap().is_eye_in_fluid(WATER));
                 assert_eq!(
                     game.client.fog.water_vision_time,
                     water_rows[1]["water_vision_time"].as_i64().unwrap() as i32
@@ -921,14 +921,14 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 }
                 assert_eq!(game.camera_fog_type(game.aim().unwrap().0), FogType::Water);
                 game.tick_remote_level().unwrap();
-                assert!(!game.player.as_ref().unwrap().is_eye_in_fluid(WATER));
+                assert!(!game.pl.player.as_ref().unwrap().is_eye_in_fluid(WATER));
                 assert_eq!(
                     game.client.fog.water_vision_time,
                     water_rows[2]["water_vision_time"].as_i64().unwrap() as i32
                 );
                 game.handle_packet(change_mode_packet(3.0)).unwrap();
                 game.tick_remote_level().unwrap();
-                assert!(!game.player.as_ref().unwrap().is_eye_in_fluid(WATER));
+                assert!(!game.pl.player.as_ref().unwrap().is_eye_in_fluid(WATER));
                 assert_eq!(
                     game.client.fog.water_vision_time,
                     water_rows[3]["water_vision_time"].as_i64().unwrap() as i32
@@ -938,7 +938,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                     game.lv.world.set(0, y, 0, air).unwrap();
                     game.lv.world.set(2, y, 2, air).unwrap();
                 }
-                if let Some(player) = game.player.as_mut() {
+                if let Some(player) = game.pl.player.as_mut() {
                     player.position = Vec3::new(0.5, 64.0, 0.5);
                     player.velocity = Vec3::ZERO;
                 }
@@ -959,8 +959,8 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                         .collect(),
                     )),
                 );
-                game.selected = 0;
-                game.inventory[0] = Some(spear);
+                game.pl.selected = 0;
+                game.pl.inventory[0] = Some(spear);
                 game.handle_packet(player_info_mode(SELF_UUID, 2)).unwrap();
                 game.handle_packet(abilities_packet(0x08, 0.05, 0.10))
                     .unwrap();
@@ -1015,7 +1015,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 game.tick_remote_level().unwrap();
                 assert_eq!(game.client.screen, Screen::Inventory);
                 assert_eq!(game.remote_menu_type(), Some("minecraft:generic_9x3"));
-                assert!(game.container.is_some());
+                assert!(game.pl.container.is_some());
 
                 let crafting_menu = game
                     .client
@@ -1038,19 +1038,19 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 game.tick_remote_level().unwrap();
                 assert_eq!(game.client.screen, Screen::Inventory);
                 assert_eq!(game.remote_menu_type(), Some("minecraft:crafting"));
-                assert_eq!(game.craft_size, 3);
+                assert_eq!(game.pl.craft_size, 3);
 
                 game.remote_close_local();
                 game.set_screen(Screen::Inventory);
                 assert!(game.is_player_inventory_screen());
-                game.carried = Some(ItemStack::new("minecraft:diamond", 5));
+                game.pl.carried = Some(ItemStack::new("minecraft:diamond", 5));
                 game.handle_packet(change_mode_packet(1.0)).unwrap();
                 game.handle_packet(abilities_packet(0x00, 0.05, 0.10))
                     .unwrap();
                 game.tick_remote_level().unwrap();
                 assert_eq!(game.client.screen, Screen::Inventory);
                 assert_eq!(
-                    game.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 5))
                 );
                 game.handle_packet(abilities_packet(0x08, 0.05, 0.10))
@@ -1058,7 +1058,7 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 game.tick_remote_level().unwrap();
                 assert_eq!(game.client.screen, Screen::Creative);
                 assert_eq!(
-                    game.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 5))
                 );
                 game.handle_packet(abilities_packet(0x00, 0.05, 0.10))
@@ -1066,10 +1066,10 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
                 game.tick_remote_level().unwrap();
                 assert_eq!(game.client.screen, Screen::Inventory);
                 assert_eq!(
-                    game.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 5))
                 );
-                game.carried = None;
+                game.pl.carried = None;
 
                 // #16: external set_local_mode refreshes open WorldOptions personal mode + baseline
                 // without discarding unrelated edits.
@@ -1386,7 +1386,7 @@ pub(crate) fn run_hud_camera_mounts_match_26_3_oracle() {
                         .unwrap();
 
                     assert_eq!(
-                        game.mode.name(),
+                        game.pl.mode.name(),
                         row["local_game_mode"].as_str().unwrap(),
                         "{label}: local_game_mode"
                     );

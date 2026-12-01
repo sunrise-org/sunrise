@@ -489,7 +489,7 @@ impl ServerGame<'_> {
     ) {
         let range = (frames / 7 * 16) as i64;
         self.for_each_player(|g| {
-            let Some(p) = g.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
+            let Some(p) = g.pl.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
                 return;
             };
             if g.spectator() {

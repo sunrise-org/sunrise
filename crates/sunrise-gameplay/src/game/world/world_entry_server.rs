@@ -393,7 +393,7 @@ impl crate::game::ServerGame<'_> {
     }
     #[inline(always)]
     pub(in crate::game) fn server_acting_player_uuid(&self) -> Option<u128> {
-        self.server.lan_acting_uuid
+        self.server.pl.lan_acting_uuid
     }
     #[inline(always)]
     pub(in crate::game) fn server_clear_random_tick_sections(&mut self) {

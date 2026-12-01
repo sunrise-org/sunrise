@@ -22,7 +22,7 @@ impl crate::game::ClientGame<'_> {
     /// None when no level is loaded: a loading or title frame after leaving a world extracts
     /// no camera, so it never shows the last world's (#6731).
     pub(in crate::game) fn camera(&self) -> Option<mod_api::Camera> {
-        self.common.player.as_ref()?;
+        self.common.pl.player.as_ref()?;
         self.client.native_camera_frame.clone()
     }
     /// The entity the view follows (`Minecraft.getCameraEntity`): the entity a server attached
@@ -31,7 +31,7 @@ impl crate::game::ClientGame<'_> {
         if !self.common.native_window() || self.client.title.0.is_some() {
             return None;
         }
-        self.common.player.as_ref()?;
+        self.common.pl.player.as_ref()?;
         let id = self
             .remote_camera_id()
             .unwrap_or_else(|| self.own_entity_id() as u32);

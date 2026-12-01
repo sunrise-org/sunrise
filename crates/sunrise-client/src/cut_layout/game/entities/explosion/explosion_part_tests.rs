@@ -468,9 +468,9 @@ fn block_parts_answer_explosion_resistance() {
         // A dangerous wither skull's cap still wins: (0.8 + 0.3) × 0.3 = 0.33 a step.
         *answers.dirt.0.lock().unwrap() = Some(1200.0);
         cube(game);
-        game.server.combat.0.blast_resistance_cap = Some(0.8);
+        game.server.pl.combat.0.blast_resistance_cap = Some(0.8);
         explode(game, None);
-        game.server.combat.0.blast_resistance_cap = None;
+        game.server.pl.combat.0.blast_resistance_cap = None;
         assert_eq!(game.lv.world.block(2, 65, 3), game.lv.world.air);
         // Any finite answer is accepted; only non-finite answers are refused for the block's own.
         let pos = [2, 65, 3];
@@ -524,9 +524,9 @@ fn block_parts_answer_explosion_resistance() {
         let rail_asks_before = answers.rail.1.load(Ordering::Relaxed);
         *answers.rail.0.lock().unwrap() = Some(0.0);
         game.lv.world.set(2, 65, 3, rail).unwrap();
-        game.server.combat.0.rail_proof_blast = true;
+        game.server.pl.combat.0.rail_proof_blast = true;
         explode(game, None);
-        game.server.combat.0.rail_proof_blast = false;
+        game.server.pl.combat.0.rail_proof_blast = false;
         assert_eq!(game.lv.world.block(2, 65, 3), rail);
         assert_eq!(answers.rail.1.load(Ordering::Relaxed), rail_asks_before);
     });

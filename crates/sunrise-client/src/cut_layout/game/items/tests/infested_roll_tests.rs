@@ -84,10 +84,10 @@ fn game_with_player<'a>(
             .expect("set SUNRISE_TEST_RESOURCES to prepared resources"),
     );
     let mut game = floored_game(resources, &root);
-    game.creative = false;
-    game.server.lan_acting = Some(7);
+    game.pl.creative = false;
+    game.server.pl.lan_acting = Some(7);
     let at = Vec3::new(8.5, 4.0, 8.5);
-    game.player = Some(PlayerMotion::new(game.motion, at));
+    game.pl.player = Some(PlayerMotion::new(game.motion, at));
     game
 }
 
@@ -128,12 +128,12 @@ fn an_absorbed_hit_still_rolls_the_infested_effect() {
     g.apply_effect_status();
     // Absorption IV: 20 above the health, more than the sting's 3.
     g.add_player_effect(EffectInstance::new("absorption", 600, 4));
-    assert_eq!(g.player.as_ref().unwrap().health.absorption(), 20.0);
+    assert_eq!(g.pl.player.as_ref().unwrap().health.absorption(), 20.0);
     let mut rolls = 0;
     for i in 0..128i64 {
         // Small seeds share their first draw, so spread them over the state.
         let seed = i.wrapping_mul(0x9E37_79B9_7F4A_7C15u64 as i64);
-        let p = g.player.as_mut().unwrap();
+        let p = g.pl.player.as_mut().unwrap();
         // Back to what the first sting left, and no cooldown to refuse it.
         let _ = p.set_health(20.0, true);
         p.health.hurt.cooldown = 0;
@@ -142,13 +142,13 @@ fn an_absorbed_hit_still_rolls_the_infested_effect() {
             .retain(|m| m.kind.id != "minecraft:silverfish");
         g.lv.world.random.set_seed(seed);
         g.touch_pufferfish();
-        let p = g.player.as_ref().unwrap();
+        let p = g.pl.player.as_ref().unwrap();
         assert_eq!(
             (p.health.absorption(), p.health.health()),
             (17.0, 20.0),
             "seed {seed}: the sting was not absorbed whole"
         );
-        let events = std::mem::take(&mut g.player.as_mut().unwrap().events);
+        let events = std::mem::take(&mut g.pl.player.as_mut().unwrap().events);
         g.record_combat(&events);
         rolls += silverfish(&g);
     }

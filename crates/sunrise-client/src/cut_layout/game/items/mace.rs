@@ -18,12 +18,12 @@ pub(crate) mod tests {
         use crate::game::server_side::damage_item_tests::{Rule, with_wear_part};
         with_wear_part("minecraft:mace", Rule::Times(5), |game, wear| {
             let hit = |game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str| {
-                game.creative = false;
-                game.selected = 0;
+                game.pl.creative = false;
+                game.pl.selected = 0;
                 let weapon = ItemStack::new(item, 1);
-                game.inventory[0] = Some(weapon.clone());
+                game.pl.inventory[0] = Some(weapon.clone());
                 game.weapon_wear(&weapon);
-                game.inventory[0].as_ref().unwrap().damage
+                game.pl.inventory[0].as_ref().unwrap().damage
             };
             assert_eq!(hit(game, "minecraft:mace"), 5);
             assert_eq!(wear.take_asked(), [1]);

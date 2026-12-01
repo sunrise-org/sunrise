@@ -40,7 +40,7 @@ impl crate::game::ClientGame<'_> {
     /// `extractCarriedItem`: the carried stack at the cursor, showing what a
     /// quick craft drag over several slots leaves in hand.
     pub fn draw_carried(&mut self, batch: &mut HudBatch) {
-        let Some(mut stack) = self.common.carried.clone() else {
+        let Some(mut stack) = self.common.pl.carried.clone() else {
             return;
         };
         if let Some(left) = self.drag_view().and_then(|d| d.left) {
@@ -105,6 +105,7 @@ impl crate::game::ClientGame<'_> {
             let grey = rgba(64, 64, 64, 255);
             match self
                 .common
+                .pl
                 .container
                 .and_then(|k| self.common.lv.world.block_entities.get(&k))
             {
@@ -216,7 +217,7 @@ impl crate::game::ClientGame<'_> {
                     .draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Background),
                 None if self.mount_active() => self.draw_mount_background(batch, ox, oy),
                 None => {
-                    let texture = if self.common.craft_size == 3 {
+                    let texture = if self.common.pl.craft_size == 3 {
                         "gui/container/crafting_table"
                     } else {
                         "gui/container/inventory"
@@ -228,13 +229,13 @@ impl crate::game::ClientGame<'_> {
                     );
                     let title = self.translate_with_fallback("container.crafting", "Crafting");
                     screen_info::name_container(|| title.clone());
-                    let tx = if self.common.craft_size == 3 {
+                    let tx = if self.common.pl.craft_size == 3 {
                         29.0
                     } else {
                         97.0
                     };
                     batch.text(atlas, &title, ox + tx, oy + 6.0, grey, false);
-                    if self.common.craft_size == 3 {
+                    if self.common.pl.craft_size == 3 {
                         let inventory =
                             self.translate_with_fallback("container.inventory", "Inventory");
                         batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
@@ -242,15 +243,18 @@ impl crate::game::ClientGame<'_> {
                 }
             }
         }
-        if self.common.container.is_none() && self.common.craft_size != 3 && !self.mount_active() {
+        if self.common.pl.container.is_none()
+            && self.common.pl.craft_size != 3
+            && !self.mount_active()
+        {
             self.draw_inventory_player(batch, ox, oy);
         }
         self.draw_hovered_slot_highlight(batch, false, ox, oy);
         self.draw_inventory_slots(batch, ox, oy);
         self.draw_hovered_slot_highlight(batch, true, ox, oy);
         let book_tip = self.draw_recipe_book(batch);
-        let effect_tip = if self.common.container.is_none()
-            && self.common.craft_size == 2
+        let effect_tip = if self.common.pl.container.is_none()
+            && self.common.pl.craft_size == 2
             && !self.mount_active()
         {
             self.draw_inventory_effects(batch, (ox, oy), 176)
@@ -277,7 +281,7 @@ impl crate::game::ClientGame<'_> {
         let drag = self.drag_view();
         for i in self.slots() {
             let (sx, sy) = self.slot_position(i);
-            if i == 504 && self.common.offhand.is_none() {
+            if i == 504 && self.common.pl.offhand.is_none() {
                 batch.sprite(
                     &self.client.gui.atlas,
                     "container/slot/shield",
@@ -285,7 +289,7 @@ impl crate::game::ClientGame<'_> {
                     oy + sy,
                 );
             }
-            if (500..504).contains(&i) && self.common.armor[i - 500].is_none() {
+            if (500..504).contains(&i) && self.common.pl.armor[i - 500].is_none() {
                 let icon = ["helmet", "chestplate", "leggings", "boots"][i - 500];
                 batch.sprite(
                     &self.client.gui.atlas,
@@ -352,13 +356,13 @@ impl crate::game::ClientGame<'_> {
         {
             self.native_item_bar(stack, &mut bar);
         }
-        let cooldown = if self.common.cooldowns.is_empty() {
+        let cooldown = if self.common.pl.cooldowns.is_empty() {
             0.0
         } else {
             let group =
                 sunrise_items::cooldowns::group(stack, info.and_then(|i| i.use_cooldown.as_ref()));
             let partial = self.common.clock.fraction() as f32;
-            self.common.cooldowns.percent(&group, partial)
+            self.common.pl.cooldowns.percent(&group, partial)
         };
         let no_count = matches!(count_text, Some("")) || (count_text.is_none() && stack.count <= 1);
         if bar.is_none() && cooldown <= 0.0 && no_count {
@@ -426,6 +430,7 @@ impl crate::game::ClientGame<'_> {
                 );
                 carried = self
                     .common
+                    .pl
                     .carried
                     .clone()
                     .map(|c| ItemStack { count: *count, ..c });
@@ -603,9 +608,9 @@ impl crate::game::ClientGame<'_> {
                 | BlockEntity::TestInstanceBlock(_),
             ) => 0,
             None => {
-                self.common.craft_size * self.common.craft_size
+                self.common.pl.craft_size * self.common.pl.craft_size
                     + 1
-                    + if self.common.craft_size == 2 { 5 } else { 0 }
+                    + if self.common.pl.craft_size == 2 { 5 } else { 0 }
             }
         };
         inventory + container
@@ -621,18 +626,18 @@ impl crate::game::ClientGame<'_> {
             return self.station_slot_mut(i);
         }
         if (500..504).contains(&i) {
-            return &mut self.common.armor[i - 500];
+            return &mut self.common.pl.armor[i - 500];
         }
         if i == 504 {
-            return &mut self.common.offhand;
+            return &mut self.common.pl.offhand;
         }
         if i >= 300 {
             return self.container_slot_mut(i - 300);
         }
         if (100..109).contains(&i) {
-            &mut self.common.craft_grid[i - 100]
+            &mut self.common.pl.craft_grid[i - 100]
         } else {
-            &mut self.common.inventory[i]
+            &mut self.common.pl.inventory[i]
         }
     }
     /// InventoryMenu / CraftingMenu slot layouts.
@@ -662,7 +667,7 @@ impl crate::game::ClientGame<'_> {
         {
             return p;
         }
-        let table = self.common.craft_size == 3;
+        let table = self.common.pl.craft_size == 3;
         // ContainerScreen (3 rows) shifts the player inventory down by one pixel.
         // ChestMenu: the inventory sits `18 * (rows - 3) + 1` lower than the
         // 3-row layout of the other menus.
@@ -708,7 +713,7 @@ impl crate::game::ClientGame<'_> {
             }
             _ => {
                 let g = i - 100;
-                let (r, c) = (g / self.common.craft_size, g % self.common.craft_size);
+                let (r, c) = (g / self.common.pl.craft_size, g % self.common.pl.craft_size);
                 if table {
                     (30.0 + c as f32 * 18.0, 17.0 + r as f32 * 18.0)
                 } else {
@@ -729,11 +734,11 @@ impl crate::game::ClientGame<'_> {
             }
             i if i >= sunrise_gameplay_common::mount_rules::SADDLE => self.mount_slot(i).clone(),
             i if i >= stations::INPUT => self.station_slot(i).clone(),
-            500..=503 => self.common.armor[i - 500].clone(),
-            504 => self.common.offhand.clone(),
+            500..=503 => self.common.pl.armor[i - 500].clone(),
+            504 => self.common.pl.offhand.clone(),
             i if i >= 300 => self.container_slot(i - 300).clone(),
-            100..=108 => self.common.craft_grid[i - 100].clone(),
-            _ => self.common.inventory[i].clone(),
+            100..=108 => self.common.pl.craft_grid[i - 100].clone(),
+            _ => self.common.pl.inventory[i].clone(),
         }
     }
     /// 300.. are the open container's slots.
@@ -791,9 +796,11 @@ impl crate::game::ClientGame<'_> {
                 | BlockEntity::TestInstanceBlock(_),
             ) => {}
             None => {
-                v.extend((0..self.common.craft_size * self.common.craft_size).map(|i| 100 + i));
+                v.extend(
+                    (0..self.common.pl.craft_size * self.common.pl.craft_size).map(|i| 100 + i),
+                );
                 v.push(200);
-                if self.common.craft_size == 2 {
+                if self.common.pl.craft_size == 2 {
                     v.extend(500..505);
                 }
             }
@@ -844,7 +851,7 @@ mod plain_stack_decorations_tests {
 
             // Active cooldown still renders cooldown overlay on an otherwise plain stack.
             batch.vertices.clear();
-            g.common.cooldowns.add(Arc::from("minecraft:stone"), 40);
+            g.common.pl.cooldowns.add(Arc::from("minecraft:stone"), 40);
             g.draw_vanilla_item_decorations(&mut batch, &plain, 16.0, 24.0, Some(""));
             assert!(
                 !batch.vertices.is_empty(),

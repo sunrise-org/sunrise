@@ -127,7 +127,7 @@ pub(in crate::game::client_side) fn burning_player(game: &mut crate::game::Clien
     let mut player = PlayerMotion::new(game.common.motion, Vec3::ZERO);
     player.position = Vec3::new(0.5, 64.0, 0.5);
     player.fire_ticks = 100;
-    game.common.player = Some(player);
+    game.common.pl.player = Some(player);
 }
 #[allow(unused_imports)]
 pub(in crate::game) use crate::game::server_side::block_screen_effect_draw_tests_server::sample_eye_in_water;
@@ -610,7 +610,7 @@ fn water_extraction_follows_the_tick_sample_at_the_surface() {
         // A source with no water or solid ceiling above it is 8/9 of a block high.
         // EntityFluidInteraction includes the equality case; Camera.getFluidInCamera does not.
         let surface = 65.0 + f64::from(8.0_f32 / 9.0);
-        let player = game.player.as_mut().unwrap();
+        let player = game.pl.player.as_mut().unwrap();
         player.position.y = surface - f64::from(player.dimensions.eye_height);
         assert!(sample_eye_in_water(game));
         assert_eq!(
@@ -641,7 +641,7 @@ fn a_dead_players_water_overlay_uses_the_last_sample_after_removal() {
         remote.level_load.finish();
         game.client.screen = Screen::Playing;
         game.client.camera_type = CameraType::FirstPerson;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
         let chunk = Chunk::with_layout(0, 0, game.lv.world.layout());
         game.client
             .streaming
@@ -1028,12 +1028,12 @@ fn screen_effect_quads_draw_over_the_level_and_under_the_gui() {
             game.set_renderer(renderer);
             game.client.title.0 = None;
             burning_player(game);
-            game.previous_position = game.player.as_ref().unwrap().position;
+            game.previous_position = game.pl.player.as_ref().unwrap().position;
             // A black vignette is no quad: the HUD's camera overlays would darken the colours.
             game.client.screen_fx.vignette_brightness = 0.0;
-            game.player.as_mut().unwrap().fire_ticks = 0;
+            game.pl.player.as_mut().unwrap().fire_ticks = 0;
             let (level, width) = drawn_frame(game);
-            game.player.as_mut().unwrap().fire_ticks = 100;
+            game.pl.player.as_mut().unwrap().fire_ticks = 100;
             DRAWING.store(true, std::sync::atomic::Ordering::Relaxed);
             let (frame, _) = drawn_frame(game);
             let pixel = |pixels: &[u8], x: usize, y: usize| {

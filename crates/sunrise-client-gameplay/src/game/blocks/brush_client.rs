@@ -43,7 +43,7 @@ impl crate::game::ClientGame<'_> {
         } else {
             -1.0
         };
-        let view = view_vector(self.common.yaw, self.common.pitch);
+        let view = view_vector(self.common.pl.yaw, self.common.pl.pitch);
         // DustParticlesDelta.fromDirection.
         let (dx, dz) = match hit.face {
             [0, _, 0] => (view[2], -view[0]),

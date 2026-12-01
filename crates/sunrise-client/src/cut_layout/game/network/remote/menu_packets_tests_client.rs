@@ -77,7 +77,7 @@ fn rejected_menu_packets_retire_the_previous_client_menu() {
                 remote.menu.set(Some((7, "minecraft:generic_9x3".into())));
                 let generation = remote.menu.generation;
                 game.set_screen(Screen::Inventory);
-                game.carried = Some(ItemStack::new("minecraft:stone", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stone", 1));
                 game.handle_packet(C::OpenScreen(OpenScreen {
                     container: 7,
                     menu: -1,
@@ -87,7 +87,7 @@ fn rejected_menu_packets_retire_the_previous_client_menu() {
                 let remote = game.client.remote.as_ref().unwrap();
                 assert!(remote.menu.as_ref().is_none());
                 assert_ne!(remote.menu.generation, generation);
-                assert!(game.carried.is_none());
+                assert!(game.pl.carried.is_none());
                 assert_eq!(game.client.screen, Screen::Playing);
                 assert!(
                     packets_through_pong(game, &mut reader)
@@ -124,7 +124,7 @@ fn rejected_mounts_preserve_the_previous_client_menu_without_sending_close() {
                 let generation = remote.menu.generation;
                 game.set_screen(Screen::Inventory);
                 let carried = ItemStack::new("minecraft:stone", 3);
-                game.carried = Some(carried.clone());
+                game.pl.carried = Some(carried.clone());
                 for entity in [i32::MAX, 41] {
                     game.handle_packet(C::MountScreenOpen(MountScreenOpen {
                         container: 8,
@@ -135,7 +135,7 @@ fn rejected_mounts_preserve_the_previous_client_menu_without_sending_close() {
                     let remote = game.client.remote.as_ref().unwrap();
                     assert_eq!(remote.menu.as_ref(), Some(&previous));
                     assert_eq!(remote.menu.generation, generation);
-                    assert_eq!(game.carried.as_ref(), Some(&carried));
+                    assert_eq!(game.pl.carried.as_ref(), Some(&carried));
                     assert_eq!(game.client.screen, Screen::Inventory);
                     assert!(
                         !packets_through_pong(game, &mut reader)
@@ -234,7 +234,7 @@ fn remote_mount_is_installed_before_screen_init_and_keeps_all_columns() {
                     assert_eq!(game.slot_view(last).unwrap().count, 3);
                     assert!(game.remote_menu_ops(&[(hovered, 0, Input::Pickup)]));
                     assert!(game.slot_view(last).is_none());
-                    assert_eq!(game.carried.as_ref().unwrap().count, 3);
+                    assert_eq!(game.pl.carried.as_ref().unwrap().count, 3);
                     let packets = packets_through_pong(game, &mut reader);
                     assert!(packets.into_iter().any(|p| matches!(p,
                     S::ContainerClick(click) if (click.container, click.state, click.slot) == (8, 5, 19))));

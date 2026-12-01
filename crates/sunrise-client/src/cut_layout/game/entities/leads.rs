@@ -41,8 +41,8 @@ pub(crate) mod attach_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.creative = false;
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.creative = false;
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(0.5, 64.0, 0.5),
         ));
@@ -127,13 +127,13 @@ pub(crate) mod attach_tests {
         let mut cow = Mob::new(1, kind, Vec3::new(1.5, 64.0, 0.5), 0.0);
         cow.extra.leash_pending = Some(Pending::Uuid([9, 9, 9, 9]));
         game.lv.entities.mobs.push(cow);
-        game.common.inventory[game.common.selected] =
+        game.common.pl.inventory[game.common.pl.selected] =
             Some(sunrise_items::items::ItemStack::new("minecraft:lead", 1));
 
         assert!(game.interact_leash(0, "minecraft:lead"));
         assert_eq!(game.lv.entities.mobs[0].extra.leash, Some(Holder::Player));
         assert!(
-            game.common.inventory[game.common.selected].is_none(),
+            game.common.pl.inventory[game.common.pl.selected].is_none(),
             "the lead is spent"
         );
         game.lv.entities.mobs[0].age = 101;

@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
     /// equip sound or block break requires that level in place; `/give`'s effects replay in
     /// that level separately.
     pub(in crate::game) fn acting_in_level_in_place(&self) -> bool {
-        let Some(conn) = self.server.lan_acting else {
+        let Some(conn) = self.server.pl.lan_acting else {
             return true;
         };
         self.server
@@ -149,7 +149,7 @@ impl crate::game::ServerGame<'_> {
     /// and, inside `perform_action`, records it for the action's answer. The one check every
     /// effect a fake can't take part in makes where it starts.
     pub fn fake_blocks(&self, effect: FakeEffect) -> bool {
-        if !self.server.lan_acting_fake {
+        if !self.server.pl.lan_acting_fake {
             return false;
         }
         self.server.fake_action.0.block(effect);
@@ -221,15 +221,15 @@ impl crate::game::ServerGame<'_> {
     /// `native_use_on`, `native_break_block`...): None outside such a
     /// hook.
     pub fn native_acting_player(&self) -> Option<PlayerRef> {
-        self.common.player.as_ref()?;
-        self.server.lan_acting_name.as_ref()?;
-        self.server.lan_acting_permission?;
+        self.common.pl.player.as_ref()?;
+        self.server.pl.lan_acting_name.as_ref()?;
+        self.server.pl.lan_acting_permission?;
         Some(mod_api::__private::game::player_ref(
             mod_api::EntityRef::new(
                 self.common.native_lifecycle.epoch()?,
                 self.native_acting_entity(),
             ),
-            self.server.lan_acting_uuid?,
+            self.server.pl.lan_acting_uuid?,
         ))
     }
     /// Runs `f` with the player `uuid`'s state in place, against the level in place: theirs
@@ -243,7 +243,7 @@ impl crate::game::ServerGame<'_> {
         uuid: u128,
         f: impl FnOnce(&mut Self),
     ) -> bool {
-        if self.server.lan_acting_uuid == Some(uuid) {
+        if self.server.pl.lan_acting_uuid == Some(uuid) {
             return self.native_as_acting(f);
         }
         // With no guest's turn running, `native_acting_id` is the world's owner: on a server
@@ -450,7 +450,7 @@ impl crate::game::ServerGame<'_> {
                     answers: &mut answers,
                 });
             };
-            if !guest.placed && self.server.lan_acting != Some(conn) {
+            if !guest.placed && self.server.pl.lan_acting != Some(conn) {
                 // The joining body exists but is not in the online player list yet.
                 if let Err(error) = self.as_guest_at(i, conn, |game| dispatch(game)) {
                     log::error!(
@@ -475,12 +475,12 @@ impl crate::game::ServerGame<'_> {
         &self,
         uuid: u128,
     ) -> Option<PlayerRead<'_>> {
-        if self.server.lan_acting_uuid != Some(uuid) {
+        if self.server.pl.lan_acting_uuid != Some(uuid) {
             if let Some(guest) = self.native_player_holder(uuid) {
                 return (!guest.dead && !self.server.lan_guest_swaps.contains(&guest.conn))
                     .then_some(PlayerRead::Guest(guest));
             }
-            if self.server.lan_acting_uuid.is_some()
+            if self.server.pl.lan_acting_uuid.is_some()
                 || self
                     .common
                     .level
@@ -494,7 +494,7 @@ impl crate::game::ServerGame<'_> {
         Some(PlayerRead::Acting {
             mode: Some(self.common.mode_id()),
             body: Some(self.native_live_acting_body()?),
-            abilities: self.server.acting_abilities,
+            abilities: self.server.pl.acting_abilities,
             last_death: self.common.level.last_death.as_ref(),
         })
     }
@@ -648,7 +648,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 return None;
             };
-            if self.server.lan_acting.is_some() {
+            if self.server.pl.lan_acting.is_some() {
                 return None;
             }
             let flags = body.collision;
@@ -673,9 +673,9 @@ impl crate::game::ServerGame<'_> {
         Some(match self.player_handle_read(player)? {
             // The player in place: the host's own, or a guest in their turn.
             PlayerRead::Acting { .. } => {
-                !self.server.lan_acting_fake
+                !self.server.pl.lan_acting_fake
                     && !self.common.spectator()
-                    && (self.common.sleeping.is_some() || !ignored(self))
+                    && (self.common.pl.sleeping.is_some() || !ignored(self))
             }
             PlayerRead::Guest(guest) => self.guest_counts_for_sleep(guest),
         })
@@ -690,7 +690,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         if self.native_acting_player() == Some(player) {
-            let dim = match self.server.lan_acting {
+            let dim = match self.server.pl.lan_acting {
                 Some(conn) => {
                     let g = self.command_guest(conn)?;
                     Dim::from_id(&g.dimension).key()
@@ -718,7 +718,7 @@ impl crate::game::ServerGame<'_> {
     /// Whether a live player handle names a connectionless actor.
     pub fn player_is_fake(&self, player: PlayerRef) -> Option<bool> {
         match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } => Some(self.server.lan_acting_fake),
+            PlayerRead::Acting { .. } => Some(self.server.pl.lan_acting_fake),
             PlayerRead::Guest(guest) => Some(guest.is_fake()),
         }
     }
@@ -726,7 +726,7 @@ impl crate::game::ServerGame<'_> {
     /// unavailable player; displaced online players retain their identity.
     pub(in crate::game) fn player_name(&self, player: PlayerRef) -> Option<&str> {
         if self.native_acting_player() == Some(player) {
-            return self.server.lan_acting_name.as_deref();
+            return self.server.pl.lan_acting_name.as_deref();
         }
         Some(&self.online_player_record(player)?.name)
     }
@@ -883,7 +883,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<Option<PlayerRespawnConfig>> {
         let saved = match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } => self.server.respawn_config.map(|c| c.saved()),
+            PlayerRead::Acting { .. } => self.server.pl.respawn_config.map(|c| c.saved()),
             PlayerRead::Guest(guest) => guest.respawn_elsewhere.clone(),
         };
         let Some((dimension, [x, y, z], yaw, _pitch, forced)) = saved else {
@@ -918,11 +918,11 @@ impl crate::game::ServerGame<'_> {
         }
         let mut stored_here = false;
         self.native_as_player_handle(player, |game| {
-            let Some(slot) = game.server.acting_abilities.as_mut() else {
+            let Some(slot) = game.server.pl.acting_abilities.as_mut() else {
                 return;
             };
             *slot = stored;
-            if let Some(body) = game.player.as_mut() {
+            if let Some(body) = game.pl.player.as_mut() {
                 body.invulnerable = stored.invulnerable;
                 body.may_fly = stored.may_fly;
                 body.flying = stored.flying;
@@ -943,16 +943,17 @@ impl crate::game::ServerGame<'_> {
         // connection after the turn, whether the player was parked or already acting.
         let mut conn = None;
         if !self.native_as_resident_player(player, |game| {
-            conn = game.server.lan_acting;
-            if game.common.selected != slot
+            conn = game.server.pl.lan_acting;
+            if game.common.pl.selected != slot
                 && game
                     .common
+                    .pl
                     .using
                     .is_some_and(|(held, _)| held != crate::game::shield::OFFHAND_SLOT)
             {
                 game.stop_active_item_use();
             }
-            game.common.selected = slot;
+            game.common.pl.selected = slot;
         }) {
             return false;
         }
@@ -1155,7 +1156,7 @@ impl crate::game::ServerGame<'_> {
         let guests = &self.server.lan.as_ref()?.hub.guests;
         let guest = guests.get(guests.identity_index(player.uuid(), player.entity().id())?)?;
         (guest.participates_online()
-            && (guest.joined() || self.server.lan_acting == Some(guest.conn)))
+            && (guest.joined() || self.server.pl.lan_acting == Some(guest.conn)))
         .then_some(guest)
     }
 
@@ -1223,8 +1224,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn native_send(&mut self, uuid: u128, packet: C) -> bool {
-        if self.server.lan_acting_uuid == Some(uuid) && !self.server.lan_acting_fake {
-            self.server.guest_packets.push(packet);
+        if self.server.pl.lan_acting_uuid == Some(uuid) && !self.server.pl.lan_acting_fake {
+            self.server.pl.guest_packets.push(packet);
             return true;
         }
         let Some(host) = &self.server.lan else {
@@ -1310,7 +1311,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn player_sleep_timer(&self, player: PlayerRef) -> Option<i32> {
         Some(match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } => self.common.sleep_timer,
+            PlayerRead::Acting { .. } => self.common.pl.sleep_timer,
             PlayerRead::Guest(guest) => guest.sleep_timer,
         })
     }
@@ -1325,7 +1326,7 @@ impl crate::game::ServerGame<'_> {
         }
         match self.player_handle_read(player) {
             Some(PlayerRead::Acting { .. }) => {
-                self.common.sleep_timer = ticks;
+                self.common.pl.sleep_timer = ticks;
                 true
             }
             Some(PlayerRead::Guest(guest)) => {
@@ -1760,7 +1761,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn native_live_acting_body(&self) -> Option<&PlayerMotion> {
-        let body = self.common.player.as_ref()?;
+        let body = self.common.pl.player.as_ref()?;
         if body.health.health() <= 0.0 {
             return None;
         }
@@ -1811,7 +1812,7 @@ impl crate::game::ServerGame<'_> {
         use super::commands::Target;
         match target {
             Target::Player => self.native_acting_player(),
-            Target::Guest(conn) if self.server.lan_acting == Some(conn) => {
+            Target::Guest(conn) if self.server.pl.lan_acting == Some(conn) => {
                 self.native_acting_player()
             }
             // The selected guest's own identity, a fake player's too (`execute on origin` of
@@ -2106,7 +2107,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(PlayerRead::Acting {
                 mode: Some(self.common.mode_id()),
-                body: self.common.player.as_ref(),
+                body: self.common.pl.player.as_ref(),
                 abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server),
                 last_death: self.common.level.last_death.as_ref(),
             });
@@ -2136,7 +2137,7 @@ impl crate::game::ServerGame<'_> {
             return Some((
                 PlayerRead::Acting {
                     mode: Some(self.common.mode_id()),
-                    body: self.common.player.as_ref(),
+                    body: self.common.pl.player.as_ref(),
                     abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server),
                     last_death: self.common.level.last_death.as_ref(),
                 },
@@ -2164,7 +2165,7 @@ impl crate::game::ServerGame<'_> {
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
                 == Some(uuid)
         {
-            let body = self.common.player.as_ref()?;
+            let body = self.common.pl.player.as_ref()?;
             return Some((
                 PlayerRead::Acting {
                     mode: Some(self.common.mode_id()),
@@ -2253,7 +2254,7 @@ pub(in crate::game) mod fake_action_tests {
                     .update_all(|g| g.yaw = -90.0);
                 let near = zombie(game, 5000, [2.0, 64.0, 0.5]);
                 let full = health(game, 5000);
-                game.as_guest(fake_conn, |g| g.server.attack_ticks = 2)
+                game.as_guest(fake_conn, |g| g.server.pl.attack_ticks = 2)
                     .unwrap();
                 assert_eq!(
                     game.player_perform_action(player, PlayerAction::Attack { target: near }),
@@ -2272,7 +2273,8 @@ pub(in crate::game) mod fake_action_tests {
                     "the blow uses the pre-reset charge"
                 );
                 assert_eq!(
-                    game.as_guest(fake_conn, |g| g.server.attack_ticks).unwrap(),
+                    game.as_guest(fake_conn, |g| g.server.pl.attack_ticks)
+                        .unwrap(),
                     0,
                     "the swing resets the charge after the hit"
                 );
@@ -2292,7 +2294,7 @@ pub(in crate::game) mod fake_action_tests {
                 let full = health(game, 5001);
                 seen.lock().unwrap().clear();
                 cancel.store(true, Ordering::Relaxed);
-                game.as_guest(fake_conn, |g| g.server.attack_ticks = 2)
+                game.as_guest(fake_conn, |g| g.server.pl.attack_ticks = 2)
                     .unwrap();
                 assert_eq!(
                     game.player_perform_action(player, PlayerAction::Attack { target: near }),
@@ -2301,7 +2303,8 @@ pub(in crate::game) mod fake_action_tests {
                 assert_eq!(*seen.lock().unwrap(), vec![full]);
                 assert_eq!(health(game, 5001), full, "a veto stops the blow");
                 assert_eq!(
-                    game.as_guest(fake_conn, |g| g.server.attack_ticks).unwrap(),
+                    game.as_guest(fake_conn, |g| g.server.pl.attack_ticks)
+                        .unwrap(),
                     2,
                     "and the swing that would reset the charge never starts"
                 );
@@ -2315,7 +2318,8 @@ pub(in crate::game) mod fake_action_tests {
         use crate::game::native_entity_refs::tests::with_game;
         with_game(|game| {
             let (player, conn, _) = fake(game, None, 0);
-            game.as_guest(conn, |g| g.server.attack_ticks = 2).unwrap();
+            game.as_guest(conn, |g| g.server.pl.attack_ticks = 2)
+                .unwrap();
             assert_eq!(
                 game.player_current_item_attack_strength_delay(player),
                 Some(5.0)
@@ -2376,14 +2380,14 @@ pub(in crate::game) mod fake_action_tests {
                 let full = health(game, 5000);
                 // A fist's cooldown is 5 ticks: a full ticker reads 1.0, and half of one
                 // ((2 + 0.5) / 5) reads 0.5.
-                game.as_guest(fake_conn, |g| g.server.attack_ticks = 5)
+                game.as_guest(fake_conn, |g| g.server.pl.attack_ticks = 5)
                     .unwrap();
                 assert_eq!(
                     player.attack_strength_scale(game, 0.5),
                     Some(1.0),
                     "a full ticker is a fully charged blow"
                 );
-                game.as_guest(fake_conn, |g| g.server.attack_ticks = 2)
+                game.as_guest(fake_conn, |g| g.server.pl.attack_ticks = 2)
                     .unwrap();
                 assert_eq!(
                     player.attack_strength_scale(game, 0.5),
@@ -2424,7 +2428,8 @@ pub(in crate::game) mod fake_action_tests {
         }
         with_game(|game| {
             let (player, conn, _) = fake(game, None, 0);
-            game.as_guest(conn, |g| g.server.attack_ticks = 3).unwrap();
+            game.as_guest(conn, |g| g.server.pl.attack_ticks = 3)
+                .unwrap();
             let charged = zombie(game, 5000, [2.0, 64.0, 0.5]);
             // Out of a sweep's reach of the first.
             let uncharged = zombie(game, 5001, [-1.5, 64.0, 0.5]);
@@ -2444,7 +2449,7 @@ pub(in crate::game) mod fake_action_tests {
                     .unwrap();
                 assert_eq!(result.outcome, ActionOutcome::Consumed);
                 assert_eq!(
-                    game.as_guest(conn, |g| g.server.attack_ticks).unwrap(),
+                    game.as_guest(conn, |g| g.server.pl.attack_ticks).unwrap(),
                     3,
                     "the fake's own ticker comes back"
                 );

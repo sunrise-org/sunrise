@@ -16,7 +16,7 @@ fn game<'a>(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
     let game = fixture.game_mut();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5)));
     game.build_registries();
     game.set_allow_commands(true);
     for x in -1..=1 {
@@ -212,7 +212,7 @@ fn shearing_a_copper_golem_posts_shear_at_the_golem() {
         let p = game.lv.entities.mobs[index].core.position;
         [p.x, p.y, p.z]
     };
-    game.common.inventory[game.common.selected] =
+    game.common.pl.inventory[game.common.pl.selected] =
         Some(sunrise_client::items::ItemStack::new("minecraft:shears", 1));
     let events = posted(game, |g| {
         assert!(g.interact_copper_golem(index, "minecraft:shears"));

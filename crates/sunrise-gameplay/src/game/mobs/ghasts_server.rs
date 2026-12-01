@@ -6,7 +6,7 @@ impl ServerGame<'_> {
     /// `HappyGhast.mobInteract`. Returns whether the click was used.
     pub fn interact_happy_ghast(&mut self, index: usize, item: &str) -> bool {
         let m = &self.common.lv.entities.mobs[index];
-        if !m.alive() || Some(m.core.id) == self.common.riding {
+        if !m.alive() || Some(m.core.id) == self.common.pl.riding {
             return false;
         }
         if m.is_baby() {
@@ -18,7 +18,7 @@ impl ServerGame<'_> {
         let harnessed = m.extra.body_id().is_some();
         // Equippable.equipOnInteract: a harness goes on a bare adult.
         if item.ends_with("_harness") && item.starts_with("minecraft:") && !harnessed {
-            let held = self.common.inventory[self.common.selected]
+            let held = self.common.pl.inventory[self.common.pl.selected]
                 .clone()
                 .map(|mut stack| {
                     stack.count = 1;
@@ -66,7 +66,7 @@ impl ServerGame<'_> {
             // addPassenger: the rider is not standing on top, so no still
             // timeout.
             self.common.lv.entities.mobs[index].extra.counter = 0;
-            self.common.mount.reset_jump();
+            self.common.pl.mount.reset_jump();
             if was_empty {
                 let down = happy_ghast::goggles(true, &self.common.lv.entities.mobs[index]);
                 let _ = self.handle_mob_events(vec![down]);

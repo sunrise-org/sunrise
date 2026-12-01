@@ -214,11 +214,11 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
             })
             .collect();
         g.as_guest(11, |g| {
-            g.player.as_mut().unwrap().health.advance_clock();
+            g.pl.player.as_mut().unwrap().health.advance_clock();
             assert!(!g.hurt_by_player(0, 2.0, Damage::player([9.5, 64.0, 0.5])).0);
-            g.player.as_mut().unwrap().health.advance_clock();
+            g.pl.player.as_mut().unwrap().health.advance_clock();
             assert_eq!(
-                g.player.as_ref().unwrap().health.health(),
+                g.pl.player.as_ref().unwrap().health.health(),
                 before[0] - 2.0,
                 "synchronous thorns must hurt the original attacker (connection 11)"
             );
@@ -228,10 +228,10 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
         // real outbox. A deferred or redirected thorns hit must not reach 22.
         g.lv.entities.mobs[0].ai.target = Some(Who::Mob(202));
         g.as_guest(22, |g| {
-            g.player.as_mut().unwrap().health.advance_clock();
+            g.pl.player.as_mut().unwrap().health.advance_clock();
             let queued = std::mem::take(&mut g.lv.entities.mobs[0].outbox);
             g.handle_mob_events(queued).unwrap();
-            g.player.as_mut().unwrap().health.advance_clock();
+            g.pl.player.as_mut().unwrap().health.advance_clock();
         })
         .unwrap();
         for (conn, expected) in [(11, before[0] - 2.0), (22, before[1])] {

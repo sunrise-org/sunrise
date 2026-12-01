@@ -13,10 +13,10 @@ fn set_up(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     let mut stand = ArmorStand::new(STAND as u32, Vec3::new(0.5, 64.0, 0.5), 0.0);
     stand.show_arms = true;
     game.lv.entities.armor_stands.push(stand);
-    game.server.lan_acting_uuid = Some(7);
-    game.server.lan_acting_name = Some("Alex".into());
-    let selected = game.selected;
-    game.inventory[selected] = Some(ItemStack::new("minecraft:iron_helmet", 1));
+    game.server.pl.lan_acting_uuid = Some(7);
+    game.server.pl.lan_acting_name = Some("Alex".into());
+    let selected = game.pl.selected;
+    game.pl.inventory[selected] = Some(ItemStack::new("minecraft:iron_helmet", 1));
 }
 
 fn click() -> Option<InteractTarget> {

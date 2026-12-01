@@ -38,7 +38,7 @@ impl ClientGame<'_> {
     ) -> Result<bool, mod_api::CarriedDestroyError> {
         use mod_api::CarriedDestroyError;
         if self.common.is_logical_server()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || self.common.res.rest.get().is_none()
             || !self.client.remote.as_ref().is_some_and(|r| r.logged_in)
         {
@@ -47,14 +47,14 @@ impl ClientGame<'_> {
         if self.native_client_menu_name(menu).is_none() {
             return Err(CarriedDestroyError::Stale);
         }
-        if !self.common.creative {
+        if !self.common.pl.creative {
             return Err(CarriedDestroyError::NotCreative);
         }
         // The visible screen can outlive a change to the active menu.
         if self.client.screen != super::Screen::Creative || self.remote_menu_type().is_some() {
             return Err(CarriedDestroyError::ServerOwnedMenu);
         }
-        Ok(self.common.carried.take().is_some())
+        Ok(self.common.pl.carried.take().is_some())
     }
 
     /// Close the local player's open container screen as Escape does
@@ -235,6 +235,7 @@ impl ClientGame<'_> {
         }
         let merchant = self
             .common
+            .pl
             .station
             .as_ref()
             .and_then(|station| station.merchant.as_ref())
@@ -330,7 +331,7 @@ impl ClientGame<'_> {
 
     pub(in crate::game) fn client_menu_carried(&self, menu: MenuRef) -> Option<Option<ItemStack>> {
         self.native_client_menu_name(menu)?;
-        Some(self.common.carried.clone())
+        Some(self.common.pl.carried.clone())
     }
 
     pub(in crate::game) fn client_menu_slot(
@@ -599,7 +600,7 @@ pub mod tests {
             // In the world, past the level load: the inventory is a screen hooks see.
             game.client.remote.as_mut().unwrap().level_load.finish();
             game.client.title.0 = None;
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
             ));
@@ -718,7 +719,7 @@ pub mod tests {
             sunrise_core::geometry::Vec3::ZERO,
         );
         body.entity_id = remote.entity_id;
-        game.player = Some(body);
+        game.pl.player = Some(body);
         event_loop
     }
 
@@ -745,7 +746,7 @@ pub mod tests {
             || {
                 with_panel(0, |game, _| {
                     let _window = offscreen_window(game);
-                    game.creative = true;
+                    game.pl.creative = true;
                     game.client.screen = super::super::Screen::Creative;
                     game.refresh_creative_tabs();
                     let batch = window_batch(game);
@@ -873,11 +874,11 @@ pub mod tests {
                         .unwrap()
                         .try_into_engine(game.items())
                         .unwrap();
-                    game.inventory[0] = Some(sword.clone());
-                    game.inventory[9] = Some(potion.clone());
-                    game.inventory[10] = Some(ItemStack::new("minecraft:stone", 17));
-                    game.inventory[11] = None;
-                    game.armor[0] = Some(sword.clone());
+                    game.pl.inventory[0] = Some(sword.clone());
+                    game.pl.inventory[9] = Some(potion.clone());
+                    game.pl.inventory[10] = Some(ItemStack::new("minecraft:stone", 17));
+                    game.pl.inventory[11] = None;
+                    game.pl.armor[0] = Some(sword.clone());
 
                     game.client.screen = super::super::Screen::Inventory;
                     is_potion(hover(game, 9));
@@ -886,7 +887,7 @@ pub mod tests {
                     game.client.screen = super::super::Screen::Playing;
                     assert_eq!(hover(game, 9), None);
 
-                    game.creative = true;
+                    game.pl.creative = true;
                     game.client.screen = super::super::Screen::Creative;
                     game.refresh_creative_tabs();
                     creative_tab(game, |t| t.inventory);
@@ -954,7 +955,7 @@ pub mod tests {
                         .cloned()
                 };
                 with_panel(0, |game, _| {
-                    game.creative = true;
+                    game.pl.creative = true;
                     game.client.screen = super::super::Screen::Creative;
                     game.refresh_creative_tabs();
                     creative_tab(game, |t| !t.inventory && !t.search && !t.items.is_empty());
@@ -1077,10 +1078,10 @@ pub mod tests {
             assert_eq!(game.slots(), [slot]);
             let held = ItemStack::new("minecraft:stone", 5);
             let stored = ItemStack::new("minecraft:dirt", 2);
-            game.inventory[2] = Some(held.clone());
+            game.pl.inventory[2] = Some(held.clone());
             *game.slot_mut(slot) = Some(stored.clone());
             assert!(game.menu_ops(&[(Some(slot), 2, Input::Swap)]));
-            assert_eq!(game.inventory[2], Some(stored));
+            assert_eq!(game.pl.inventory[2], Some(stored));
             assert_eq!(*game.slot_mut(slot), Some(held));
             assert_eq!(game.slots(), [slot]);
         });
@@ -1263,7 +1264,7 @@ pub mod tests {
                     // 1. Takeover before the second accepted slot:
                     // Press LMB with carried stack over slot 9 -> 1 accepted slot -> cancel -> release does not commit.
                     let stone = ItemStack::new("minecraft:stone", 10);
-                    game.common.carried = Some(stone.clone());
+                    game.common.pl.carried = Some(stone.clone());
                     move_to_slot(game, 9);
                     assert!(game.inventory_press(false));
                     assert_eq!(
@@ -1279,8 +1280,8 @@ pub mod tests {
                     assert!(!MenusClientBackendMut::menu_cancel_quick_craft(game, menu));
                     // Physical release reaches normal cleanup and is swallowed without moving items.
                     assert!(game.inventory_mouse_release(false));
-                    assert_eq!(game.common.carried, Some(stone.clone()));
-                    assert_eq!(game.common.inventory[9], None);
+                    assert_eq!(game.common.pl.carried, Some(stone.clone()));
+                    assert_eq!(game.common.pl.inventory[9], None);
 
                     // 2. Next independent click after cancellation works cleanly:
                     // Press & release LMB over slot 10 places the carried stack there.
@@ -1291,13 +1292,13 @@ pub mod tests {
                         Some(1)
                     );
                     assert!(!game.inventory_mouse_release(false));
-                    assert_eq!(game.common.carried, None);
-                    assert_eq!(game.common.inventory[10], Some(stone.clone()));
+                    assert_eq!(game.common.pl.carried, None);
+                    assert_eq!(game.common.pl.inventory[10], Some(stone.clone()));
 
                     // 3. Ordinary splitting after the second accepted slot:
                     // Carry 10 stone, press on slot 11 (1 slot), drag to slot 12 (2 slots), release -> 5 each.
-                    game.common.inventory[10] = None;
-                    game.common.carried = Some(stone);
+                    game.common.pl.inventory[10] = None;
+                    game.common.pl.carried = Some(stone);
                     move_to_slot(game, 11);
                     assert!(game.inventory_press(false));
                     assert_eq!(
@@ -1315,13 +1316,13 @@ pub mod tests {
                         MenusClientBackend::menu_quick_craft_slot_count(&*game, menu),
                         None
                     );
-                    assert_eq!(game.common.carried, None);
+                    assert_eq!(game.common.pl.carried, None);
                     assert_eq!(
-                        game.common.inventory[11],
+                        game.common.pl.inventory[11],
                         Some(ItemStack::new("minecraft:stone", 5))
                     );
                     assert_eq!(
-                        game.common.inventory[12],
+                        game.common.pl.inventory[12],
                         Some(ItemStack::new("minecraft:stone", 5))
                     );
                 });

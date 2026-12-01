@@ -33,6 +33,7 @@ impl crate::game::ClientGame<'_> {
         };
         let mut stacks: Vec<_> = self
             .common
+            .pl
             .inventory
             .iter()
             .flatten()

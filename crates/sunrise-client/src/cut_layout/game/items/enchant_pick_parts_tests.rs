@@ -355,19 +355,19 @@ fn apply_enchantments_starts_from_vanilla_and_refuses_another_count() {
 /// Enchanted diamond sword, stone, then dirt × 7 in the hotbar, oak planks in main slot 20,
 /// slot 0 selected: picks the planks, and gives the selected slot and what went to slot 20.
 fn pick_planks(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (usize, String) {
-    game.inventory = vec![None; game.inventory.len()];
+    game.pl.inventory = vec![None; game.pl.inventory.len()];
     let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
     sword.enchant(SHARPNESS, 1);
-    game.inventory[0] = Some(sword);
-    game.inventory[1] = Some(ItemStack::new("minecraft:stone", 5));
+    game.pl.inventory[0] = Some(sword);
+    game.pl.inventory[1] = Some(ItemStack::new("minecraft:stone", 5));
     for slot in 2..9 {
-        game.inventory[slot] = Some(ItemStack::new("minecraft:dirt", 5));
+        game.pl.inventory[slot] = Some(ItemStack::new("minecraft:dirt", 5));
     }
-    game.inventory[20] = Some(ItemStack::new("minecraft:oak_planks", 5));
-    game.selected = 0;
+    game.pl.inventory[20] = Some(ItemStack::new("minecraft:oak_planks", 5));
+    game.pl.selected = 0;
     assert!(game.pick_into_inventory(&ItemStack::new("minecraft:oak_planks", 1), false));
-    let moved = game.inventory[20].as_ref().unwrap().item.to_string();
-    (game.selected, moved)
+    let moved = game.pl.inventory[20].as_ref().unwrap().item.to_string();
+    (game.pl.selected, moved)
 }
 
 #[test]
@@ -387,12 +387,12 @@ fn pick_asks_each_hotbar_stack_until_one_may_be_replaced() {
         assert_eq!(pick_planks(game), (0, "minecraft:diamond_sword".into()));
         // A hotbar with an empty slot asks nobody.
         answers.keeps_asked.lock().unwrap().clear();
-        game.inventory = vec![None; game.inventory.len()];
-        game.inventory[0] = Some(ItemStack::new("minecraft:stone", 5));
-        game.inventory[20] = Some(ItemStack::new("minecraft:oak_planks", 5));
-        game.selected = 0;
+        game.pl.inventory = vec![None; game.pl.inventory.len()];
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 5));
+        game.pl.inventory[20] = Some(ItemStack::new("minecraft:oak_planks", 5));
+        game.pl.selected = 0;
         assert!(game.pick_into_inventory(&ItemStack::new("minecraft:oak_planks", 1), false));
-        assert_eq!(game.selected, 1);
+        assert_eq!(game.pl.selected, 1);
         assert!(answers.keeps_asked.lock().unwrap().is_empty());
     });
 }
@@ -425,8 +425,8 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
             "primary listeners start from the support-layered default"
         );
         assert!(sharpness_at_30(game, "minecraft:diamond_sword").is_empty());
-        game.creative = false;
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.creative = false;
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::ZERO,
         ));
@@ -449,9 +449,9 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
                 let mut station = Station::new(StationKind::Anvil, [0, 64, 0]);
                 station.inputs[0] = Some(input);
                 station.inputs[1] = Some(book);
-                game.station = Some(station);
+                game.pl.station = Some(station);
                 game.station_changed();
-                let result = &game.station.as_ref().unwrap().result;
+                let result = &game.pl.station.as_ref().unwrap().result;
                 assert_eq!(result.is_some(), allowed, "game anvil: {item}");
                 if allowed {
                     assert_eq!(result.as_ref().unwrap().crafting_enchantments(), sharpness);
@@ -485,13 +485,13 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
             check_anvils(game, "minecraft:diamond_sword", false);
             check_anvils(game, "minecraft:enchanted_book", true);
             if role == ExecutionRole::IntegratedServer {
-                game.selected = 0;
+                game.pl.selected = 0;
                 for (item, allowed) in [
                     ("minecraft:stick", true),
                     ("minecraft:diamond_sword", false),
                     ("minecraft:enchanted_book", false),
                 ] {
-                    game.inventory[0] = Some(ItemStack::new(item, 1));
+                    game.pl.inventory[0] = Some(ItemStack::new(item, 1));
                     assert_eq!(
                         game.as_console(|g| g.run_command("enchant @s minecraft:sharpness 1")),
                         allowed,
@@ -499,7 +499,10 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
                     );
                     let expected = if allowed { sharpness.as_slice() } else { &[] };
                     assert_eq!(
-                        game.inventory[0].as_ref().unwrap().crafting_enchantments(),
+                        game.pl.inventory[0]
+                            .as_ref()
+                            .unwrap()
+                            .crafting_enchantments(),
                         expected,
                         "{item}"
                     );
@@ -521,10 +524,10 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
         check_anvils(game, "minecraft:enchanted_book", false);
         answers.support.lock().unwrap().last_mut().unwrap().1 = true;
         game.resolve_parts().unwrap();
-        game.inventory[0] = Some(ItemStack::new("minecraft:enchanted_book", 1));
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:enchanted_book", 1));
         assert!(game.as_console(|g| g.run_command("enchant @s minecraft:sharpness 1")));
         assert_eq!(
-            game.inventory[0].as_ref().unwrap().stored_enchantments(),
+            game.pl.inventory[0].as_ref().unwrap().stored_enchantments(),
             sharpness
         );
         answers.support.lock().unwrap().clear();

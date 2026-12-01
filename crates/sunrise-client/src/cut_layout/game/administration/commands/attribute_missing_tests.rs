@@ -19,7 +19,7 @@ pub(crate) fn game<'a>(
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
     game.reset_entity_residency();
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 1);
     fixture
@@ -51,6 +51,7 @@ fn modifier_add_on_an_attribute_the_player_lacks_is_the_no_attribute_error() {
     assert!(said.contains("Mob Follow Range"), "{said:?}");
     // The failed add stored nothing: the supplier still has no instance.
     let key = game
+        .pl
         .player
         .as_mut()
         .unwrap()
@@ -58,7 +59,8 @@ fn modifier_add_on_an_attribute_the_player_lacks_is_the_no_attribute_error() {
         .key("minecraft:follow_range")
         .expect("registered attribute");
     assert!(
-        game.player
+        game.pl
+            .player
             .as_mut()
             .unwrap()
             .attributes

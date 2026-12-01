@@ -139,6 +139,7 @@ impl crate::game::ServerGame<'_> {
         let victim = self.server.stab_players.get(target)?.conn;
         let from = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])?;
@@ -146,7 +147,7 @@ impl crate::game::ServerGame<'_> {
             "minecraft:player",
             Some(self.server.stab_players[target].entity_id as u32),
         );
-        let (base_damage, magic_boost) = if self.common.using.is_none() {
+        let (base_damage, magic_boost) = if self.common.pl.using.is_none() {
             let scale = self.attack_strength_scale();
             (
                 base_damage * (0.2 + scale * scale * 0.8),
@@ -175,7 +176,7 @@ impl crate::game::ServerGame<'_> {
             0.0
         };
         // LivingEntity.getSecondsToDisableBlocking: none while an item is in use.
-        let disable_blocking = if self.common.using.is_some() {
+        let disable_blocking = if self.common.pl.using.is_some() {
             0.0
         } else {
             self.common
@@ -206,7 +207,7 @@ impl crate::game::ServerGame<'_> {
         last_mob: Option<usize>,
         stabs: Vec<PlayerStab>,
     ) {
-        let Some(attacker) = self.server.lan_acting.filter(|_| !stabs.is_empty()) else {
+        let Some(attacker) = self.server.pl.lan_acting.filter(|_| !stabs.is_empty()) else {
             return;
         };
         self.server.player_stabs.push(StabBatch {
@@ -242,18 +243,18 @@ impl crate::game::ServerGame<'_> {
         let attack = self.attack_of(attacker_id);
         let land = |g: &mut Self| {
             g.with_attack(attack.clone(), |g| {
-                g.server.combat.0.player_attacker = Some((s.from, s.disable_blocking));
+                g.server.pl.combat.0.player_attacker = Some((s.from, s.disable_blocking));
                 g.note_player_attacker(
                     "minecraft:spear",
                     attacker_id as u32,
                     attacker_name.clone(),
                     s.item.clone(),
                 );
-                let health = |g: &Self| g.player.as_ref().map_or(0.0, |p| p.health.health());
+                let health = |g: &Self| g.pl.player.as_ref().map_or(0.0, |p| p.health.health());
                 let old_health = health(g);
                 let hurt =
                     s.deals_damage && { g.mob_hits_player(s.amount, s.from, "minecraft:spear") };
-                g.server.combat.0.player_attacker = None;
+                g.server.pl.combat.0.player_attacker = None;
                 // causeExtraKnockback: a push of 0.4, then the weapon's Knockback,
                 // whether or not the hurt went through.
                 let (strength, xd, zd) = s.knockback;
@@ -273,7 +274,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // `Player.stabAttack`: a type in `cannot_be_dismounted_by_item_usage` stays seated.
                 let dismounted = s.dismounts
-                    && g.riding.is_some()
+                    && g.pl.riding.is_some()
                     && !g.items().entity_type_tags.has_flag(
                         "minecraft:player",
                         sunrise_items::items::EntityTypeTags::CANNOT_BE_DISMOUNTED_BY_ITEM_USAGE,
@@ -281,13 +282,14 @@ impl crate::game::ServerGame<'_> {
                 if dismounted {
                     g.stop_riding();
                 }
-                let (feet, width, height) = g.player.as_ref().map_or(([0.0; 3], 0.6, 1.8), |p| {
-                    (
-                        [p.position.x, p.position.y, p.position.z],
-                        f64::from(p.dimensions.width),
-                        f64::from(p.dimensions.height),
-                    )
-                });
+                let (feet, width, height) =
+                    g.pl.player.as_ref().map_or(([0.0; 3], 0.6, 1.8), |p| {
+                        (
+                            [p.position.x, p.position.y, p.position.z],
+                            f64::from(p.dimensions.width),
+                            f64::from(p.dimensions.height),
+                        )
+                    });
                 Landed {
                     contact: s.contact,
                     hurt,
@@ -315,7 +317,7 @@ impl crate::game::ServerGame<'_> {
             // attackVisualEffects: no attack sound, the enchantments' magic crit.
             if l.magic {
                 self.critical_hit(
-                    self.server.lan_acting,
+                    self.server.pl.lan_acting,
                     l.id,
                     l.feet,
                     l.width,
@@ -343,8 +345,8 @@ impl crate::game::ServerGame<'_> {
                 self.weapon_wear(&stack);
             }
             self.damage_stats_and_hearts(l.actual, l.feet, l.height);
-            if let Some(p) = self.common.player.as_mut()
-                && !self.common.creative
+            if let Some(p) = self.common.pl.player.as_mut()
+                && !self.common.pl.creative
             {
                 p.cause_food_exhaustion(0.1);
             }

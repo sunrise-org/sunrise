@@ -42,7 +42,7 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
             ] {
                 assert!(game.run_command(command), "{command}");
             }
-            game.creative = false;
+            game.pl.creative = false;
             let piglin = game
                 .lv
                 .entities

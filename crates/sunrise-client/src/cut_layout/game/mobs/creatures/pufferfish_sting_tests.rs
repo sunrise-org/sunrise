@@ -9,7 +9,7 @@ pub(crate) use crate::game::server_side::creatures_server::pufferfish_player::pu
 pub(crate) use crate::game::server_side::creatures_server::pufferfish_player::pufferfish_sting_tests::stings;
 
 pub(crate) fn health(game: &sunrise_gameplay::game::ServerGame<'_>) -> f32 {
-    game.player.as_ref().unwrap().health.health()
+    game.pl.player.as_ref().unwrap().health.health()
 }
 
 #[test]

@@ -1693,8 +1693,8 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn restore_root_vehicle(&mut self) {
         if self.server.serving.is_some()
             || self.common.options.dedicated.is_some()
-            || self.common.riding.is_some()
-            || self.common.player.is_none()
+            || self.common.pl.riding.is_some()
+            || self.common.pl.player.is_none()
         {
             return;
         }
@@ -1709,7 +1709,7 @@ impl crate::game::ServerGame<'_> {
             p.remove(&"RootVehicle".into());
         }
         self.server.pending_vehicle = None;
-        self.common.riding = Some(id);
+        self.common.pl.riding = Some(id);
         // `PlayerList.placeNewPlayer` boards the saved vehicle through `startRiding`, so `addPassenger` places it.
         self.seat_player(id);
     }
@@ -1903,7 +1903,7 @@ impl crate::game::ServerGame<'_> {
     /// loaded (an entity that is not here, or one `Who` cannot carry) - never
     /// some other entity as a stand-in.
     pub fn who_by_uuid(&self, uuid: [i32; 4]) -> Option<Who> {
-        let player = if self.common.player.is_some() {
+        let player = if self.common.pl.player.is_some() {
             self.common.level.player_uuid
         } else {
             None

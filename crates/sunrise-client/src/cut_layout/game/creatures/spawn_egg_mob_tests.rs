@@ -50,7 +50,7 @@ fn an_egg_used_on_a_mob_posts_entity_interact() {
     let mut game = game(&mut resources);
     watch();
     spawn(&mut game, "minecraft:cow", 7, [2.5, 64.0, 2.5]);
-    game.inventory[0] = Some(ItemStack::new("minecraft:cow_spawn_egg", 1));
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:cow_spawn_egg", 1));
     assert!(game.interact_mob(target(7)).unwrap());
     // `Mob.interact`: `this.gameEvent(GameEvent.ENTITY_INTERACT, player)` at
     // `this.position`.
@@ -72,7 +72,7 @@ fn an_egg_used_on_a_mob_posts_entity_interact() {
     assert_eq!(babies, 1, "the egg's baby");
     // A click that consumes nothing (a stick on a cow) posts nothing.
     spawn(&mut game, "minecraft:cow", 8, [2.5, 64.0, 2.5]);
-    game.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
     assert!(!game.interact_mob(target(8)).unwrap());
     assert!(posted().is_empty());
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
@@ -97,7 +97,7 @@ fn a_mooshroom_egg_child_rolls_the_colour_flip() {
         spawn(&mut game, "minecraft:mooshroom", 9, [2.5, 64.0, 2.5]);
         game.lv.entities.mobs[0].extra.variant = parent;
         game.lv.entities.mobs[0].random = LegacyRandom::new(seed);
-        game.inventory[0] = Some(ItemStack::new("minecraft:mooshroom_spawn_egg", 1));
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:mooshroom_spawn_egg", 1));
         assert!(game.interact_mob(target(9)).unwrap());
         let child = game
             .lv

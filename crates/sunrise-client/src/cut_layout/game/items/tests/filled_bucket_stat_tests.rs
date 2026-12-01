@@ -17,8 +17,8 @@ fn cauldron_game<'a>(
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
     let game = fixture.game_mut();
-    game.creative = false;
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.creative = false;
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::new(2.5, 4.0, 2.5),
     ));
@@ -77,11 +77,11 @@ fn emptying_a_filled_bucket_counts_as_used() {
         .map(|state| state.name.as_str());
     assert_eq!(poured, Some("minecraft:water"), "the water went above");
     assert_eq!(hand(&*game), "minecraft:bucket", "the bucket came back");
-    assert_eq!(game.stats.get("used", "minecraft:water_bucket"), 1);
+    assert_eq!(game.pl.stats.get("used", "minecraft:water_bucket"), 1);
     // A second pour is a second use.
     *game.held_mut() = Some(ItemStack::new("minecraft:water_bucket", 1));
     assert!(game.use_hand(Some(&hit)).unwrap());
-    assert_eq!(game.stats.get("used", "minecraft:water_bucket"), 2);
+    assert_eq!(game.pl.stats.get("used", "minecraft:water_bucket"), 2);
 }
 
 /// `CauldronInteractions.emptyBucket`: pouring a bucket into an empty
@@ -100,8 +100,8 @@ fn pouring_a_bucket_into_a_cauldron_counts_both() {
     let hit = game.server.forced_hit.unwrap();
     assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
     assert_eq!(hand(&*game), "minecraft:bucket", "the bucket came back");
-    assert_eq!(game.stats.get("custom", "minecraft:fill_cauldron"), 1);
-    assert_eq!(game.stats.get("used", "minecraft:water_bucket"), 1);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:fill_cauldron"), 1);
+    assert_eq!(game.pl.stats.get("used", "minecraft:water_bucket"), 1);
 }
 
 /// `CauldronInteractions.fillBucket`: a bucket dipped into a full water
@@ -120,8 +120,8 @@ fn filling_a_bucket_from_a_cauldron_counts_both() {
     let hit = game.server.forced_hit.unwrap();
     assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
     assert_eq!(hand(&*game), "minecraft:water_bucket", "the bucket filled");
-    assert_eq!(game.stats.get("custom", "minecraft:use_cauldron"), 1);
-    assert_eq!(game.stats.get("used", "minecraft:bucket"), 1);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:use_cauldron"), 1);
+    assert_eq!(game.pl.stats.get("used", "minecraft:bucket"), 1);
 }
 
 /// `WATER.put(GLASS_BOTTLE, ...)`: the bottle counts as used too.
@@ -139,8 +139,8 @@ fn a_glass_bottle_used_on_a_cauldron_counts_as_used() {
     let hit = game.server.forced_hit.unwrap();
     assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
     assert_eq!(hand(&*game), "minecraft:potion", "the bottle filled");
-    assert_eq!(game.stats.get("custom", "minecraft:use_cauldron"), 1);
-    assert_eq!(game.stats.get("used", "minecraft:glass_bottle"), 1);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:use_cauldron"), 1);
+    assert_eq!(game.pl.stats.get("used", "minecraft:glass_bottle"), 1);
 }
 
 /// `EMPTY.put(POTION, ...)`: a water potion counts as used too.
@@ -158,8 +158,8 @@ fn a_water_potion_used_on_a_cauldron_counts_as_used() {
     let hit = game.server.forced_hit.unwrap();
     assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
     assert_eq!(hand(&*game), "minecraft:glass_bottle", "the potion emptied");
-    assert_eq!(game.stats.get("custom", "minecraft:use_cauldron"), 1);
-    assert_eq!(game.stats.get("used", "minecraft:potion"), 1);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:use_cauldron"), 1);
+    assert_eq!(game.pl.stats.get("used", "minecraft:potion"), 1);
 }
 
 /// `shulkerBoxInteraction`: washing one earns `clean_shulker_box` alone.
@@ -177,6 +177,9 @@ fn washing_a_shulker_box_is_not_an_item_used() {
     let hit = game.server.forced_hit.unwrap();
     assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
     assert_eq!(hand(&*game), "minecraft:shulker_box", "the box washed");
-    assert_eq!(game.stats.get("custom", "minecraft:clean_shulker_box"), 1);
-    assert_eq!(game.stats.get("used", "minecraft:white_shulker_box"), 0);
+    assert_eq!(
+        game.pl.stats.get("custom", "minecraft:clean_shulker_box"),
+        1
+    );
+    assert_eq!(game.pl.stats.get("used", "minecraft:white_shulker_box"), 0);
 }

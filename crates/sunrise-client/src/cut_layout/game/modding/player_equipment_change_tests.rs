@@ -217,7 +217,7 @@ fn item_use_completion_reports_equipment_change_in_same_server_tick() {
         let duration = game
             .as_guest(12, |g| {
                 assert!(g.start_using_item());
-                g.use_duration
+                g.pl.use_duration
             })
             .unwrap();
         assert_eq!(duration, 32);

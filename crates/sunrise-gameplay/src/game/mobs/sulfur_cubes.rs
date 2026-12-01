@@ -98,7 +98,7 @@ impl ServerGame<'_> {
                 return false;
             }
             self.eject_sulfur_block(index);
-            let held = self.common.inventory[self.common.selected]
+            let held = self.common.pl.inventory[self.common.pl.selected]
                 .clone()
                 .map(|s| ItemStack { count: 1, ..s });
             self.common.lv.entities.mobs[index]
@@ -147,8 +147,8 @@ impl ServerGame<'_> {
         // ItemUtils.createFilledResult.
         self.filled_result(filled);
         if let (Some(player), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) {
             self.native_player_bucket_entity(player, &name, id as i32, "minecraft:sulfur_cube");
         }

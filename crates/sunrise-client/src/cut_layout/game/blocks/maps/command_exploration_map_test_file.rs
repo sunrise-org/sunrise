@@ -12,7 +12,7 @@ mod command_exploration_map_tests {
         let mut fixture =
             sunrise_gameplay::game::game_tests::tests::server_game(&mut game_resources);
         let game = fixture.game_mut();
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
         ));
@@ -59,17 +59,17 @@ mod command_exploration_map_tests {
             "item replace entity @s hotbar.0 with map[custom_data={map_command_sentinel:2109}]"
         ));
         assert!(game.run_command("item replace entity @s hotbar.1 with map 2"));
-        let original = game.inventory[0].clone().unwrap();
+        let original = game.pl.inventory[0].clone().unwrap();
         assert_eq!(&*original.item, "minecraft:map");
         assert_eq!(original.count, 1);
-        assert_eq!(game.selected, 0);
+        assert_eq!(game.pl.selected, 0);
         assert!(
             game.run_command(
                 "item modify entity @s hotbar.1 {type:\"minecraft:set_count\",count:2}"
             )
         );
-        assert_eq!(game.inventory[0].as_ref(), Some(&original));
-        assert_eq!(game.inventory[1].as_ref().unwrap().count, 2);
+        assert_eq!(game.pl.inventory[0].as_ref(), Some(&original));
+        assert_eq!(game.pl.inventory[1].as_ref().unwrap().count, 2);
         assert!(game.maps.data.is_empty());
         assert!(game.maps.last_id.is_none());
         assert!(
@@ -77,10 +77,10 @@ mod command_exploration_map_tests {
                 "item modify entity @s hotbar.2 {type:\"minecraft:set_count\",count:2}"
             )
         );
-        assert!(game.inventory[2].is_none());
+        assert!(game.pl.inventory[2].is_none());
         assert!(game.maps.data.is_empty());
         assert!(game.run_command("execute positioned 0.0 64.0 0.0 run item modify entity @s hotbar.0 {type:\"minecraft:exploration_map\",destination:\"#minecraft:on_ocean_monument_maps\",decoration:\"minecraft:monument\",zoom:2,skip_existing_chunks:false}"));
-        let actual = game.inventory[0].as_ref().unwrap();
+        let actual = game.pl.inventory[0].as_ref().unwrap();
         assert_eq!(&*actual.item, "minecraft:map");
         assert_eq!(actual.count, 1);
         assert_eq!(
@@ -151,7 +151,7 @@ mod added_preservation_tests {
     ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
         let game = fixture.game_mut();
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
         ));
@@ -202,9 +202,9 @@ mod added_preservation_tests {
                 "item replace entity @s hotbar.0 with map[custom_data={sentinel:5}] 3"
             )
         );
-        let original = game.inventory[0].clone().unwrap();
+        let original = game.pl.inventory[0].clone().unwrap();
         assert!(game.run_command("execute positioned -0.25 64.0 -0.25 run item modify entity @s hotbar.0 {type:\"minecraft:exploration_map\",destination:\"#mapcmd:empty\",skip_existing_chunks:false}"));
-        assert_eq!(game.inventory[0].as_ref(), Some(&original));
+        assert_eq!(game.pl.inventory[0].as_ref(), Some(&original));
         let mut no_request = original.clone();
         assert!(game.resolve_pending_map(&mut no_request, [0.; 3]));
         assert_eq!(no_request, original);
@@ -273,7 +273,7 @@ mod added_preservation_tests {
         assert!(
             game.run_command("item replace entity @s hotbar.0 with map[custom_data={sentinel:8}]")
         );
-        let custom = game.inventory[0]
+        let custom = game.pl.inventory[0]
             .as_ref()
             .unwrap()
             .data()
@@ -281,7 +281,7 @@ mod added_preservation_tests {
             .other("minecraft:custom_data")
             .cloned();
         assert!(game.run_command("item modify entity @s hotbar.0 mapcmd:ordered"));
-        let item = game.inventory[0].as_ref().unwrap();
+        let item = game.pl.inventory[0].as_ref().unwrap();
         assert_eq!(
             item.count, 5,
             "named references, list, sequence and filter execute in place"
@@ -295,9 +295,9 @@ mod added_preservation_tests {
             Some(&ordered)
         );
         assert!(!game.run_command("item modify entity @s hotbar.2 mapcmd:ordered"));
-        assert!(game.inventory[2].is_none());
+        assert!(game.pl.inventory[2].is_none());
         assert!(game.run_command("item modify entity @s hotbar.0 [{type:\"minecraft:discard\"},{type:\"minecraft:exploration_map\",destination:\"#mapcmd:empty\"}]"));
-        assert!(game.inventory[0].is_none());
+        assert!(game.pl.inventory[0].is_none());
         assert!(game.maps.data.is_empty());
         assert!(game.maps.last_id.is_none());
         assert_eq!(game.lv.world.game_time, 0);

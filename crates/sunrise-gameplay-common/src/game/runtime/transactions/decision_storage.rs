@@ -151,6 +151,7 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
         // The body in place is the acting player's, whoever it is: it is here by being in place.
         if self
             .game
+            .pl
             .player
             .as_ref()
             .is_some_and(|body| u32::try_from(body.entity_id) == Ok(holder.id()))

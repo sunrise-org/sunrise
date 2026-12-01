@@ -19,7 +19,7 @@ fn empty_slot_draws_icon_but_a_filled_slot_does_not() {
             };
             let generation = seed_native_menu(game, 1, "test:menu");
             game.client.screen = Screen::Inventory;
-            game.container = Some((1, 2, 3));
+            game.pl.container = Some((1, 2, 3));
             game.client.mod_screen.0 = Some(OpenNativeScreen {
                 menu: OpenNativeMenu {
                     key: (1, 2, 3),
@@ -152,7 +152,7 @@ fn unknown_slot_icon_opens_screen_and_draws_missing_sprite() {
                             game.open_native_screen(pos, Some(pos), 9, None),
                             "unknown icon must open and fall back to the missing sprite"
                         );
-                        game.container = Some(pos);
+                        game.pl.container = Some(pos);
                         game.set_screen(Screen::Inventory);
                         let mut actual = HudBatch::scratch([128, 128]);
                         game.draw_slot_item(&mut actual, None, 300, &None, 8.0, 18.0);

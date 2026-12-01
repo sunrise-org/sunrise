@@ -56,14 +56,14 @@ fn riptide_ground_release_keeps_launch_velocity() {
                         let mut body = PlayerMotion::new(client.motion, start);
                         body.entity_id = OWNER as i32;
                         body.ground.on_ground = grounded;
-                        client.player = Some(body);
+                        client.pl.player = Some(body);
                         client.bind_local_player_residency();
                         *client.held_mut() = Some(stack.clone());
                         assert!(
                             client.use_trident(&stack),
                             "the client must see water or rain"
                         );
-                        client.using.as_mut().unwrap().1 = 20;
+                        client.pl.using.as_mut().unwrap().1 = 20;
 
                         let hub = &mut server.server.lan.as_mut().unwrap().hub;
                         hub.singleplayer_owner = Some(u128::from(OWNER));
@@ -84,7 +84,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     game.use_trident(&stack),
                                     "the server must see water or rain"
                                 );
-                                game.using.as_mut().unwrap().1 = 20;
+                                game.pl.using.as_mut().unwrap().1 = 20;
                             })
                             .unwrap();
 
@@ -96,7 +96,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                 .any(|p| matches!(p, S::PlayerAction(a) if a.action == 6))
                         );
                         let teleports = server_to_client(&rx, client);
-                        let body = client.player.as_ref().unwrap();
+                        let body = client.pl.player.as_ref().unwrap();
                         assert_eq!(body.auto_spin_attack_ticks, 20);
                         assert_eq!(
                             body.velocity,
@@ -124,7 +124,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                         assert!(!guest.on_ground && !guest.rests_on_ground);
 
                         for tick in 0..2 {
-                            let z_before = client.player.as_ref().unwrap().position.z;
+                            let z_before = client.pl.player.as_ref().unwrap().position.z;
                             let input = client.tick_remote_own_player().unwrap().unwrap();
                             client.remote_send_state(input);
                             let packets = client_tick_to_server(client, &mut peer, server);
@@ -136,7 +136,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                 server_to_client(&rx, client).is_empty(),
                                 "server corrected launch tick {tick}"
                             );
-                            let body = client.player.as_ref().unwrap();
+                            let body = client.pl.player.as_ref().unwrap();
                             assert!(body.position.z > z_before);
                             if tick == 0 && !roof {
                                 assert_eq!(body.position.z, START.z + 3.0);
@@ -174,7 +174,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                     assert_eq!(teleports.len(), 1);
                     assert_eq!(teleports[0].position, [8.5, 72.0, 10.5]);
                     assert_eq!(
-                        client.player.as_ref().unwrap().position.components(),
+                        client.pl.player.as_ref().unwrap().position.components(),
                         [8.5, 72.0, 10.5]
                     );
                 });

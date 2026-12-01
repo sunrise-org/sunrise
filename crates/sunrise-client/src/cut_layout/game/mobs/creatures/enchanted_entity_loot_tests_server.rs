@@ -83,7 +83,7 @@ fn a_kills_loot_uses_the_level_a_mod_answers() {
             game.as_guest(5, |g| {
                 let mut sword = sunrise_items::items::ItemStack::new("minecraft:iron_sword", 1);
                 sword.enchant("minecraft:looting", 2);
-                g.common.inventory[g.common.selected] = Some(sword);
+                g.common.pl.inventory[g.common.pl.selected] = Some(sword);
             })
             .unwrap();
             let by_player = Damage {
@@ -247,7 +247,7 @@ fn loot_kill_asks_with_the_commands_source_as_the_attacker() {
             game.as_guest(5, |g| {
                 let mut sword = sunrise_items::items::ItemStack::new("minecraft:iron_sword", 1);
                 sword.enchant("minecraft:looting", 2);
-                g.common.inventory[g.common.selected] = Some(sword);
+                g.common.pl.inventory[g.common.pl.selected] = Some(sword);
                 g.ui.registries.permission = 4;
                 assert!(g.run_command("loot spawn 0 64 0 kill @e[type=minecraft:zombie,limit=1]"));
             })
@@ -285,12 +285,12 @@ fn the_hosts_kill_hands_the_host_as_the_attacker() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.load_server_loot();
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-            game.player.as_mut().unwrap().entity_id = 9000;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player.as_mut().unwrap().entity_id = 9000;
             // The host's own turn: the uuid is acting, no guest connection.
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 9000, 99);
-            game.server.lan_acting_uuid = Some(99);
-            game.server.lan_acting_entity = Some(9000);
+            game.server.pl.lan_acting_uuid = Some(99);
+            game.server.pl.lan_acting_entity = Some(9000);
             let by_player = Damage {
                 kind: DamageKind::PlayerAttack,
                 attacker: Some(Who::Player),

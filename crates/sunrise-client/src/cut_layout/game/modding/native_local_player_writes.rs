@@ -59,7 +59,7 @@ mod tests {
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
         );
         player.entity_id = remote.entity_id;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.client.streaming.insert_remote(
             &mut game.common.lv.world,
             sunrise_level::chunk::Chunk::empty(0, 0),
@@ -120,7 +120,7 @@ mod tests {
             with_client_game(|game| {
                 loaded_client(game);
                 game.client.camera_type = sunrise_level::camera_math::CameraType::ThirdPersonBack;
-                game.player = None;
+                game.pl.player = None;
                 game.remote_teleport(&sunrise_protocol::packets::play::PlayerPosition {
                     teleport: 1,
                     position: [0.5, 64.0, 0.5],
@@ -136,7 +136,7 @@ mod tests {
                     game.client.player_model.as_ref().unwrap().previous_body_yaw,
                     0.0
                 );
-                game.previous_position = game.player.as_ref().unwrap().position;
+                game.previous_position = game.pl.player.as_ref().unwrap().position;
                 game.tick_player_model();
                 game.native_client_tick_post();
                 game.prepare_entity_culling();
@@ -145,7 +145,12 @@ mod tests {
                 assert_eq!(*turns.lock().unwrap(), [37.5]);
                 let model = game.client.player_model.as_ref().unwrap();
                 assert_eq!(
-                    (game.yaw, model.yaw, model.head_yaw, model.previous_body_yaw),
+                    (
+                        game.pl.yaw,
+                        model.yaw,
+                        model.head_yaw,
+                        model.previous_body_yaw
+                    ),
                     (15.0, 15.0, 15.0, 0.0)
                 );
 
@@ -180,7 +185,7 @@ mod tests {
                 game.tick_remote_player(false, false).unwrap();
 
                 assert_eq!(old.set_body_yaw(game, 75.0), Ok(true));
-                let before = game.player.as_ref().unwrap().position.z;
+                let before = game.pl.player.as_ref().unwrap().position.z;
                 let index = game
                     .common
                     .lv
@@ -191,7 +196,7 @@ mod tests {
                     .unwrap();
                 game.common.lv.entities.mobs[index].core.position.z += 3.0;
                 game.tick_remote_player(false, false).unwrap();
-                assert_eq!(game.player.as_ref().unwrap().position.z, before + 3.0);
+                assert_eq!(game.pl.player.as_ref().unwrap().position.z, before + 3.0);
                 // No horizontal movement in the rider's own tick. A turn toward the
                 // seat delta would instead blend toward its south-facing course.
                 assert_eq!(old.entity().body_yaw(game), Some(65.0));
@@ -237,7 +242,7 @@ mod tests {
                     .unwrap();
                 assert_eq!((stand.yaw, stand.previous_yaw), (0.0, 0.0));
 
-                let at = game.player.as_ref().unwrap().position;
+                let at = game.pl.player.as_ref().unwrap().position;
                 game.lv.entities.boats.push(
                     sunrise_gameplay_common::game::boats_common::Boat::new(
                         44,
@@ -246,7 +251,7 @@ mod tests {
                         385.0,
                     ),
                 );
-                game.riding = Some(44);
+                game.pl.riding = Some(44);
                 game.tick_player_model();
                 assert_eq!(old.entity().body_yaw(game), Some(385.0));
                 game.prepare_entity_culling();
@@ -410,13 +415,13 @@ mod tests {
                 let local = game.local_player().unwrap().entity();
                 // The write itself sets the flag, either way, before any tick can overwrite it.
                 for flag in [true, false, true] {
-                    game.player.as_mut().unwrap().ground.on_ground = !flag;
+                    game.pl.player.as_mut().unwrap().ground.on_ground = !flag;
                     assert_eq!(game.entity_set_on_ground(local, flag), Ok(()));
-                    assert_eq!(game.player.as_ref().unwrap().ground.on_ground, flag);
+                    assert_eq!(game.pl.player.as_ref().unwrap().ground.on_ground, flag);
                 }
-                let before = game.player.as_ref().unwrap().position;
+                let before = game.pl.player.as_ref().unwrap().position;
                 game.tick_remote().unwrap();
-                let body = game.player.as_ref().unwrap();
+                let body = game.pl.player.as_ref().unwrap();
                 let heard = saw.lock().unwrap();
                 assert_eq!(heard.len(), 1, "the hook fires once a tick");
                 assert_eq!(
@@ -474,7 +479,7 @@ mod tests {
                 // Standing players are 0.6 blocks wide. Their right edge stops at x = 2.
                 let stopped_at = 2.0 - f64::from(0.6_f32 / 2.0);
                 assert_eq!(*moved.lock().unwrap(), Some([stopped_at - 0.5, 0.0, 0.0]));
-                assert_eq!(game.player.as_ref().unwrap().position.x, stopped_at);
+                assert_eq!(game.pl.player.as_ref().unwrap().position.x, stopped_at);
             });
         });
     }
@@ -509,7 +514,7 @@ mod tests {
             game.lv.world.set(0, 57, 0, stone).unwrap();
 
             for reset in [true, false] {
-                let player = game.player.as_mut().unwrap();
+                let player = game.pl.player.as_mut().unwrap();
                 player.client_side = true;
                 player.position.y = 64.0;
                 player.ground.on_ground = false;
@@ -521,18 +526,18 @@ mod tests {
                     local.move_by(host, [0.0, -5.0, 0.0], mod_api::MoveCause::SelfMovement),
                     Ok([0.0, -5.0, 0.0])
                 );
-                assert_eq!(game.player.as_ref().unwrap().fall_distance, 5.0);
+                assert_eq!(game.pl.player.as_ref().unwrap().fall_distance, 5.0);
                 if reset {
                     let host: &mut dyn ClientHost = game;
                     assert_eq!(local.reset_fall_distance(host), Ok(()));
-                    assert_eq!(game.player.as_ref().unwrap().fall_distance, 0.0);
+                    assert_eq!(game.pl.player.as_ref().unwrap().fall_distance, 0.0);
                 }
                 let host: &mut dyn ClientHost = game;
                 assert_eq!(
                     local.move_by(host, [0.0, -2.0, 0.0], mod_api::MoveCause::SelfMovement),
                     Ok([0.0, -1.0, 0.0])
                 );
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 assert!(player.ground.on_ground);
                 assert_eq!(player.health.health(), health);
                 if reset {
@@ -556,7 +561,7 @@ mod tests {
                     }));
                 }
             }
-            game.player = None;
+            game.pl.player = None;
             assert_eq!(
                 local.reset_fall_distance(game as &mut dyn ClientHost),
                 Err(mod_api::MoveWriteError::Unavailable)
@@ -575,12 +580,12 @@ mod tests {
 
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             loaded_client(game);
-            let start = game.player.as_ref().unwrap().position;
+            let start = game.pl.player.as_ref().unwrap().position;
             let player_id = game.own_entity_id() as u32;
             let level = game.client_collider_level().unwrap();
             let local = game.local_player().unwrap().entity();
             let mut sweep = |min: Vec3, size: Vec3, sneaking: bool, exempt: bool| {
-                let player = game.player.as_mut().unwrap();
+                let player = game.pl.player.as_mut().unwrap();
                 player.position = start;
                 player.shift_key_down = sneaking;
                 player.ground.on_ground = sneaking;
@@ -681,7 +686,7 @@ mod tests {
             crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
                 loaded_client(game);
                 // Keep the tick's normal gravity away from a section boundary.
-                game.player.as_mut().unwrap().position.y = 64.5;
+                game.pl.player.as_mut().unwrap().position.y = 64.5;
                 game.client.streaming.insert_remote(
                     &mut game.common.lv.world,
                     sunrise_level::chunk::Chunk::empty(1, 0),
@@ -704,7 +709,7 @@ mod tests {
         with_client_game(|game| {
             loaded_client(game);
             let local = game.local_player().unwrap().entity();
-            game.player = None;
+            game.pl.player = None;
             assert_eq!(
                 game.entity_set_delta_movement(local, [0.0; 3]),
                 Err(mod_api::MoveWriteError::Unavailable)
@@ -734,7 +739,7 @@ mod tests {
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
         );
         player.entity_id = remote.entity_id;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.client.streaming.insert_remote(
             &mut game.common.lv.world,
             sunrise_level::chunk::Chunk::empty(0, 0),
@@ -760,9 +765,9 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_client_game(|game| {
                 let mut peer = loaded_menu_client(game);
-                game.player.as_mut().unwrap().fall_flying = false;
+                game.pl.player.as_mut().unwrap().fall_flying = false;
                 game.tick_remote().unwrap();
-                assert!(game.player.as_ref().unwrap().fall_flying);
+                assert!(game.pl.player.as_ref().unwrap().fall_flying);
                 peer.set_read_timeout(Some(std::time::Duration::from_secs(5)))
                     .unwrap();
                 let mut seen = 0;
@@ -836,7 +841,7 @@ mod tests {
             check(game);
         });
         with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             bind_local_player(game, 42, 456);
             game.server
                 .lv
@@ -852,28 +857,28 @@ mod tests {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             loaded_client(game);
             let local = game.local_player().unwrap().entity();
-            let before = game.player.as_ref().unwrap().position;
+            let before = game.pl.player.as_ref().unwrap().position;
             for x in [f64::NAN, f64::INFINITY, -f64::INFINITY] {
                 assert_eq!(
                     game.entity_move_by(local, [x, 0.0, 0.0], mod_api::MoveCause::SelfMovement),
                     Err(mod_api::MoveWriteError::NotFinite)
                 );
             }
-            assert_eq!(game.player.as_ref().unwrap().position, before);
+            assert_eq!(game.pl.player.as_ref().unwrap().position, before);
             // Non-vanilla caps and riding/sleeping/dead gates are removed: vanilla Entity.move
             // accepts finite deltas without refusing those states.
-            game.riding = Some(43);
+            game.pl.riding = Some(43);
             assert_eq!(
                 game.entity_move_by(local, [1.0, 0.0, 0.0], mod_api::MoveCause::SelfMovement),
                 Ok([1.0, 0.0, 0.0])
             );
-            game.riding = None;
-            game.sleeping = Some([0, 64, 0]);
+            game.pl.riding = None;
+            game.pl.sleeping = Some([0, 64, 0]);
             assert_eq!(
                 game.entity_move_by(local, [-1.0, 0.0, 0.0], mod_api::MoveCause::SelfMovement),
                 Ok([-1.0, 0.0, 0.0])
             );
-            game.sleeping = None;
+            game.pl.sleeping = None;
             game.client.screen = sunrise_gameplay_common::game::Screen::Dead;
             assert_eq!(
                 game.entity_move_by(local, [65.0, 0.0, 0.0], mod_api::MoveCause::SelfMovement),
@@ -901,7 +906,7 @@ mod tests {
                 local.uuid(),
             );
 
-            game.creative = false;
+            game.pl.creative = false;
             {
                 let host: &mut dyn ClientHost = game;
                 assert_eq!(
@@ -914,35 +919,36 @@ mod tests {
                 );
             }
 
-            game.creative = true;
-            game.inventory.fill(None);
-            game.offhand = None;
+            game.pl.creative = true;
+            game.pl.inventory.fill(None);
+            game.pl.offhand = None;
             {
                 let host: &mut dyn ClientHost = game;
                 assert_eq!(local.give_creative(host, &diamonds(3)), Ok(None));
             }
             assert_eq!(
-                game.inventory[game.selected]
+                game.pl.inventory[game.pl.selected]
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
                 Some(("minecraft:diamond", 3))
             );
 
             // Fill every slot with full stone stacks so nothing fits.
-            game.inventory
+            game.pl
+                .inventory
                 .fill(Some(ItemStack::new("minecraft:stone", 64)));
-            game.offhand = Some(ItemStack::new("minecraft:stone", 64));
-            let selected = game.selected;
+            game.pl.offhand = Some(ItemStack::new("minecraft:stone", 64));
+            let selected = game.pl.selected;
             assert_eq!(
                 local.give_creative(game, &diamonds(1)),
                 Ok(Some(diamonds(1)))
             );
-            game.inventory[selected] = Some(ItemStack::new("minecraft:diamond", 63));
+            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:diamond", 63));
             assert_eq!(
                 local.give_creative(game, &diamonds(2)),
                 Ok(Some(diamonds(1)))
             );
-            assert_eq!(game.inventory[selected].as_ref().unwrap().count, 64);
+            assert_eq!(game.pl.inventory[selected].as_ref().unwrap().count, 64);
         });
     }
 }

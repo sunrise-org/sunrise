@@ -25,11 +25,11 @@ impl ClientGame<'_> {
             CameraPlayer::Own => {
                 let partial = self.common.clock.fraction() as f32;
                 let inputs = HotbarInputs {
-                    selected: self.common.selected as i32,
+                    selected: self.common.pl.selected as i32,
                     right_handed: !self.client.settings.main_hand_left,
-                    offhand: self.common.offhand.is_some(),
+                    offhand: self.common.pl.offhand.is_some(),
                     slots: std::array::from_fn(|i| {
-                        self.common.inventory[i]
+                        self.common.pl.inventory[i]
                             .as_ref()
                             .map(|_| (f32::from(self.client.hotbar_pop[i]) - partial).max(0.0))
                     }),
@@ -71,7 +71,7 @@ impl ClientGame<'_> {
     pub fn camera_vehicle(&mut self, camera: CameraPlayer) -> Option<(f32, f32)> {
         let id = match camera {
             CameraPlayer::Absent | CameraPlayer::Detached => return None,
-            CameraPlayer::Own => self.common.riding?,
+            CameraPlayer::Own => self.common.pl.riding?,
             CameraPlayer::Other(i) => {
                 let rider = self.common.lv.entities.mobs[i].core.id as i32;
                 self.client
@@ -89,7 +89,7 @@ impl ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.entity_id as u32 == id)
         {
-            let p = self.common.player.as_mut()?;
+            let p = self.common.pl.player.as_mut()?;
             let max_health = p.attribute("minecraft:max_health").ok()? as f32;
             return Some((max_health, p.health.health()));
         }
@@ -143,7 +143,7 @@ impl ClientGame<'_> {
         match camera {
             CameraPlayer::Absent => None,
             CameraPlayer::Own => {
-                let p = self.common.player.as_mut()?;
+                let p = self.common.pl.player.as_mut()?;
                 let blink = self.client.health_hud.update_health(
                     p.health.health(),
                     tick,
@@ -276,7 +276,7 @@ impl ClientGame<'_> {
         match camera {
             CameraPlayer::Absent => None,
             CameraPlayer::Own => {
-                let p = self.common.player.as_mut()?;
+                let p = self.common.pl.player.as_mut()?;
                 Some(
                     p.attribute("minecraft:armor")
                         .or_else(|_| p.attribute("armor"))
@@ -310,7 +310,7 @@ impl ClientGame<'_> {
         match camera {
             CameraPlayer::Absent => None,
             CameraPlayer::Own => {
-                let p = self.common.player.as_ref()?;
+                let p = self.common.pl.player.as_ref()?;
                 Some(FoodInputs {
                     tick,
                     food: p.health.food.food,
@@ -346,7 +346,7 @@ impl ClientGame<'_> {
         match camera {
             CameraPlayer::Absent => None,
             CameraPlayer::Own => {
-                let p = self.common.player.as_ref()?;
+                let p = self.common.pl.player.as_ref()?;
                 Some((
                     AirInputs {
                         tick,

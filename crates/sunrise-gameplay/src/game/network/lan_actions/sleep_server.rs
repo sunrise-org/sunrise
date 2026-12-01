@@ -212,9 +212,14 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         };
-        if self.common.player.is_some() && !self.server.lan_acting_fake && !self.common.spectator()
+        if self.common.pl.player.is_some()
+            && !self.server.pl.lan_acting_fake
+            && !self.common.spectator()
         {
-            count(self.common.sleeping.is_some(), self.common.sleep_timer);
+            count(
+                self.common.pl.sleeping.is_some(),
+                self.common.pl.sleep_timer,
+            );
         }
         if let Some(host) = self.server.lan.as_ref() {
             // A native mod's ignored players count only once in bed.

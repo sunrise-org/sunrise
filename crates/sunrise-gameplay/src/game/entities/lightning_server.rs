@@ -127,6 +127,7 @@ impl crate::game::ServerGame<'_> {
             .collect();
         if let Some(p) = self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|p| !p.health.dead_or_dying())
@@ -222,6 +223,7 @@ impl crate::game::ServerGame<'_> {
             return self.target_position(target);
         }
         self.common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.entity_id as u32 == vehicle)
@@ -350,6 +352,7 @@ impl crate::game::ServerGame<'_> {
                 self.level_entity(vehicle as i32).is_none()
                     && !self
                         .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.entity_id as u32 == vehicle)
@@ -641,7 +644,7 @@ impl crate::game::ServerGame<'_> {
                 && p[1] <= at[1] + 9.0
         };
         self.for_each_player(|g| {
-            let Some(p) = g.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
+            let Some(p) = g.pl.player.as_ref().filter(|p| !p.health.dead_or_dying()) else {
                 return;
             };
             let pos = [p.position.x, p.position.y, p.position.z];
@@ -650,7 +653,7 @@ impl crate::game::ServerGame<'_> {
             }
         });
         self.for_each_player(|g| {
-            let Some(p) = g.player.as_ref().map(|p| p.position) else {
+            let Some(p) = g.pl.player.as_ref().map(|p| p.position) else {
                 return;
             };
             let d2 = (p.x - at[0]).powi(2) + (p.y - at[1]).powi(2) + (p.z - at[2]).powi(2);
@@ -726,7 +729,7 @@ impl crate::game::ServerGame<'_> {
         ];
         if from_command {
             let block = at.map(|v| v.floor() as i32);
-            if !self.lightning_strike_allowed(self.server.lan_acting_uuid, block, "command") {
+            if !self.lightning_strike_allowed(self.server.pl.lan_acting_uuid, block, "command") {
                 return None;
             }
         }
@@ -994,11 +997,11 @@ impl crate::game::ServerGame<'_> {
         self.native_leaves_flush();
         // Every player in the box, the server's players too (0.6 x 1.8).
         let strike_players = move |g: &mut Self| {
-            if let Some(p) = g.player.as_ref().map(|p| p.position)
+            if let Some(p) = g.pl.player.as_ref().map(|p| p.position)
                 && meets([p.x, p.y, p.z], 0.3, 1.8)
                 && g.lightning_may_strike(g.own_entity_id() as u32, bolt)
             {
-                if let Some(p) = g.player.as_mut()
+                if let Some(p) = g.pl.player.as_mut()
                     && !p.mod_fire_immune
                 {
                     p.fire_ticks += 1;
@@ -1189,7 +1192,7 @@ mod fire_radius_tests {
                 game.ui
                     .rules
                     .set("fire_spread_radius_around_player", Value::Int(radius));
-                game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     Vec3::new(player_x, 65.0, 8.5),
                 ));

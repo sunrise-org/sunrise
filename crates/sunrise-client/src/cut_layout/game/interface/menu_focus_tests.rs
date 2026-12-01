@@ -633,14 +633,14 @@ fn client_host_input_injection_and_screen_reads_work_end_to_end() {
             sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(
                 game,
             );
-        game.common.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.common.motion,
             sunrise_core::geometry::Vec3::ZERO,
         ));
         assert!(!ClientViewClientHost::turn_player(game, f64::NAN, 0.0));
-        let (yaw_before, pitch_before) = (game.common.yaw, game.common.pitch);
+        let (yaw_before, pitch_before) = (game.common.pl.yaw, game.common.pl.pitch);
         assert!(ClientViewClientHost::turn_player(game, 20.0, 10.0));
-        assert!((game.common.yaw - (yaw_before + 3.0)).abs() < 1e-4);
-        assert!((game.common.pitch - (pitch_before + 1.5)).abs() < 1e-4);
+        assert!((game.common.pl.yaw - (yaw_before + 3.0)).abs() < 1e-4);
+        assert!((game.common.pl.pitch - (pitch_before + 1.5)).abs() < 1e-4);
     });
 }

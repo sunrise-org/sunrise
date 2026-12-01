@@ -48,7 +48,7 @@ pub(in crate::game) fn seat_of(m: &sunrise_sim::mobs::Mob, attachment: [f64; 3])
 
 impl crate::game::CommonGame<'_> {
     pub fn mount_index(&self) -> Option<usize> {
-        let id = self.riding?;
+        let id = self.pl.riding?;
         self.lv.entities.mobs.iter().position(|m| m.core.id == id)
     }
 
@@ -62,7 +62,7 @@ impl crate::game::CommonGame<'_> {
             && Self::jumps(self.lv.entities.mobs[i].species());
         let mut jump = 0.0;
         if saddled {
-            let st = &mut self.mount;
+            let st = &mut self.pl.mount;
             if st.jump_ticks < 0 {
                 st.jump_ticks += 1;
                 if st.jump_ticks == 0 {
@@ -120,9 +120,9 @@ pub trait MountsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let rear = turned(equine::rear_offset(m), m.yaw);
         at = Vec3::new(at.x + rear.x, at.y + rear.y, at.z + rear.z);
         let common = self.common_mut();
-        let first = common.posed_rider != common.riding;
-        common.posed_rider = common.riding;
-        if let Some(p) = common.player.as_mut() {
+        let first = common.posed_rider != common.pl.riding;
+        common.posed_rider = common.pl.riding;
+        if let Some(p) = common.pl.player.as_mut() {
             common.previous_position = if first { at } else { p.position };
             p.position = at;
             p.velocity = Vec3::ZERO;

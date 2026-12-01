@@ -48,15 +48,15 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-    game.creative = creative;
-    game.mode = if creative {
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.creative = creative;
+    game.pl.mode = if creative {
         sunrise_command::args::GameMode::Creative
     } else {
         sunrise_command::args::GameMode::Survival
     };
     // A full attack charge (`getAttackStrengthScale(0.5)` = 1).
-    game.server.attack_ticks = 20;
+    game.server.pl.attack_ticks = 20;
     game.build_registries();
     game.set_allow_commands(true);
     game.lv
@@ -93,8 +93,8 @@ fn aim_at_mob(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     let center = game.lv.entities.mobs[0].center();
     let eye = game.eye_position().expect("player");
     let (dx, dy, dz) = (center[0] - eye[0], center[1] - eye[1], center[2] - eye[2]);
-    game.yaw = (-dx).atan2(dz).to_degrees() as f32;
-    game.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+    game.pl.yaw = (-dx).atan2(dz).to_degrees() as f32;
+    game.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
 }
 
 /// `/attribute @s minecraft:attack_damage base set 0`: `Player.attack` computes no damage,
@@ -109,7 +109,7 @@ fn a_hit_that_deals_no_damage_has_no_knockback_anger_or_exhaustion() {
     let mut game = game(&mut resources, false);
     summon_pig(&mut game, "");
     set_base(
-        game.player.as_mut().unwrap(),
+        game.pl.player.as_mut().unwrap(),
         "minecraft:attack_damage",
         0.0,
     );
@@ -126,16 +126,22 @@ fn a_hit_that_deals_no_damage_has_no_knockback_anger_or_exhaustion() {
     assert_eq!(pig.invulnerable, 0, "the hit started a hurt cooldown");
     assert_eq!(pig.ai.last_hurt_by_player, 0, "the pig was angered");
     assert!(
-        game.player.as_ref().unwrap().health.last_hurt_mob.is_none(),
+        game.pl
+            .player
+            .as_ref()
+            .unwrap()
+            .health
+            .last_hurt_mob
+            .is_none(),
         "setLastHurtMob ran for a hit that dealt no damage"
     );
-    let player = game.player.as_ref().unwrap();
+    let player = game.pl.player.as_ref().unwrap();
     assert_eq!(
         player.health.food.exhaustion, 0.0,
         "causeFoodExhaustion(0.1F) ran for a hit that dealt no damage"
     );
     assert_eq!(
-        game.server.attack_ticks, 0,
+        game.server.pl.attack_ticks, 0,
         "Player.onAttack did not start the attack strength again"
     );
 }
@@ -151,8 +157,8 @@ fn the_melee_knockback_scales_with_the_attackers_attack_knockback() {
     summon_pig(&mut game, "");
     // A held item, so `getKnockback` runs `EnchantmentHelper.modifyKnockback` over the
     // attribute value (no Knockback enchantment: it returns that value unchanged).
-    let selected = game.selected;
-    game.inventory[selected] = Some(ItemStack::new("minecraft:wooden_shovel", 1));
+    let selected = game.pl.selected;
+    game.pl.inventory[selected] = Some(ItemStack::new("minecraft:wooden_shovel", 1));
     aim_at_mob(&mut game);
     // A fully charged hit at 0 ATTACK_KNOCKBACK: only the hit's own 0.4 knockback.
     assert!(game.attack(), "the attack reached the pig");
@@ -164,14 +170,14 @@ fn the_melee_knockback_scales_with_the_attackers_attack_knockback() {
     // `/attribute @s minecraft:attack_knockback base set 5`: getKnockback is 5 / 2, and
     // causeExtraKnockback halves the 0.4 the hit left before adding it.
     set_base(
-        game.player.as_mut().unwrap(),
+        game.pl.player.as_mut().unwrap(),
         "minecraft:attack_knockback",
         5.0,
     );
     game.lv.entities.mobs[0].core.velocity = Vec3::ZERO;
     game.lv.entities.mobs[0].invulnerable = 0;
     game.lv.entities.mobs[0].last_hurt = 0.0;
-    game.server.attack_ticks = 20;
+    game.server.pl.attack_ticks = 20;
     assert!(game.attack(), "the second attack reached the pig");
     let boosted = game.lv.entities.mobs[0].core.velocity.z;
     assert!(
@@ -199,9 +205,9 @@ fn a_creative_player_hurts_an_invulnerable_mob() {
         "a survival player's hit on an Invulnerable pig"
     );
     // The same hit from a creative player: `source.isCreativePlayer()`.
-    game.creative = true;
-    game.mode = sunrise_command::args::GameMode::Creative;
-    game.server.attack_ticks = 20;
+    game.pl.creative = true;
+    game.pl.mode = sunrise_command::args::GameMode::Creative;
+    game.server.pl.attack_ticks = 20;
     assert!(game.attack(), "the second attack reached the pig");
     assert_eq!(
         game.lv.entities.mobs[0].health, 9.0,

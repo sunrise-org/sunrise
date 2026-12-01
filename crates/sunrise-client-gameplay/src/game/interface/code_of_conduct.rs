@@ -160,7 +160,7 @@ impl crate::game::ClientGame<'_> {
             if let Some(r) = &self.client.remote {
                 r.session.accept_code_of_conduct();
             }
-            if self.common.player.is_some() && self.client.screen == Screen::Playing {
+            if self.common.pl.player.is_some() && self.client.screen == Screen::Playing {
                 self.capture(true);
             }
         }
@@ -193,11 +193,19 @@ impl crate::game::ClientGame<'_> {
         });
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             // In place of the connecting screen, on its background.
             batch.fill(atlas, 0.0, 0.0, w, h, rgba(20, 20, 20, 255));
         }
-        ui::menu_background(batch, atlas, 0.0, 0.0, w, h, self.common.player.is_some());
+        ui::menu_background(
+            batch,
+            atlas,
+            0.0,
+            0.0,
+            w,
+            h,
+            self.common.pl.player.is_some(),
+        );
         let layout = prompt.layout(&atlas.font, (w, h));
         let cursor = self.client.cursor;
         let [ax, ay, aw, ah] = layout.area;

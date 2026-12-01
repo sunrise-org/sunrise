@@ -47,13 +47,13 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.adv.tree = Arc::new(Tree::load(&scratch.join("data")));
             let origin = sunrise_core::geometry::Vec3::ZERO;
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, origin));
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, origin));
             let mut helmet = ItemStack::new("minecraft:iron_helmet", 1);
             helmet.damage = 164;
-            game.armor[0] = Some(helmet);
+            game.pl.armor[0] = Some(helmet);
             let source = sunrise_sim::health::NO_ATTACK.player_source("minecraft:falling_anvil", 0);
             game.hurt_helmet(&source, 8.0);
-            assert_eq!(game.armor[0], None);
+            assert_eq!(game.pl.armor[0], None);
             assert!(game.adv.progress.has(ID, "worn"));
         });
         std::fs::remove_dir_all(scratch).unwrap();

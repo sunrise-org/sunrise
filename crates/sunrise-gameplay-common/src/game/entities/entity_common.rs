@@ -138,8 +138,8 @@ impl crate::game::CommonGame<'_> {
             f64::from(pos[1]),
             f64::from(pos[2]) + 0.5,
         );
-        let yaw =
-            (((self.yaw - 180.0 + 180.0).rem_euclid(360.0) - 180.0 + 22.5) / 45.0).floor() * 45.0;
+        let yaw = (((self.pl.yaw - 180.0 + 180.0).rem_euclid(360.0) - 180.0 + 22.5) / 45.0).floor()
+            * 45.0;
         let (mut stand, uuid) = ArmorStand::new_with_uuid(0, foot, yaw);
         if let Some(name) = stack.custom_name() {
             stand.custom_name = Some(sunrise_game_data::text::Text::literal(name));
@@ -208,8 +208,8 @@ impl crate::game::CommonGame<'_> {
 
     /// `LivingEntity.dismountVehicle` from a removed vehicle whose position was at `vehicle_y`.
     pub fn dismount_removed_vehicle(&mut self, vehicle_y: f64) {
-        self.riding = None;
-        let Some(p) = self.player.as_ref() else {
+        self.pl.riding = None;
+        let Some(p) = self.pl.player.as_ref() else {
             return;
         };
         let (w, h) = (
@@ -217,7 +217,7 @@ impl crate::game::CommonGame<'_> {
             f64::from(p.dimensions.height),
         );
         let at = self.removed_vehicle_dismount_point(p.position, w, h, vehicle_y);
-        if let Some(p) = self.player.as_mut() {
+        if let Some(p) = self.pl.player.as_mut() {
             self.previous_position = p.position;
             p.position = at;
             p.velocity = Vec3::ZERO;
@@ -264,7 +264,7 @@ impl crate::game::CommonGame<'_> {
 
     /// `Player.canCriticalAttack` for a living target at attack strength `scale`.
     pub fn critical_attack(&self, scale: f32) -> bool {
-        let player = self.player.as_ref();
+        let player = self.pl.player.as_ref();
         let falling = player.is_some_and(|p| {
             !p.ground.on_ground
                 && p.fall_distance > 0.0
@@ -272,7 +272,8 @@ impl crate::game::CommonGame<'_> {
                 && !p.on_climbable
                 && !p.sprinting
         });
-        let restricted = self.potions.effects.get("blindness").is_some() || self.riding.is_some();
+        let restricted =
+            self.potions.effects.get("blindness").is_some() || self.pl.riding.is_some();
         scale > 0.9 && falling && !restricted
     }
 

@@ -414,8 +414,8 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
             game.build_registries();
             fixture_resident_column(&mut game.lv.world, (0, 0));
             let host_uuid = 77u128;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-            game.player.as_mut().unwrap().entity_id = 55;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player.as_mut().unwrap().entity_id = 55;
             game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(host_uuid));
 
             // 1a. Flying dragon: acceptance vs cancellation, health/phase, order, and 20-tick cleanup.
@@ -538,7 +538,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
             for cancelled in [false, true] {
                 probe.cancel.store(cancelled, Ordering::SeqCst);
                 clear(&probe);
-                let kills_before = game.stats.get("killed", "minecraft:ender_dragon");
+                let kills_before = game.pl.stats.get("killed", "minecraft:ender_dragon");
                 spawn_with_phase(game, Phase::Scanning { time: 0 });
                 game.hurt_dragon(
                     0,
@@ -555,7 +555,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     assert_eq!(*probe.order.lock().unwrap(), ["death", "damage_post"]);
                     assert!(probe.posts.lock().unwrap().is_empty());
                     assert_eq!(
-                        game.stats.get("killed", "minecraft:ender_dragon"),
+                        game.pl.stats.get("killed", "minecraft:ender_dragon"),
                         kills_before
                     );
                 } else {
@@ -565,7 +565,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                         ["death", "post", "damage_post"]
                     );
                     assert_eq!(
-                        game.stats.get("killed", "minecraft:ender_dragon"),
+                        game.pl.stats.get("killed", "minecraft:ender_dragon"),
                         kills_before + 1
                     );
                 }
@@ -642,7 +642,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
             );
             shot.core.id = 912;
             shot.arrow.as_mut().unwrap().fired_from_weapon = Some(bow);
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:stick", 1));
             game.hit_special(SPECIAL, 50.0, true, DamageKind::Arrow, Some(&shot));
             {
@@ -790,7 +790,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
             // 4a. Phase change during living_death with Continue rejects the stale lethal tail.
             probe.sit_on_death.store(true, Ordering::SeqCst);
             clear(&probe);
-            let kills_before = game.stats.get("killed", "minecraft:ender_dragon");
+            let kills_before = game.pl.stats.get("killed", "minecraft:ender_dragon");
             spawn_one_hp(game);
             game.hurt_dragon(
                 0,
@@ -810,7 +810,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
             }
             assert!(probe.posts.lock().unwrap().is_empty());
             assert_eq!(
-                game.stats.get("killed", "minecraft:ender_dragon"),
+                game.pl.stats.get("killed", "minecraft:ender_dragon"),
                 kills_before
             );
             probe.sit_on_death.store(false, Ordering::SeqCst);
@@ -818,7 +818,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
             // 4b. Discard-and-continue skips kill credit and living_death_post.
             probe.discard.store(true, Ordering::SeqCst);
             clear(&probe);
-            let kills_before = game.stats.get("killed", "minecraft:ender_dragon");
+            let kills_before = game.pl.stats.get("killed", "minecraft:ender_dragon");
             spawn_one_hp(game);
             game.hurt_dragon(
                 0,
@@ -832,7 +832,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                 "discarded dragon emits no living_death_post"
             );
             assert_eq!(
-                game.stats.get("killed", "minecraft:ender_dragon"),
+                game.pl.stats.get("killed", "minecraft:ender_dragon"),
                 kills_before,
                 "discarded dragon awards no kill credit"
             );
@@ -843,7 +843,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
             // 5. Guest-turn and missing-guest kill credit match posted UUID and awarded kill.
             sunrise_gameplay::game::native_player_death::tests::add_guest(game);
             clear(&probe);
-            let host_kills_before = game.stats.get("killed", "minecraft:ender_dragon");
+            let host_kills_before = game.pl.stats.get("killed", "minecraft:ender_dragon");
             game.as_guest(1, |g| {
                 spawn_one_hp(g);
                 g.hurt_dragon(
@@ -871,7 +871,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                 1
             );
             assert_eq!(
-                game.stats.get("killed", "minecraft:ender_dragon"),
+                game.pl.stats.get("killed", "minecraft:ender_dragon"),
                 host_kills_before
             );
 
@@ -892,7 +892,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                 Some(host_uuid)
             );
             assert_eq!(
-                game.stats.get("killed", "minecraft:ender_dragon"),
+                game.pl.stats.get("killed", "minecraft:ender_dragon"),
                 host_kills_before + 1
             );
         });

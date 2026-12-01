@@ -59,20 +59,20 @@ impl ServerGame<'_> {
                 attack.player_velocity[2],
             );
             player.set_sprinting(attack.sprint)?;
-            self.common.player = Some(player);
-            self.common.inventory.fill(None);
-            self.common.selected = 0;
+            self.common.pl.player = Some(player);
+            self.common.pl.inventory.fill(None);
+            self.common.pl.selected = 0;
             if attack.knockback > 0 {
-                self.common.inventory[0] = sunrise_items::item_data::parse_stack(&format!(
+                self.common.pl.inventory[0] = sunrise_items::item_data::parse_stack(&format!(
                     r#"{{id:"minecraft:stick",count:1,components:{{"minecraft:enchantments":{{"minecraft:knockback":{}}}}}}}"#,
                     attack.knockback
                 ))?;
             }
-            self.common.yaw = attack.yaw;
-            self.server.attack_ticks = attack.ticks;
-            self.common.creative = attack.creative;
+            self.common.pl.yaw = attack.yaw;
+            self.server.pl.attack_ticks = attack.ticks;
+            self.common.pl.creative = attack.creative;
             self.strike_boat(0);
-            let player = self.common.player.as_ref().unwrap();
+            let player = self.common.pl.player.as_ref().unwrap();
             results.push((
                 index,
                 json!({

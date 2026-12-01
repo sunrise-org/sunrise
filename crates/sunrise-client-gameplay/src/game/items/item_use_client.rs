@@ -18,7 +18,7 @@ impl crate::game::ClientGame<'_> {
         stack: &ItemStack,
         info: &ItemInfo,
     ) -> Option<ItemStack> {
-        if self.common.creative || self.consumable(stack).is_none() {
+        if self.common.pl.creative || self.consumable(stack).is_none() {
             return Some(stack.clone());
         }
         let mut left = stack.clone();
@@ -49,7 +49,7 @@ impl crate::game::ClientGame<'_> {
         );
         let before = self.creative_stacks();
         'write: {
-            if !self.common.creative && stack.count == 1 && self.consumable(stack).is_some() {
+            if !self.common.pl.creative && stack.count == 1 && self.consumable(stack).is_some() {
                 // A listener replaced the used-up stack: its stack stays, and only the
                 // hand write is skipped. `stopUsingItem` still ends the use below.
                 if self.common.stack_in(slot) != Some(stack) {
@@ -75,7 +75,7 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let group = sunrise_items::cooldowns::group(stack, default.as_ref());
-        self.common.cooldowns.add(group, component.ticks());
+        self.common.pl.cooldowns.add(group, component.ticks());
     }
     pub(in crate::game) fn client_consume_held_slot(&mut self, amount: u32) {
         let cell = self.common.held_mut();
@@ -120,7 +120,7 @@ pub mod tests {
     use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
     pub fn stand_in_first_person(game: &mut crate::game::ClientGame<'_>) {
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::ZERO,
         ));
@@ -178,15 +178,15 @@ pub mod tests {
             }
         }
         fn hold_a_sword(game: &mut crate::game::ClientGame<'_>) {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
-            game.common.inventory[game.common.selected] = Some(
+            game.common.pl.inventory[game.common.pl.selected] = Some(
                 sunrise_items::items::ItemStack::new("minecraft:iron_sword", 1),
             );
             game.tick_player_model();
-            game.client.visible_hands[0].1 = game.inventory[game.selected].clone();
+            game.client.visible_hands[0].1 = game.pl.inventory[game.pl.selected].clone();
         }
 
         let cancel = Arc::new(AtomicBool::new(false));
@@ -371,13 +371,13 @@ pub mod tests {
                 );
                 assert_eq!(game.item_use_animation(&removed), UseAnimation::None);
                 assert_eq!(calls.load(Ordering::Relaxed), 9);
-                game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::ZERO,
                 ));
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
-                game.using = Some((game.selected, 0));
+                game.pl.using = Some((game.pl.selected, 0));
                 game.tick_player_model();
                 assert_eq!(
                     game.client
@@ -389,14 +389,14 @@ pub mod tests {
                     UseAnimation::Drink
                 );
                 assert_eq!(calls.load(Ordering::Relaxed), 10);
-                game.client.visible_hands[0].1 = game.inventory[game.selected].clone();
-                game.use_duration = 72_000;
+                game.client.visible_hands[0].1 = game.pl.inventory[game.pl.selected].clone();
+                game.pl.use_duration = 72_000;
                 let (overridden, _) = game.hand_geometry(0.0);
                 assert_eq!(calls.load(Ordering::Relaxed), 11);
                 // A scoped spear override on a component-patched ordinary item
                 // must reach hand geometry without the old whitelist panic.
-                game.common.inventory[game.common.selected] = Some(kinetic_stick);
-                game.client.visible_hands[0].1 = game.inventory[game.selected].clone();
+                game.common.pl.inventory[game.common.pl.selected] = Some(kinetic_stick);
+                game.client.visible_hands[0].1 = game.pl.inventory[game.pl.selected].clone();
                 let (kinetic_geometry, _) = game.hand_geometry(0.0);
                 assert!(!kinetic_geometry.is_empty());
                 overridden_geometry = Some(overridden);
@@ -405,16 +405,16 @@ pub mod tests {
         // The unmodified comparison owns a new resource graph and Parts snapshot.
         sunrise_gameplay_common::game::api_values::install_parts(&[]).unwrap();
         super::super::native_entity_refs::tests::with_client_game(|game| {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
-            game.using = Some((game.selected, 0));
+            game.pl.using = Some((game.pl.selected, 0));
             game.tick_player_model();
-            game.client.visible_hands[0].1 = game.inventory[game.selected].clone();
-            game.use_duration = 72_000;
+            game.client.visible_hands[0].1 = game.pl.inventory[game.pl.selected].clone();
+            game.pl.use_duration = 72_000;
             let (vanilla, _) = game.hand_geometry(0.0);
             let overridden = overridden_geometry.unwrap();
             assert!(!overridden.is_empty());

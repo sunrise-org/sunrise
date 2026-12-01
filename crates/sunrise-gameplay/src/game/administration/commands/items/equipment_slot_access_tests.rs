@@ -17,7 +17,7 @@ fn game_with_player<'a>(
 ) -> crate::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = crate::game::game_tests::tests::server_game(resources);
     let game = fixture.game_mut();
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(4.5, 200.0, 4.5),
     ));

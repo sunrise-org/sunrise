@@ -39,9 +39,9 @@ fn native_movement_input_keys_axes_and_sprint() {
             // local player; the final keys and eligible sprint reach the server.
             for food in [0, 6, 7, 20] {
                 reset_player(game, food);
-                let mut replayed = game.player.as_ref().unwrap().clone();
+                let mut replayed = game.pl.player.as_ref().unwrap().clone();
                 tick(game);
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 assert_eq!(player.move_vector, [0.0, 1.0]);
                 assert!(
                     player.position.z > 8.0,
@@ -97,7 +97,7 @@ fn native_movement_input_keys_axes_and_sprint() {
             reset_player(game, 20);
             game.insert_device_key(KeyCode::KeyS);
             tick(game);
-            assert_eq!(game.player.as_ref().unwrap().move_vector, [0.5, 0.25]);
+            assert_eq!(game.pl.player.as_ref().unwrap().move_vector, [0.5, 0.25]);
             assert_eq!(
                 game.client.remote.as_ref().unwrap().last_input,
                 1 | 2 | 4 | 8 | 64
@@ -106,21 +106,21 @@ fn native_movement_input_keys_axes_and_sprint() {
             reset_player(game, 20);
             game.insert_device_key(KeyCode::KeyA);
             tick(game);
-            assert_eq!(game.player.as_ref().unwrap().move_vector, [0.25, -0.5]);
+            assert_eq!(game.pl.player.as_ref().unwrap().move_vector, [0.25, -0.5]);
             assert_eq!(game.client.remote.as_ref().unwrap().last_input, 4);
 
             // A mod's sprint request still uses the actual player's vanilla
             // crouching and slow-item eligibility, not only the hunger check.
             reset_player(game, 20);
-            game.player.as_mut().unwrap().shift_key_down = true;
+            game.pl.player.as_mut().unwrap().shift_key_down = true;
             game.insert_device_key(KeyCode::ShiftLeft);
             tick(game);
-            assert!(!game.player.as_ref().unwrap().sprinting);
+            assert!(!game.pl.player.as_ref().unwrap().sprinting);
             reset_player(game, 20);
-            game.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:apple", 1));
+            game.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:apple", 1));
             assert!(game.start_using_item());
             tick(game);
-            assert!(!game.player.as_ref().unwrap().sprinting);
+            assert!(!game.pl.player.as_ref().unwrap().sprinting);
 
             server.shutdown();
         });

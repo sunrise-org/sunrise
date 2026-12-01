@@ -47,7 +47,7 @@ fn a_servers_custom_enchantment_book_gives_an_anvil_result() {
 
         game.station_changed();
 
-        let station = game.station.as_ref().unwrap();
+        let station = game.pl.station.as_ref().unwrap();
         let result = station.result.as_ref().expect("an anvil result");
         assert_eq!(&*result.item, "minecraft:diamond_pickaxe");
         assert_eq!(

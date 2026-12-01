@@ -533,8 +533,8 @@ impl crate::game::CommonGame<'_> {
         let key = (i32::MAX - 15, CART_KEY_Y, id as i32);
         self.store_cart_items(key);
         self.lv.world.block_entities.remove(&key);
-        if self.container == Some(key) {
-            self.container = None;
+        if self.pl.container == Some(key) {
+            self.pl.container = None;
         }
     }
     /// The menu of a chest or hopper minecart or a chest boat works on the
@@ -570,7 +570,7 @@ impl crate::game::CommonGame<'_> {
     }
     /// The open cart's kind when a cart container is shown.
     pub fn open_cart_kind(&self) -> Option<CartKind> {
-        let key = self.container.filter(|k| k.1 == CART_KEY_Y)?;
+        let key = self.pl.container.filter(|k| k.1 == CART_KEY_Y)?;
         // A chest boat's chest shows like a chest minecart's.
         self.lv
             .entities

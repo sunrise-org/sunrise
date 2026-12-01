@@ -14,9 +14,9 @@ fn entity_pass_falls_through_but_success_stops_the_apple() {
     mod_platform::testing::with_mods(mods, || {
         for (entity, expected) in [("minecraft:zombie", 1), ("minecraft:villager", 0)] {
             with_interaction_client_game(|game| {
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(ItemStack::new("minecraft:apple", 1));
-                game.offhand = None;
+                game.pl.offhand = None;
                 game.spawn_entity(42, entity, [0.5, 64.0, 5.5], [0.0; 3]);
                 game.refresh_client_pick(1.0);
                 assert!(game.remote_use_targets_entity());
@@ -63,7 +63,7 @@ fn air_use_fires_once_and_passing_hands_fire_in_main_off_order() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:apple", 1));
             assert!(!game.remote_use_targets_entity());
             assert!(game.pick().is_none());
@@ -71,7 +71,7 @@ fn air_use_fires_once_and_passing_hands_fire_in_main_off_order() {
                 (false, vec![Hand::Main]),
                 (true, vec![Hand::Main, Hand::Off]),
             ] {
-                game.offhand = offhand.then(|| ItemStack::new("minecraft:apple", 1));
+                game.pl.offhand = offhand.then(|| ItemStack::new("minecraft:apple", 1));
                 *observer.0.lock().unwrap() = Controls {
                     air_answer: Some(Answer::Pass),
                     ..Controls::default()

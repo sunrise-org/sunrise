@@ -62,7 +62,7 @@ pub trait MoveGateGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The entity id a move is for; the player window's own id for it.
     fn move_who_id(&self, who: MoveWho) -> u32 {
         match who {
-            MoveWho::Player => self.player.as_ref().map_or(0, |p| p.entity_id as u32),
+            MoveWho::Player => self.pl.player.as_ref().map_or(0, |p| p.entity_id as u32),
             MoveWho::Guest(conn) => self.side_move_guest_entity_id(conn).unwrap_or(0),
             MoveWho::Entity(handle) => with_entity!(self, handle, entity => entity.id()),
         }

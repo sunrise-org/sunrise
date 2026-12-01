@@ -94,9 +94,10 @@ mod play {
 enum S { PlayerAction(play::PlayerAction) }
 fn face_direction(face: u8) -> u8 { face }
 struct CommonLevel { world: World }
+struct CommonPlayer { mining: Option<Mining>, creative: bool, player: Option<Player> }
 struct CommonGame {
-    mining: Option<Mining>, creative: bool,
-    lv: Box<CommonLevel>, res: Resources, player: Option<Player>,
+    pl: Box<CommonPlayer>,
+    lv: Box<CommonLevel>, res: Resources,
 }
 impl CommonGame {
     fn held(&self) -> Option<&Stack> { None }
@@ -112,7 +113,7 @@ struct ClientGame {
 }
 impl ClientGame {
     // No display subscribers in this packet/gameplay fixture.
-    fn set_client_mining(&mut self, mining: Option<Mining>) { self.common.mining = mining; }
+    fn set_client_mining(&mut self, mining: Option<Mining>) { self.common.pl.mining = mining; }
     fn same_destroying_item(&self, began: &String) -> bool { *began == self.common.main_hand_key() }
     fn reset_attack_strength(&mut self) {}
     fn own_entity_id(&self) -> i32 { 7 }
@@ -129,11 +130,13 @@ impl ClientGame {
     fn new(hardness: f32, speed: f32, creative: bool) -> Self {
         Self {
             common: CommonGame {
-                mining: None, creative,
+                pl: Box::new(CommonPlayer {
+                    mining: None, creative,
+                    player: Some(Player { ground: Ground { on_ground: true } }),
+                }),
                 lv: Box::new(CommonLevel { world: World::default() }),
                 res: Resources { facts: Facts { hardness, name: "block".into(),
                     requires_tool: false, sounds: Sounds { hit: "hit".into(), volume: 1.0, pitch: 1.0 } }, speed, tool_allows_creative: true },
-                player: Some(Player { ground: Ground { on_ground: true } }),
             },
             client: ClientState { remote: Some(Remote::default()) },
             audio: Audio { played: Vec::new() },
@@ -173,7 +176,7 @@ fn main() {
     game.veto = true;
     assert!(!game.remote_mining(true));
     assert!(game.packets.is_empty());
-    assert!(game.common.mining.is_none());
+    assert!(game.common.pl.mining.is_none());
     game.veto = false;
     assert!(game.remote_mining(true));
     let before = game.client.remote.as_ref().unwrap().destroying;
@@ -199,7 +202,7 @@ fn main() {
             let remote = game.client.remote.as_ref().unwrap();
             assert_eq!(remote.destroy_delay, 0);
             assert!(remote.destroying.is_none());
-            assert!(game.common.mining.is_none());
+            assert!(game.common.pl.mining.is_none());
             assert_eq!(game.packets[tick as usize], play::PlayerAction {
                 action: 0, pos: [tick, 64, 0], direction: 1, sequence: tick + 1,
             });
@@ -252,10 +255,10 @@ fn main() {
     assert!(game.common.lv.world.broken.is_empty());
     assert!(game.packets.is_empty());
     // Survival still mines with the same tool. Switching to Creative aborts the crack.
-    game.common.creative = false;
+    game.common.pl.creative = false;
     game.remote_mining(true);
     assert_eq!(game.packets[0].action, 0);
-    game.common.creative = true;
+    game.common.pl.creative = true;
     game.remote_mining(false);
     assert_eq!(game.packets.iter().map(|p| p.action).collect::<Vec<_>>(), [0, 2]);
     // stopDestroyBlock keeps destroyBlockPos and the item and zeroes only the progress, so a
@@ -266,7 +269,7 @@ fn main() {
         Some((game.hit.pos, 0.0))
     );
     assert!(!stopped.is_destroying);
-    assert!(game.common.mining.is_none());
+    assert!(game.common.pl.mining.is_none());
     assert!(game.common.lv.world.broken.is_empty());
     // An adventure player without can_break (#3027): startDestroyBlock
     // refuses before predicting, so nothing breaks, cracks or is sent.
@@ -280,7 +283,7 @@ fn main() {
         assert!(game.common.lv.world.broken.is_empty());
         assert!(game.packets.is_empty());
         assert!(game.audio.played.is_empty());
-        assert!(game.common.mining.is_none());
+        assert!(game.common.pl.mining.is_none());
         assert!(game.client.remote.as_ref().unwrap().destroying.is_none());
     }
     // A gradual break at A, then an instant break at B, then another at C: the instant

@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// [`Self::entity_nbt`] of the player whose turn it is.
     pub fn player_nbt(&mut self) -> Option<Tag> {
-        self.common.player.as_ref()?;
+        self.common.pl.player.as_ref()?;
         self.sync_level();
         let mut tag = self.common.level.player_tag(self.common.res.items());
         if let Some(u) = self.saved_player_uuid() {
@@ -95,7 +95,7 @@ impl crate::game::ServerGame<'_> {
         set_key(
             &mut tag,
             "PortalCooldown",
-            Tag::Int(self.common.portal_player.cooldown),
+            Tag::Int(self.common.pl.portal_player.cooldown),
         );
         // NbtPredicate.getEntityTagToCompare: a player's held stack.
         let selected = self.common.level.selected_slot;

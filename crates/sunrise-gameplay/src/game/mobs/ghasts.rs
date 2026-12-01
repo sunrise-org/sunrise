@@ -36,7 +36,7 @@ impl ServerGame<'_> {
         };
         let top = crate::game::mounts::on_top(m);
         let up: MobEvent = happy_ghast::goggles(false, m);
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             p.position = top;
             p.velocity = Vec3::ZERO;
         }

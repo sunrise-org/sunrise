@@ -157,7 +157,7 @@ fn death_loot_killer_is_not_the_acting_guest() {
                 .clone();
             for (id, acting) in [(80, Some(13)), (81, None)] {
                 game.as_guest(12, |g| {
-                    g.common.inventory[g.common.selected] = Some(hand.clone());
+                    g.common.pl.inventory[g.common.pl.selected] = Some(hand.clone());
                 })
                 .unwrap();
                 let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
@@ -170,7 +170,7 @@ fn death_loot_killer_is_not_the_acting_guest() {
                 if let Some(conn) = acting {
                     game.as_guest(conn, |g| g.mob_die(&victim)).unwrap();
                 } else {
-                    assert!(game.server.lan_acting.is_none());
+                    assert!(game.server.pl.lan_acting.is_none());
                     game.mob_die(&victim);
                 }
             }
@@ -271,14 +271,14 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));
             crate::game::native_entity_refs::tests::bind_local_player(game, 11, 123);
             // Reserve the fixture's explicit IDs before spawning experience orbs.
             game.server.next_entity = 1000;
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:iron_sword", 2));
             for (id, environmental) in [(68, false), (69, true)] {
                 let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);

@@ -51,7 +51,7 @@ impl crate::game::ServerGame<'_> {
         };
         let riptide = stack.enchantment_level("minecraft:riptide");
         // `releaseUsing` checks the wet/passenger conditions, then nextDamageWillBreak again.
-        if riptide > 0 && (!self.in_water_or_rain() || self.common.riding.is_some()) {
+        if riptide > 0 && (!self.in_water_or_rain() || self.common.pl.riding.is_some()) {
             return;
         }
         if stack.damage >= self.trident_max_damage(&stack).saturating_sub(1) {
@@ -59,6 +59,7 @@ impl crate::game::ServerGame<'_> {
         }
         let at = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -73,14 +74,14 @@ impl crate::game::ServerGame<'_> {
             // the strength by its float length (Mth.sqrt), then Entity.push.
             use sunrise_core::geometry::trig;
             let (y, x) = (
-                f64::from(self.common.yaw * trig::DEG_TO_RAD),
-                f64::from(self.common.pitch * trig::DEG_TO_RAD),
+                f64::from(self.common.pl.yaw * trig::DEG_TO_RAD),
+                f64::from(self.common.pl.pitch * trig::DEG_TO_RAD),
             );
             let xd = -trig::sin(y) * trig::cos(x);
             let yd = -trig::sin(x);
             let zd = trig::cos(y) * trig::cos(x);
             let scale = strength / f64::from(xd * xd + yd * yd + zd * zd).sqrt() as f32;
-            if let Some(p) = self.common.player.as_mut() {
+            if let Some(p) = self.common.pl.player.as_mut() {
                 p.velocity = Vec3::new(
                     p.velocity.x + f64::from(xd * scale),
                     p.velocity.y + f64::from(yd * scale),
@@ -96,6 +97,7 @@ impl crate::game::ServerGame<'_> {
             // end writes the ground state, so the rest of the tick travels in the air.
             if let Some(before) = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| p.ground.on_ground)
@@ -108,8 +110,8 @@ impl crate::game::ServerGame<'_> {
                 );
                 if matches!(lift, Ok(Some(_)))
                     && let (Some(conn), Some(body), Some(host)) = (
-                        self.server.lan_acting,
-                        self.common.player.as_ref(),
+                        self.server.pl.lan_acting,
+                        self.common.pl.player.as_ref(),
                         self.server.lan.as_mut(),
                     )
                 {
@@ -130,7 +132,7 @@ impl crate::game::ServerGame<'_> {
             }
             let sound = format!("minecraft:item.trident.riptide_{}", riptide.min(3));
             // level.playSound(null, player, sound, PLAYERS, 1, 1).
-            match (self.server.lan_acting_entity, at) {
+            match (self.server.pl.lan_acting_entity, at) {
                 (Some(player), Some(at)) => {
                     let sound =
                         LevelSound::new(&sound, at, 1.0, 1.0).in_source(SoundSource::Players);
@@ -143,8 +145,8 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if let (Some(player), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             ) {
                 self.native_player_riptide(player, &name);
             }
@@ -153,7 +155,7 @@ impl crate::game::ServerGame<'_> {
         // hurtWithoutBreaking (Unbreaking applies), then the thrown copy.
         self.hurt_held_without_breaking(1);
         let thrown = self.common.held().cloned().unwrap_or(stack);
-        if !self.common.creative {
+        if !self.common.pl.creative {
             *self.common.held_mut() = None;
         }
         let start = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
@@ -162,9 +164,14 @@ impl crate::game::ServerGame<'_> {
             start,
             Some(Who::Player),
         );
-        let (v, on_ground) = self.common.player.as_ref().map_or((Vec3::ZERO, true), |p| {
-            (self.known_player_movement(), p.ground.on_ground)
-        });
+        let (v, on_ground) = self
+            .common
+            .pl
+            .player
+            .as_ref()
+            .map_or((Vec3::ZERO, true), |p| {
+                (self.known_player_movement(), p.ground.on_ground)
+            });
         let id = self.take_entity_id();
         if let Some(uuid) = projectile.uuid {
             self.common.lv.persist.uuids.insert(id, uuid);
@@ -189,7 +196,7 @@ impl crate::game::ServerGame<'_> {
             dealt_damage: false,
             no_physics: false,
             returning: 0,
-            pickup: if self.common.creative {
+            pickup: if self.common.pl.creative {
                 Pickup::CreativeOnly
             } else {
                 Pickup::Allowed
@@ -205,7 +212,7 @@ impl crate::game::ServerGame<'_> {
             was_touching_water: false,
             age: 0,
             owner: 0,
-            guest: self.server.lan_acting,
+            guest: self.server.pl.lan_acting,
             random: projectile.random.0.clone(),
             deflected_by: None,
             last_state: None,
@@ -214,8 +221,8 @@ impl crate::game::ServerGame<'_> {
         // The constructor resolves Loyalty before shootFromRotation, on the same entity stream.
         projectile.random.0 = trident.random;
         projectile.shoot_from_rotation(
-            self.common.pitch,
-            self.common.yaw,
+            self.common.pl.pitch,
+            self.common.pl.yaw,
             0.0,
             2.5,
             1.0,
@@ -265,7 +272,7 @@ impl crate::game::ServerGame<'_> {
     /// `settle_dealt_absorbed` for the player who threw a trident: a LAN guest's own
     /// statistics are only reachable inside `as_guest`, so the host is not credited.
     pub(in crate::game::server_side) fn thrower_dealt_absorbed(&mut self, guest: Option<u32>) {
-        let Some(conn) = guest.filter(|c| self.server.lan_acting != Some(*c)) else {
+        let Some(conn) = guest.filter(|c| self.server.pl.lan_acting != Some(*c)) else {
             self.settle_dealt_absorbed(true);
             return;
         };
@@ -283,7 +290,7 @@ impl crate::game::ServerGame<'_> {
         direct: sunrise_sim::advancements::EntityView,
         damage: f32,
     ) {
-        let Some(conn) = guest.filter(|c| self.server.lan_acting != Some(*c)) else {
+        let Some(conn) = guest.filter(|c| self.server.pl.lan_acting != Some(*c)) else {
             self.player_hit(victim, "minecraft:trident", Some(direct), damage);
             return;
         };
@@ -326,11 +333,11 @@ impl crate::game::ServerGame<'_> {
             .map(|g| g.entity_id as u32);
         let hurt = self.guest_hit_by(conn, |g| {
             g.with_attack(attack.clone(), |g| {
-                g.server.combat.0.refuse_player_hit = refused;
-                g.server.combat.0.projectile_attacker = shooter;
+                g.server.pl.combat.0.refuse_player_hit = refused;
+                g.server.pl.combat.0.projectile_attacker = shooter;
                 let hurt = g.mob_hits_player(damage, from, "minecraft:trident");
-                g.server.combat.0.refuse_player_hit = false;
-                g.server.combat.0.projectile_attacker = None;
+                g.server.pl.combat.0.refuse_player_hit = false;
+                g.server.pl.combat.0.projectile_attacker = None;
                 hurt
             })
         });
@@ -356,6 +363,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(eye) = self.common.eye_position() {
             let feet = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map_or(Vec3::ZERO, |p| p.position);
@@ -365,7 +373,7 @@ impl crate::game::ServerGame<'_> {
                 feet,
                 eye: Vec3::new(eye[0], eye[1], eye[2]),
                 touches: true,
-                creative: self.common.creative,
+                creative: self.common.pl.creative,
                 uuid: self.common.level.player_uuid,
             });
         }

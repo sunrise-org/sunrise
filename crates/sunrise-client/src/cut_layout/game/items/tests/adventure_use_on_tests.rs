@@ -72,8 +72,8 @@ fn hit(pos: [i32; 3]) -> Hit {
 
 /// Clicks the top of `pos` with `stack`, as `Minecraft.startUseItem` does.
 fn click(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3], stack: ItemStack) {
-    game.using = None;
-    game.cooldowns = Default::default();
+    game.pl.using = None;
+    game.pl.cooldowns = Default::default();
     *game.held_mut() = Some(stack);
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
@@ -87,8 +87,8 @@ fn click_as_guest(
     pos: [i32; 3],
     stack: ItemStack,
 ) {
-    game.using = None;
-    game.cooldowns = Default::default();
+    game.pl.using = None;
+    game.pl.cooldowns = Default::default();
     *game.held_mut() = Some(stack);
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
@@ -347,7 +347,7 @@ fn an_adventure_use_on_is_not_predicted_on_the_client() {
         });
         game.install_server_items();
 
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.5, 4.0, 0.5),
         ));

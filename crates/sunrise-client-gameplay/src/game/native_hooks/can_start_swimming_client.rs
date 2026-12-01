@@ -7,7 +7,8 @@ impl crate::game::ClientGame<'_> {
         check: SwimmingCheck,
     ) -> Option<bool> {
         let player = self.local_player()?;
-        if Some(player.entity().id()) != self.common.player.as_ref().map(|p| p.entity_id as u32) {
+        if Some(player.entity().id()) != self.common.pl.player.as_ref().map(|p| p.entity_id as u32)
+        {
             return None;
         }
         let mut answer = None;

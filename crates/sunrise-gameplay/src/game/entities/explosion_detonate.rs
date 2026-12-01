@@ -29,11 +29,12 @@ impl ServerGame<'_> {
         let max = center.map(|c| (c + reach).floor());
         let source = self
             .server
+            .pl
             .combat
             .0
             .explosion_direct
             .map(|(id, _)| id)
-            .or(self.server.combat.0.explosion_source);
+            .or(self.server.pl.combat.0.explosion_source);
         let mut entities = self
             .level(self.common.lv.dim.id())
             .and_then(|level| self.level_entities_in(level, min, max))
@@ -43,8 +44,8 @@ impl ServerGame<'_> {
         let dimension = self.common.lv.dim.id();
         self.native_explosion_detonate(dimension, center, blocks, &mut entities);
         entities.retain(|entity| self.native_entity_target(*entity).is_some());
-        self.server.combat.0.blast_hit_ids = entities.iter().map(|entity| entity.id()).collect();
-        self.server.combat.0.blast_hit_list =
+        self.server.pl.combat.0.blast_hit_ids = entities.iter().map(|entity| entity.id()).collect();
+        self.server.pl.combat.0.blast_hit_list =
             Some(entities.iter().map(|entity| entity.id()).collect());
     }
 

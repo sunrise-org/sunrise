@@ -44,6 +44,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn structure_block_placed(&mut self, pos: Pos) {
         let author = self
             .server
+            .pl
             .lan_acting_name
             .clone()
             .unwrap_or_else(|| self.common.options.player_name());

@@ -81,8 +81,8 @@ impl crate::game::ServerGame<'_> {
     /// cancelled it. A game's own player is not asked.
     pub(in crate::game) fn hanging_place_cancelled(&mut self, kind: &str, pos: [i32; 3]) -> bool {
         let (Some(uuid), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) else {
             return false;
         };
@@ -101,7 +101,7 @@ impl crate::game::ServerGame<'_> {
         by_player: bool,
     ) -> bool {
         let player = if by_player {
-            let Some(uuid) = self.server.lan_acting_uuid else {
+            let Some(uuid) = self.server.pl.lan_acting_uuid else {
                 return false;
             };
             Some(uuid)
@@ -195,7 +195,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.common.lv.persist.raw.insert(frame.id, raw);
         self.common.lv.entities.item_frames.push(frame);
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         self.award_stat("used", &stack.item, 1);
@@ -257,12 +257,12 @@ impl crate::game::ServerGame<'_> {
         // setRotation, then the held item is consumed.
         let ctx = self.who_context(Some(sunrise_sim::mobs::Who::Player), None);
         self.post_game_event("minecraft:block_change", at, ctx);
-        if action == "put" && !self.common.creative {
+        if action == "put" && !self.common.pl.creative {
             self.consume_held();
         }
         if let (Some(player), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) {
             let frame = self
                 .common
@@ -299,8 +299,8 @@ impl crate::game::ServerGame<'_> {
             // A fixed frame refuses the hit of a player who isn't in creative
             // (canHurtWhenFixed), so skipAttackInteraction is false and
             // Player.attack goes on to onAttack.
-            if !self.common.creative {
-                self.server.attack_ticks = 0;
+            if !self.common.pl.creative {
+                self.server.pl.attack_ticks = 0;
             }
             return true;
         }
@@ -309,13 +309,13 @@ impl crate::game::ServerGame<'_> {
             self.common.lv.entities.item_frames[i].id,
             self.common.lv.entities.item_frames[i].kind(),
         ) {
-            self.server.attack_ticks = 0;
+            self.server.pl.attack_ticks = 0;
             return true;
         }
         self.hit_frame_by(
             i,
             true,
-            self.common.creative,
+            self.common.pl.creative,
             Some(super::commands::Target::Player),
             false,
         );
@@ -475,8 +475,8 @@ impl crate::game::ServerGame<'_> {
             .insert((f.pos[0] >> 4, f.pos[2] >> 4));
         if by_player
             && let (Some(player), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             )
         {
             self.native_player_item_frame_change(
@@ -577,6 +577,7 @@ impl crate::game::ServerGame<'_> {
                 || self.common.lv.entities.item_frames[i].fixed
                 || !self
                     .server
+                    .pl
                     .combat
                     .0
                     .visits(self.common.lv.entities.item_frames[i].id)

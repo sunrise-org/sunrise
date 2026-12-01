@@ -361,13 +361,13 @@ impl ServerGame<'_> {
         if &*stack.item != "minecraft:map" {
             return false;
         }
-        let Some(p) = self.common.player.as_ref().map(|p| p.position) else {
+        let Some(p) = self.common.pl.player.as_ref().map(|p| p.position) else {
             return false;
         };
         let id = self.new_map_id(MapData::fresh(p.x, p.z, 0, self.dimension_id()));
         let mut filled = ItemStack::new("minecraft:filled_map", 1);
         filled.data_mut().map_id = Some(id);
-        if self.common.creative {
+        if self.common.pl.creative {
             self.give_or_drop_stack(filled);
         } else if stack.count == 1 {
             *self.common.held_mut() = Some(filled);
@@ -378,8 +378,8 @@ impl ServerGame<'_> {
         // EmptyMapItem.use: consumed, then counted.
         self.award_stat("used", "minecraft:map", 1);
         if let (Some(player), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) {
             self.native_player_map_filled(player, &name, id);
         }
@@ -455,10 +455,11 @@ impl ServerGame<'_> {
         );
         let stacks = self
             .common
+            .pl
             .inventory
             .iter_mut()
-            .chain([&mut self.common.offhand]);
-        for stack in stacks.chain(self.common.armor.iter_mut()).flatten() {
+            .chain([&mut self.common.pl.offhand]);
+        for stack in stacks.chain(self.common.pl.armor.iter_mut()).flatten() {
             super::inventory_tick::compass_inventory_tick(world, facts, dim, stack);
         }
     }
@@ -488,23 +489,23 @@ impl ServerGame<'_> {
     }
     /// Held maps update; every carried map tracks the player marker.
     pub(in crate::game::server_side) fn tick_maps(&mut self) {
-        let Some(p) = self.common.player.as_ref().map(|p| p.position) else {
+        let Some(p) = self.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
         // A generated exploration map that reached the inventory unsearched
         // (moved out of its chest by a hopper): searched from here.
-        for i in 0..self.common.inventory.len() {
-            if self.common.inventory[i]
+        for i in 0..self.common.pl.inventory.len() {
+            if self.common.pl.inventory[i]
                 .as_ref()
                 .is_some_and(sunrise_sim::structure_blocks::has_pending_map)
-                && let Some(mut item) = self.common.inventory[i].take()
+                && let Some(mut item) = self.common.pl.inventory[i].take()
             {
                 let keep = self.resolve_pending_map(&mut item, [p.x, p.y, p.z]);
-                self.common.inventory[i] = keep.then_some(item);
+                self.common.pl.inventory[i] = keep.then_some(item);
             }
         }
         let held: Vec<i32> = [
-            Some(self.common.selected),
+            Some(self.common.pl.selected),
             Some(super::shield::OFFHAND_SLOT),
         ]
         .into_iter()
@@ -513,17 +514,18 @@ impl ServerGame<'_> {
         .collect();
         let carried: Vec<(i32, Vec<StaticDecoration>)> = self
             .common
+            .pl
             .inventory
             .iter()
-            .chain(std::iter::once(&self.common.offhand))
+            .chain(std::iter::once(&self.common.pl.offhand))
             .flatten()
             .filter_map(|s| Some((map_id(s)?, static_decorations(s))))
             .collect();
-        let (yaw, dim) = (self.common.yaw, self.dimension_id());
+        let (yaw, dim) = (self.common.pl.yaw, self.dimension_id());
         let game_time = self.common.lv.world.game_time;
-        let invisible = self.map_invisibility_worn(&self.common.armor);
+        let invisible = self.map_invisibility_worn(&self.common.pl.armor);
         // The guest whose turn it is, else the host.
-        let me = self.server.lan_acting.unwrap_or(HOST);
+        let me = self.server.pl.lan_acting.unwrap_or(HOST);
         for (id, targets) in carried {
             let Some(m) = self.map(id) else { continue };
             let h = m.holder(me);
@@ -657,7 +659,7 @@ impl ServerGame<'_> {
     /// `MapItem.update` for the player holding map `id`.
     pub(in crate::game::server_side) fn update_map(&mut self, id: i32) {
         let dim = self.dimension_id();
-        let Some(p) = self.common.player.as_ref().map(|p| p.position) else {
+        let Some(p) = self.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
         let has_ceiling = self.common.lv.world.shape.has_ceiling;
@@ -675,7 +677,7 @@ impl ServerGame<'_> {
         if has_ceiling {
             radius /= 2;
         }
-        let h = m.holder(self.server.lan_acting.unwrap_or(HOST));
+        let h = m.holder(self.server.pl.lan_acting.unwrap_or(HOST));
         h.step += 1;
         let step = h.step;
         let mut changes: Vec<(i32, i32, u8)> = Vec::new();
@@ -893,7 +895,7 @@ impl ServerGame<'_> {
             ),
             ("tracked", Tag::Byte(1)),
         ]);
-        if !self.common.creative && stack.count == 1 {
+        if !self.common.pl.creative && stack.count == 1 {
             self.edit_block_use_stack(|cell| {
                 if let Some(held) = cell {
                     held.data_mut()

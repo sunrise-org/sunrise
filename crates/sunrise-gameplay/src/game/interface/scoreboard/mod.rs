@@ -221,7 +221,7 @@ impl crate::game::ServerGame<'_> {
     /// The entity with the given scoreboard name.
     pub(in crate::game::server_side) fn target_of_holder(&self, name: &str) -> Option<Target> {
         // `PlayerList.getPlayerByName` (any case); a mod's nicknames are not scoreboard names.
-        if self.common.player.is_some() && name.eq_ignore_ascii_case(self.acting_player_name()) {
+        if self.common.pl.player.is_some() && name.eq_ignore_ascii_case(self.acting_player_name()) {
             return Some(Target::Player);
         }
         if let Some(g) = self
@@ -480,7 +480,7 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.doTick` score updates and the statistic criteria.
     pub fn tick_scoreboard(&mut self) {
         self.load_scoreboard();
-        let events = std::mem::take(&mut self.common.stats.events);
+        let events = std::mem::take(&mut self.common.pl.stats.events);
         self.stat_criteria_changed(PLAYER_NAME, events);
         let mut rec = std::mem::take(&mut self.common.score.recorded);
         self.record_player_scores(&mut rec);
@@ -499,7 +499,7 @@ impl crate::game::ServerGame<'_> {
         }
         let display = self.player_display_comp();
         let name = self.acting_player_name().to_owned();
-        let Some(p) = self.common.player.as_mut() else {
+        let Some(p) = self.common.pl.player.as_mut() else {
             return;
         };
         let health_and_absorption = p.health.health() + p.health.absorption();
@@ -517,7 +517,10 @@ impl crate::game::ServerGame<'_> {
             let value = health_and_absorption.ceil() as i32;
             board.for_all_objectives_with(sb::CRITERIA_HEALTH, &name, Some(&display), |_| value);
         }
-        let (xp, level) = (self.common.experience.total, self.common.experience.level);
+        let (xp, level) = (
+            self.common.pl.experience.total,
+            self.common.pl.experience.level,
+        );
         for (criteria, value) in rec.changed_scores(food, air, armor, xp, level) {
             board.for_all_objectives_with(criteria, &name, Some(&display), |_| value);
         }
@@ -923,7 +926,7 @@ impl Env for GameEnv<'_, '_> {
             .collect()
     }
     fn named(&mut self, name: &str) -> Holder {
-        if name.eq_ignore_ascii_case(self.g.acting_player_name()) && self.g.player.is_some() {
+        if name.eq_ignore_ascii_case(self.g.acting_player_name()) && self.g.pl.player.is_some() {
             return self
                 .g
                 .holder_for(Target::Player)

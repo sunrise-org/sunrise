@@ -89,7 +89,7 @@ impl ServerGame<'_> {
             set_held(&mut self.common.lv.entities.mobs[index], None);
             // BehaviorUtils.throwItem: from 0.3 below the golem's eyes towards
             // the player's feet at 0.3 blocks a tick, default pickup delay.
-            let p = self.common.player.as_ref().map(|p| p.position);
+            let p = self.common.pl.player.as_ref().map(|p| p.position);
             let eye = self.common.lv.entities.mobs[index].eye_height();
             let from = [at[0], at[1] + eye - f64::from(0.3f32), at[2]];
             let v = p.map_or([0.0; 3], |p| {

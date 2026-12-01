@@ -25,7 +25,7 @@ fn enchant_reports_single_target_errors_and_counts_only_compatible_living_target
         return;
     }
     with_game(|game| {
-        game.player = None;
+        game.pl.player = None;
         game.build_registries();
         game.set_allow_commands(true);
         for command in [

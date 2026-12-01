@@ -98,8 +98,8 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             hit: sunrise_core::geometry::Vec3::new(hit.point[0], hit.point[1], hit.point[2]),
             inside: hit.inside,
             source: sunrise_world::level::PlacementSource::Player {
-                yaw: self.yaw,
-                pitch: self.pitch,
+                yaw: self.pl.yaw,
+                pitch: self.pl.pitch,
                 sneaking,
             },
             item: item.to_owned(),

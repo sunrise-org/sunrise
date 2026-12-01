@@ -1084,7 +1084,10 @@ impl crate::game::ClientGame<'_> {
             .sprites
             .get("entity/experience/experience_orb")
             .copied();
-        let (yaw, pitch) = (self.common.yaw.to_radians(), self.common.pitch.to_radians());
+        let (yaw, pitch) = (
+            self.common.pl.yaw.to_radians(),
+            self.common.pl.pitch.to_radians(),
+        );
         let forward = glam::Vec3::new(
             -yaw.sin() * pitch.cos(),
             -pitch.sin(),

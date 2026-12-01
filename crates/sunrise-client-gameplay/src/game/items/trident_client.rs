@@ -104,9 +104,9 @@ impl ClientGame<'_> {
                 let fire_yaw = if self.client.camera_type
                     == sunrise_level::camera_math::CameraType::ThirdPersonFront
                 {
-                    self.common.yaw + 180.0
+                    self.common.pl.yaw + 180.0
                 } else {
-                    self.common.yaw
+                    self.common.pl.yaw
                 };
                 sunrise_client::fire_render::flames(
                     at,
@@ -190,7 +190,7 @@ impl ClientGame<'_> {
             return;
         }
         let riptide = stack.enchantment_level("minecraft:riptide");
-        if riptide == 0 || !self.in_water_or_rain() || self.common.riding.is_some() {
+        if riptide == 0 || !self.in_water_or_rain() || self.common.pl.riding.is_some() {
             return;
         }
         if stack.damage >= self.trident_max_damage(&stack).saturating_sub(1) {
@@ -200,14 +200,14 @@ impl ClientGame<'_> {
         let strength = 1.5 + 0.75 * (riptide as f32 - 1.0);
         use sunrise_core::geometry::trig;
         let (y, x) = (
-            f64::from(self.common.yaw * trig::DEG_TO_RAD),
-            f64::from(self.common.pitch * trig::DEG_TO_RAD),
+            f64::from(self.common.pl.yaw * trig::DEG_TO_RAD),
+            f64::from(self.common.pl.pitch * trig::DEG_TO_RAD),
         );
         let xd = -trig::sin(y) * trig::cos(x);
         let yd = -trig::sin(x);
         let zd = trig::cos(y) * trig::cos(x);
         let scale = strength / f64::from(xd * xd + yd * yd + zd * zd).sqrt() as f32;
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             p.velocity = Vec3::new(
                 p.velocity.x + f64::from(xd * scale),
                 p.velocity.y + f64::from(yd * scale),
@@ -219,6 +219,7 @@ impl ClientGame<'_> {
         }
         if self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.ground.on_ground)

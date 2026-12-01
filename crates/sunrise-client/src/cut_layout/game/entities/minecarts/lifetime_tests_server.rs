@@ -205,7 +205,7 @@ fn destroyed_carts_retain_authoritative_state_and_retire_their_registration() {
                     .carts
                     .push(Minecart::new(73, CartKind::Rideable, other));
                 // Prevent the other cart's own tick from changing the hook's write.
-                game.riding = Some(73);
+                game.pl.riding = Some(73);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let mut rider = sunrise_sim::mobs::Mob::new(72, kind, start, 0.0);
                 rider.extra.mount = Some(71);
@@ -324,9 +324,10 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                 cart.fall_distance = 10.0;
                 game.lv.entities.carts.push(cart);
                 if ridden {
-                    game.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, start));
+                    game.pl.player =
+                        Some(sunrise_sim::motion::PlayerMotion::new(game.motion, start));
                     super::super::native_entity_refs::tests::bind_local_player(game, 70, 70);
-                    game.riding = Some(71);
+                    game.pl.riding = Some(71);
                     assert!(game.tick_cart_riding(Keys::default()));
                 } else {
                     game.tick_carts();
@@ -336,7 +337,7 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                     assert!(game.lv.entities.carts.is_empty());
                     assert_vehicle_residency_retired(game, 71);
                     if ridden {
-                        assert_eq!(game.riding, None);
+                        assert_eq!(game.pl.riding, None);
                     }
                 } else {
                     assert_eq!(game.lv.entities.carts.len(), 1);
@@ -347,7 +348,7 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                         0.0_f64.to_bits()
                     );
                     if ridden {
-                        assert_eq!(game.riding, Some(71));
+                        assert_eq!(game.pl.riding, Some(71));
                         assert!(game.tick_cart_riding(Keys::default()));
                     } else {
                         game.tick_carts();

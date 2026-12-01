@@ -195,6 +195,7 @@ impl crate::game::ClientGame<'_> {
         let levels = self.beacon_levels();
         let Some((sel, paid)) = self
             .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == super::stations::Kind::Beacon)
@@ -218,7 +219,7 @@ impl crate::game::ClientGame<'_> {
                     && !selected
                     && (primary || levels >= 4)
                 {
-                    if let Some(s) = self.common.station.as_mut() {
+                    if let Some(s) = self.common.pl.station.as_mut() {
                         if primary {
                             s.beacon[0] = Some(effect);
                             if s.beacon[1] != Some(effect) {
@@ -238,7 +239,7 @@ impl crate::game::ClientGame<'_> {
                 if levels >= 4
                     && let Some(p) = sel[0]
                     && sel[1] != Some(p)
-                    && let Some(s) = self.common.station.as_mut()
+                    && let Some(s) = self.common.pl.station.as_mut()
                 {
                     s.beacon[1] = Some(p);
                     self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
@@ -267,7 +268,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn beacon_click(&mut self, local: (f32, f32)) -> bool {
         let l = (local.0 - SHIFT, local.1);
         let levels = self.beacon_levels();
-        let Some(sel) = self.common.station.as_ref().map(|s| s.beacon) else {
+        let Some(sel) = self.common.pl.station.as_ref().map(|s| s.beacon) else {
             return false;
         };
         for (e, x, y, primary) in buttons() {
@@ -284,7 +285,7 @@ impl crate::game::ClientGame<'_> {
                 && !selected
                 && (primary || levels >= 4)
             {
-                if let Some(s) = self.common.station.as_mut() {
+                if let Some(s) = self.common.pl.station.as_mut() {
                     if primary {
                         s.beacon[0] = Some(e);
                         if s.beacon[1] != Some(e) {
@@ -303,7 +304,7 @@ impl crate::game::ClientGame<'_> {
             if levels >= 4
                 && let Some(p) = sel[0]
                 && sel[1] != Some(p)
-                && let Some(s) = self.common.station.as_mut()
+                && let Some(s) = self.common.pl.station.as_mut()
             {
                 s.beacon[1] = Some(p);
                 self.play_audio("minecraft:ui.button.click", None, 0.25, 1.0);
@@ -313,6 +314,7 @@ impl crate::game::ClientGame<'_> {
         if inside(l, 164.0, 107.0, 22.0, 22.0) {
             let paid = self
                 .common
+                .pl
                 .station
                 .as_ref()
                 .is_some_and(|s| s.inputs[0].is_some());
@@ -349,9 +351,15 @@ impl crate::game::ClientGame<'_> {
         let (bx, by) = (ox + SHIFT, oy);
         let local = (self.client.cursor.0 - bx, self.client.cursor.1 - by);
         let levels = self.beacon_levels();
-        let sel = self.common.station.as_ref().map_or([None; 2], |s| s.beacon);
+        let sel = self
+            .common
+            .pl
+            .station
+            .as_ref()
+            .map_or([None; 2], |s| s.beacon);
         let paid = self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.inputs[0].is_some());
@@ -583,7 +591,7 @@ impl crate::game::ClientGame<'_> {
         }
         let browser_tip = self.draw_mod_browser(batch);
         self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Foreground);
-        if self.common.carried.is_some() {
+        if self.common.pl.carried.is_some() {
             self.draw_carried(batch);
             if let Some(stack) = stack_tip.filter(|s| self.tooltip_with_carried(s)) {
                 self.draw_stack_tooltip(batch, &stack, self.client.cursor.0, self.client.cursor.1);

@@ -1074,7 +1074,7 @@ pub(crate) mod tests {
                 let mut fixture = server_game(&mut resources);
                 let game = fixture.game_mut();
                 game.build_registries();
-                game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::new(8.5, 65.0, 8.5),
                 ));

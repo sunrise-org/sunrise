@@ -16,16 +16,16 @@ fn a_spear_jab_sends_only_its_stab() {
         peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
             .unwrap();
         game.set_local_mode(sunrise_command::args::GameMode::Survival);
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         game.lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.inventory[0] = Some(ItemStack::new("minecraft:iron_spear", 1));
-        game.selected = 0;
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:iron_spear", 1));
+        game.pl.selected = 0;
         game.client.hand_strength.ticker = 100;
         while peer.recv().is_ok() {}
-        game.yaw = 37.0;
+        game.pl.yaw = 37.0;
         assert!(game.remote_start_attack());
         let mut sent = Vec::new();
         while let Ok((id, bytes)) = peer.recv() {

@@ -152,8 +152,8 @@ impl crate::game::ServerGame<'_> {
             };
         if shearable
             && let (Some(uuid), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             )
         {
             let mut cancel = false;

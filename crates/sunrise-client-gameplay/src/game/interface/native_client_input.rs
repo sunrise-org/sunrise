@@ -226,7 +226,7 @@ impl ClientGame<'_> {
     pub fn turn_player(&mut self, dx: f64, dy: f64) -> bool {
         if !self.common.options.execution_role.is_client()
             || self.native_session().is_none()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || !(dx.is_finite() && dy.is_finite())
         {
             return false;

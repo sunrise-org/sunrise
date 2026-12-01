@@ -39,9 +39,9 @@ pub(crate) fn reset_player(game: &mut sunrise_client_gameplay::game::ClientGame<
     player.client_side = true;
     player.health.food.food = food;
     player.ground.on_ground = true;
-    game.player = Some(player);
+    game.pl.player = Some(player);
     game.clear_device_keys();
-    game.using = None;
+    game.pl.using = None;
     let remote = game.client.remote.as_mut().unwrap();
     remote.health = (20.0, food, 5.0);
     remote.was_sprinting = false;
@@ -90,24 +90,24 @@ fn movement_input_passive_listener_preserves_sprint() {
             game.insert_device_key(KeyCode::KeyW);
             game.insert_device_key(KeyCode::ControlLeft);
             tick(game);
-            assert!(game.player.as_ref().unwrap().sprinting);
+            assert!(game.pl.player.as_ref().unwrap().sprinting);
             game.remove_device_key(&KeyCode::ControlLeft);
             tick(game);
             assert!(saw_released_sprint.load(Ordering::Relaxed));
-            assert!(game.player.as_ref().unwrap().sprinting, "vanilla latch");
+            assert!(game.pl.player.as_ref().unwrap().sprinting, "vanilla latch");
             assert_eq!(game.client.remote.as_ref().unwrap().last_input, 1);
             assert!(game.client.remote.as_ref().unwrap().was_sprinting);
 
             reset_player(game, 20);
             game.insert_device_key(KeyCode::KeyW);
             tick(game);
-            assert!(!game.player.as_ref().unwrap().sprinting);
+            assert!(!game.pl.player.as_ref().unwrap().sprinting);
             game.clear_device_keys();
             tick(game);
             game.insert_device_key(KeyCode::KeyW);
             tick(game);
             assert!(
-                game.player.as_ref().unwrap().sprinting,
+                game.pl.player.as_ref().unwrap().sprinting,
                 "vanilla double tap"
             );
             server.shutdown();
@@ -126,14 +126,14 @@ fn movement_input_sends_auto_jump_with_the_edited_keys() {
             // Right selects the listener's edits: add forward and clear jump.
             game.insert_device_key(KeyCode::KeyD);
             game.insert_device_key(KeyCode::Space);
-            game.player.as_mut().unwrap().auto_jump_time = 1;
+            game.pl.player.as_mut().unwrap().auto_jump_time = 1;
             tick(game);
-            let player = game.player.as_ref().unwrap();
+            let player = game.pl.player.as_ref().unwrap();
             assert!(player.was_auto_jump);
             assert_eq!(player.move_vector, [-1.0, 0.0]);
             assert_eq!(game.client.remote.as_ref().unwrap().last_input, 1 | 8 | 16);
             tick(game);
-            assert!(!game.player.as_ref().unwrap().was_auto_jump);
+            assert!(!game.pl.player.as_ref().unwrap().was_auto_jump);
             assert_eq!(game.client.remote.as_ref().unwrap().last_input, 1 | 8);
             server.shutdown();
         });
@@ -156,23 +156,23 @@ fn movement_input_without_listeners_keeps_vanilla_latch_double_tap_and_controlle
             game.insert_device_key(KeyCode::KeyW);
             game.insert_device_key(KeyCode::ControlLeft);
             tick(game);
-            assert!(game.player.as_ref().unwrap().sprinting);
+            assert!(game.pl.player.as_ref().unwrap().sprinting);
             game.remove_device_key(&KeyCode::ControlLeft);
             tick(game);
-            assert!(game.player.as_ref().unwrap().sprinting, "vanilla latch");
+            assert!(game.pl.player.as_ref().unwrap().sprinting, "vanilla latch");
             game.clear_device_keys();
             tick(game);
-            assert!(!game.player.as_ref().unwrap().sprinting);
+            assert!(!game.pl.player.as_ref().unwrap().sprinting);
             reset_player(game, 20);
             game.insert_device_key(KeyCode::KeyW);
             tick(game);
-            assert!(!game.player.as_ref().unwrap().sprinting);
+            assert!(!game.pl.player.as_ref().unwrap().sprinting);
             game.clear_device_keys();
             tick(game);
             game.insert_device_key(KeyCode::KeyW);
             tick(game);
             assert!(
-                game.player.as_ref().unwrap().sprinting,
+                game.pl.player.as_ref().unwrap().sprinting,
                 "vanilla double tap"
             );
             server.shutdown();
@@ -230,12 +230,12 @@ fn the_sneak_key_counts_while_riding() {
                 0.0,
             );
             game.lv.entities.boats.push(boat);
-            game.riding = Some(5);
+            game.pl.riding = Some(5);
             game.client.remote.as_mut().unwrap().first_passenger = false;
             game.insert_device_key(KeyCode::ShiftLeft);
             tick(game);
-            assert_eq!(game.riding, Some(5));
-            assert!(game.player.as_ref().unwrap().shift_key_down);
+            assert_eq!(game.pl.riding, Some(5));
+            assert!(game.pl.player.as_ref().unwrap().shift_key_down);
             server.shutdown();
         });
     });

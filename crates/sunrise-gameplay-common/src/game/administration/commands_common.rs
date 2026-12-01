@@ -432,7 +432,7 @@ impl crate::game::CommonGame<'_> {
 
     /// The player's movement collides with the border as it is now (`CollisionGetter.borderCollision`).
     pub fn player_border(&mut self) {
-        if let Some(p) = self.player.as_mut() {
+        if let Some(p) = self.pl.player.as_mut() {
             p.border = Some(self.lv.border.geometry().clone());
         }
     }
@@ -770,7 +770,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .map_or([0.0; 2], loaded_rotation)
         };
         match t {
-            Target::Player => [self.yaw, self.pitch],
+            Target::Player => [self.pl.yaw, self.pl.pitch],
             Target::Guest(conn) => self
                 .command_guest(conn)
                 .and_then(EntityProjection::projected_rotation)
@@ -952,7 +952,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                     | u128::from(d as u32)
             })
         });
-        if self.player.is_some() && own == Some(uuid) {
+        if self.pl.player.is_some() && own == Some(uuid) {
             return (!crate::game::Side::lan_acting_fake(self.side_state()))
                 .then_some(Target::Player);
         }

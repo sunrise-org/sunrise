@@ -36,14 +36,14 @@ impl crate::game::CommonGame<'_> {
     /// `MultiPlayerGameMode.isSpectator()` on a client; `ServerPlayer.isSpectator()` on a server.
     #[inline(always)]
     pub fn spectator(&self) -> bool {
-        self.mode == GameMode::Spectator
+        self.pl.mode == GameMode::Spectator
     }
     /// `MultiPlayerGameMode.hasMissTime()` (`!localPlayerMode.isCreative()`).
     pub fn has_miss_time(&self) -> bool {
-        self.mode != GameMode::Creative
+        self.pl.mode != GameMode::Creative
     }
     pub fn mode_id(&self) -> i32 {
-        self.mode.id()
+        self.pl.mode.id()
     }
     /// A `HolderSet<Block>` entry: a block id or a `#tag`.
     pub(in crate::game) fn block_in_holder_set(&self, entry: &str, block: &str) -> bool {

@@ -79,15 +79,15 @@ impl crate::game::ServerGame<'_> {
     /// `StructureUtils.lookedAtTestPos`: the test whose box the player's
     /// view ray (250 blocks) meets, the nearest to the source.
     pub(in crate::game::server_side) fn looked_at_test(&self, center: Pos) -> Option<Pos> {
-        let player = self.common.player.as_ref()?;
+        let player = self.common.pl.player.as_ref()?;
         let eye = [
             player.position.x,
             player.position.y + f64::from(player.dimensions.eye_height),
             player.position.z,
         ];
         let (yaw, pitch) = (
-            f64::from(self.common.yaw).to_radians(),
-            f64::from(self.common.pitch).to_radians(),
+            f64::from(self.common.pl.yaw).to_radians(),
+            f64::from(self.common.pl.pitch).to_radians(),
         );
         let look = [
             -yaw.sin() * pitch.cos(),

@@ -82,9 +82,10 @@ impl crate::game::CommonGame<'_> {
 
     /// [`can_use_portal_of`](Self::can_use_portal_of) for the player of this game.
     pub fn player_can_use_portal(&self) -> bool {
-        self.player
+        self.pl
+            .player
             .as_ref()
-            .is_some_and(|p| self.can_use_portal_of(p, self.riding.is_some(), p.sleeping))
+            .is_some_and(|p| self.can_use_portal_of(p, self.pl.riding.is_some(), p.sleeping))
     }
 }
 
@@ -155,7 +156,7 @@ pub trait BlockPropsGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     fn mob_portal_eligible(&self, m: &sunrise_sim::mobs::Mob) -> bool {
         sunrise_sim::mobs::mob_can_use_portal(m)
             && m.extra.mount.is_none()
-            && self.riding != Some(m.core.id)
+            && self.pl.riding != Some(m.core.id)
             && (!self.guest_rides(m.core.id) || self.carries_riders())
     }
 }

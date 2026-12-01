@@ -65,8 +65,8 @@ pub(crate) mod tests {
     fn production_screen_build_geometry() {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             game.client.screen = Screen::Inventory;
-            game.container = None;
-            game.craft_size = 2;
+            game.pl.container = None;
+            game.pl.craft_size = 2;
             game.client.title.0 = None;
             game.potions.effects.list =
                 vec![sunrise_level::effects::EffectInstance::new("speed", 200, 0)];
@@ -154,7 +154,7 @@ pub(crate) mod tests {
             check(game);
             game.potions.effects.list.clear();
             check(game);
-            game.craft_size = 3;
+            game.pl.craft_size = 3;
             check(game);
             game.open_station_client(
                 sunrise_gameplay_common::game::stations_common::Station::new_kind(
@@ -214,8 +214,8 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
                 game.client.screen = Screen::Inventory;
-                game.container = None;
-                game.craft_size = 2;
+                game.pl.container = None;
+                game.pl.craft_size = 2;
                 game.potions.effects.list =
                     vec![sunrise_level::effects::EffectInstance::new("speed", 200, 0)];
                 game.client.frames = 11;
@@ -287,8 +287,8 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
                 game.client.screen = Screen::Inventory;
-                game.container = None;
-                game.craft_size = 2;
+                game.pl.container = None;
+                game.pl.craft_size = 2;
                 game.level.recipe_book.open.fill(false);
                 game.client.settings.gui_scale = 3;
                 game.client.frames = 11;
@@ -354,8 +354,8 @@ pub(crate) mod tests {
             mod_platform::testing::with_mods(mods, || {
                 crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
                     game.client.screen = Screen::Inventory;
-                    game.container = None;
-                    game.craft_size = 2;
+                    game.pl.container = None;
+                    game.pl.craft_size = 2;
                     game.client.settings.gui_scale = 1;
                     for (width, closed_x, open_x, book_x) in [
                         (378, 101.0, 101.0, 115.0),
@@ -427,8 +427,8 @@ pub(crate) mod tests {
                 mod_platform::testing::with_mods(mods, || {
                     crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
                         game.client.screen = Screen::Inventory;
-                        game.container = None;
-                        game.craft_size = 2;
+                        game.pl.container = None;
+                        game.pl.craft_size = 2;
                         game.client.settings.gui_scale = 1;
                         let batch =
                             HudBatch::new([427, 240], game.client.settings.gui_scale_inputs());
@@ -551,13 +551,13 @@ pub(crate) mod tests {
                 // in-memory connection supplies the client registry holder for creative tabs.
                 let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
                 game.native_lifecycle.begin_open(None);
-                game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::ZERO,
                 ));
                 game.client.title.0 = None;
-                game.container = None;
-                game.craft_size = 2;
+                game.pl.container = None;
+                game.pl.craft_size = 2;
                 game.client.screen = Screen::Inventory;
                 game.client.settings.gui_scale = 1;
                 game.client.settings.force_unicode = false;

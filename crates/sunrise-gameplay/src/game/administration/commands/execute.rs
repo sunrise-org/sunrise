@@ -91,7 +91,7 @@ impl crate::game::ServerGame<'_> {
     pub fn player_source(&self) -> Source {
         Source {
             // The server console has no entity (CommandSourceStack of the server).
-            entity: self.common.player.is_some().then_some(Target::Player),
+            entity: self.common.pl.player.is_some().then_some(Target::Player),
             pos: self.source_position(),
             rot: self.source_rotation(),
             eyes: false,
@@ -99,7 +99,7 @@ impl crate::game::ServerGame<'_> {
             store: None,
             dimension: self.common.lv.dim,
             origin_dimension: self.common.lv.dim,
-            origin_player: self.common.player.is_some(),
+            origin_player: self.common.pl.player.is_some(),
             native_output: None,
             level: None,
             block: None,
@@ -132,6 +132,7 @@ impl crate::game::ServerGame<'_> {
         match t {
             Target::Player => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map_or(1.62, |p| f64::from(p.dimensions.eye_height)),

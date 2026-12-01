@@ -105,17 +105,17 @@ impl crate::game::ClientGame<'_> {
         if self.creative_inventory_open() {
             if Self::creative_trash_hovered(&batch, self.client.cursor) {
                 if self.has_shift_down() {
-                    self.common.inventory.fill(None);
-                    self.common.armor.fill(None);
-                    self.common.offhand = None;
-                    self.common.equipment = Default::default();
-                    self.common.craft_grid[..4].fill(None);
+                    self.common.pl.inventory.fill(None);
+                    self.common.pl.armor.fill(None);
+                    self.common.pl.offhand = None;
+                    self.common.pl.equipment = Default::default();
+                    self.common.pl.craft_grid[..4].fill(None);
                     self.apply_equipment();
                     if self.client.remote.is_some() {
                         self.send_creative_slots();
                     }
                 } else {
-                    self.common.carried = None;
+                    self.common.pl.carried = None;
                 }
                 self.client.inv_drag = None;
                 self.client.inv_clicks = Default::default();
@@ -450,10 +450,10 @@ impl crate::game::ClientGame<'_> {
                 if over {
                     self.draw_slot_highlight(batch, false, x, y);
                 }
-                self.draw_slot_item(batch, drag.as_ref(), c, &self.common.inventory[c], x, y);
+                self.draw_slot_item(batch, drag.as_ref(), c, &self.common.pl.inventory[c], x, y);
                 if over {
                     self.draw_slot_highlight(batch, true, x, y);
-                    hovered = self.common.inventory[c].clone().map(|s| (s, false));
+                    hovered = self.common.pl.inventory[c].clone().map(|s| (s, false));
                 }
             }
             let scroller = if shown.can_scroll() {

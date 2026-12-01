@@ -194,7 +194,7 @@ impl crate::game::ClientGame<'_> {
         };
         // The local entity is known from Login, even before its motion body
         // arrives on PlayerPosition. Other entities must already be tracked.
-        let local_exists = remote.logged_in || self.common.player.is_some();
+        let local_exists = remote.logged_in || self.common.pl.player.is_some();
         if !remote.riding_entity_exists(vehicle, local_exists) {
             log::warn!("Sunrise: ignoring passenger list for unknown vehicle {vehicle}");
             return;
@@ -244,7 +244,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn reset_remote_player_riding(&mut self) {
         // The old body is gone, not dismounting. Clear local control before
         // updating the vehicle's remaining list so it won't play a dismount.
-        if let Some(vehicle) = self.common.riding.take() {
+        if let Some(vehicle) = self.common.pl.riding.take() {
             if let Some(mob) = self
                 .common
                 .mob_index
@@ -362,8 +362,8 @@ impl crate::game::ClientGame<'_> {
             r.passenger_index = passengers.iter().position(|&p| p == me).unwrap_or(0);
         }
         if passengers.contains(&me) {
-            if self.common.riding != Some(vehicle_id) {
-                self.common.riding = Some(vehicle_id);
+            if self.common.pl.riding != Some(vehicle_id) {
+                self.common.pl.riding = Some(vehicle_id);
                 // ClientPacketListener.handleSetEntityPassengersPacket: boarding says how to get off,
                 // on the overlay and to the narrator.
                 let key = if self
@@ -400,15 +400,15 @@ impl crate::game::ClientGame<'_> {
                         .carts
                         .update(i, |c| c.passenger_yaw_delta = 0.0);
                 }
-                if let Some(p) = self.common.player.as_mut() {
+                if let Some(p) = self.common.pl.player.as_mut() {
                     p.velocity = Vec3::ZERO;
                     p.fall_distance = 0.0;
                 }
             }
-        } else if self.common.riding == Some(vehicle_id) {
+        } else if self.common.pl.riding == Some(vehicle_id) {
             // The server takes the player out, then teleports it. A boat's easing toward
             // a teleport this client was given ends with its control.
-            self.common.riding = None;
+            self.common.pl.riding = None;
             if let Some(i) = self
                 .common
                 .lv
@@ -452,7 +452,7 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         let id = if subject.is_local_player {
-            self.common.riding?
+            self.common.pl.riding?
         } else {
             self.client
                 .remote
@@ -487,7 +487,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn controls_vehicle(&self, id: u32) -> bool {
-        self.common.riding == Some(id)
+        self.common.pl.riding == Some(id)
             && self
                 .client
                 .remote
@@ -512,7 +512,7 @@ impl crate::game::ClientGame<'_> {
     /// Tick the local player's vehicle before the player tick:
     /// false when it rides nothing.
     pub fn remote_ride(&mut self, keys: Keys) -> bool {
-        let Some(id) = self.common.riding else {
+        let Some(id) = self.common.pl.riding else {
             return false;
         };
         // Settle an invisible seat riding a moving avatar before reading it.
@@ -577,7 +577,7 @@ impl crate::game::ClientGame<'_> {
                 let position = self.client.remote.as_ref().and_then(|remote| {
                     self.remote_rider_position_override(id, remote.entity_id as u32)
                 });
-                if let Some(p) = self.common.player.as_mut() {
+                if let Some(p) = self.common.pl.player.as_mut() {
                     let scale = p.dimensions.width
                         / sunrise_sim::pose::Pose::Standing.dimensions(1.0).width;
                     let (seat, previous) = match position {
@@ -589,13 +589,13 @@ impl crate::game::ClientGame<'_> {
                     } else {
                         p.position
                     };
-                    self.common.previous_position = if self.common.posed_rider != self.common.riding
-                    {
-                        seat
-                    } else {
-                        previous
-                    };
-                    self.common.posed_rider = self.common.riding;
+                    self.common.previous_position =
+                        if self.common.posed_rider != self.common.pl.riding {
+                            seat
+                        } else {
+                            previous
+                        };
+                    self.common.posed_rider = self.common.pl.riding;
                     p.position = seat;
                     p.velocity = Vec3::ZERO;
                     p.fall_distance = 0.0;
@@ -635,9 +635,9 @@ impl crate::game::ClientGame<'_> {
                 b.input = [keys.left, keys.right, keys.forward, keys.backward];
             }
             // positionRider turns and clamps the rider's yaw without changing yRotO.
-            self.common.yaw += b.delta_rotation;
-            self.common.yaw =
-                sunrise_level::camera_math::clamp_boat_rotation(self.common.yaw, b.yaw).0;
+            self.common.pl.yaw += b.delta_rotation;
+            self.common.pl.yaw =
+                sunrise_level::camera_math::clamp_boat_rotation(self.common.pl.yaw, b.yaw).0;
             self.common.store_boat_back(i, b);
             // In front of a mob that shares the boat.
             Some(self.player_boat_seat(i))
@@ -667,7 +667,7 @@ impl crate::game::ClientGame<'_> {
                     if rotate && c.kind == super::minecarts::CartKind::Rideable {
                         crate::game::client_side::minecarts_client::rotate_passenger(
                             c,
-                            &mut self.common.yaw,
+                            &mut self.common.pl.yaw,
                         );
                     }
                 });
@@ -685,7 +685,7 @@ impl crate::game::ClientGame<'_> {
         } else if let Some(at) =
             self.passenger_riding_position(id, None, None, &std::collections::HashMap::new())
         {
-            let scale = self.common.player.as_ref().map_or(1.0, |p| {
+            let scale = self.common.pl.player.as_ref().map_or(1.0, |p| {
                 p.dimensions.width / sunrise_sim::pose::Pose::Standing.dimensions(1.0).width
             });
             Some(Vec3::new(at.x, at.y - f64::from(0.6_f32 * scale), at.z))
@@ -693,16 +693,16 @@ impl crate::game::ClientGame<'_> {
             // Entity.baseTick: a passenger whose vehicle is gone stops
             // riding it. Nothing with the id is in the level any more (it
             // died, or the world it rode in was left), so the seat goes.
-            self.common.riding = None;
+            self.common.pl.riding = None;
             return false;
         };
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             // The tick a rider takes its seat is a teleport (`Entity.moveTo`,
             // which sets the old position too): the camera must not sweep from
             // where the player stood to the cushion, boat or cart. The ticks
             // after it move with the vehicle and interpolate as usual.
-            let first = self.common.posed_rider != self.common.riding;
-            self.common.posed_rider = self.common.riding;
+            let first = self.common.posed_rider != self.common.pl.riding;
+            self.common.posed_rider = self.common.pl.riding;
             if let Some(v) = seat {
                 self.common.previous_position = if first { v } else { p.position };
                 p.position = v;
@@ -723,6 +723,7 @@ impl crate::game::ClientGame<'_> {
         }
         let Some(b) = self
             .common
+            .pl
             .riding
             .filter(|&id| self.controls_boat(id))
             .and_then(|id| {
@@ -763,6 +764,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<(Vec3, f32, f32, Vec3)> {
         let known = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or(Vec3::ZERO, |p| p.velocity);
@@ -781,6 +783,7 @@ impl crate::game::ClientGame<'_> {
     /// The boat this client steers, as an index into `boats`.
     pub fn driven_boat(&self) -> Option<usize> {
         self.common
+            .pl
             .riding
             .filter(|&id| self.controls_boat(id))
             .and_then(|id| {
@@ -1003,7 +1006,7 @@ impl crate::game::ClientGame<'_> {
     /// first passenger (`AbstractHorse.getControllingPassenger`), on its
     /// saddle (`isLocalInstanceAuthoritative`).
     pub(in crate::game) fn drives(&self, m: &Mob) -> bool {
-        self.common.riding == Some(m.core.id)
+        self.common.pl.riding == Some(m.core.id)
             && client_moves(
                 m,
                 self.client
@@ -1018,13 +1021,13 @@ impl crate::game::ClientGame<'_> {
         sunrise_gameplay_common::game::mounts_common::steering_item(
             m.species(),
             self.common.held().map(|s| s.item.as_ref()),
-            self.common.offhand.as_ref().map(|s| s.item.as_ref()),
+            self.common.pl.offhand.as_ref().map(|s| s.item.as_ref()),
         )
     }
 
     /// The mount this client moves, if the player rides one.
     pub fn driven_mount(&self) -> Option<&Mob> {
-        let id = self.common.riding?;
+        let id = self.common.pl.riding?;
         self.common
             .lv
             .entities
@@ -1063,15 +1066,16 @@ impl crate::game::ClientGame<'_> {
     pub fn drive_mount(&mut self, i: usize, keys: Keys, jump: f32) {
         let old_pose = self.interpolate_driven_mount(i);
         let steer = self.steers_mount(&self.common.lv.entities.mobs[i]);
-        let (yaw, pitch) = (self.common.yaw, self.common.pitch);
+        let (yaw, pitch) = (self.common.pl.yaw, self.common.pl.pitch);
         // The first ridden tick reads what the player's last walking tick applied.
         let walked = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or([0.0; 2], |p| p.applied_input);
         // Camel.getRiddenSpeed reads the live controller flag before the rider ticks.
-        let sprint = self.common.player.as_ref().is_some_and(|p| p.sprinting);
+        let sprint = self.common.pl.player.as_ref().is_some_and(|p| p.sprinting);
         let m = &mut self.common.lv.entities.mobs[i];
         let last = m.rider.unwrap_or(equine::Rider {
             strafe: walked[0],
@@ -1118,7 +1122,7 @@ impl crate::game::ClientGame<'_> {
         if jump > 0.0
             && let Some(id) = self.client.remote.as_ref().map(|r| r.entity_id)
         {
-            self.send(riding_jump(id, self.common.mount.jump_scale));
+            self.send(riding_jump(id, self.common.pl.mount.jump_scale));
         }
         let [strafe, forward] =
             sunrise_game_data::move_input::modify_input(keys.direction(), None, None);

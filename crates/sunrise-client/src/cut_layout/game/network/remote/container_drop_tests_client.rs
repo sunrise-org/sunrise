@@ -61,7 +61,7 @@ fn canceled_creative_drop_keeps_throttle_budget_for_next_take() {
                         let mut reader = logged_in(game);
                         game.set_local_mode(GameMode::Creative);
                         game.client.screen = Screen::Creative;
-                        game.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
+                        game.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
                         game.send_creative_slots();
                         sent(&mut reader);
                         seen.store(0, Ordering::SeqCst);
@@ -77,7 +77,7 @@ fn canceled_creative_drop_keeps_throttle_budget_for_next_take() {
                             ])
                         );
                         assert_eq!(
-                            game.inventory[0].as_ref().map(|s| s.count),
+                            game.pl.inventory[0].as_ref().map(|s| s.count),
                             Some(1),
                             "second throw in the batch must still see available budget after the first drop is canceled"
                         );
@@ -159,14 +159,14 @@ fn creative_drop_guards_charge_only_sent_drops() {
                 }
 
                 game.client.screen = Screen::Creative;
-                game.inventory[0] = Some(stone());
+                game.pl.inventory[0] = Some(stone());
                 game.remote_creative_slot_add(0);
-                game.inventory[1] = Some(stone());
+                game.pl.inventory[1] = Some(stone());
                 game.send_creative_slots();
-                game.inventory[2] = Some(stone());
+                game.pl.inventory[2] = Some(stone());
                 game.remote_send_state(0);
                 game.remote_creative_throw(stone());
-                game.inventory[0] = None;
+                game.pl.inventory[0] = None;
                 game.remote_creative_slot_add(0);
                 let packets: Vec<_> = sent(&mut reader)
                     .into_iter()
@@ -181,7 +181,7 @@ fn creative_drop_guards_charge_only_sent_drops() {
                 );
 
                 game.client.remote.as_mut().unwrap().features = vanilla.into();
-                game.inventory[0] = None;
+                game.pl.inventory[0] = None;
                 game.remote_creative_slot_add(0);
                 let clear_packets: Vec<_> = sent(&mut reader)
                     .into_iter()
@@ -196,7 +196,7 @@ fn creative_drop_guards_charge_only_sent_drops() {
                     "empty slot clear goes out once minecraft:vanilla is enabled"
                 );
                 game.set_local_mode(GameMode::Survival);
-                game.inventory[0] = Some(stone());
+                game.pl.inventory[0] = Some(stone());
                 game.remote_creative_slot_add(0);
                 game.remote_creative_throw(stone());
                 game.set_local_mode(GameMode::Creative);
@@ -265,8 +265,8 @@ fn creative_screen_throws_wait_for_loaded_player_tick() {
                 game.set_local_mode(GameMode::Creative);
                 game.client.screen = Screen::Creative;
                 let stone = ItemStack::new("minecraft:stone", 2);
-                game.inventory[0] = Some(stone.clone());
-                game.carried = Some(stone.clone());
+                game.pl.inventory[0] = Some(stone.clone());
+                game.pl.carried = Some(stone.clone());
                 for _ in 0..64 {
                     game.client.drop_spam_throttler.increment();
                 }
@@ -274,8 +274,8 @@ fn creative_screen_throws_wait_for_loaded_player_tick() {
                 assert_eq!(game.tick_remote_own_player().unwrap(), None);
                 assert!(game.click_open_inventory(Some(0), 0, Input::Throw));
                 game.throw_click(false, Input::Pickup);
-                assert_eq!(game.inventory[0].as_ref(), Some(&stone));
-                assert_eq!(game.carried.as_ref(), Some(&stone));
+                assert_eq!(game.pl.inventory[0].as_ref(), Some(&stone));
+                assert_eq!(game.pl.carried.as_ref(), Some(&stone));
                 assert!(
                     !sent(&mut reader)
                         .iter()
@@ -285,7 +285,7 @@ fn creative_screen_throws_wait_for_loaded_player_tick() {
                 game.client.remote.as_mut().unwrap().loaded_sent = true;
                 let _ = game.tick_remote_own_player().unwrap();
                 game.throw_click(false, Input::Pickup);
-                assert!(game.carried.is_none());
+                assert!(game.pl.carried.is_none());
                 assert!(!game.client.drop_spam_throttler.is_under_threshold());
                 let packets: Vec<_> = sent(&mut reader)
                     .into_iter()
@@ -326,7 +326,7 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
                 let mut reader = logged_in(game);
                 game.set_local_mode(GameMode::Creative);
                 game.client.screen = Screen::Playing;
-                game.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
+                game.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
                 let menu = game
                     .local_player()
                     .and_then(|player| game.player_container_menu(player))
@@ -338,7 +338,7 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
                         whole_stack: false,
                     }],
                 ));
-                assert_eq!(game.inventory[0].as_ref().unwrap().count, 2);
+                assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 2);
                 let stone = game.item_id("minecraft:stone");
                 outgoing = sent(&mut reader)
                     .into_iter()
@@ -371,7 +371,7 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
                 g.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
             });
             with_game(|server| {
-                server.player = None;
+                server.pl.player = None;
                 server.build_registries();
                 server.server.lan = Some(LanHost::for_test(hub));
                 for packet in outgoing {

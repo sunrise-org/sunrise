@@ -97,7 +97,7 @@ fn field(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     ] {
         assert!(game.run_command(command), "{command}");
     }
-    game.creative = false;
+    game.pl.creative = false;
 }
 
 fn step(game: &mut sunrise_gameplay::game::ServerGame<'_>, ticks: usize) {
@@ -154,7 +154,7 @@ fn index(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> usize {
 
 /// Right click on the piglin `id` holding `held`; whether the click was taken.
 fn click(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, held: ItemStack) -> bool {
-    game.common.inventory[game.common.selected] = Some(held);
+    game.common.pl.inventory[game.common.pl.selected] = Some(held);
     game.interact_mob(Some(sunrise_gameplay_common::game::InteractTarget {
         id: id as i32,
         location: [0.0; 3],
@@ -217,7 +217,7 @@ fn a_part_makes_a_coin_currency_and_refuses_the_gold_ingot_isolated() {
             let p = add_piglin(game, -24.5, -24.5, None, false);
             assert!(!click(game, p, ItemStack::new(EMERALD, 3)));
             assert_eq!(
-                game.common.inventory[game.common.selected]
+                game.common.pl.inventory[game.common.pl.selected]
                     .as_ref()
                     .unwrap()
                     .count,
@@ -229,7 +229,7 @@ fn a_part_makes_a_coin_currency_and_refuses_the_gold_ingot_isolated() {
             // the off hand. It is admired for 119 ticks, then bartered in the 120th: gone,
             // barter thrown.
             assert!(click(game, p, coins(3)));
-            let held = game.common.inventory[game.common.selected]
+            let held = game.common.pl.inventory[game.common.pl.selected]
                 .as_ref()
                 .unwrap();
             assert_eq!((&*held.item, held.count), (EMERALD, 2));
@@ -263,7 +263,7 @@ fn a_part_makes_a_coin_currency_and_refuses_the_gold_ingot_isolated() {
             let p = add_piglin(game, 24.5, 24.5, Some(GOLDEN_SWORD), false);
             assert!(!click(game, p, ItemStack::new(GOLD_INGOT, 1)));
             assert_eq!(
-                game.common.inventory[game.common.selected]
+                game.common.pl.inventory[game.common.pl.selected]
                     .as_ref()
                     .unwrap()
                     .count,
@@ -306,10 +306,11 @@ fn a_part_makes_a_coin_currency_and_refuses_the_gold_ingot_isolated() {
             baby.extra.age = -24000;
             client.lv.entities.mobs.push(adult);
             client.lv.entities.mobs.push(baby);
-            client.common.inventory[client.common.selected] = Some(coins(1));
+            client.common.pl.inventory[client.common.pl.selected] = Some(coins(1));
             assert!(client.remote_mob_would_take(0, Hand::Main));
             assert!(!client.remote_mob_would_take(1, Hand::Main));
-            client.common.inventory[client.common.selected] = Some(ItemStack::new(EMERALD, 1));
+            client.common.pl.inventory[client.common.pl.selected] =
+                Some(ItemStack::new(EMERALD, 1));
             assert!(!client.remote_mob_would_take(0, Hand::Main));
         });
     });
@@ -331,7 +332,7 @@ fn without_parts_only_the_gold_ingot_is_currency_isolated() {
         let p = add_piglin(game, -24.5, -24.5, None, false);
         assert!(!click(game, p, coins(3)));
         assert_eq!(
-            game.common.inventory[game.common.selected]
+            game.common.pl.inventory[game.common.pl.selected]
                 .as_ref()
                 .unwrap()
                 .count,
@@ -342,7 +343,7 @@ fn without_parts_only_the_gold_ingot_is_currency_isolated() {
         // A gold ingot is taken, and lost to a hit: an adult keeps nothing.
         let p = add_piglin(game, 24.5, -24.5, None, false);
         assert!(click(game, p, ItemStack::new(GOLD_INGOT, 1)));
-        assert_eq!(game.common.inventory[game.common.selected], None);
+        assert_eq!(game.common.pl.inventory[game.common.pl.selected], None);
         hit(game, p);
         assert_eq!(off_hand(game, p), None);
         assert_eq!(mob(game, p).extra.main_hand_id(), None);
@@ -390,7 +391,7 @@ fn without_parts_only_the_gold_ingot_is_currency_isolated() {
             .entities
             .mobs
             .push(Mob::new(101, kind, sunrise_core::geometry::Vec3::ZERO, 0.0));
-        client.common.inventory[client.common.selected] = Some(coins(1));
+        client.common.pl.inventory[client.common.pl.selected] = Some(coins(1));
         assert!(!client.remote_mob_would_take(0, Hand::Main));
     });
 }

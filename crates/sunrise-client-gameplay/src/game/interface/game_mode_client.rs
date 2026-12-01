@@ -12,12 +12,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// `MultiPlayerGameMode.setLocalMode(GameType)`: updates only the local mode and `Abilities`.
     pub fn set_local_mode(&mut self, mode: GameMode) {
-        if mode != self.common.mode {
-            self.common.previous_mode = Some(self.common.mode);
+        if mode != self.common.pl.mode {
+            self.common.pl.previous_mode = Some(self.common.pl.mode);
         }
-        self.common.mode = mode;
+        self.common.pl.mode = mode;
         self.update_world_options_personal_mode(mode.id());
-        if let (Some(r), Some(p)) = (self.client.remote.as_mut(), self.common.player.as_ref()) {
+        if let (Some(r), Some(p)) = (self.client.remote.as_mut(), self.common.pl.player.as_ref()) {
             r.sync_body_flight(p.flying, p.flying_speed);
         }
         self.finish_local_mode_update(mode);
@@ -28,8 +28,8 @@ impl crate::game::ClientGame<'_> {
         mode: GameMode,
         previous: Option<GameMode>,
     ) {
-        self.common.mode = mode;
-        self.common.previous_mode = previous;
+        self.common.pl.mode = mode;
+        self.common.pl.previous_mode = previous;
         self.finish_local_mode_update(mode);
     }
     pub(in crate::game::client_side) fn finish_local_mode_update(&mut self, mode: GameMode) {
@@ -38,10 +38,10 @@ impl crate::game::ClientGame<'_> {
             .remote
             .as_mut()
             .expect("set_local_mode requires a remote client");
-        self.common.creative = r.update_local_mode_abilities(mode.id());
+        self.common.pl.creative = r.update_local_mode_abilities(mode.id());
         self.apply_remote_abilities();
         let local_spectator = self.common.spectator();
-        if let Some(player) = self.common.player.as_mut() {
+        if let Some(player) = self.common.pl.player.as_mut() {
             player.local_spectator = local_spectator;
         }
     }
@@ -49,9 +49,9 @@ impl crate::game::ClientGame<'_> {
     /// rather than a container, crafting table, workstation, mount, or server/mod menu.
     pub fn is_player_inventory_screen(&self) -> bool {
         self.client.screen == Screen::Inventory
-            && self.common.container.is_none()
-            && self.common.station.is_none()
-            && self.common.craft_size == 2
+            && self.common.pl.container.is_none()
+            && self.common.pl.station.is_none()
+            && self.common.pl.craft_size == 2
             && !self.mount_active()
             && self.client.mod_screen.0.is_none()
             && self.remote_menu_type().is_none()
@@ -60,7 +60,7 @@ impl crate::game::ClientGame<'_> {
     /// and `CreativeModeInventoryScreen.containerTick`) against live `instabuild`, keeping
     /// the shared cursor (`carried`) stack across the switch.
     pub(in crate::game::client_side) fn tick_inventory_screen(&mut self) {
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return;
         }
         let next = inventory_after_infinite_materials(

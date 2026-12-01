@@ -79,36 +79,36 @@ pub(crate) mod tests {
         use sunrise_core::random::RandomSource;
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let living = game.living(game.entity(20).unwrap()).unwrap();
             let mut stack = ItemStack::new("minecraft:diamond_sword", 1);
             stack.data_mut().enchantments = vec![("minecraft:unbreaking".into(), 3)];
-            game.common.inventory[game.common.selected] = Some(stack.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
             let random = game.lv.world.random.clone();
             // Before the migration, damage_held called wear and added its result.
             let old_loss = game.wear(&stack, 20);
             let old_next_random = game.lv.world.random.next_float();
             game.lv.world.random = random.clone();
             game.damage_held(20);
-            let held_result = game.inventory[game.selected].clone();
+            let held_result = game.pl.inventory[game.pl.selected].clone();
             let next_random = game.lv.world.random.next_float();
             assert_eq!(held_result.as_ref().unwrap().damage, old_loss);
             assert_eq!(next_random, old_next_random);
             game.lv.world.random = random;
-            game.common.inventory[game.common.selected] = Some(stack);
+            game.common.pl.inventory[game.common.pl.selected] = Some(stack);
             let host: &mut dyn ServerHost = game;
             assert!(
                 living
                     .hurt_and_break(host, EquipmentSlot::MainHand, 20)
                     .is_none()
             );
-            assert_eq!(game.inventory[game.selected], held_result);
+            assert_eq!(game.pl.inventory[game.pl.selected], held_result);
             assert_eq!(game.lv.world.random.next_float(), next_random);
 
             let mut stack = ItemStack::new("minecraft:diamond_sword", 1);
             stack.damage = 10;
-            game.common.inventory[game.common.selected] = Some(stack.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
             let mut repair_random = game.lv.world.random.clone();
             assert!(
                 living
@@ -119,35 +119,41 @@ pub(crate) mod tests {
                 game.lv.world.random.next_float(),
                 repair_random.next_float()
             );
-            assert_eq!(game.inventory[game.selected].as_ref().unwrap().damage, 6);
-            game.creative = true;
+            assert_eq!(
+                game.pl.inventory[game.pl.selected].as_ref().unwrap().damage,
+                6
+            );
+            game.pl.creative = true;
             assert!(
                 living
                     .hurt_and_break(game, EquipmentSlot::MainHand, 100)
                     .is_none()
             );
-            assert_eq!(game.inventory[game.selected].as_ref().unwrap().damage, 6);
-            game.creative = false;
+            assert_eq!(
+                game.pl.inventory[game.pl.selected].as_ref().unwrap().damage,
+                6
+            );
+            game.pl.creative = false;
             let mut unbreakable = stack.clone();
             unbreakable.data_mut().set_other(
                 "minecraft:unbreakable",
                 Some(sunrise_core::nbt::Tag::Byte(1)),
             );
-            game.common.inventory[game.common.selected] = Some(unbreakable.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(unbreakable.clone());
             assert!(
                 living
                     .hurt_and_break(game, EquipmentSlot::MainHand, 100)
                     .is_none()
             );
-            assert_eq!(game.inventory[game.selected], Some(unbreakable));
+            assert_eq!(game.pl.inventory[game.pl.selected], Some(unbreakable));
             let max = game.items().get(&stack.item).unwrap().max_damage;
             stack.damage = max - 1;
-            game.common.inventory[game.common.selected] = Some(stack);
+            game.common.pl.inventory[game.common.pl.selected] = Some(stack);
             let broken = living
                 .hurt_and_break(game, EquipmentSlot::MainHand, 1)
                 .unwrap();
             assert_eq!(broken.damage(), max);
-            assert!(game.inventory[game.selected].is_none());
+            assert!(game.pl.inventory[game.pl.selected].is_none());
 
             let kind = game
                 .res
@@ -186,7 +192,7 @@ pub(crate) mod tests {
         use sunrise_core::random::RandomSource;
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let source = sunrise_sim::health::NO_ATTACK.player_source("minecraft:generic", 0);
             let mut armor: [Option<ItemStack>; 4] = std::array::from_fn(|_| None);
             for (i, name) in ["minecraft:diamond_helmet", "minecraft:diamond_chestplate"]
@@ -206,16 +212,16 @@ pub(crate) mod tests {
             leggings.data_mut().enchantments = vec![("minecraft:unbreaking".into(), 3)];
             armor[2] = Some(leggings);
             for guest in [false, true] {
-                game.armor = armor.clone();
-                game.server.lan_acting = guest.then_some(1);
-                game.server.guest_equipment_breaks.clear();
+                game.pl.armor = armor.clone();
+                game.server.pl.lan_acting = guest.then_some(1);
+                game.server.pl.guest_equipment_breaks.clear();
                 let random = game.lv.world.random.clone();
                 // Player.hurtArmor supplies FEET, LEGS, CHEST, HEAD;
                 // LivingEntity.doHurtEquipment finishes hurtAndBreak (including
                 // its effects/RNG) before the next slot's durability draw.
                 let mut broken = Vec::new();
                 for index in [3, 2, 1, 0] {
-                    let Some(mut stack) = game.armor[index].clone() else {
+                    let Some(mut stack) = game.pl.armor[index].clone() else {
                         continue;
                     };
                     let max = game.items().get(&stack.item).unwrap().max_damage;
@@ -225,18 +231,18 @@ pub(crate) mod tests {
                     }
                     stack.damage = stack.damage.saturating_add(loss).min(max);
                     if stack.damage >= max {
-                        game.armor[index] = None;
+                        game.pl.armor[index] = None;
                         game.player_equipment_broke(
                             sunrise_gameplay_common::game::armor_slot(index),
                             &stack,
                         );
                         broken.push(index);
                     } else {
-                        game.armor[index] = Some(stack);
+                        game.pl.armor[index] = Some(stack);
                     }
                 }
-                let expected_armor = game.armor.clone();
-                let expected_events = game.server.guest_equipment_breaks.clone();
+                let expected_armor = game.pl.armor.clone();
+                let expected_events = game.server.pl.guest_equipment_breaks.clone();
                 let expected_random = game.lv.world.random.next_float();
                 assert_eq!(broken, [1, 0]);
                 if guest {
@@ -244,12 +250,12 @@ pub(crate) mod tests {
                 } else {
                     assert!(expected_events.is_empty());
                 }
-                game.armor = armor.clone();
-                game.server.guest_equipment_breaks.clear();
+                game.pl.armor = armor.clone();
+                game.server.pl.guest_equipment_breaks.clear();
                 game.lv.world.random = random;
                 game.hurt_armor(&source, 4.0);
-                assert_eq!(game.armor, expected_armor);
-                assert_eq!(game.server.guest_equipment_breaks, expected_events);
+                assert_eq!(game.pl.armor, expected_armor);
+                assert_eq!(game.server.pl.guest_equipment_breaks, expected_events);
                 assert_eq!(game.lv.world.random.next_float(), expected_random);
             }
         });
@@ -262,10 +268,10 @@ pub(crate) mod tests {
         use sunrise_sim::motion::PlayerMotion;
         use sunrise_world::attributes::{Modifier, Operation};
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let living = game.living(game.entity(20).unwrap()).unwrap();
-            let attributes = &mut game.player.as_mut().unwrap().attributes;
+            let attributes = &mut game.pl.player.as_mut().unwrap().attributes;
             let key = attributes.key("minecraft:max_health").unwrap();
             let instance = attributes.get_instance(Some(key.clone())).unwrap().unwrap();
             assert_eq!(attributes.instance(&instance).unwrap().value(), 20.0);
@@ -284,7 +290,8 @@ pub(crate) mod tests {
                 Some(20.0)
             );
             assert_eq!(
-                game.player
+                game.pl
+                    .player
                     .as_ref()
                     .unwrap()
                     .attributes
@@ -299,7 +306,8 @@ pub(crate) mod tests {
             assert_eq!(living.max_health(host), Some(25.0));
             assert_eq!(living.attribute_value(host, "missing:attribute"), None);
             assert_eq!(
-                game.player
+                game.pl
+                    .player
                     .as_ref()
                     .unwrap()
                     .attributes
@@ -472,7 +480,7 @@ pub(crate) mod tests {
             assert!(armor.iter().any(|m| m.1 == 3.0), "{armor:?}");
 
             // A player's own map answers the same read.
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.living(game.entity(20).unwrap()).unwrap();
             let health = "minecraft:max_health";
@@ -536,7 +544,7 @@ pub(crate) mod tests {
             // The eight dragon parts must not overlap the player at ID 20.
             dragon.id = 40;
             game.lv.entities.dragon.replace(dragon);
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             // The vanilla attribute defaults: a player and a zombie 20, an
             // armor stand the 20 the game seeds it with, the dragon its 200.
@@ -557,9 +565,9 @@ pub(crate) mod tests {
             assert_eq!(dragon_handle.health(game), Some(0.0));
             assert_eq!(dragon_handle.alive(game), Some(false));
             // The entities gone: every read answers None.
-            game.player = None;
-            game.server.lan_acting_uuid = None;
-            game.server.lan_acting_entity = None;
+            game.pl.player = None;
+            game.server.pl.lan_acting_uuid = None;
+            game.server.pl.lan_acting_entity = None;
             game.lv.entities.mobs[0].removed = true;
             game.lv.entities.armor_stands.clear();
             game.lv.entities.dragon.discard();
@@ -821,8 +829,8 @@ pub(crate) mod tests {
                 .entities
                 .mobs
                 .push(Mob::new(15, zombie, Vec3::ZERO, 0.0));
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-            game.player.as_mut().unwrap().entity_id = 20;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player.as_mut().unwrap().entity_id = 20;
             // The host's own turn: the uuid is acting, no guest connection.
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let pig_living = game.living(game.entity(12).unwrap()).unwrap();
@@ -839,8 +847,8 @@ pub(crate) mod tests {
             assert_eq!(pig_living.last_attacker(game).map(|a| a.id()), Some(20));
             // The same record inside a guest's turn: the host's displaced
             // body is out of reach, so the attacker reads None.
-            game.server.lan_acting = Some(7);
-            game.server.lan_acting_uuid = Some(456);
+            game.server.pl.lan_acting = Some(7);
+            game.server.pl.lan_acting_uuid = Some(456);
             assert_eq!(pig_living.last_attacker(game), None);
         });
     }
@@ -884,14 +892,14 @@ pub(crate) mod tests {
                 .mobs
                 .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
             game.lv.entities.mobs[0].needs_sync = false;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-            game.player.as_mut().unwrap().entity_id = 20;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player.as_mut().unwrap().entity_id = 20;
             super::super::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.living(game.entity(20).unwrap()).unwrap();
             let mob = game.living(game.entity(12).unwrap()).unwrap();
             let initial = (player.health(game), mob.health(game));
-            let dirty = game.player.as_ref().unwrap().health.data.is_dirty();
-            let events = game.player.as_ref().unwrap().events.len();
+            let dirty = game.pl.player.as_ref().unwrap().health.data.is_dirty();
+            let events = game.pl.player.as_ref().unwrap().events.len();
             game.storage_scope(|game, _| {
                 assert!(player.set_health(game, 12.0));
                 assert!(mob.set_health(game, 8.0));
@@ -912,10 +920,13 @@ pub(crate) mod tests {
                 ((), false)
             });
             assert_eq!((player.health(game), mob.health(game)), initial);
-            assert_eq!(game.player.as_ref().unwrap().health.data.is_dirty(), dirty);
-            assert_eq!(game.player.as_ref().unwrap().events.len(), events);
+            assert_eq!(
+                game.pl.player.as_ref().unwrap().health.data.is_dirty(),
+                dirty
+            );
+            assert_eq!(game.pl.player.as_ref().unwrap().events.len(), events);
             assert!(!game.lv.entities.mobs[0].needs_sync);
-            assert!(!game.player.as_ref().unwrap().health.dead);
+            assert!(!game.pl.player.as_ref().unwrap().health.dead);
             assert!(!game.lv.entities.mobs[0].removed);
             game.lv.entities.mobs[0].needs_sync = true;
             game.storage_scope(|game, _| {
@@ -937,7 +948,7 @@ pub(crate) mod tests {
                 (Some(0.0), Some(0.0))
             );
             assert!(game.lv.entities.mobs[0].needs_sync);
-            assert!(game.player.as_ref().unwrap().events.len() > events);
+            assert!(game.pl.player.as_ref().unwrap().events.len() > events);
         });
     }
     #[test]
@@ -1083,8 +1094,8 @@ pub(crate) mod tests {
                 .push(Mob::new(12, pig, Vec3::ZERO, 0.0));
             // Dying, mid death animation: not removed, but not alive.
             game.lv.entities.mobs[0].health = 0.0;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-            game.player.as_mut().unwrap().entity_id = 20;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player.as_mut().unwrap().entity_id = 20;
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let mob_living = game.living(game.entity(12).unwrap()).unwrap();
             assert!(!mob_living.heal(game, 10.0));
@@ -1092,7 +1103,8 @@ pub(crate) mod tests {
             assert!(mob_living.set_health(game, 10.0));
             assert_eq!(mob_living.health(game), Some(10.0));
             // A raw write also reaches a zero-health player.
-            game.player
+            game.pl
+                .player
                 .as_mut()
                 .unwrap()
                 .set_health(0.0, false)
@@ -1114,9 +1126,9 @@ pub(crate) mod tests {
         use sunrise_sim::mobs::Mob;
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            game.selected = 3;
+            game.pl.selected = 3;
             let player = game.living(game.entity(20).unwrap()).unwrap();
             let sword = ItemStack::new("minecraft:iron_sword", 1);
             let shield = ItemStack::new("minecraft:shield", 1);
@@ -1131,8 +1143,8 @@ pub(crate) mod tests {
                     .set_hand_item(host, Hand::Off, Some(shield.try_into_api().unwrap()))
                     .unwrap()
             );
-            assert_eq!(game.inventory[3], Some(sword.clone()));
-            assert_eq!(game.offhand, Some(shield.clone()));
+            assert_eq!(game.pl.inventory[3], Some(sword.clone()));
+            assert_eq!(game.pl.offhand, Some(shield.clone()));
             assert_eq!(
                 player.with_hand_item(game, Hand::Main, |stack| (
                     stack.item().id(game),
@@ -1148,8 +1160,8 @@ pub(crate) mod tests {
                 Some((Some("minecraft:shield"), 1))
             );
             assert!(player.set_hand_item(game, Hand::Off, None).unwrap());
-            assert_eq!(game.offhand, None);
-            assert_eq!(game.inventory[3], Some(sword.clone()));
+            assert_eq!(game.pl.offhand, None);
+            assert_eq!(game.pl.inventory[3], Some(sword.clone()));
 
             let kind = game
                 .res
@@ -1461,7 +1473,7 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn player_mod_drop_and_drop_key_have_equivalent_motion() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
@@ -1469,19 +1481,19 @@ pub(crate) mod tests {
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.yaw = 37.0;
-            game.pitch = -21.0;
+            game.pl.yaw = 37.0;
+            game.pl.pitch = -21.0;
             *game.lv.world.random = sunrise_core::random::LegacyRandom::new(12345);
             let item = ItemStack::new("minecraft:apple", 1);
-            game.common.inventory[game.common.selected] = Some(item.clone());
-            let player_random = game.player.as_ref().unwrap().random.clone();
+            game.common.pl.inventory[game.common.pl.selected] = Some(item.clone());
+            let player_random = game.pl.player.as_ref().unwrap().random.clone();
             let (_, seeds) =
                 sunrise_level::random_source::record_seeds(|| game.drop_held_item(true));
             let key_velocity = game.lv.entities.dropped.last().unwrap().core.velocity;
             *game.lv.world.random = sunrise_core::random::LegacyRandom::new(12345);
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 42, 123);
             let player = game.living(game.entity(42).unwrap()).unwrap();
-            game.player.as_mut().unwrap().random = player_random;
+            game.pl.player.as_mut().unwrap().random = player_random;
             let id = sunrise_level::random_source::replay_seeds(seeds.clone(), || {
                 game.living_drop(player, item, false, true).unwrap().id()
             });
@@ -1524,15 +1536,15 @@ pub(crate) mod tests {
             };
             mod_platform::testing::with_mods(mods, || {
                 super::super::native_entity_refs::tests::with_game(|game| {
-                    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::ZERO,
                     ));
                     super::super::native_entity_refs::tests::bind_local_player(game, 42, 123);
-                    game.yaw = 0.0;
-                    game.pitch = 0.0;
-                    game.player.as_mut().unwrap().random.set_seed(12345);
-                    let mut expected = game.player.as_ref().unwrap().random.clone();
+                    game.pl.yaw = 0.0;
+                    game.pl.pitch = 0.0;
+                    game.pl.player.as_mut().unwrap().random.set_seed(12345);
+                    let mut expected = game.pl.player.as_ref().unwrap().random.clone();
                     // Independent vanilla oracle at yaw=pitch=0. The item's
                     // constructor owns a separate stream, not these floats.
                     let velocity = if randomly {
@@ -1561,7 +1573,7 @@ pub(crate) mod tests {
                         true,
                     );
                     assert_eq!(
-                        game.player.as_ref().unwrap().random.state(),
+                        game.pl.player.as_ref().unwrap().random.state(),
                         expected.state(),
                         "randomly={randomly} cancelled={cancelled}"
                     );
@@ -1605,12 +1617,12 @@ pub(crate) mod tests {
                     0.0,
                 ));
             let stand = game.living(game.entity(90).unwrap()).unwrap();
-            let before = game.swings_started;
+            let before = game.pl.swings_started;
             assert!(
                 game.living_drop(stand, ItemStack::new("minecraft:apple", 1), false, false)
                     .is_none()
             );
-            assert_eq!(game.swings_started, before);
+            assert_eq!(game.pl.swings_started, before);
             assert!(game.lv.entities.dropped.is_empty());
         });
     }
@@ -1709,7 +1721,7 @@ pub(crate) mod tests {
             }
 
             // A player's own answers: alive and awake, freezable, drowning.
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.living(game.entity(20).unwrap()).unwrap();
             {
@@ -1718,13 +1730,13 @@ pub(crate) mod tests {
                 assert_eq!(player.can_freeze(host), Some(true));
                 assert_eq!(player.can_breathe_underwater(host), Some(false));
             }
-            game.player.as_mut().unwrap().sleeping = true;
+            game.pl.player.as_mut().unwrap().sleeping = true;
             {
                 let host: &dyn Host = game;
                 assert_eq!(player.can_use_portal(host), Some(false));
             }
-            game.player.as_mut().unwrap().sleeping = false;
-            game.player.as_mut().unwrap().freeze_immune = true;
+            game.pl.player.as_mut().unwrap().sleeping = false;
+            game.pl.player.as_mut().unwrap().freeze_immune = true;
             {
                 let host: &dyn Host = game;
                 assert_eq!(player.can_freeze(host), Some(false));
@@ -1830,12 +1842,12 @@ pub(crate) mod tests {
             let host: &dyn Host = game;
             assert_eq!(sleeper.bed_orientation(host), None);
             // A player asleep in the same bed answers the same facing.
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            game.sleeping = Some([2, 63, 2]);
+            game.pl.sleeping = Some([2, 63, 2]);
             let player = game.living(game.entity(20).unwrap()).unwrap();
             let host: &dyn Host = game;
             assert_eq!(player.bed_orientation(host), Some(Direction::North));
@@ -2090,7 +2102,7 @@ pub(crate) mod tests {
             body.damage = 4;
             body.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("armor".into()));
             let saddle = ItemStack::new("minecraft:saddle", 1);
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
@@ -2101,7 +2113,7 @@ pub(crate) mod tests {
                 assert!(game.slot_set(&slots[0], Some(stack.clone())));
             }
             assert_eq!(
-                (game.equipment.get(6), game.equipment.get(7)),
+                (game.pl.equipment.get(6), game.pl.equipment.get(7)),
                 (Some(&body), Some(&saddle))
             );
             assert_eq!(game.server.pending_sounds.len(), 2);
@@ -2111,11 +2123,11 @@ pub(crate) mod tests {
             assert!(equipment.get("body").is_some() && equipment.get("saddle").is_some());
             let mut read = sunrise_sim::save::Level::default();
             read.read_player(&tag);
-            game.equipment = Default::default();
+            game.pl.equipment = Default::default();
             let level = read;
             game.load_saved_inventory(&level);
             assert_eq!(
-                (game.equipment.get(6), game.equipment.get(7)),
+                (game.pl.equipment.get(6), game.pl.equipment.get(7)),
                 (Some(&body), Some(&saddle))
             );
         });

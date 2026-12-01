@@ -64,7 +64,7 @@ fn log_in(game: &mut crate::game::ClientGame<'_>) -> sunrise_protocol::connectio
         relatives: 0,
     }))
     .unwrap();
-    assert!(game.common.player.is_some(), "in a world");
+    assert!(game.common.pl.player.is_some(), "in a world");
     server
 }
 
@@ -89,7 +89,7 @@ fn leaving_a_server_leaves_no_camera_behind() {
         );
 
         game.leave_server(None).unwrap();
-        assert!(game.common.player.is_none(), "out of the world");
+        assert!(game.common.pl.player.is_none(), "out of the world");
         assert!(game.camera().is_none());
         assert!(
             game.client.native_camera_frame.is_none(),
@@ -110,7 +110,7 @@ fn no_level_reads_no_camera() {
         return;
     }
     with_client_game(|game| {
-        game.common.player = None;
+        game.common.pl.player = None;
         game.client.native_camera_frame = Some(camera());
         assert!(game.camera().is_none());
     });
@@ -148,7 +148,7 @@ fn a_frame_drawn_without_a_level_after_teardown_shows_no_camera() {
         );
 
         game.leave_server(None).unwrap();
-        assert!(game.common.player.is_none(), "out of the world");
+        assert!(game.common.pl.player.is_none(), "out of the world");
         game.render().unwrap();
         assert!(
             mod_api::prelude::ClientViewClientHost::camera(&*game).is_none(),
@@ -174,7 +174,7 @@ fn closing_a_local_world_clears_the_camera_snapshot() {
         assert!(game.client.remote.is_none(), "a local game");
         game.client.native_camera_frame = Some(camera());
         game.finish_close_world().unwrap();
-        assert!(game.common.player.is_none(), "out of the world");
+        assert!(game.common.pl.player.is_none(), "out of the world");
         assert!(
             game.client.native_camera_frame.is_none(),
             "the local close cleared the snapshot"

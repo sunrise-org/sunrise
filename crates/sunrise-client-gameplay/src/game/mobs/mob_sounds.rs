@@ -15,6 +15,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn start_riding_sound(&mut self) -> Option<RiddenSound> {
         let ridden = self
             .common
+            .pl
             .riding
             .and_then(|id| {
                 self.common

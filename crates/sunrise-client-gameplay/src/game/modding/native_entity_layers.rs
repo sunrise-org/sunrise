@@ -572,7 +572,7 @@ struct StockDraw<'a, 'g> {
 impl<'a> StockDraw<'a, '_> {
     fn chest(&self) -> Option<&'a str> {
         if self.ctx.local_player {
-            self.game.common.armor[1].as_ref().map(|s| &*s.item)
+            self.game.common.pl.armor[1].as_ref().map(|s| &*s.item)
         } else {
             self.mob.extra.slot_id(sunrise_items::equipment::CHEST)
         }

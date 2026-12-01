@@ -133,7 +133,7 @@ fn consuming_player_is_supplied_outside_a_guest_action() {
                 let mut body =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
                 body.entity_id = 7;
-                game.player = Some(body);
+                game.pl.player = Some(body);
                 game.bind_local_player_residency();
                 assert!(game.native_acting_player().is_none());
                 let user = game.entity(7).unwrap();
@@ -143,8 +143,8 @@ fn consuming_player_is_supplied_outside_a_guest_action() {
                     "on_consume_effects": [{"type": "player_meal:effect"}]
                 }))
                 .unwrap();
-                game.creative = false;
-                game.common.inventory[game.common.selected] = Some(stack.clone());
+                game.pl.creative = false;
+                game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
                 game.finish_consuming(&info, &consumable, &stack);
                 assert_eq!(*heard.lock().unwrap(), [(user, 4)]);
                 assert_eq!(game.held().unwrap().count, 3);
@@ -178,10 +178,10 @@ fn replacing_the_consumed_hand_keeps_the_new_item_and_emits_no_remainder() {
             let mut body =
                 sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
             body.entity_id = 7;
-            game.player = Some(body);
+            game.pl.player = Some(body);
             game.bind_local_player_residency();
-            game.creative = false;
-            game.inventory.fill(None);
+            game.pl.creative = false;
+            game.pl.inventory.fill(None);
             let mut stack = ItemStack::new("minecraft:honey_bottle", 1);
             stack.data_mut().set_other(
                 "minecraft:consumable",
@@ -195,10 +195,10 @@ fn replacing_the_consumed_hand_keeps_the_new_item_and_emits_no_remainder() {
             );
             let info = game.items().get(&stack.item).unwrap().clone();
             let consumable = game.consumable(&stack).unwrap();
-            game.common.inventory[game.common.selected] = Some(stack.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
             game.finish_consuming(&info, &consumable, &stack);
             assert_eq!(game.held(), Some(&ItemStack::new("minecraft:stick", 1)));
-            assert_eq!(game.inventory.iter().flatten().count(), 1);
+            assert_eq!(game.pl.inventory.iter().flatten().count(), 1);
             assert!(game.lv.entities.dropped.is_empty());
         });
     });
@@ -245,10 +245,10 @@ fn potion_finishes_with_its_patched_effects_after_potion_contents() {
             let mut body =
                 sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
             body.entity_id = 7;
-            game.player = Some(body);
+            game.pl.player = Some(body);
             game.bind_local_player_residency();
-            game.creative = false;
-            game.player.as_mut().unwrap().random.set_seed(41);
+            game.pl.creative = false;
+            game.pl.player.as_mut().unwrap().random.set_seed(41);
             let mut potion =
                 ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water_breathing");
             potion.data_mut().set_other(
@@ -267,12 +267,12 @@ fn potion_finishes_with_its_patched_effects_after_potion_contents() {
                 )])),
             );
             let info = game.items().get(&potion.item).unwrap().clone();
-            let slot = game.selected;
-            game.inventory[slot] = Some(potion.clone());
+            let slot = game.pl.selected;
+            game.pl.inventory[slot] = Some(potion.clone());
             game.complete_using_item(slot, &potion, &info);
             // LegacyRandomSource after the emission's boolean, three floats and 16 crumbs.
             assert_eq!(
-                game.player.as_ref().unwrap().random.clone().next_long(),
+                game.pl.player.as_ref().unwrap().random.clone().next_long(),
                 -4_022_577_910_208_863_423,
             );
             assert_eq!(
@@ -316,9 +316,9 @@ fn a_consume_callback_panic_leaves_later_effects_and_other_callbacks_running() {
             let mut body =
                 sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
             body.entity_id = 7;
-            game.player = Some(body);
+            game.pl.player = Some(body);
             game.bind_local_player_residency();
-            game.creative = false;
+            game.pl.creative = false;
             let stack = ItemStack::new("minecraft:apple", 1);
             let info = game.items().get(&stack.item).unwrap().clone();
             let consumable = parse_consumable(&serde_json::json!({
@@ -333,7 +333,7 @@ fn a_consume_callback_panic_leaves_later_effects_and_other_callbacks_running() {
             }))
             .unwrap();
             for _ in 0..2 {
-                game.common.inventory[game.common.selected] = Some(stack.clone());
+                game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
                 game.finish_consuming(&info, &consumable, &stack);
                 assert!(game.held().is_none());
             }
@@ -413,9 +413,9 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                     ]
                 }))
                 .unwrap();
-                game.common.inventory[game.common.selected] = Some(stack.clone());
+                game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
                 game.finish_consuming(&info, &consumable, &stack);
-                assert_eq!(game.server.lan_acting, Some(12));
+                assert_eq!(game.server.pl.lan_acting, Some(12));
                 assert_eq!(game.lv.dim, outer_dim);
                 assert_eq!(
                     game.server.chat_capture.as_ref().unwrap()[0].plain(),
@@ -464,7 +464,7 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
             .unwrap();
             for (conn, seed) in [(12, 29), (13, 13)] {
                 game.as_guest(conn, |game| {
-                    game.player.as_mut().unwrap().random.set_seed(seed)
+                    game.pl.player.as_mut().unwrap().random.set_seed(seed)
                 })
                 .unwrap();
             }
@@ -480,15 +480,15 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
             ];
             for (user, breathing, next_random_long) in expected {
                 game.as_guest(user, |game| {
-                    let at = game.player.as_ref().unwrap().position;
+                    let at = game.pl.player.as_ref().unwrap().position;
                     game.remove_player_effects(None);
-                    game.common.inventory[game.common.selected] = Some(stack.clone());
+                    game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
                     game.finish_consuming(&info, &consumable, &stack);
                     assert_eq!(
                         game.potions.effects.get("water_breathing").is_some(),
                         breathing
                     );
-                    let player = game.player.as_ref().unwrap();
+                    let player = game.pl.player.as_ref().unwrap();
                     assert_eq!(player.position, at);
                     assert_eq!(player.random.clone().next_long(), next_random_long);
                 })
@@ -620,7 +620,7 @@ fn a_foreign_heal_listener_is_quarantined_without_disabling_the_consume_callback
     mod_platform::testing::with_mods(mods.into(), || {
         with_guests(|game| {
             game.as_guest(12, |game| {
-                let id = game.player.as_ref().unwrap().entity_id as u32;
+                let id = game.pl.player.as_ref().unwrap().entity_id as u32;
                 let living = game.living(game.entity(id).unwrap()).unwrap();
                 assert!(living.set_health(game, 10.0));
                 let stack = ItemStack::new("minecraft:apple", 1);
@@ -635,10 +635,10 @@ fn a_foreign_heal_listener_is_quarantined_without_disabling_the_consume_callback
                 }))
                 .unwrap();
                 for expected_health in [12.0, 14.0] {
-                    game.common.inventory[game.common.selected] = Some(stack.clone());
+                    game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
                     game.finish_consuming(&info, &consumable, &stack);
                     assert_eq!(
-                        game.player.as_ref().unwrap().health.health(),
+                        game.pl.player.as_ref().unwrap().health.health(),
                         expected_health
                     );
                     assert!(game.held().is_none());
@@ -728,7 +728,7 @@ fn a_foreign_listener_panicking_under_a_feedback_command_does_not_disable_the_co
                 }))
                 .unwrap();
                 for _ in 0..2 {
-                    game.common.inventory[game.common.selected] = Some(stack.clone());
+                    game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
                     game.finish_consuming(&info, &consumable, &stack);
                 }
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 2);
@@ -818,7 +818,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                         hook: "entity_join_level",
                     }]
                 );
-                assert_eq!(game.server.lan_acting, Some(12));
+                assert_eq!(game.server.pl.lan_acting, Some(12));
                 assert_eq!(game.server.lan_guest_swaps, [12]);
                 assert_eq!(game.lv.dim, outer_dim);
                 assert_eq!(game.server.chat_capture.as_ref().unwrap().len(), 1);
@@ -840,7 +840,7 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                     Some(true)
                 );
                 assert_eq!(game.lv.dim, outer_dim);
-                assert_eq!(game.server.lan_acting, Some(12));
+                assert_eq!(game.server.pl.lan_acting, Some(12));
                 assert_eq!(game.server.lan_guest_swaps, [12]);
                 game.server.chat_capture = None;
             })

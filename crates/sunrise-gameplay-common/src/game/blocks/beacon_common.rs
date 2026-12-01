@@ -87,7 +87,7 @@ impl crate::game::CommonGame<'_> {
 
     /// Opening the menu shows the beacon's current powers.
     pub fn beacon_opened(&mut self) {
-        let Some(s) = self.station.as_ref().filter(|s| s.kind == Kind::Beacon) else {
+        let Some(s) = self.pl.station.as_ref().filter(|s| s.kind == Kind::Beacon) else {
             return;
         };
         let pos = s.pos;
@@ -97,7 +97,7 @@ impl crate::game::CommonGame<'_> {
         };
         let index =
             |e: Option<String>| e.and_then(|e| EFFECTS.iter().position(|(n, _)| e.ends_with(n)));
-        if let Some(s) = self.station.as_mut() {
+        if let Some(s) = self.pl.station.as_mut() {
             s.beacon = [index(p), index(sec)];
         }
     }

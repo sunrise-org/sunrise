@@ -6,7 +6,7 @@ use winit::keyboard::KeyCode;
 #[ignore = "daily"]
 fn the_inventory_poll_releases_live_queues_only_when_it_opens_a_screen() {
     with_pressing_game(|game, packets, _| {
-        game.selected = 0;
+        game.pl.selected = 0;
         for key in [
             KeyCode::KeyQ,
             KeyCode::Digit3,
@@ -17,10 +17,13 @@ fn the_inventory_poll_releases_live_queues_only_when_it_opens_a_screen() {
         ] {
             game.key_pressed(key, key).unwrap();
         }
-        assert_eq!((game.client.screen, game.selected), (Screen::Playing, 0));
+        assert_eq!((game.client.screen, game.pl.selected), (Screen::Playing, 0));
         assert!(sent(packets).is_empty());
         game.remote_handle_input();
-        assert_eq!((game.client.screen, game.selected), (Screen::Inventory, 2));
+        assert_eq!(
+            (game.client.screen, game.pl.selected),
+            (Screen::Inventory, 2)
+        );
         assert!(
             sent(packets).is_empty(),
             "ordinary E released swap and drop before they could act"
@@ -38,7 +41,7 @@ fn the_inventory_poll_releases_live_queues_only_when_it_opens_a_screen() {
         );
         boat.chest = true;
         game.lv.entities.boats.push(boat);
-        game.riding = Some(47);
+        game.pl.riding = Some(47);
         for key in [
             KeyCode::KeyQ,
             KeyCode::Digit3,
@@ -52,7 +55,7 @@ fn the_inventory_poll_releases_live_queues_only_when_it_opens_a_screen() {
         assert!(sent(packets).is_empty());
         game.remote_handle_input();
         assert_eq!(game.client.screen, Screen::Playing);
-        assert_eq!(game.selected, 2);
+        assert_eq!(game.pl.selected, 2);
         assert_eq!(game.pending_mapping_clicks("key.hotbar.2"), 1);
         assert_eq!(
             sent(packets),
@@ -63,6 +66,6 @@ fn the_inventory_poll_releases_live_queues_only_when_it_opens_a_screen() {
             ]
         );
         game.remote_handle_input();
-        assert_eq!(game.selected, 1);
+        assert_eq!(game.pl.selected, 1);
     });
 }

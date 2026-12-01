@@ -256,7 +256,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .map_or("", |s| s.value.as_str())
             .to_owned();
-        let mut stocks: Vec<_> = self.common.inventory.iter().flatten().cloned().collect();
+        let mut stocks: Vec<_> = self.common.pl.inventory.iter().flatten().cloned().collect();
         let inventory_len = stocks.len();
         for slot in self.native_screen_slots().unwrap_or_default() {
             if let Some(stack) = self.slot_mut(slot).clone() {

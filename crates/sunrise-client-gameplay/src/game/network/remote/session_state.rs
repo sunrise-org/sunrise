@@ -809,7 +809,7 @@ impl crate::game::ClientGame<'_> {
 
     /// An attribute's value on this client's player, if its map has the attribute.
     pub(in crate::game) fn own_attribute(&mut self, id: &str) -> Option<f64> {
-        let p = self.common.player.as_mut()?;
+        let p = self.common.pl.player.as_mut()?;
         let key = p.attributes.key(id)?;
         p.attributes.lookup(Some(&key))?;
         p.attributes
@@ -826,7 +826,7 @@ impl crate::game::ClientGame<'_> {
                 // The portal screens have no panorama, so no blur.
                 r.level_load.reason == Reason::Other
             } else {
-                self.common.player.is_none()
+                self.common.pl.player.is_none()
             }
         })
     }

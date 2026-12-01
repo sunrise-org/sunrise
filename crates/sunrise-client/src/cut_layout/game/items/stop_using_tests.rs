@@ -47,14 +47,14 @@ fn eating(body: impl FnOnce(&mut ServerGame<'_>)) {
     mod_platform::testing::with_mods(mods.clone(), || {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         super::item_use::interact_vibration_tests::with_game("minecraft:golden_apple", |game| {
-            game.creative = false;
+            game.pl.creative = false;
             game.build_registries();
             game.server_set_acting_use(true);
             assert!(game.start_using_item());
             for _ in 0..5 {
                 game.tick_using_server();
             }
-            assert_eq!(game.using, Some((game.selected, 5)));
+            assert_eq!(game.pl.using, Some((game.pl.selected, 5)));
             assert!(heard().is_empty(), "a use going on isn't a stop");
             body(game);
         })
@@ -71,29 +71,29 @@ fn a_part_hears_each_stop_of_its_items_use_once() {
             // A finished use: 0 ticks left, heard once the apple is eaten.
             eating(|game| {
                 for _ in 0..64 {
-                    if game.using.is_none() {
+                    if game.pl.using.is_none() {
                         break;
                     }
                     game.tick_using_server();
                 }
-                assert!(game.using.is_none());
+                assert!(game.pl.using.is_none());
                 assert_eq!(heard(), [(true, Some(game.own_entity_id()), true, 0)]);
             });
             // A release: the ticks of the use that were left.
             eating(|game| {
-                let left = game.use_duration - 5;
+                let left = game.pl.use_duration - 5;
                 game.server_set_acting_use(false);
                 game.tick_using_server();
-                assert!(game.using.is_none());
+                assert!(game.pl.using.is_none());
                 assert_eq!(heard(), [(true, Some(game.own_entity_id()), true, left)]);
                 assert_eq!(game.held().map(|s| s.count), Some(1), "not eaten");
             });
             // Another item in the hand: the apple's use stops, and the apple's part hears it.
             eating(|game| {
-                let left = game.use_duration - 5;
+                let left = game.pl.use_duration - 5;
                 *game.held_mut() = Some(ItemStack::new("minecraft:bow", 1));
                 game.tick_using_server();
-                assert!(game.using.is_none());
+                assert!(game.pl.using.is_none());
                 assert_eq!(heard(), [(true, Some(game.own_entity_id()), true, left)]);
                 // Nothing left to stop: no second stop.
                 game.tick_using_server();
@@ -132,19 +132,19 @@ fn a_replaced_finish_still_stops_the_use() {
                         remote.profile = 0x0000_0001_0000_0002_0000_0003_0000_0004;
                         let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
                         player.entity_id = 71;
-                        game.player = Some(player);
+                        game.pl.player = Some(player);
                         game.bind_local_player_residency();
                         game.set_local_mode(sunrise_command::args::GameMode::Survival);
-                        game.selected = 0;
+                        game.pl.selected = 0;
                         game.client.screen = Screen::Playing;
                         heard();
                         let apple = ItemStack::new("minecraft:golden_apple", 1);
                         let info = game.items().get(&apple.item).unwrap().clone();
                         let replacement = ItemStack::new("minecraft:bread", 3);
-                        game.inventory[0] = Some(replacement.clone());
+                        game.pl.inventory[0] = Some(replacement.clone());
                         game.remote_use_item_finished(0, &apple, &info);
                         assert_eq!(
-                            game.inventory[0].as_ref(),
+                            game.pl.inventory[0].as_ref(),
                             Some(&replacement),
                             "the listener's stack stays"
                         );

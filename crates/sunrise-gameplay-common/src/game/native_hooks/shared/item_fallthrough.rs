@@ -11,6 +11,7 @@ pub trait ItemFallthroughGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return None;
         }
         let pos = self
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])?

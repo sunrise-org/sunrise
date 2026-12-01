@@ -64,11 +64,11 @@ pub(crate) mod tests {
             let living = game.living(game.entity(13).unwrap()).unwrap();
             assert!(!game.living_start_gliding(living));
             // The player in place and a guest start their own body's flag.
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 20);
             let player = game.living(game.entity(20).unwrap()).unwrap();
             assert!(game.living_start_gliding(player));
-            assert!(game.player.as_ref().unwrap().fall_flying);
+            assert!(game.pl.player.as_ref().unwrap().fall_flying);
             guest_server(game, false, true);
             let (guest, _rx) = guest(game, 21);
             assert!(game.living_start_gliding(guest));
@@ -434,10 +434,10 @@ pub(crate) mod tests {
                 game.as_guest(12, |game| {
                     assert_eq!(game.living_is_jumping(living), Some(false));
                     assert!(game.living_set_is_jumping(living, true));
-                    assert!(game.player.as_ref().unwrap().jumping);
+                    assert!(game.pl.player.as_ref().unwrap().jumping);
                     assert_eq!(game.living_is_jumping(living), Some(true));
                     assert!(game.living_set_is_jumping(living, false));
-                    assert!(!game.player.as_ref().unwrap().jumping);
+                    assert!(!game.pl.player.as_ref().unwrap().jumping);
                     assert_eq!(game.living_is_jumping(living), Some(false));
                 })
                 .unwrap();
@@ -479,7 +479,7 @@ pub(crate) mod tests {
                     assert_eq!(game.living_is_sleeping(living), Some(true));
                     assert!(game.living_stop_sleeping(living));
                     assert_eq!(game.living_sleeping_pos(living), None);
-                    assert!(!game.player.as_ref().unwrap().sleeping);
+                    assert!(!game.pl.player.as_ref().unwrap().sleeping);
                 })
                 .unwrap();
                 let g = game.command_guest(12).unwrap();
@@ -523,7 +523,7 @@ pub(crate) mod tests {
                 assert!(game.living_clear_sleeping_pos(living));
                 game.as_guest(12, |game| {
                     assert_eq!(game.living_is_sleeping(living), Some(false));
-                    assert!(!game.player.as_ref().unwrap().sleeping);
+                    assert!(!game.pl.player.as_ref().unwrap().sleeping);
                 })
                 .unwrap();
                 assert_eq!(game.command_guest(12).unwrap().position, before);
@@ -580,10 +580,10 @@ pub(crate) mod tests {
                         if sleeping {
                             assert!(game.living_set_sleeping_pos(foreign, [5, 64, 5]));
                         }
-                        let p = game.player.as_mut().unwrap();
+                        let p = game.pl.player.as_mut().unwrap();
                         p.velocity = Vec3::new(0.25, 0.5, -0.25);
                         p.jumping = true;
-                        game.sleep_timer = 37;
+                        game.pl.sleep_timer = 37;
                     })
                     .unwrap();
                     // This world's bed is independent of the foreign sleeper;
@@ -638,8 +638,8 @@ pub(crate) mod tests {
                             let _ = packets(&outer_rx);
                             let _ = packets(&foreign_rx);
                             refuse(game);
-                            assert_eq!(game.server.lan_acting, Some(12));
-                            assert!(!game.server.lan_acting_fake);
+                            assert_eq!(game.server.pl.lan_acting, Some(12));
+                            assert!(!game.server.pl.lan_acting_fake);
                         })
                         .unwrap();
                     } else {
@@ -681,13 +681,13 @@ pub(crate) mod tests {
     impl SleepState {
         fn acting(game: &sunrise_gameplay::game::ServerGame<'_>) -> Self {
             Self {
-                position: game.player.as_ref().map(|p| p.position),
-                velocity: game.player.as_ref().map(|p| p.velocity),
-                sleeping: game.player.as_ref().is_some_and(|p| p.sleeping),
-                jumping: game.player.as_ref().map(|p| p.jumping),
-                bed: game.sleeping,
-                timer: game.sleep_timer,
-                spawn: game.spawn,
+                position: game.pl.player.as_ref().map(|p| p.position),
+                velocity: game.pl.player.as_ref().map(|p| p.velocity),
+                sleeping: game.pl.player.as_ref().is_some_and(|p| p.sleeping),
+                jumping: game.pl.player.as_ref().map(|p| p.jumping),
+                bed: game.pl.sleeping,
+                timer: game.pl.sleep_timer,
+                spawn: game.pl.spawn,
                 woke_from: None,
                 awaiting_teleport: None,
                 teleport_counter: 0,
@@ -734,7 +734,7 @@ pub(crate) mod tests {
                 .unwrap();
             game.lv.world.set(3, 64, 5, vine).unwrap();
             game.as_guest(12, |game| {
-                game.player.as_mut().unwrap().fall_fly_ticks = 9;
+                game.pl.player.as_mut().unwrap().fall_fly_ticks = 9;
                 assert_eq!(game.living_is_climbing(living), Some(false));
             })
             .unwrap();
@@ -810,7 +810,7 @@ pub(crate) mod tests {
                     .update_guest(conn, |guest| guest.fall_flying = true)
                     .unwrap();
                 game.as_guest(conn, |game| {
-                    game.player.as_mut().unwrap().fall_fly_ticks = conn as i32
+                    game.pl.player.as_mut().unwrap().fall_fly_ticks = conn as i32
                 })
                 .unwrap();
             }
@@ -819,10 +819,10 @@ pub(crate) mod tests {
             assert!(!game.living_set_sleeping_pos(fake, [5, 64, 5]));
             assert!(!game.living_clear_sleeping_pos(fake));
             game.as_guest(12, |game| {
-                let outer_pos = game.player.as_ref().unwrap().position;
+                let outer_pos = game.pl.player.as_ref().unwrap().position;
                 assert!(game.living_set_sleeping_pos(outer, [7, 64, 7]));
                 game.as_guest(14, |game| {
-                    assert!(game.server.lan_acting_fake);
+                    assert!(game.server.pl.lan_acting_fake);
                     assert_eq!(game.living_gliding_ticks(outer), None);
                     assert!(!game.living_stop_gliding(outer));
                     assert!(!game.living_clear_sleeping_pos(outer));
@@ -831,22 +831,22 @@ pub(crate) mod tests {
                     assert!(!game.living_clear_sleeping_pos(fake));
                     assert!(!game.living_stop_sleeping(fake));
                     game.as_guest(13, |game| {
-                        assert!(!game.server.lan_acting_fake);
+                        assert!(!game.server.pl.lan_acting_fake);
                         assert!(game.living_stop_gliding(inner));
                         assert!(game.living_start_sleeping(inner, [5, 64, 5]));
                     })
                     .unwrap();
-                    assert!(game.server.lan_acting_fake);
+                    assert!(game.server.pl.lan_acting_fake);
                     assert_eq!(game.living_is_gliding(fake), Some(true));
                     assert_eq!(game.living_gliding_ticks(fake), Some(14));
                     assert!(game.living_stop_gliding(fake));
                 })
                 .unwrap();
-                assert!(!game.server.lan_acting_fake);
+                assert!(!game.server.pl.lan_acting_fake);
                 assert_eq!(game.living_is_gliding(outer), Some(true));
                 assert_eq!(game.living_gliding_ticks(outer), Some(12));
                 assert_eq!(game.living_sleeping_pos(outer), Some([7, 64, 7]));
-                assert_eq!(game.player.as_ref().unwrap().position, outer_pos);
+                assert_eq!(game.pl.player.as_ref().unwrap().position, outer_pos);
             })
             .unwrap();
             assert!(game.command_guest(12).unwrap().fall_flying);

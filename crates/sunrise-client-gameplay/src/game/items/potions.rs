@@ -186,8 +186,8 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         let (ox, image_width) = match self.client.screen {
             Screen::Inventory
-                if self.common.container.is_none()
-                    && self.common.craft_size == 2
+                if self.common.pl.container.is_none()
+                    && self.common.pl.craft_size == 2
                     && !self.mount_active() =>
             {
                 (self.inventory_origin(batch).0, 176)

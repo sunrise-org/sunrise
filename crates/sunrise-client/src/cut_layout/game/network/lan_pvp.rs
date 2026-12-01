@@ -282,11 +282,11 @@ mod tests {
             game.set_mode(GameMode::Survival);
             let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
             chest.set_crafting_enchantments(vec![("minecraft:thorns".into(), 255)]);
-            game.armor[1] = Some(chest);
+            game.pl.armor[1] = Some(chest);
             if with_full_armor {
-                game.armor[0] = Some(ItemStack::new("minecraft:diamond_helmet", 1));
-                game.armor[2] = Some(ItemStack::new("minecraft:diamond_leggings", 1));
-                game.armor[3] = Some(ItemStack::new("minecraft:diamond_boots", 1));
+                game.pl.armor[0] = Some(ItemStack::new("minecraft:diamond_helmet", 1));
+                game.pl.armor[2] = Some(ItemStack::new("minecraft:diamond_leggings", 1));
+                game.pl.armor[3] = Some(ItemStack::new("minecraft:diamond_boots", 1));
             }
             game.put_equipment_modifiers();
         })
@@ -376,10 +376,10 @@ mod tests {
                 fixture_resident_column(&mut game.lv.world, (0, 0));
                 ready_victim(game, false);
                 let start = Vec3::new(1.0, 65.0, 5.0);
-                game.player = Some(PlayerMotion::new(game.motion, start));
+                game.pl.player = Some(PlayerMotion::new(game.motion, start));
                 bind_local_player(game, 77, 77);
                 game.set_mode(GameMode::Survival);
-                let before = game.player.as_ref().unwrap().health.health();
+                let before = game.pl.player.as_ref().unwrap().health.health();
                 let at = Vec3::new(3.0, 65.0, 5.0);
                 let mut arrow = Projectile::new(
                     ProjectileKind::Arrow {
@@ -404,7 +404,7 @@ mod tests {
                 .unwrap();
                 let victim = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
                 assert!(victim.health < 20.0, "the arrow did not hurt the guest");
-                let host = game.player.as_ref().unwrap();
+                let host = game.pl.player.as_ref().unwrap();
                 assert_eq!(host.entity_id, 77);
                 assert!(
                     host.health.health() < before,
@@ -460,10 +460,10 @@ mod tests {
         let swept = health(game, 13) < before;
 
         fresh_body(game, 13);
-        game.server.combat.0.blast_owner =
+        game.server.pl.combat.0.blast_owner =
             Some((12, sunrise_game_data::text::Text::literal("guest12")));
-        game.server.combat.0.blast_owner_player = true;
-        game.server.combat.0.blast_guest = Some(12);
+        game.server.pl.combat.0.blast_owner_player = true;
+        game.server.pl.combat.0.blast_guest = Some(12);
         let before = health(game, 13);
         game.server_explode(
             [3.0, 64.0, 8.0],
@@ -473,9 +473,9 @@ mod tests {
         )
         .unwrap();
         let blasted = health(game, 13) < before;
-        game.server.combat.0.blast_owner = None;
-        game.server.combat.0.blast_owner_player = false;
-        game.server.combat.0.blast_guest = None;
+        game.server.pl.combat.0.blast_owner = None;
+        game.server.pl.combat.0.blast_owner_player = false;
+        game.server.pl.combat.0.blast_guest = None;
         [read, arrow, projectile, spear, melee, swept, blasted]
     }
 

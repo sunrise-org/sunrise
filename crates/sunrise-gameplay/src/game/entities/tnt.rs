@@ -23,7 +23,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn tnt_prime_allowed(&mut self, pos: BlockPos) -> bool {
         let mut cancel = false;
         self.native_tnt_primed(
-            self.server.lan_acting_uuid,
+            self.server.pl.lan_acting_uuid,
             [pos.x, pos.y, pos.z],
             &mut cancel,
         );
@@ -298,8 +298,8 @@ impl ServerGame<'_> {
             // ExplosionInteraction.TNT: the tnt_explosion_drop_decay rule.
             let interaction =
                 self.destroy_type(sunrise_game_data::gamerules::vanilla::TNT_EXPLOSION_DROP_DECAY);
-            self.server.combat.0.explosion_in_water = in_water;
-            self.server.combat.0.explosion_direct = Some((id, "minecraft:tnt"));
+            self.server.pl.combat.0.explosion_in_water = in_water;
+            self.server.pl.combat.0.explosion_direct = Some((id, "minecraft:tnt"));
             self.set_blast_owner(owner, guest);
             let result = self.with_hive_emptying_blast(|g| {
                 g.server_explode_from(
@@ -317,11 +317,11 @@ impl ServerGame<'_> {
                         ),
                 )
             });
-            self.server.combat.0.blast_owner = None;
-            self.server.combat.0.blast_owner_player = false;
-            self.server.combat.0.blast_guest = None;
-            self.server.combat.0.explosion_in_water = false;
-            self.server.combat.0.explosion_direct = None;
+            self.server.pl.combat.0.blast_owner = None;
+            self.server.pl.combat.0.blast_owner_player = false;
+            self.server.pl.combat.0.blast_guest = None;
+            self.server.pl.combat.0.explosion_in_water = false;
+            self.server.pl.combat.0.explosion_direct = None;
             result?;
         }
         Ok(())
@@ -410,34 +410,36 @@ impl ServerGame<'_> {
         owner: Option<Who>,
         guest: Option<u32>,
     ) {
-        self.server.combat.0.blast_guest = guest;
-        self.server.combat.0.blast_owner = tnt_blast_owner(
+        self.server.pl.combat.0.blast_guest = guest;
+        self.server.pl.combat.0.blast_owner = tnt_blast_owner(
             owner,
             || match guest {
                 Some(_) => self.player_attacker(guest),
                 None => self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .map(|p| (p.entity_id as u32, self.player_display_name())),
             },
             |id| self.mob_display_name(id),
         );
-        self.server.combat.0.blast_owner_player =
-            owner == Some(Who::Player) && self.server.combat.0.blast_owner.is_some();
+        self.server.pl.combat.0.blast_owner_player =
+            owner == Some(Who::Player) && self.server.pl.combat.0.blast_owner.is_some();
     }
     /// The attack a player-owned blast's hits land in: its causing player's,
     /// so a mob it kills is that player's kill.
     pub(in crate::game::server_side) fn blast_owner_attack(&self) -> sunrise_sim::health::Attack {
         let id = self
             .server
+            .pl
             .combat
             .0
             .blast_owner
             .as_ref()
             .map_or(0, |(id, _)| *id as i32);
         let mut attack = self.attack_of(id);
-        attack.player_uuid = self.player_uuid_of(self.server.combat.0.blast_guest);
+        attack.player_uuid = self.player_uuid_of(self.server.pl.combat.0.blast_guest);
         attack
     }
     /// `PrimedTnt.getOwner` for TNT loaded with an `owner`: looked up when
@@ -504,7 +506,7 @@ impl ServerGame<'_> {
         if !self.tnt_prime_allowed(pos) {
             return Ok(true);
         }
-        let guest = self.server.lan_acting;
+        let guest = self.server.pl.lan_acting;
         self.spawn_primed_tnt(pos, false, Some(Who::Player), guest);
         let air = self.common.lv.world.air;
         self.with_level(|b, level, ticks| {

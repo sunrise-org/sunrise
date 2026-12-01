@@ -1936,8 +1936,8 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
             game.options.dedicated = None;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 202.0, 4.5)));
-            game.creative = true;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 202.0, 4.5)));
+            game.pl.creative = true;
             // Supply the synthetic chunk before forceload's synchronous load barrier.
             game.lv.world.chunks.insert(
                 (0, 0),
@@ -2246,8 +2246,8 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
             game.options.dedicated = None;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 202.0, 4.5)));
-            game.creative = true;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 202.0, 4.5)));
+            game.pl.creative = true;
             // Supply the synthetic chunk before forceload's synchronous load barrier.
             game.lv.world.chunks.insert(
                 (0, 0),

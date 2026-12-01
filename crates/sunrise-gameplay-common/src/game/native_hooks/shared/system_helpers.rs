@@ -13,7 +13,7 @@ impl crate::game::CommonGame<'_> {
     /// server's `Game` (the server thread, a dedicated server, a LAN host)
     /// has no player of its own, and is always in its world.
     pub fn outside_world(&self) -> bool {
-        self.player.is_none() && self.options.execution_role.is_client()
+        self.pl.player.is_none() && self.options.execution_role.is_client()
     }
 }
 

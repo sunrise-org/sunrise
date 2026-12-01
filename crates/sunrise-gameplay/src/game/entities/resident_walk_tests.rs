@@ -901,8 +901,8 @@ fn raw_storage_census(
         && let Some(identity) = game.common.resident_entities.local_player.identity()
     {
         let id = identity.id.get();
-        let (availability, body) = if game.server.lan_acting.is_none() {
-            match game.common.player.as_ref() {
+        let (availability, body) = if game.server.pl.lan_acting.is_none() {
+            match game.common.pl.player.as_ref() {
                 Some(player) if player.entity_id as u32 == id => (
                     MembershipAvailability::Present,
                     Some((BodyTag::InPlacePlayer, id, JoinSeq::UNJOINED)),
@@ -974,8 +974,8 @@ fn raw_storage_census(
                 continue;
             };
             let id = identity.id.get();
-            let (availability, body) = if game.server.lan_acting == Some(guest.conn) {
-                match game.common.player.as_ref() {
+            let (availability, body) = if game.server.pl.lan_acting == Some(guest.conn) {
+                match game.common.pl.player.as_ref() {
                     Some(player) if player.entity_id as u32 == id => (
                         MembershipAvailability::Present,
                         Some((BodyTag::InPlacePlayer, id, JoinSeq::UNJOINED)),
@@ -1052,8 +1052,8 @@ fn raw_storage_census(
     }
 
     // Active fishing hook in `common.hook`.
-    if let Some(hook) = game.common.hook.as_ref()
-        && let Some(loc) = game.common.hook.resident_location()
+    if let Some(hook) = game.common.pl.hook.as_ref()
+        && let Some(loc) = game.common.pl.hook.resident_location()
         && loc.owner.dimension == key
     {
         let non_zero = NonZeroU32::new(hook.id());
@@ -1086,7 +1086,7 @@ fn raw_storage_census(
     // Guest fishing hooks in `lan.play[conn].hook`.
     if let Some(host) = game.server.lan.as_ref() {
         for (&conn, play) in &host.play {
-            if game.server.lan_acting == Some(conn) {
+            if game.server.pl.lan_acting == Some(conn) {
                 continue;
             }
             if let Some(hook) = play.hook.as_ref()
@@ -1815,7 +1815,7 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
         );
 
         let pos = Vec3::new(1.5, 64.0, 1.5);
-        game.common.player = Some(PlayerMotion::new(game.common.motion, pos));
+        game.common.pl.player = Some(PlayerMotion::new(game.common.motion, pos));
         bind_local_player(game, 1, 0x101);
 
         let local_hook_id = game.take_entity_id();
@@ -2550,7 +2550,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             .push(provisional_stand_id);
 
         // Local player + all guest states: placed network, placed fake, unplaced, held, respawning, released.
-        game.common.player = Some(PlayerMotion::new(game.common.motion, pos));
+        game.common.pl.player = Some(PlayerMotion::new(game.common.motion, pos));
         let local_id = game.take_entity_id();
         bind_local_player(game, local_id, 0xA01);
         start_test_lan_host(game);
@@ -2651,7 +2651,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
     });
     with_resident_game(|game| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
-        game.common.player = Some(PlayerMotion::new(game.common.motion, pos));
+        game.common.pl.player = Some(PlayerMotion::new(game.common.motion, pos));
         let local_id = game.take_entity_id();
         bind_local_player(game, local_id, 0xC01);
         let local_hook = game.take_entity_id();
@@ -2767,7 +2767,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
     });
     with_resident_game(|game| {
         game.common.options.dedicated = Some(Vec::new());
-        game.common.player = None;
+        game.common.pl.player = None;
         game.common.resident_entities.local_player.retire();
         start_test_lan_host(game);
         let guest_id = game.take_entity_id();
@@ -2790,12 +2790,12 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             let recorded = project_membership_sources(game, Dim::Overworld, ProjectionMode::Recorder, &mut scratch, &mut |_, _| {}).unwrap();
             assert!(!present(recorded));
 
-            let hook = game.common.hook.as_mut().unwrap();
+            let hook = game.common.pl.hook.as_mut().unwrap();
             let generation = std::mem::replace(&mut hook.caster_generation, JoinSeq::UNJOINED);
             assert!(matches!(walk_all(game, Dim::Overworld, &mut scratch), Err(WalkError::Source {
                 error: sunrise_sim::join_seq::residency::table::MembershipSourceError::Mismatch { .. }, ..
             })));
-            game.common.hook.as_mut().unwrap().caster_generation = generation;
+            game.common.pl.hook.as_mut().unwrap().caster_generation = generation;
         }).unwrap();
     });
 }
@@ -3497,7 +3497,7 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
             .chunks
             .insert((32, 32), Arc::new(Chunk::empty(32, 32)));
 
-        game.common.player = Some(PlayerMotion::new(game.common.motion, pos));
+        game.common.pl.player = Some(PlayerMotion::new(game.common.motion, pos));
         bind_local_player(game, 1, 0xF01);
         let hook_id = game.take_entity_id();
         game.install_fishing_hook(Hook::remote(hook_id, pos, [60, 61, 62, 63]));

@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
             return Some(stack.clone());
         }
         let rest = self.add_stack_to_inventory(stack.clone());
-        rest.filter(|_| !self.common.creative)
+        rest.filter(|_| !self.common.pl.creative)
     }
 
     /// Runs `notice` with the lifted `items[index]` lent back into `self.common.entities.dropped`
@@ -161,7 +161,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return 0;
         };
-        if let Some(conn) = self.server.lan_acting {
+        if let Some(conn) = self.server.pl.lan_acting {
             let Some(host) = self.server.lan.as_ref() else {
                 return 0;
             };
@@ -188,7 +188,7 @@ impl crate::game::ServerGame<'_> {
             }
             return taken.iter().map(|&(_, count)| count).sum();
         }
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return 0;
         }
         let own = self.common.level.ensure_player_uuid();

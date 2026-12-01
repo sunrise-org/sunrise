@@ -18,7 +18,7 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
         "cut_layout::game::server_side::native_hooks_server::death_source_tests::guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player",
         || {
             observed(false, false, |game, seen| {
-                game.player = None;
+                game.pl.player = None;
                 sunrise_gameplay::game::native_player_death::tests::add_guest(game);
                 game.server.next_entity = 100;
                 game.server
@@ -40,7 +40,7 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
                     .as_guest(1, |game| player_arrow(game, &weapon))
                     .unwrap();
                 assert!(
-                    game.player.is_none(),
+                    game.pl.player.is_none(),
                     "the impact runs in the dedicated-server context"
                 );
                 game.server
@@ -68,7 +68,7 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
 }
 
 pub(crate) fn player(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 80.0, 4.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 80.0, 4.5)));
     bind_local_player(game, 11, 123);
     game.set_mode_id(0);
     game.server.next_entity = 100;
@@ -95,8 +95,8 @@ fn zombie_ai_melee_armor_hurt_retains_the_real_source() {
                         .levels()
                         .entity_ticking_at(5, 4)
                 );
-                assert!(game.player.as_ref().unwrap().client_loaded);
-                game.armor[1] = Some(ItemStack::new("minecraft:iron_chestplate", 1));
+                assert!(game.pl.player.as_ref().unwrap().client_loaded);
+                game.pl.armor[1] = Some(ItemStack::new("minecraft:iron_chestplate", 1));
                 game.apply_equipment();
                 game.refresh_armor_protection();
                 mob(game, 45, "minecraft:zombie", Vec3::new(5.0, 80.0, 4.5));
@@ -127,7 +127,7 @@ fn zombie_ai_melee_armor_hurt_retains_the_real_source() {
                     (hit.causing, hit.direct, hit.position),
                     (incoming.causing, incoming.direct, incoming.position)
                 );
-                assert!(game.armor[1].as_ref().unwrap().damage > 0);
+                assert!(game.pl.armor[1].as_ref().unwrap().damage > 0);
             })
         },
     );

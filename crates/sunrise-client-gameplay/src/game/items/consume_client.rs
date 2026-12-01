@@ -18,6 +18,7 @@ impl EmissionWorld for ClientEmitter<'_, '_> {
         &mut self
             .0
             .common
+            .pl
             .player
             .as_mut()
             .expect("emitting player")
@@ -47,7 +48,7 @@ impl ClientGame<'_> {
         stack: &ItemStack,
         count: i32,
     ) {
-        if self.common.player.is_some() {
+        if self.common.pl.player.is_some() {
             let Ok(()) = consumable.emit(&mut ClientEmitter(self), (), stack.clone(), count);
         }
     }

@@ -51,8 +51,8 @@ fn game(
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-    game.selected = 0;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.selected = 0;
     game
 }
 
@@ -81,8 +81,8 @@ fn click(
     count: u32,
 ) -> (bool, bool, Vec<(String, u32)>) {
     game.set_mode_id(mode);
-    game.inventory.iter_mut().for_each(|s| *s = None);
-    game.inventory[0] = Some(ItemStack::new(item, count));
+    game.pl.inventory.iter_mut().for_each(|s| *s = None);
+    game.pl.inventory[0] = Some(ItemStack::new(item, count));
     let used = game
         .interact_entity(Some(InteractTarget {
             id: id as i32,
@@ -96,6 +96,7 @@ fn click(
         .iter()
         .any(|m| m.core.id == id && !m.removed);
     let held = game
+        .pl
         .inventory
         .iter()
         .flatten()
@@ -175,7 +176,8 @@ fn no_pickup_without_an_empty_bucket_or_of_a_baby_or_primed_cube() {
 
 /// The filled bucket the click left in the inventory.
 fn filled(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> ItemStack {
-    game.inventory
+    game.pl
+        .inventory
         .iter()
         .flatten()
         .find(|s| &*s.item == item)

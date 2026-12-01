@@ -30,7 +30,7 @@ impl crate::game::ClientGame<'_> {
         let (client, peer) = Pipe::pair();
         self.connect_local(client, "BoatSeatFixture")?;
         self.client.remote.as_mut().unwrap().entity_id = 1;
-        self.common.player = Some(PlayerMotion::new(
+        self.common.pl.player = Some(PlayerMotion::new(
             self.common.motion,
             Vec3::new(0.0, 100.0, 0.0),
         ));

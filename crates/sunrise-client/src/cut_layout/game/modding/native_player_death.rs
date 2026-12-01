@@ -313,7 +313,7 @@ pub(crate) mod tests {
             assert!(player.set_last_death_location(game, Some(at([1, 2, 3]))));
             assert_eq!(player.last_death_location(&*game), Some(at([1, 2, 3])));
             game.as_guest(1, |game| {
-                assert!(game.player.as_ref().unwrap().health.dead_or_dying());
+                assert!(game.pl.player.as_ref().unwrap().health.dead_or_dying());
                 assert!(player.set_last_death_location(game, None));
             })
             .unwrap();

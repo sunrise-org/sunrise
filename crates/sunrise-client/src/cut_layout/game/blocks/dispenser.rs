@@ -603,7 +603,7 @@ pub(crate) mod tests {
         let mut resources = None;
         let mut fixture = server_with_guest(&mut resources);
         let game = fixture.game_mut();
-        assert!(game.player.is_none(), "the server thread has no player");
+        assert!(game.pl.player.is_none(), "the server thread has no player");
         // The guest's feet are in block (8, 200, 8): the dispenser at y 201
         // facing down targets the block under it.
         let mut stack = ItemStack::new("minecraft:carved_pumpkin", 3);

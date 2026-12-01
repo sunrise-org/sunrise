@@ -45,7 +45,7 @@ fn converted_place(
             ] {
                 assert!(game.run_command(command), "{command}");
             }
-            game.creative = false;
+            game.pl.creative = false;
             let m = game
                 .lv
                 .entities

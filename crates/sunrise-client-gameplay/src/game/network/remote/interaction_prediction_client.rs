@@ -34,7 +34,12 @@ impl crate::game::ClientGame<'_> {
         // FireworkRocketItem.useOn: SUCCESS unless gliding, when Item.use
         // boosts instead. The phase's cooldown/adventure gates already ran.
         if &*stack.item == "minecraft:firework_rocket" {
-            return !self.common.player.as_ref().is_some_and(|p| p.fall_flying);
+            return !self
+                .common
+                .pl
+                .player
+                .as_ref()
+                .is_some_and(|p| p.fall_flying);
         }
         let at = [
             f64::from(hit.pos[0]) + 0.5,
@@ -124,9 +129,9 @@ impl crate::game::ClientGame<'_> {
         // eye position, so changed input supersedes the suspended click.
         if (block_fell_through || passed)
             && let Some(click) = click
-            && self.common.selected == click.selected
+            && self.common.pl.selected == click.selected
             && self.common.stack_in(click.selected) == click.main.as_ref()
-            && self.common.offhand == click.off
+            && self.common.pl.offhand == click.off
             && self.remote_item_use_aim() == click.aim
         {
             self.with_interaction_swing_scope(|game| {
@@ -138,7 +143,7 @@ impl crate::game::ClientGame<'_> {
                         Hand::Main => click.main.as_ref(),
                         Hand::Off => click.off.as_ref(),
                     };
-                    let swings = game.swings_started;
+                    let swings = game.pl.swings_started;
                     let answer = game.remote_item_after_block(&click.hit, click.hand, held);
                     if let Some(remote) = &mut game.client.remote {
                         remote.use_target = Some(click.hit.pos);
@@ -186,7 +191,7 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game::client_side) fn remote_item_use_aim(&self) -> ItemUseAim {
         ItemUseAim {
-            rotation: (self.common.yaw, self.common.pitch),
+            rotation: (self.common.pl.yaw, self.common.pl.pitch),
             eye: self.common.eye_position(),
             ray: self.aim(),
             reach: self.common.reach(),
@@ -239,7 +244,7 @@ impl crate::game::ClientGame<'_> {
             let distance_squared = (0..3)
                 .map(|i| (eye[i] - eye[i].clamp(lo[i], hi[i])).powi(2))
                 .sum::<f64>();
-            if distance_squared >= self.common.entity_reach.powi(2) {
+            if distance_squared >= self.common.pl.entity_reach.powi(2) {
                 return false;
             }
             if spectator {
@@ -304,7 +309,7 @@ impl crate::game::ClientGame<'_> {
                 .iter()
                 .find(|c| c.core.id as i32 == hit.id)
                 .map(|c| {
-                    let ridden = self.common.riding == Some(c.core.id)
+                    let ridden = self.common.pl.riding == Some(c.core.id)
                         || self
                             .common
                             .lv
@@ -333,7 +338,7 @@ impl crate::game::ClientGame<'_> {
                 .any(|c| c.id as i32 == hit.id);
             let cushion_passes = is_cushion
                 && (sneaking
-                    || self.common.riding.is_some_and(|r| r as i32 == hit.id)
+                    || self.common.pl.riding.is_some_and(|r| r as i32 == hit.id)
                     || self
                         .client
                         .remote
@@ -502,9 +507,9 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .filter(|_| !spectator && self.has_server_cauldron_handler(hit.pos, held.as_ref()))
                 .map(|remote| {
-                    let selected = self.common.selected;
+                    let selected = self.common.pl.selected;
                     let main = self.common.stack_in(selected).cloned();
-                    let off = self.common.offhand.clone();
+                    let off = self.common.pl.offhand.clone();
                     let aim = self.remote_item_use_aim();
                     let swing = remote.interaction_swing;
                     move |sequence, item_after_block| PendingCauldron {
@@ -565,13 +570,9 @@ impl crate::game::ClientGame<'_> {
                 && (item_forced
                     || held.as_ref().is_some_and(|stack| {
                         self.items().get(&stack.item).is_some_and(|info| {
-                            !self
-                                .common
-                                .cooldowns
-                                .is_on_cooldown(&sunrise_items::cooldowns::group(
-                                    stack,
-                                    info.use_cooldown.as_ref(),
-                                ))
+                            !self.common.pl.cooldowns.is_on_cooldown(
+                                &sunrise_items::cooldowns::group(stack, info.use_cooldown.as_ref()),
+                            )
                         })
                     }));
             let [x, y, z] = hit.pos;
@@ -861,8 +862,8 @@ impl crate::game::ClientGame<'_> {
                 && &*self.block_name(hit.pos) == "minecraft:tnt"
                 && self.stack_can_perform(stack, starter, false)
                 && !(self.remote_shift_down()
-                    && (self.common.stack_in(self.common.selected).is_some()
-                        || self.common.offhand.is_some())) =>
+                    && (self.common.stack_in(self.common.pl.selected).is_some()
+                        || self.common.pl.offhand.is_some())) =>
             {
                 self.with_hand(hand, PresentationSideGameExt::swing_arm);
                 return true;

@@ -7,7 +7,7 @@ pub(in crate::game) const RESULT_SLOT: usize = 309;
 impl crate::game::ClientGame<'_> {
     /// The grid's current recipe result (`CrafterMenu.refreshRecipeResult`).
     pub(in crate::game) fn crafter_result(&self) -> Option<ItemStack> {
-        let key = self.common.container?;
+        let key = self.common.pl.container?;
         let c = self.common.crafter_at(key)?;
         self.recipes().craft(&self.common.loop_context, &c.items, 3)
     }
@@ -29,6 +29,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn draw_crafter_screen(&self, batch: &mut HudBatch, ox: f32, oy: f32) {
         let Some(c) = self
             .common
+            .pl
             .container
             .and_then(|k| self.common.crafter_at(k))
         else {
@@ -76,10 +77,11 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn crafter_tooltip(&self, slot: usize) -> Option<String> {
         let c = self
             .common
+            .pl
             .container
             .and_then(|k| self.common.crafter_at(k))?;
         let i = slot.checked_sub(300).filter(|i| *i < 9)?;
-        (self.common.carried.is_none()
+        (self.common.pl.carried.is_none()
             && c.items[i].is_none()
             && !c.disabled[i]
             && !self.common.spectator())
@@ -115,6 +117,7 @@ impl crate::game::ClientGame<'_> {
         let i = slot - 300;
         let Some(c) = self
             .common
+            .pl
             .container
             .and_then(|k| self.common.crafter_at(k))
         else {
@@ -126,14 +129,14 @@ impl crate::game::ClientGame<'_> {
         let disabled = c.disabled[i];
         let enable = match input {
             Input::Pickup if disabled => Some(true),
-            Input::Pickup if self.common.carried.is_none() => Some(false),
+            Input::Pickup if self.common.pl.carried.is_none() => Some(false),
             Input::Swap if disabled => usize::try_from(button)
                 .ok()
                 .and_then(|b| {
                     if b == 40 {
-                        Some(&self.common.offhand)
+                        Some(&self.common.pl.offhand)
                     } else {
-                        self.common.inventory.get(b)
+                        self.common.pl.inventory.get(b)
                     }
                 })
                 .is_some_and(Option::is_some)

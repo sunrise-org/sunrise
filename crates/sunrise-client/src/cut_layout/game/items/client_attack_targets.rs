@@ -57,8 +57,8 @@ pub(crate) mod tests {
                 finish_login(game, &mut server);
                 game.native_lifecycle.begin_open(None);
                 game.client.title.0 = None;
-                game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
-                game.entity_reach = 3.0;
+                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
+                game.pl.entity_reach = 3.0;
                 game.lv
                     .world
                     .chunks
@@ -103,10 +103,10 @@ pub(crate) mod tests {
                 state
                     .cancel
                     .store(false, std::sync::atomic::Ordering::Relaxed);
-                game.entity_reach = 1.0;
+                game.pl.entity_reach = 1.0;
                 assert!(game.mod_attack_targets());
                 assert!(sent_attacks(game, &mut server).is_empty());
-                game.entity_reach = 3.0;
+                game.pl.entity_reach = 3.0;
                 let stone = game
                     .pack
                     .assets

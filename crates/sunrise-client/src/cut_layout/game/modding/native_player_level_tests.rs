@@ -107,7 +107,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
             unreachable!()
         };
         game.as_guest(13, |g| {
-            g.player.as_mut().unwrap().random = EntityRandom::own(LegacyRandom::new(0x5eed));
+            g.pl.player.as_mut().unwrap().random = EntityRandom::own(LegacyRandom::new(0x5eed));
         })
         .unwrap();
         game.start_audio_capture();
@@ -142,7 +142,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
         // Java Random(0x5eed): four nextFloat draws for the fake item, two for pitch.
         assert_eq!(pickups(nether), [([24, 512, 40], 7, 0.2, 0x3fdcbf84)]);
         game.as_guest(13, |g| {
-            assert_eq!(g.player.as_mut().unwrap().random.next_int(), -786623561);
+            assert_eq!(g.pl.player.as_mut().unwrap().random.next_int(), -786623561);
         })
         .unwrap();
         assert_eq!(dropped(game), [0, 1]);

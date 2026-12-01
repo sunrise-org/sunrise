@@ -444,21 +444,22 @@ fn the_off_walk_movers_fire_too() {
             // fixture's game carries no player until one moves in.
             use sunrise_sim::motion::PlayerMotion;
             if game
+                .pl
                 .player
                 .as_ref()
                 .is_none_or(|p| p.position.y < 20.0 || p.position.y > 45.0)
             {
-                game.player = Some(PlayerMotion::new(
+                game.pl.player = Some(PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::new(5.5, 30.0, 5.5),
                 ));
             }
-            game.player.as_mut().unwrap().velocity =
+            game.pl.player.as_mut().unwrap().velocity =
                 sunrise_core::geometry::Vec3::new(0.5, 0.0, 0.0);
             log.lock().unwrap().clear();
             {
                 use sunrise_sim::motion::MotionWorld;
-                let mut player = game.player.take().unwrap();
+                let mut player = game.pl.player.take().unwrap();
                 let mut world = std::mem::replace(
                     &mut game.lv.world,
                     sunrise_level::world::World::new(stone, 0),
@@ -480,7 +481,7 @@ fn the_off_walk_movers_fire_too() {
                 .server_travel()
                 .unwrap();
                 game.lv.world = world;
-                game.player.replace(player);
+                game.pl.player.replace(player);
             }
             let heard = std::mem::take(&mut *log.lock().unwrap());
             assert!(

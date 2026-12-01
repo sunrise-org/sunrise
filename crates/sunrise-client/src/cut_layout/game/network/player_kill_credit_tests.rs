@@ -57,8 +57,8 @@ fn game<'a>(
     assert!(game.run_command("fill 0 99 0 31 99 15 dirt"));
     // A hostile mob spawns and the player takes damage on any but peaceful.
     assert!(game.run_command("difficulty normal"));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)));
-    game.player.as_mut().unwrap().entity_id = HOST as i32;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)));
+    game.pl.player.as_mut().unwrap().entity_id = HOST as i32;
     game.server.next_entity = game
         .server
         .next_entity
@@ -147,7 +147,7 @@ fn kill(game: &mut sunrise_gameplay::game::ServerGame<'_>, attacker: Attacker, t
             g.hurt_player_from(100.0, Some([22.5, 100.0, 9.5]), ty, known, false),
             "the guest is hurt"
         );
-        assert_eq!(g.player.as_ref().unwrap().health.health(), 0.0);
+        assert_eq!(g.pl.player.as_ref().unwrap().health.health(), 0.0);
         assert!(g.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap().dead);
     })
     .unwrap();
@@ -227,9 +227,9 @@ fn a_player_killing_another_player_credits_the_kill() {
         "minecraft:player_attack",
     );
     assert_player_kill(&*game, PLAYER_NAME);
-    assert_eq!(game.stats.get("custom", "minecraft:player_kills"), 1);
-    assert_eq!(game.stats.get("custom", "minecraft:deaths"), 0);
-    assert_eq!(game.stats.get("killed_by", "minecraft:player"), 0);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 1);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:deaths"), 0);
+    assert_eq!(game.pl.stats.get("killed_by", "minecraft:player"), 0);
     assert_eq!(score(&*game, PLAYER_NAME, "teamkill"), Some(1));
     assert_eq!(score(&*game, VICTIM, "killedbyteam"), Some(1));
     let display = game
@@ -264,7 +264,7 @@ fn a_local_player_sweep_credits_the_secondary_kill() {
     let game = fixture.game_mut();
     add_objectives(game);
     add_guest_killer(game);
-    game.player.as_mut().unwrap().position = Vec3::new(20.5, 100.0, 9.5);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(20.5, 100.0, 9.5);
     let primary = game.guest_index(KILLER_CONN).unwrap();
     let victim = game.guest_index(CONN).unwrap();
     let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
@@ -299,7 +299,7 @@ fn a_local_player_sweep_credits_the_secondary_kill() {
             .dead
     );
     assert_player_kill(&*game, PLAYER_NAME);
-    assert_eq!(game.stats.get("custom", "minecraft:player_kills"), 1);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 1);
     game.tick_scoreboard();
     assert_eq!(score(&*game, PLAYER_NAME, "player_kills_stat"), Some(1));
     assert_eq!(score(&*game, VICTIM, "player_kills_stat"), None);
@@ -334,7 +334,7 @@ fn a_guest_killing_another_guest_credits_the_kill() {
     assert_eq!(score(&*game, KILLER, "player_kills_stat"), Some(1));
     // The host's own body is not the killer.
     assert_eq!(score(&*game, PLAYER_NAME, "kills"), None);
-    assert_eq!(game.stats.get("custom", "minecraft:player_kills"), 0);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 0);
 }
 
 fn add_guest_killer(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
@@ -393,8 +393,8 @@ fn a_guest_killing_another_guest_while_displaced_credits_the_kill() {
                 "minecraft:player_attack",
             );
             assert_player_kill(g, KILLER);
-            assert_eq!(g.stats.get("custom", "minecraft:player_kills"), 2);
-            assert!(g.stats.take_dirty().contains(&(
+            assert_eq!(g.pl.stats.get("custom", "minecraft:player_kills"), 2);
+            assert!(g.pl.stats.take_dirty().contains(&(
                 "minecraft:custom".into(),
                 "minecraft:player_kills".into(),
                 2,
@@ -407,7 +407,7 @@ fn a_guest_killing_another_guest_while_displaced_credits_the_kill() {
         );
         assert_eq!(score(&*game, KILLER, "player_kills_stat"), Some(2));
         assert_eq!(score(&*game, PLAYER_NAME, "kills"), None);
-        assert_eq!(game.stats.get("custom", "minecraft:player_kills"), 0);
+        assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 0);
     });
 }
 
@@ -459,10 +459,10 @@ fn a_displaced_archer_receives_resistance_credit() {
                 Some(sunrise_gameplay::game::server_side::lan_actions_server::turn_state::CombatPlayer::Displaced(..))
             ));
             assert!(g.damage_projectile_with_weapon(&arrow, pig, 5.25, source, None));
-            assert_eq!(g.stats.get("custom", stat), 0);
+            assert_eq!(g.pl.stats.get("custom", stat), 0);
         })
         .unwrap();
-        assert_eq!(g.stats.get("custom", stat), 11);
+        assert_eq!(g.pl.stats.get("custom", stat), 11);
     })
     .unwrap();
     assert_eq!(guest_stats(&*game, KILLER_CONN).get("custom", stat), 11);
@@ -586,7 +586,7 @@ fn a_stat_award_listener_reads_the_killers_pre_award_count() {
         let game = fixture.game_mut();
         add_guest_killer(game);
         add_objectives(game);
-        game.as_guest(KILLER_CONN, |g| g.stats.custom("player_kills", 7))
+        game.as_guest(KILLER_CONN, |g| g.pl.stats.custom("player_kills", 7))
             .unwrap();
         let hit = |g: &mut sunrise_gameplay::game::ServerGame<'_>| {
             kill(
@@ -667,13 +667,13 @@ fn a_victim_advancement_matches_the_displaced_killers_facts() {
     game.adv.tree = Arc::new(tree);
 
     let hit = |g: &mut sunrise_gameplay::game::ServerGame<'_>, id, name| {
-        g.selected = 4;
-        g.inventory[4] = Some(ItemStack::new("minecraft:iron_sword", 1));
-        g.offhand = Some(ItemStack::new("minecraft:shield", 1));
-        g.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
-        g.experience.level = 13;
-        g.stats.loaded = true;
-        g.stats.custom("jump", 37);
+        g.pl.selected = 4;
+        g.pl.inventory[4] = Some(ItemStack::new("minecraft:iron_sword", 1));
+        g.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+        g.pl.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
+        g.pl.experience.level = 13;
+        g.pl.stats.loaded = true;
+        g.pl.stats.custom("jump", 37);
         g.level.recipe_book.recipes.insert("minecraft:bread".into());
         kill(g, Attacker::Player(id, name), "minecraft:player_attack");
     };
@@ -716,7 +716,7 @@ fn self_kills_and_uncredited_deaths_award_no_kill_score() {
         assert_eq!(score(&*game, holder, "kills"), None);
         assert_eq!(score(&*game, holder, "pvp"), None);
     }
-    assert_eq!(game.stats.get("custom", "minecraft:player_kills"), 0);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 0);
     let victim = guest_stats(&*game, CONN);
     assert_eq!(victim.get("custom", "minecraft:player_kills"), 0);
     assert_eq!(victim.get("custom", "minecraft:deaths"), 1);
@@ -750,7 +750,7 @@ fn a_wither_killing_a_player_leaves_a_rose() {
         None,
         "a mob's kill credits no score"
     );
-    assert_eq!(game.stats.get("custom", "minecraft:player_kills"), 0);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 0);
     assert!(
         game.lv.entities.dropped.is_empty(),
         "the block leaves no item"

@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if sunrise_sim::item_sync::food(&stack, info.food).is_some()
-            && (self.common.player.is_none()
+            && (self.common.pl.player.is_none()
                 || !self.can_eat(
                     Some(&stack),
                     sunrise_sim::item_sync::can_always_eat(&stack, info.can_always_eat),
@@ -77,20 +77,20 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LivingEntity.updatingUsingItem` for the item in use, its hand acting.
     pub(in crate::game::server_side) fn tick_used_item(&mut self) {
-        let Some((slot, ticks)) = self.common.using else {
+        let Some((slot, ticks)) = self.common.pl.using else {
             return;
         };
         // An emptied hand is a used-up stack (`/clear`, a broken shield): its
         // `useItem` is empty too, so the use ends without a vibration.
         let Some(stack) = self.common.stack_in(slot).cloned() else {
-            self.common.using = None;
-            self.common.use_start = Default::default();
+            self.common.pl.using = None;
+            self.common.pl.use_start = Default::default();
             return;
         };
         // The may-still-use check (`isSameItem`, then a part's `canContinueUsing`):
         // a refused use stops for the stack it began with, without a release;
         // one that goes on takes the hand's stack as its own (`useItem = held`).
-        if let Some(began) = self.common.use_start.item.take() {
+        if let Some(began) = self.common.pl.use_start.item.take() {
             if !self.can_continue_using(
                 &began,
                 &stack,
@@ -100,29 +100,29 @@ impl crate::game::ServerGame<'_> {
                 self.stop_using_item(&began);
                 return;
             }
-            self.common.use_start.item = Some(stack.clone());
+            self.common.pl.use_start.item = Some(stack.clone());
         }
         let hand_changed = self.use_hand_changed(slot);
         if !self.server_acting_use() || hand_changed {
-            self.common.using = None;
+            self.common.pl.using = None;
             self.release_used_item(&stack, ticks, hand_changed);
             return;
         }
         // ServerPlayer.updateUsingItem: USING_ITEM every tick of the use.
         self.trigger_using_item(&stack);
         let Some(info) = self.items().get(&stack.item).cloned() else {
-            self.common.using = None;
+            self.common.pl.using = None;
             return;
         };
         let going_on = self.use_item_ticked(&stack, ticks);
         // A mod's tick released it: nothing of this use is left to run.
-        if self.common.using != Some((slot, ticks)) {
+        if self.common.pl.using != Some((slot, ticks)) {
             return;
         }
         // updateUsingItem decrements even when the event suppressed the effects.
         if !going_on {
-            self.common.using = Some((slot, ticks.saturating_add(1)));
-            if self.common.use_start.ticks_set && &*stack.item != "minecraft:crossbow" {
+            self.common.pl.using = Some((slot, ticks.saturating_add(1)));
+            if self.common.pl.use_start.ticks_set && &*stack.item != "minecraft:crossbow" {
                 self.complete_using_item(slot, &stack, &info);
             }
             return;
@@ -130,8 +130,8 @@ impl crate::game::ServerGame<'_> {
         self.tick_used_item_effects(slot, ticks, &stack, &info);
         // Re-read the counter after onUseTick: a Part can extend or shorten
         // the use through LivingRef. Never release a bow on this path.
-        if item_use_common::ticks_left(self.common.use_duration, ticks.saturating_add(1)) <= 0
-            && self.common.using == Some((slot, ticks.saturating_add(1)))
+        if item_use_common::ticks_left(self.common.pl.use_duration, ticks.saturating_add(1)) <= 0
+            && self.common.pl.using == Some((slot, ticks.saturating_add(1)))
             && &*stack.item != "minecraft:crossbow"
         {
             self.complete_using_item(slot, &stack, &info);
@@ -148,7 +148,7 @@ impl crate::game::ServerGame<'_> {
         if self.blocks_attacks(stack).is_some() {
             // ShieldItem: used for 72000 ticks, i.e. until released.
             if self.item_on_use_tick(stack, ticks) {
-                self.common.using = Some((slot, ticks + 1));
+                self.common.pl.using = Some((slot, ticks + 1));
             }
             return;
         }
@@ -156,7 +156,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if &*stack.item == "minecraft:bow" {
-            self.common.using = Some((slot, ticks + 1));
+            self.common.pl.using = Some((slot, ticks + 1));
             return;
         }
         if &*stack.item == "minecraft:crossbow" {
@@ -166,27 +166,27 @@ impl crate::game::ServerGame<'_> {
         // TridentItem and EnderEyeItem: used until released (an eye's
         // getUseDuration 0 never counts down to finishUsingItem).
         if matches!(&*stack.item, "minecraft:trident" | "minecraft:ender_eye") {
-            self.common.using = Some((slot, ticks + 1));
+            self.common.pl.using = Some((slot, ticks + 1));
             return;
         }
         // ItemStack.onUseTick: a spear stabs what its speed allows, until released.
         if sunrise_sim::spear_sim::Kinetic::of(&stack.item).is_some() {
             self.spear_tick(stack, ticks);
-            self.common.using = Some((slot, ticks + 1));
+            self.common.pl.using = Some((slot, ticks + 1));
             return;
         }
         if &*stack.item == "minecraft:spyglass" {
             // SpyglassItem.getUseDuration (1200, as a mod left it), then
             // completeUsingItem: finishUsingItem lowers it, and the finish hook.
-            match item_use::count_down(ticks, self.common.use_duration) {
-                Some(ticks) => self.common.using = Some((slot, ticks)),
+            match item_use::count_down(ticks, self.common.pl.use_duration) {
+                Some(ticks) => self.common.pl.using = Some((slot, ticks)),
                 None => self.complete_using_item(slot, stack, info),
             }
             return;
         }
         if self.items().instrument(stack).is_some() {
             // The shared updateUsingItem countdown, including a mod's replacement.
-            self.common.using = Some((slot, ticks + 1));
+            self.common.pl.using = Some((slot, ticks + 1));
             return;
         }
         if &*stack.item == "minecraft:brush" {
@@ -202,22 +202,22 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let Some(consumable) = self.consumable(stack) else {
-            self.common.using = None;
+            self.common.pl.using = None;
             return;
         };
         // ItemStack.onUseTick: Consumable.shouldEmitParticlesAndSounds with
         // the remaining ticks before this tick counts them down.
         // the duration is getUseDuration's when the use started, as a mod's
         // Start and Tick left it.
-        let remaining = self.common.use_duration - ticks as i32;
+        let remaining = self.common.pl.use_duration - ticks as i32;
         if remaining > 0 && consumable.should_emit(remaining) {
             self.emit_consume(&consumable, stack, 5);
         }
         if !self.item_on_use_tick(stack, ticks) {
             return;
         }
-        match item_use::count_down(ticks, self.common.use_duration) {
-            Some(ticks) => self.common.using = Some((slot, ticks)),
+        match item_use::count_down(ticks, self.common.pl.use_duration) {
+            Some(ticks) => self.common.pl.using = Some((slot, ticks)),
             None => self.complete_using_item(slot, stack, info),
         }
     }
@@ -225,11 +225,11 @@ impl crate::game::ServerGame<'_> {
     /// from the 11th on drops a stack. `updateUsingItem` owns completion.
     pub(in crate::game::server_side) fn tick_bundle(&mut self, slot: usize, ticks: u32) {
         const USE_DURATION: i32 = 200;
-        let remaining = item_use_common::ticks_left(self.common.use_duration, ticks);
+        let remaining = item_use_common::ticks_left(self.common.pl.use_duration, ticks);
         if remaining == USE_DURATION || (remaining < USE_DURATION - 10 && remaining % 2 == 0) {
             self.drop_bundle_content(slot);
         }
-        self.common.using = Some((slot, ticks + 1));
+        self.common.pl.using = Some((slot, ticks + 1));
     }
     /// `LivingEntity.releaseUsingItem` (`Item.releaseUsing`) for `stack`,
     /// used for `ticks`, its hand acting: a bow or a trident lets go (not
@@ -253,22 +253,23 @@ impl crate::game::ServerGame<'_> {
         if release {
             self.mod_release_using(stack, ticks);
         }
-        let time_left = item_use_common::ticks_left(self.use_duration, ticks);
+        let time_left = item_use_common::ticks_left(self.pl.use_duration, ticks);
         self.end_use(stack, self.hand, time_left);
     }
     /// Ends the current use through [`Self::stop_using_item`]. With no stack left in
     /// the use's slot there is nothing to vibrate, but the use still ends.
     pub fn stop_active_item_use(&mut self) {
-        match self.common.use_start.item.clone().or_else(|| {
+        match self.common.pl.use_start.item.clone().or_else(|| {
             self.common
+                .pl
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(slot))
                 .cloned()
         }) {
             Some(stack) => self.stop_using_item(&stack),
             None => {
-                self.common.using = None;
-                self.common.use_start = Default::default();
+                self.common.pl.using = None;
+                self.common.pl.use_start = Default::default();
             }
         }
     }
@@ -283,18 +284,19 @@ impl crate::game::ServerGame<'_> {
         slot: usize,
         stack: Option<&ItemStack>,
     ) {
-        if !self.common.using.is_some_and(|(used, _)| used == slot) {
+        if !self.common.pl.using.is_some_and(|(used, _)| used == slot) {
             return;
         }
         let new = stack.map(|s| &s.item);
         if let Some(item) = self
             .common
+            .pl
             .use_start
             .item
             .take_if(|item| Some(&item.item) != new)
         {
             self.stop_using_item(&item);
-        } else if self.common.use_start.item.is_none()
+        } else if self.common.pl.use_start.item.is_none()
             && self
                 .common
                 .stack_in(slot)
@@ -327,16 +329,16 @@ impl crate::game::ServerGame<'_> {
     /// game event from the player, at its feet.
     /// Then the parts of `stack`'s item hear `on_stop_using`.
     pub fn stop_using_item(&mut self, stack: &ItemStack) {
-        let hand = item_use_common::hand_of(self.common.using).unwrap_or(self.common.hand);
-        let time_left = self.common.using.map_or(0, |(_, ticks)| {
-            item_use_common::ticks_left(self.common.use_duration, ticks)
+        let hand = item_use_common::hand_of(self.common.pl.using).unwrap_or(self.common.hand);
+        let time_left = self.common.pl.using.map_or(0, |(_, ticks)| {
+            item_use_common::ticks_left(self.common.pl.use_duration, ticks)
         });
         self.end_use(stack, hand, time_left);
     }
     /// [`Self::stop_using_item`] for a use in `hand` stopped with `time_left` ticks left.
     fn end_use(&mut self, stack: &ItemStack, hand: Hand, time_left: i32) {
-        self.common.using = None;
-        self.common.use_start = Default::default();
+        self.common.pl.using = None;
+        self.common.pl.use_start = Default::default();
         self.use_vibration(stack, "minecraft:item_interact_finish");
         self.stopped_using(stack, Some(self.own_entity_id()), hand, time_left);
     }
@@ -362,7 +364,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() || !self.use_vibrates(stack) {
             return;
         }
-        let Some(p) = self.common.player.as_ref().map(|p| p.position) else {
+        let Some(p) = self.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
         let ctx = self.player_context(None);

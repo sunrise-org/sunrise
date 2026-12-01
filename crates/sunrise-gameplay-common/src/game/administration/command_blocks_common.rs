@@ -9,7 +9,7 @@ pub type Pos = (i32, i32, i32);
 impl crate::game::CommonGame<'_> {
     /// `Player.canUseGameMasterBlocks`: creative with game master commands.
     pub fn can_use_game_master_blocks(&self) -> bool {
-        self.creative && self.ui.registries.permission >= 2
+        self.pl.creative && self.ui.registries.permission >= 2
     }
 
     pub fn command_block(&self, pos: Pos) -> Option<&CommandBlock> {

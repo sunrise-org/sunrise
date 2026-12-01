@@ -290,7 +290,7 @@ impl crate::game::ServerGame<'_> {
                         .get(&pos)
                         .and_then(|entity| entity.slots().get(slot))
                         .and_then(Option::as_ref),
-                    Source::Player(slot) => game.inventory[slot].as_ref(),
+                    Source::Player(slot) => game.pl.inventory[slot].as_ref(),
                     Source::Linked { pos, slot, .. } => game
                         .lv
                         .world
@@ -338,7 +338,7 @@ impl crate::game::ServerGame<'_> {
                     Source::Player(slot) => {
                         let player = game.native_acting_id();
                         game.journal_player(player);
-                        game.inventory[slot] = remainder;
+                        game.pl.inventory[slot] = remainder;
                     }
                     Source::Linked { pos, slot, .. } => {
                         game.journal_block_entity_slot(pos, slot);

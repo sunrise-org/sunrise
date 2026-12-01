@@ -1105,15 +1105,15 @@ impl ClientGame<'_> {
         if !swappable {
             return false;
         }
-        let current = self.common.armor[index].clone();
+        let current = self.common.pl.armor[index].clone();
         if current.as_ref().is_some_and(|c| {
-            (self.stations().enchantments.prevents_armor_change(c) && !self.common.creative)
+            (self.stations().enchantments.prevents_armor_change(c) && !self.common.pl.creative)
                 || c.same_item_same_components(stack)
         }) {
             return true;
         }
-        let swap = swap_with_equipment_slot(stack, current, self.common.creative);
-        self.common.armor[index] = Some(swap.worn.clone());
+        let swap = swap_with_equipment_slot(stack, current, self.common.pl.creative);
+        self.common.pl.armor[index] = Some(swap.worn.clone());
         self.player_equipped(slot, Some(&swap.worn));
         *self.common.held_mut() = swap.hand;
         if let Some(old) = swap.to_inventory {
@@ -1186,7 +1186,7 @@ impl ClientGame<'_> {
         &self,
         hidden_layers: StockLayerMask,
     ) -> Vec<WornLayer<'_>> {
-        self.stack_armor_layers(&self.common.armor, hidden_layers)
+        self.stack_armor_layers(&self.common.pl.armor, hidden_layers)
     }
     /// `PalettedTextureManager.getOrPrepare` for the trims drawn this frame
     /// (the player's armour and the armour stands'): each generated texture
@@ -1200,6 +1200,7 @@ impl ClientGame<'_> {
         let layers = ["helmet", "chestplate", "leggings", "boots"];
         let stacks = self
             .common
+            .pl
             .armor
             .iter()
             .map(|s| s.as_ref().map(EquipmentRead::resident))
@@ -1219,6 +1220,7 @@ impl ClientGame<'_> {
         // The smithing screen's preview stand wears the result slot's item.
         let preview = self
             .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == super::stations::Kind::Smithing)

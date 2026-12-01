@@ -28,7 +28,7 @@ impl ClientGame<'_> {
         let Ok(id) = i32::try_from(holder.id()) else {
             return Residence::Missing;
         };
-        if (id == remote.entity_id && self.common.player.is_some())
+        if (id == remote.entity_id && self.common.pl.player.is_some())
             || self
                 .common
                 .lv

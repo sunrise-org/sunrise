@@ -539,7 +539,7 @@ impl ClientGame<'_> {
                 .any(|f| f.core.id == id)
             || self.common.lv.entities.crystals.iter().any(|c| c.id == id)
             || self.client.text_displays.0.contains_key(&(id as i32))
-            || self.common.hook.as_ref().is_some_and(|h| h.id() == id)
+            || self.common.pl.hook.as_ref().is_some_and(|h| h.id() == id)
             || self.client.remote_hooks.iter().any(|h| h.id() == id)
             || self.common.potions.remote_thrown_pose(id).is_some()
             || self.common.end.remote_eye_pose(id).is_some()
@@ -733,7 +733,7 @@ impl ClientGame<'_> {
                 .live_entity_camera_subject(r, id)
                 .map(|c| (c.uuid, c.camera.position));
         }
-        let p = self.common.player.as_ref()?;
+        let p = self.common.pl.player.as_ref()?;
         Some((
             self.own_profile_uuid(),
             [p.position.x, p.position.y, p.position.z],
@@ -920,7 +920,7 @@ impl ClientGame<'_> {
     }
 
     fn local_player_camera_subject(&self) -> Option<ResolvedCameraEntity> {
-        let p = self.common.player.as_ref()?;
+        let p = self.common.pl.player.as_ref()?;
         let scale = p
             .attributes
             .computed_value_of("minecraft:scale")
@@ -931,10 +931,12 @@ impl ClientGame<'_> {
             .unwrap_or(4.0);
         let sleeping = self
             .common
+            .pl
             .sleeping
             .map(|head| self.bed_orientation_yaw(head));
         let mount = self
             .common
+            .pl
             .riding
             .and_then(|id| {
                 self.common
@@ -944,6 +946,7 @@ impl ClientGame<'_> {
             .map(|m| self.living_camera_values(m));
         let ride_turn = self
             .common
+            .pl
             .riding
             .and_then(|id| {
                 self.common
@@ -956,6 +959,7 @@ impl ClientGame<'_> {
             .map_or_else(
                 || {
                     self.common
+                        .pl
                         .riding
                         .and_then(|id| {
                             self.common
@@ -981,10 +985,10 @@ impl ClientGame<'_> {
                 self.common.previous_position.y,
                 self.common.previous_position.z,
             ],
-            x_rot: self.common.pitch,
-            y_rot: self.common.yaw,
-            x_rot_o: self.common.pitch,
-            y_rot_o: self.common.yaw - ride_turn,
+            x_rot: self.common.pl.pitch,
+            y_rot: self.common.pl.yaw,
+            x_rot_o: self.common.pl.pitch,
+            y_rot_o: self.common.pl.yaw - ride_turn,
             eye_height: p.dimensions.eye_height,
             living: Some(LivingCamera {
                 scale,
@@ -1002,7 +1006,7 @@ impl ClientGame<'_> {
             is_player: true,
             may_build: self.may_build(),
             is_spectator: self.own_player_is_spectator(),
-            is_sleeping: self.common.sleeping.is_some(),
+            is_sleeping: self.common.pl.sleeping.is_some(),
             blocks_sky: fog_effects.blindness.is_some() || fog_effects.darkness_blend.is_some(),
             fog_effects,
             hurt: Some(CameraHurt {
@@ -1051,7 +1055,7 @@ impl ClientGame<'_> {
             return Some(self.stand_camera_values(a));
         }
         if vehicle == remote.entity_id as u32
-            && let Some(p) = self.common.player.as_ref()
+            && let Some(p) = self.common.pl.player.as_ref()
         {
             let scale = p
                 .attributes
@@ -1072,7 +1076,7 @@ impl ClientGame<'_> {
         remote: &Remote,
         target: u32,
     ) -> bool {
-        if self.common.player.is_some() && self.common.riding == Some(target) {
+        if self.common.pl.player.is_some() && self.common.pl.riding == Some(target) {
             return true;
         }
         if remote.passenger_vehicles.is_empty() {
@@ -1083,6 +1087,7 @@ impl ClientGame<'_> {
             for _ in 0..limit {
                 let next = if rider == remote.entity_id as u32 {
                     self.common
+                        .pl
                         .riding
                         .or_else(|| remote.passenger_vehicles.get(&rider).map(|s| s.vehicle))
                 } else {
@@ -1096,8 +1101,8 @@ impl ClientGame<'_> {
             }
             false
         };
-        if self.common.player.is_some()
-            && (self.common.riding.is_some()
+        if self.common.pl.player.is_some()
+            && (self.common.pl.riding.is_some()
                 || remote
                     .passenger_vehicles
                     .contains_key(&(remote.entity_id as u32)))
@@ -1119,7 +1124,7 @@ impl ClientGame<'_> {
         id: u32,
     ) -> bool {
         if remote.level_players.contains_key(&(id as i32))
-            || (self.common.player.is_some() && id == remote.entity_id as u32)
+            || (self.common.pl.player.is_some() && id == remote.entity_id as u32)
         {
             return true;
         }
@@ -1141,7 +1146,7 @@ impl ClientGame<'_> {
             return false;
         }
         remote.level_players.contains_key(&(root as i32))
-            || (self.common.player.is_some() && root == remote.entity_id as u32)
+            || (self.common.pl.player.is_some() && root == remote.entity_id as u32)
             || self.entity_has_player_passenger(remote, root)
     }
 
@@ -1624,6 +1629,7 @@ impl ClientGame<'_> {
         }
         if let Some((position, previous)) = self
             .common
+            .pl
             .hook
             .as_ref()
             .filter(|h| h.id() == uid)

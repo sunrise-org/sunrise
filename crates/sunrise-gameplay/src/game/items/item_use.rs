@@ -37,12 +37,12 @@ impl crate::game::ServerGame<'_> {
         if !self.item_on_use_tick(stack, ticks) {
             return;
         }
-        if let Some(ticks) = count_down(ticks, self.common.use_duration) {
-            self.common.using = Some((slot, ticks));
+        if let Some(ticks) = count_down(ticks, self.common.pl.use_duration) {
+            self.common.pl.using = Some((slot, ticks));
             return;
         }
         let Some(info) = self.items().get(&stack.item).cloned() else {
-            self.common.using = None;
+            self.common.pl.using = None;
             return;
         };
         self.complete_using_item(slot, stack, &info);
@@ -60,7 +60,7 @@ impl crate::game::ServerGame<'_> {
             self.stopped_using(stack, Some(self.own_entity_id()), hand, 0);
             return;
         }
-        self.common.using = None;
+        self.common.pl.using = None;
         self.send_use_item_complete();
         self.apply_use_cooldown(stack);
         if let Some(consumable) = self.consumable(stack) {
@@ -93,7 +93,7 @@ impl crate::game::ServerGame<'_> {
     /// Whether a use in `slot` lost its item: switching hotbar slots only ends
     /// a main-hand use.
     pub(in crate::game::server_side) fn use_hand_changed(&self, slot: usize) -> bool {
-        slot != self.common.selected && slot != OFFHAND_SLOT
+        slot != self.common.pl.selected && slot != OFFHAND_SLOT
     }
     /// `LivingEntity.releaseUsingItem` of the acting player, the hand of the
     /// item in use acting: the use is over before any hook runs, so a mod
@@ -103,16 +103,16 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.with_hand(hand, |game| {
-            let Some((slot, ticks)) = game.using.take() else {
+            let Some((slot, ticks)) = game.pl.using.take() else {
                 return false;
             };
             let Some(stack) = game.stack_in(slot).cloned() else {
-                game.use_start.item = None;
+                game.pl.use_start.item = None;
                 return true;
             };
             // `releaseUsing` only for the same item; `stopUsingItem` always,
             // from the stack the use began with.
-            let (stack, hand_changed) = match game.use_start.item.take() {
+            let (stack, hand_changed) = match game.pl.use_start.item.take() {
                 Some(item) if item.item != stack.item => (item, true),
                 _ => (stack, game.use_hand_changed(slot)),
             };

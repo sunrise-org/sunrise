@@ -31,7 +31,7 @@ impl crate::game::CommonGame<'_> {
     /// The block entities of the open container in menu order, with their
     /// sizes: a double chest is its right half then its left half.
     pub fn container_parts(&self) -> Vec<((i32, i32, i32), usize)> {
-        let Some(key) = self.container else {
+        let Some(key) = self.pl.container else {
             return Vec::new();
         };
         let Some(entity) = self.lv.world.block_entities.get(&key) else {

@@ -50,7 +50,7 @@ fn a_bound_boat_keeps_its_registration_through_ticks_until_discard() {
 #[ignore = "daily"]
 fn a_bound_boat_commits_the_driven_client_tick() {
     bound_boat_client_case(|game, step| {
-        game.riding = Some(71);
+        game.pl.riding = Some(71);
         assert!(game.remote_ride(sunrise_sim::sprint::Keys {
             forward: true,
             ..Default::default()
@@ -65,7 +65,7 @@ fn a_bound_boat_commits_the_driven_client_tick() {
 #[ignore = "daily"]
 fn a_bound_ridden_boat_commits_the_server_leash_tick() {
     bound_boat_server_case(|game, step| {
-        game.riding = Some(71);
+        game.pl.riding = Some(71);
         game.tick_boats();
         assert_eq!(game.lv.entities.boats[0].age, step);
         assert_eq!(game.lv.entities.boats[0].hurt_time, 6);

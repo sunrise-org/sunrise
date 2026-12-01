@@ -16,7 +16,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let delay = sunrise_sim::attack_strength::delay(self.main_hand_attack_speed());
-        Some(((self.server.attack_ticks as f32 + partial) / delay).clamp(0.0, 1.0))
+        Some(((self.server.pl.attack_ticks as f32 + partial) / delay).clamp(0.0, 1.0))
     }
 
     /// Sets the player in place's `attackStrengthTicker` to the fewest ticks for which
@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn charge_attack_fully(&mut self) {
         let delay = sunrise_sim::attack_strength::delay(self.main_hand_attack_speed());
         // The cast saturates: with no attack speed the delay is infinite and no ticker reaches it.
-        self.server.attack_ticks = (delay - 0.5).ceil() as i32;
+        self.server.pl.attack_ticks = (delay - 0.5).ceil() as i32;
     }
 
     /// `Player.isSweepAttack`: a charged, grounded sword hit below the movement
@@ -38,17 +38,17 @@ impl crate::game::ServerGame<'_> {
         // Player.getSpeed: the movement speed attribute as it is now (the
         // field is only refreshed by the local movement step, never for a
         // server's player).
-        let p = self.common.player.as_mut()?;
+        let p = self.common.pl.player.as_mut()?;
         if let Ok(speed) = p.attribute("minecraft:movement_speed") {
             p.speed = speed as f32;
         }
         if !self.sweep_decision(scale, crit, target) {
             return None;
         }
-        let p = self.common.player.as_ref()?;
+        let p = self.common.pl.player.as_ref()?;
         // Mth.sin / Mth.cos of yRot * (PI / 180), from its sine table.
         use sunrise_core::geometry::trig;
-        let yaw = f64::from(self.common.yaw * trig::DEG_TO_RAD);
+        let yaw = f64::from(self.common.pl.yaw * trig::DEG_TO_RAD);
         Some([
             p.position.x - f64::from(trig::sin(yaw)),
             p.position.y + f64::from(p.dimensions.height) * 0.5,
@@ -61,7 +61,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn area_critical_hit(&mut self, id: i32, area: Aabb, magic: bool) {
         let (feet, size) = (area.bottom_center(), area.size());
         self.critical_hit(
-            self.server.lan_acting,
+            self.server.pl.lan_acting,
             id,
             [feet.x, feet.y, feet.z],
             size.x,
@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
                 self.common.lv.entities.paintings[i].id,
                 "minecraft:painting",
             ) {
-                self.server.attack_ticks = 0;
+                self.server.pl.attack_ticks = 0;
             } else {
                 self.break_painting(i, true);
             }
@@ -161,7 +161,7 @@ impl crate::game::ServerGame<'_> {
                 let hit = sunrise_gameplay_common::game::ray_box(
                     eye,
                     direction,
-                    self.common.entity_reach,
+                    self.common.pl.entity_reach,
                     sunrise_gameplay_common::game::entity::Entity::bounds(row),
                 )?;
                 Some((row.core.id, catalog.key(row.type_slot), hit))
@@ -186,9 +186,9 @@ impl crate::game::ServerGame<'_> {
         let ((amount, scale, _, _), admitted) =
             self.melee_damage_with_admission(kind, false, Some(id));
         // Player.onAttack: the blow starts the attack strength again, hurt or not.
-        self.server.attack_ticks = 0;
+        self.server.pl.attack_ticks = 0;
         if admitted {
-            if scale > 0.9 && self.common.player.as_ref().is_some_and(|p| p.sprinting) {
+            if scale > 0.9 && self.common.pl.player.as_ref().is_some_and(|p| p.sprinting) {
                 self.server_play_at_feet("minecraft:entity.player.attack.knockback");
             }
             self.sweep_decision(scale, false, kind);
@@ -201,7 +201,7 @@ impl crate::game::ServerGame<'_> {
                 position: None,
                 direct_type: Some("minecraft:player"),
             };
-            if !self.hurt_general_row_by(id, amount, source, self.common.creative) {
+            if !self.hurt_general_row_by(id, amount, source, self.common.pl.creative) {
                 self.server_play_at_feet("minecraft:entity.player.attack.nodamage");
             }
         }
@@ -214,7 +214,7 @@ impl crate::game::ServerGame<'_> {
     /// `Player.attack` on a mob: the damage, knockback, sweep, particles and
     /// sounds.
     pub fn attack_mob(&mut self, index: usize) {
-        let attack = self.attack_of(self.common.player.as_ref().map_or(0, |p| p.entity_id));
+        let attack = self.attack_of(self.common.pl.player.as_ref().map_or(0, |p| p.entity_id));
         let target_kind = self.common.lv.entities.mobs[index].kind.id.clone();
         let target_kind = format!("minecraft:{}", target_kind.trim_start_matches("minecraft:"));
         let ((amount, scale, crit, magic), admitted) = self.melee_damage_with_admission(
@@ -223,7 +223,7 @@ impl crate::game::ServerGame<'_> {
             Some(self.common.lv.entities.mobs[index].core.id),
         );
         // Player.onAttack: the hit starts the attack strength again, hurt or not.
-        self.server.attack_ticks = 0;
+        self.server.pl.attack_ticks = 0;
         if !admitted {
             // Player.attack skips the hurt and its whole tail when the hit has neither
             // base nor enchantment damage (`baseDamage > 0.0F || magicBoost > 0.0F`):
@@ -232,8 +232,8 @@ impl crate::game::ServerGame<'_> {
         }
         let sweep = self.sweep_attack_position(scale, crit, &target_kind);
         let knockback_attack =
-            scale > 0.9 && self.common.player.as_ref().is_some_and(|p| p.sprinting);
-        let player = self.common.player.as_ref();
+            scale > 0.9 && self.common.pl.player.as_ref().is_some_and(|p| p.sprinting);
+        let player = self.common.pl.player.as_ref();
         let from = player.map(|p| [p.position.x, p.position.y, p.position.z]);
         if knockback_attack && let Some(at) = from {
             self.server_play_sound("minecraft:entity.player.attack.knockback", at, 1.0, 1.0);
@@ -271,7 +271,7 @@ impl crate::game::ServerGame<'_> {
                 amount,
             );
         }
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             if p.attack_log.len() >= 64 {
                 p.attack_log.remove(0);
             }
@@ -332,7 +332,7 @@ impl crate::game::ServerGame<'_> {
             self.award_custom_stat("damage_dealt", (actual * 10.0).round() as i32);
             if crit {
                 self.critical_hit(
-                    self.server.lan_acting,
+                    self.server.pl.lan_acting,
                     self.common.lv.entities.mobs[index].core.id as i32,
                     feet,
                     width,
@@ -343,7 +343,7 @@ impl crate::game::ServerGame<'_> {
             // Player.attackVisualEffects: magicCrit when the enchantments added damage.
             if magic {
                 self.critical_hit(
-                    self.server.lan_acting,
+                    self.server.pl.lan_acting,
                     self.common.lv.entities.mobs[index].core.id as i32,
                     feet,
                     width,
@@ -434,8 +434,8 @@ impl crate::game::ServerGame<'_> {
             }
             // Player.attack: causeFoodExhaustion(0.1F) only when the hit hurt
             // (inside `if (wasHurt)`), after damageStatsAndHearts.
-            if let Some(p) = self.common.player.as_mut()
-                && !self.common.creative
+            if let Some(p) = self.common.pl.player.as_mut()
+                && !self.common.pl.creative
             {
                 p.cause_food_exhaustion(0.1);
             }
@@ -470,6 +470,7 @@ impl crate::game::ServerGame<'_> {
         // Riptide's spin replaces the attack damage attribute.
         let spin = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or(0.0, |p| p.auto_spin_attack_dmg);
@@ -522,7 +523,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let scale = self.attack_strength_scale();
         let full = scale > 0.9;
-        let player = self.common.player.as_ref();
+        let player = self.common.pl.player.as_ref();
         let from = player.map(|p| [p.position.x, p.position.y, p.position.z]);
         if full
             && player.is_some_and(|p| p.sprinting)

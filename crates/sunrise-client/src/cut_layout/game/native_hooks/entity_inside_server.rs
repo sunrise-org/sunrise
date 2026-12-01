@@ -1370,7 +1370,7 @@ pub(crate) mod sweep_tests {
                         to: sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
                         original: None,
                     });
-                game.player = Some(player);
+                game.pl.player = Some(player);
                 sweep_game_player_live(
                     game,
                     sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5),
@@ -1382,7 +1382,7 @@ pub(crate) mod sweep_tests {
                     "igniting before Extinguish triggers vanilla powder-snow melt"
                 );
                 assert!(
-                    !game.player.as_ref().unwrap().is_on_fire(),
+                    !game.pl.player.as_ref().unwrap().is_on_fire(),
                     "Extinguish then puts out the player"
                 );
 
@@ -1400,7 +1400,7 @@ pub(crate) mod sweep_tests {
                         to: sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
                         original: None,
                     });
-                game.player = Some(player);
+                game.pl.player = Some(player);
                 sweep_game_player_live(
                     game,
                     sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5),
@@ -1426,7 +1426,7 @@ pub(crate) mod sweep_tests {
                         to: sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
                         original: None,
                     });
-                game.player = Some(player);
+                game.pl.player = Some(player);
                 sweep_game_player_live(
                     game,
                     sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5),

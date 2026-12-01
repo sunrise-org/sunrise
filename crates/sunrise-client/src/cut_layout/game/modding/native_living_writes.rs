@@ -236,7 +236,7 @@ pub(crate) mod tests {
             assert_eq!(spin_flag(&packets(&observer)), Some(true));
             game.tick_guests();
             game.as_guest(12, |game| {
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 assert_eq!(player.auto_spin_attack_ticks, 19);
                 assert_eq!(player.auto_spin_attack_dmg, 8.0);
                 assert_eq!(
@@ -251,7 +251,7 @@ pub(crate) mod tests {
             sync_guests(game);
             assert_eq!(spin_flag(&packets(&observer)), Some(false));
             game.as_guest(12, |game| {
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 assert_eq!(player.auto_spin_attack_ticks, 0);
                 assert_eq!(player.auto_spin_attack_dmg, 0.0);
                 assert!(player.auto_spin_attack_item.is_none());
@@ -261,7 +261,8 @@ pub(crate) mod tests {
             assert!(game.living_set_riptiding(spinner, 20, 8.0, None));
             game.as_guest(12, |game| {
                 assert!(
-                    game.player
+                    game.pl
+                        .player
                         .as_ref()
                         .unwrap()
                         .auto_spin_attack_item
@@ -351,7 +352,7 @@ pub(crate) mod tests {
             // Between its turns its use is in its own record too: a bow's is 72000.
             assert_eq!(game.living_used_item_hand(player), None);
             game.as_guest(12, |game| {
-                game.offhand = Some(ItemStack::new("minecraft:bow", 1));
+                game.pl.offhand = Some(ItemStack::new("minecraft:bow", 1));
             })
             .unwrap();
             assert!(game.living_start_using_item(player, Hand::Off));
@@ -365,21 +366,21 @@ pub(crate) mod tests {
             game.as_guest(12, |game| {
                 let player = game.living(game.entity(12).unwrap()).unwrap();
                 assert_eq!(game.living_arrow_count(player), Some(4));
-                game.using = Some((0, 3));
-                game.use_duration = 32;
+                game.pl.using = Some((0, 3));
+                game.pl.use_duration = 32;
                 assert_eq!(game.living_item_use_remaining(player), Some(29));
                 assert!(game.living_set_item_use_remaining(player, 1));
-                assert_eq!(game.use_duration, 4);
+                assert_eq!(game.pl.use_duration, 4);
                 assert_eq!(game.living_item_use_remaining(player), Some(1));
-                game.using = None;
+                game.pl.using = None;
                 // Its swing is queued for it when asked: not in the first half.
-                game.swing.ticks = 0;
-                game.server.guest_packets.clear();
+                game.pl.swing.ticks = 0;
+                game.server.pl.guest_packets.clear();
                 assert!(game.living_swing(player, Hand::Main, true));
-                assert_eq!(game.server.guest_packets.len(), 1);
-                game.swing.ticks = 1;
+                assert_eq!(game.server.pl.guest_packets.len(), 1);
+                game.pl.swing.ticks = 1;
                 assert!(!game.living_swing(player, Hand::Main, true));
-                assert_eq!(game.server.guest_packets.len(), 1);
+                assert_eq!(game.server.pl.guest_packets.len(), 1);
             })
             .unwrap();
         });

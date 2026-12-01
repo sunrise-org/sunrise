@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
         let kinetic = self.common.held().and_then(|s| Kinetic::of(&s.item))?;
         let eye = self.common.eye_position()?;
         let eye = Vec3::new(eye[0], eye[1], eye[2]);
-        let look = view_vector(self.common.yaw, self.common.pitch);
+        let look = view_vector(self.common.pl.yaw, self.common.pl.pitch);
         let look = Vec3::new(look[0], look[1], look[2]);
         // The attack damage attribute.
         let damage = self.attack_damage();
@@ -95,7 +95,7 @@ impl crate::game::ServerGame<'_> {
         }
         let hit = last_mob.is_some();
         // Player.onAttack, then postPiercingAttack.
-        self.server.attack_ticks = 0;
+        self.server.pl.attack_ticks = 0;
         self.post_piercing_attack();
         if hit {
             self.server_play_at_feet(kinetic.hit_sound);
@@ -103,15 +103,15 @@ impl crate::game::ServerGame<'_> {
         self.keep_player_stabs(kinetic, false, last_mob, on_players);
         // swingAndResetAttackStrength (ServerPlayer): a swing that starts
         // resets the attack strength.
-        let swings = self.common.swings_started;
+        let swings = self.common.pl.swings_started;
         self.swing_hand(Hand::Main, kinetic.attack_animation());
-        if self.common.swings_started != swings {
+        if self.common.pl.swings_started != swings {
             self.reset_attack_strength();
         }
         Some(kinetic.attack_sound)
     }
     pub(in crate::game) fn server_play_at_feet(&mut self, sound: &str) {
-        if let Some(p) = &self.common.player {
+        if let Some(p) = &self.common.pl.player {
             let at = [p.position.x, p.position.y, p.position.z];
             self.server_play_sound(sound, at, 1.0, 1.0);
         }
@@ -120,10 +120,10 @@ impl crate::game::ServerGame<'_> {
     /// `Level.broadcastEntityEvent(player, 2)`, felt by the player too, and
     /// SPEAR_MOBS_TRIGGER with the living entities stabbed in this use.
     pub(in crate::game::server_side) fn spear_hit_feedback(&mut self) {
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return;
         }
-        let actor = self.server.lan_acting;
+        let actor = self.server.pl.lan_acting;
         if self.server.audio_capture_active {
             self.server.lan_kinetic_hits.push(actor);
         }
@@ -146,7 +146,7 @@ impl crate::game::ServerGame<'_> {
         let used = ticks as i32 - kinetic.delay_ticks;
         let (Some(eye), Some(_)) = (
             self.common.eye_position(),
-            self.common.player.as_ref().map(|p| p.position),
+            self.common.pl.player.as_ref().map(|p| p.position),
         ) else {
             return;
         };
@@ -154,12 +154,12 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let eye = Vec3::new(eye[0], eye[1], eye[2]);
-        let look = view_vector(self.common.yaw, self.common.pitch);
+        let look = view_vector(self.common.pl.yaw, self.common.pl.pitch);
         let look = Vec3::new(look[0], look[1], look[2]);
         let movement = self.known_player_movement();
         let attacker_speed = look.dot(movement.scale(20.0));
         let now = self.common.lv.world.game_time;
-        let actor = self.server.lan_acting;
+        let actor = self.server.pl.lan_acting;
         let mut affected = false;
         let mut last_mob = None;
         let mut on_players = Vec::new();
@@ -232,7 +232,7 @@ impl crate::game::ServerGame<'_> {
                 .trim_start_matches("minecraft:")
         );
         let id = self.common.lv.entities.mobs[index].core.id;
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return false;
         };
         let attack = self.attack_of(p.entity_id);
@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
         // The enchantments' share, scaled by the attack strength unless the
         // weapon is in use.
         let magic_boost = self.enchant_damage_bonus(&kind, Some(id));
-        let (base_damage, magic_boost) = if self.common.using.is_none() {
+        let (base_damage, magic_boost) = if self.common.pl.using.is_none() {
             let scale = self.attack_strength_scale();
             (
                 base_damage * (0.2 + scale * scale * 0.8),
@@ -348,7 +348,14 @@ impl crate::game::ServerGame<'_> {
         );
         // attackVisualEffects: no attack sound, the enchantments' magic crit.
         if magic_boost > 0.0 {
-            self.critical_hit(self.server.lan_acting, id as i32, feet, width, height, true);
+            self.critical_hit(
+                self.server.pl.lan_acting,
+                id as i32,
+                feet,
+                width,
+                height,
+                true,
+            );
         }
         self.remember_player_target(Some(id));
         // itemAttackInteraction: hurtEnemy (statistic, wear), and the
@@ -362,8 +369,8 @@ impl crate::game::ServerGame<'_> {
         }
         // damageStatsAndHearts.
         self.damage_stats_and_hearts(actual, feet, height);
-        if let Some(p) = self.common.player.as_mut()
-            && !self.common.creative
+        if let Some(p) = self.common.pl.player.as_mut()
+            && !self.common.pl.creative
         {
             p.cause_food_exhaustion(0.1);
         }
@@ -378,7 +385,7 @@ impl crate::game::ServerGame<'_> {
         movement: Vec3,
     ) -> Vec<Target> {
         // AttackRange.effectiveMinRange and effectiveMaxRange for a player.
-        let (min, max) = if self.common.creative {
+        let (min, max) = if self.common.pl.creative {
             (REACH.min_creative, REACH.max_creative)
         } else {
             (REACH.min, REACH.max)
@@ -408,9 +415,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if self.start_using_item() {
-            let actor = self.server.lan_acting;
+            let actor = self.server.pl.lan_acting;
             self.server.stabbed.retain(|(who, _), _| *who != actor);
-            if let Some(p) = &self.common.player {
+            if let Some(p) = &self.common.pl.player {
                 let at = [p.position.x, p.position.y, p.position.z];
                 self.server_play_sound(kinetic.sound, at, 1.0, 1.0);
             }

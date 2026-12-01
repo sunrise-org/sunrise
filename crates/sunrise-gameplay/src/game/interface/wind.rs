@@ -206,7 +206,8 @@ pub(in crate::game::server_side) fn triggers(name: &str) -> bool {
 impl ServerGame<'_> {
     /// `WindChargeItem.use`.
     pub(in crate::game) fn throw_wind_charge(&mut self, stack: &ItemStack) -> Result<bool> {
-        let (Some(eye), Some(p)) = (self.common.eye_position(), self.common.player.as_ref()) else {
+        let (Some(eye), Some(p)) = (self.common.eye_position(), self.common.pl.player.as_ref())
+        else {
             return Ok(false);
         };
         let (on_ground, pos) = (p.ground.on_ground, p.position);
@@ -214,8 +215,8 @@ impl ServerGame<'_> {
         let start = Vec3::new(pos.x, eye[1], pos.z);
         let mut proj = Projectile::new(ProjectileKind::WindCharge, start, Some(Who::Player));
         proj.shoot_from_rotation(
-            self.common.pitch,
-            self.common.yaw,
+            self.common.pl.pitch,
+            self.common.pl.yaw,
             0.0,
             1.5,
             1.0,
@@ -227,7 +228,7 @@ impl ServerGame<'_> {
         self.server_play_sound("minecraft:entity.wind_charge.throw", eye, 0.5, pitch);
         self.award_stat("used", "minecraft:wind_charge", 1);
         self.swing_arm();
-        if !self.common.creative
+        if !self.common.pl.creative
             && let Some(s) = self.common.held_mut().as_mut()
         {
             s.count -= 1;
@@ -252,6 +253,7 @@ impl ServerGame<'_> {
             let held = self.common.held().cloned();
             let motion = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying));
@@ -276,7 +278,7 @@ impl ServerGame<'_> {
             .entities
             .dragon
             .as_ref()
-            .filter(|d| self.server.combat.0.visits(d.id))
+            .filter(|d| self.server.pl.combat.0.visits(d.id))
         else {
             return;
         };
@@ -453,7 +455,7 @@ impl ServerGame<'_> {
                         );
                     };
                     if mod_api::__private::enabled_listened(mod_api::HookId::LivingDeath)
-                        && self.server.combat.0.attack().projectile != Some(p.core.id as i32)
+                        && self.server.pl.combat.0.attack().projectile != Some(p.core.id as i32)
                     {
                         let attack = self.projectile_attack(p);
                         self.with_attack(attack, hit);
@@ -502,7 +504,7 @@ impl ServerGame<'_> {
                 let plan = self.prepare_knockback_credit(
                     id as i32,
                     source.attacker,
-                    self.server.combat.0.attack(),
+                    self.server.pl.combat.0.attack(),
                 );
                 // The hit's causing entity, lent to its listeners beside the victim.
                 let causing = self.causer_id(source.attacker);
@@ -515,7 +517,7 @@ impl ServerGame<'_> {
                 let hurt = victim.damage(
                     crate::game::server_side::entity_server::damage_level_of!(
                         self,
-                        self.server.combat.0.attack(),
+                        self.server.pl.combat.0.attack(),
                         &mut credit,
                         lend
                     ),
@@ -647,16 +649,17 @@ impl ServerGame<'_> {
         // burst) the player is that guest.
         let own = if self
             .server
+            .pl
             .lan_acting_entity
-            .is_some_and(|id| !self.server.combat.0.visits(id))
+            .is_some_and(|id| !self.server.pl.combat.0.visits(id))
         {
             None
         } else {
             self.wind_push_player(center, radius, multiplier, src, blocks)
         };
-        let mut pushed: Vec<_> = self.server.lan_acting.zip(own).into_iter().collect();
+        let mut pushed: Vec<_> = self.server.pl.lan_acting.zip(own).into_iter().collect();
         if let Some(host) = self.server.lan.as_ref() {
-            let combat = &self.server.combat.0;
+            let combat = &self.server.pl.combat.0;
             let guests: Vec<u32> = host
                 .hub
                 .guests
@@ -697,7 +700,7 @@ impl ServerGame<'_> {
         let mut listed_at = 0;
         let mut late = Vec::new();
         loop {
-            let next = if let Some(list) = self.server.combat.0.blast_hit_list.as_ref() {
+            let next = if let Some(list) = self.server.pl.combat.0.blast_hit_list.as_ref() {
                 let Some(&id) = list.get(listed_at) else {
                     break;
                 };
@@ -718,7 +721,7 @@ impl ServerGame<'_> {
             {
                 continue;
             }
-            if !self.server.combat.0.visits(entity) {
+            if !self.server.pl.combat.0.visits(entity) {
                 continue;
             }
             let computed = with_entity!(self, handle, e => {
@@ -813,12 +816,13 @@ impl ServerGame<'_> {
         }
         let resistance = self
             .common
+            .pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:explosion_knockback_resistance").ok())
             .unwrap_or(0.0);
-        let creative = self.common.creative;
-        let p = self.common.player.as_ref()?;
+        let creative = self.common.pl.creative;
+        let p = self.common.pl.player.as_ref()?;
         let feet = [p.position.x, p.position.y, p.position.z];
         let dist = ((feet[0] - center[0]).powi(2)
             + (feet[1] - center[1]).powi(2)
@@ -849,7 +853,7 @@ impl ServerGame<'_> {
             eye.map(|d| d / l * power)
         };
         self.native_explosion_knockback(self.common.lv.dim.id(), center, blocks, None, &mut push);
-        let p = self.common.player.as_mut()?;
+        let p = self.common.pl.player.as_mut()?;
         p.velocity = Vec3::new(
             p.velocity.x + push[0],
             p.velocity.y + push[1],
@@ -887,7 +891,7 @@ impl ServerGame<'_> {
         // In a guest's turn (their charge landing, their mace's burst) the
         // host holds the other players (`as_guest`): the burst waits for the
         // turn to end so that it reaches every player, the guest too.
-        if self.server.lan_acting.is_some() && self.server.lan.is_none() {
+        if self.server.pl.lan_acting.is_some() && self.server.lan.is_none() {
             self.server.wind_bursts.push(Burst {
                 center,
                 radius,
@@ -930,8 +934,8 @@ impl ServerGame<'_> {
         // NeoForge ServerExplosion.hurtEntities posts Detonate for TRIGGER
         // explosions before knockback and block interaction, even when mob
         // griefing disables a breeze charge's block triggers.
-        let outer = std::mem::take(&mut self.server.combat.0.blast_hit_list);
-        let outer_ids = std::mem::take(&mut self.server.combat.0.blast_hit_ids);
+        let outer = std::mem::take(&mut self.server.pl.combat.0.blast_hit_list);
+        let outer_ids = std::mem::take(&mut self.server.pl.combat.0.blast_hit_ids);
         // The direct entity: the charge that burst (a breeze's or a thrown one), or for Wind
         // Burst the player who attacked, who deals the blast itself.
         let direct_kind = if src.breeze {
@@ -942,7 +946,7 @@ impl ServerGame<'_> {
             "minecraft:player"
         };
         let outer_direct = std::mem::replace(
-            &mut self.server.combat.0.explosion_direct,
+            &mut self.server.pl.combat.0.explosion_direct,
             cause.source.map(|id| (id, direct_kind)),
         );
         if self.common.is_logical_server() {
@@ -950,9 +954,9 @@ impl ServerGame<'_> {
         }
         let pushed = self.wind_knockback(center, radius, multiplier, src, &targets);
         self.wind_burst_knockback(center, radius, multiplier, &targets);
-        self.server.combat.0.blast_hit_list = outer;
-        self.server.combat.0.blast_hit_ids = outer_ids;
-        self.server.combat.0.explosion_direct = outer_direct;
+        self.server.pl.combat.0.blast_hit_list = outer;
+        self.server.pl.combat.0.blast_hit_ids = outer_ids;
+        self.server.pl.combat.0.explosion_direct = outer_direct;
         let block_count = targets.len();
         // Explosion.canTriggerBlocks: a breeze's charge needs mob griefing.
         if !src.breeze
@@ -1014,7 +1018,7 @@ impl ServerGame<'_> {
                 .unwrap_or(0) as usize;
             targets.swap(i - 1, swap);
         }
-        let breeze = self.server.combat.0.explosion_source.is_some_and(|id| {
+        let breeze = self.server.pl.combat.0.explosion_source.is_some_and(|id| {
             self.common
                 .lv
                 .entities
@@ -1101,8 +1105,8 @@ impl ServerGame<'_> {
             f64::from(pos[2]) + 0.5,
         );
         let player = PlayerContext {
-            yaw: self.common.yaw,
-            pitch: self.common.pitch,
+            yaw: self.common.pl.yaw,
+            pitch: self.common.pl.pitch,
             may_build: true,
             can_eat: false,
             game_master: false,

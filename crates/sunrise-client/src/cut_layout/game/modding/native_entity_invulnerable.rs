@@ -19,7 +19,7 @@ mod tests {
         mod_platform::testing::with_mods(Default::default(), || {
             with_client_game(|game| {
                 let _server = logged_client(game);
-                game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let local = game.local_player().unwrap().entity();
                 let health = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
                               health: f32| {
@@ -40,7 +40,7 @@ mod tests {
                 health(game, 18.0);
                 let host = &*game as &dyn mod_api::ClientHost;
                 assert_eq!(local.damage_cooldown_time(host), Some(10));
-                game.player.as_mut().unwrap().health.invulnerable_time = 6;
+                game.pl.player.as_mut().unwrap().health.invulnerable_time = 6;
                 let host = &*game as &dyn mod_api::ClientHost;
                 assert_eq!(local.invulnerable_time(host), Some(6));
 
@@ -286,7 +286,7 @@ mod tests {
                 }
                 let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                 player.entity_id = 7;
-                game.player = Some(player);
+                game.pl.player = Some(player);
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 7, 1);
                 game.set_game_mode(sunrise_command::args::GameMode::Survival);
                 let victim = game.entity(7).unwrap();
@@ -501,7 +501,7 @@ mod tests {
     fn the_flag_reaches_players_and_non_mobs_and_refuses_player_damage() {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
             game.lv
@@ -517,13 +517,13 @@ mod tests {
             assert_eq!(game.entity_permanently_invulnerable(player), Some(true));
             game.hurt_player_by("minecraft:generic", 5.0);
             assert_eq!(
-                game.player.as_ref().unwrap().health.health(),
+                game.pl.player.as_ref().unwrap().health.health(),
                 20.0,
                 "the flag refused it"
             );
             game.hurt_player_by("minecraft:out_of_world", 100.0);
             assert!(
-                game.player.as_ref().unwrap().health.health() <= 0.0,
+                game.pl.player.as_ref().unwrap().health.health() <= 0.0,
                 "out of world gets past the flag"
             );
 
@@ -609,12 +609,12 @@ mod tests {
             game.lv.entities.mobs.clear();
 
             // The player's two, on the same clock.
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
             assert!(game.entity_set_damage_cooldown_time(player, 7));
             assert!(game.entity_set_invulnerable_time(player, 3));
-            game.player.as_mut().unwrap().health.advance_clock();
+            game.pl.player.as_mut().unwrap().health.advance_clock();
             assert_eq!(game.entity_damage_cooldown_time(player), Some(6));
             assert_eq!(game.entity_invulnerable_time(player), Some(2));
 
@@ -739,7 +739,7 @@ mod tests {
     fn the_players_permanent_flag_is_apart_from_their_abilities() {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
 
@@ -748,50 +748,50 @@ mod tests {
             assert!(game.entity_set_invulnerable_time(player, 60));
             game.mob_hits_player(5.0, [0.0; 3], "minecraft:player_attack");
             assert_eq!(
-                game.player.as_ref().unwrap().health.health(),
+                game.pl.player.as_ref().unwrap().health.health(),
                 20.0,
                 "the window refused it"
             );
             game.mob_hits_player_from(5.0, [0.0; 3], "minecraft:player_attack", true);
             assert_eq!(
-                game.player.as_ref().unwrap().health.health(),
+                game.pl.player.as_ref().unwrap().health.health(),
                 15.0,
                 "a creative player's hit passes the window"
             );
-            game.player.as_mut().unwrap().health.invulnerable_time = 0;
+            game.pl.player.as_mut().unwrap().health.invulnerable_time = 0;
             // The landed hit started the hurt cooldown: a later hit must
             // out-damage it to land at all (`LivingEntity.hurtServer`).
-            game.player.as_mut().unwrap().health.hurt.cooldown = 0;
-            game.player.as_mut().unwrap().health.hurt.last_hurt = 0.0;
+            game.pl.player.as_mut().unwrap().health.hurt.cooldown = 0;
+            game.pl.player.as_mut().unwrap().health.hurt.last_hurt = 0.0;
 
             // The permanent flag is not the abilities: set_invulnerable
             // leaves `Abilities.invulnerable` alone.
             assert!(game.entity_set_invulnerable(player, true));
             assert!(
-                !game.player.as_ref().unwrap().invulnerable,
+                !game.pl.player.as_ref().unwrap().invulnerable,
                 "the abilities are untouched"
             );
             game.mob_hits_player(5.0, [0.0; 3], "minecraft:player_attack");
             assert_eq!(
-                game.player.as_ref().unwrap().health.health(),
+                game.pl.player.as_ref().unwrap().health.health(),
                 15.0,
                 "the flag refused the survival hit"
             );
             game.mob_hits_player_from(5.0, [0.0; 3], "minecraft:player_attack", true);
             assert_eq!(
-                game.player.as_ref().unwrap().health.health(),
+                game.pl.player.as_ref().unwrap().health.health(),
                 10.0,
                 "and a creative player's hit passes the flag"
             );
-            game.player.as_mut().unwrap().health.hurt.cooldown = 0;
-            game.player.as_mut().unwrap().health.hurt.last_hurt = 0.0;
+            game.pl.player.as_mut().unwrap().health.hurt.cooldown = 0;
+            game.pl.player.as_mut().unwrap().health.hurt.last_hurt = 0.0;
 
             // The ability flag is another gate (`Player.hurtServer`): even a
             // creative player's hit does not pass it, as in vanilla.
-            game.player.as_mut().unwrap().invulnerable = true;
+            game.pl.player.as_mut().unwrap().invulnerable = true;
             game.mob_hits_player_from(5.0, [0.0; 3], "minecraft:player_attack", true);
             assert_eq!(
-                game.player.as_ref().unwrap().health.health(),
+                game.pl.player.as_ref().unwrap().health.health(),
                 10.0,
                 "the ability flag holds even a creative hit back"
             );
@@ -835,7 +835,7 @@ mod tests {
         with_resident_game(|game| {
             // A player's tickets: chunks out of the simulation distance
             // around them do not tick entities.
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             game.update_chunk_tickets();
             let stack = || ItemStack {
                 item: "minecraft:stone".into(),
@@ -883,7 +883,7 @@ mod tests {
             assert!(game.entity_set_invulnerable_time(mob, 3));
             assert_eq!(mob.invulnerable_to_piercing_weapon(game), Some(true));
             // A player's flag, apart from the abilities.
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
             assert!(game.entity_set_invulnerable(player, true));
@@ -918,7 +918,7 @@ mod tests {
                 .entities
                 .mobs
                 .push(Mob::new(300001, zombie, Vec3::new(0.5, 64.0, 0.5), 0.0));
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
             // Survival and alive: a zombie takes the player as a target.
@@ -926,7 +926,7 @@ mod tests {
             // The flag alone, with every ability untouched, refuses it.
             assert!(game.entity_set_invulnerable(player, true));
             assert!(
-                !game.player.as_ref().unwrap().invulnerable,
+                !game.pl.player.as_ref().unwrap().invulnerable,
                 "the abilities stay untouched"
             );
             assert!(!game.native_mob_valid_target(&game.lv.entities.mobs[0], Target::Player));
@@ -966,7 +966,7 @@ mod tests {
             assert!(!game.punch_armor_stand(0));
             assert_eq!(game.lv.entities.armor_stands.len(), 1, "still standing");
             // A creative player's hit passes the flag.
-            game.creative = true;
+            game.pl.creative = true;
             assert!(game.punch_armor_stand(0));
             assert_eq!(game.lv.entities.armor_stands.len(), 0);
         });
@@ -980,7 +980,7 @@ mod tests {
         use sunrise_core::nbt::Tag;
         use sunrise_sim::motion::PlayerMotion;
         with_resident_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
             assert!(game.entity_set_invulnerable(player, true));
@@ -991,21 +991,24 @@ mod tests {
             assert!(matches!(saved.get("Invulnerable"), Some(Tag::Byte(1))));
             assert!(matches!(saved.get("invulnerable_time"), Some(Tag::Int(7))));
             // A later load restores both onto the body.
-            game.player
+            game.pl
+                .player
                 .as_mut()
                 .unwrap()
                 .health
                 .permanently_invulnerable = false;
-            game.player.as_mut().unwrap().health.invulnerable_time = 0;
+            game.pl.player.as_mut().unwrap().health.invulnerable_time = 0;
             let mut pending = true;
             game.common
+                .pl
                 .player
                 .as_mut()
                 .unwrap()
                 .load_saved_state_once(&mut pending, &game.common.level)
                 .unwrap();
             assert!(
-                game.player
+                game.pl
+                    .player
                     .as_ref()
                     .unwrap()
                     .health
@@ -1038,7 +1041,7 @@ mod tests {
             );
             let before = game.lv.entities.dragon.as_ref().unwrap().health;
             // A survival player's blow: refused.
-            game.creative = false;
+            game.pl.creative = false;
             assert!(!game.command_damage_dragon(
                 15,
                 10.0,
@@ -1048,7 +1051,7 @@ mod tests {
             ));
             assert_eq!(game.lv.entities.dragon.as_ref().unwrap().health, before);
             // A creative player's blow passes the flag (`isCreativePlayer`).
-            game.creative = true;
+            game.pl.creative = true;
             assert!(game.command_damage_dragon(
                 15,
                 10.0,
@@ -1058,7 +1061,7 @@ mod tests {
             ));
             assert!(game.lv.entities.dragon.as_ref().unwrap().health < before);
             // And the void needs no creative help (`#bypasses_invulnerability`).
-            game.creative = false;
+            game.pl.creative = false;
             assert!(game.command_damage_dragon(
                 15,
                 1000.0,

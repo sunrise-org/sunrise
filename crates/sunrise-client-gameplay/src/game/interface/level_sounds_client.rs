@@ -177,7 +177,7 @@ impl ClientGame<'_> {
         volume: f32,
         pitch: f32,
     ) {
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return;
         };
         let at = [player.position.x, player.position.y, player.position.z];

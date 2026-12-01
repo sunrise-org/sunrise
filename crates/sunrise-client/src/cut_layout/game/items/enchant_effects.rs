@@ -53,12 +53,12 @@ pub(crate) mod tests {
                     ProjectileKind::BreezeWindCharge,
                     ProjectileKind::WitherSkull { dangerous: false },
                 ] {
-                    game.player = Some(PlayerMotion::new(game.motion, victim));
+                    game.pl.player = Some(PlayerMotion::new(game.motion, victim));
                     bind_local_player(game, 77, 77);
                     game.set_mode(GameMode::Survival);
                     let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
                     chest.set_crafting_enchantments(vec![("minecraft:thorns".into(), 255)]);
-                    game.armor[1] = Some(chest);
+                    game.pl.armor[1] = Some(chest);
                     let mob = Mob::new(41, cow.clone(), shooter, 0.0);
                     let before = mob.health;
                     game.lv.entities.mobs.push(mob);
@@ -171,7 +171,7 @@ pub(crate) mod tests {
             )]);
             mod_platform::testing::with_mods(mods, || {
                 with_game(|game| {
-                    game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+                    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
                     bind_local_player(game, 77, 77);
                     game.apply_post_attack(
                         &serde_json::json!({
@@ -240,12 +240,12 @@ pub(crate) mod tests {
         use sunrise_items::items::ItemStack;
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
             chest.damage = game.items().get(&chest.item).unwrap().max_damage - 1;
             chest.data_mut().enchantments = vec![("minecraft:thorns".into(), 255)];
-            game.armor[1] = Some(chest);
-            game.player.as_mut().unwrap().entity_id = 1;
+            game.pl.armor[1] = Some(chest);
+            game.pl.player.as_mut().unwrap().entity_id = 1;
             let kind = game
                 .res
                 .mob_types()
@@ -257,12 +257,12 @@ pub(crate) mod tests {
                 .mobs
                 .push(Mob::new(2, kind, Vec3::ZERO, 0.0));
             game.thorns(2);
-            assert!(game.armor[1].is_none());
+            assert!(game.pl.armor[1].is_none());
             let mut boots = ItemStack::new("minecraft:diamond_boots", 1);
             boots.damage = game.items().get(&boots.item).unwrap().max_damage - 1;
-            game.armor[3] = Some(boots);
+            game.pl.armor[3] = Some(boots);
             game.wear_boots(1);
-            assert!(game.armor[3].is_none());
+            assert!(game.pl.armor[3].is_none());
         });
     }
 }

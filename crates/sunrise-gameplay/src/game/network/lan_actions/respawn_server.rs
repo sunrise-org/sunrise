@@ -43,9 +43,10 @@ impl crate::game::ServerGame<'_> {
             self.resolve_player_credit(credit)
         } else {
             combat.and_then(|c| c.kill_credit(now)).and_then(|id| {
-                if self.server.lan_acting.is_none()
+                if self.server.pl.lan_acting.is_none()
                     && self
                         .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.entity_id as u32 == id)
@@ -84,9 +85,10 @@ impl crate::game::ServerGame<'_> {
         // The damage's causing entity: the player in place, another guest, or
         // a mob (`DamageSource.getEntity`).
         let source = attacker.and_then(|id| {
-            if self.server.lan_acting.is_none()
+            if self.server.pl.lan_acting.is_none()
                 && self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.entity_id as u32 == id)
@@ -158,8 +160,8 @@ impl crate::game::ServerGame<'_> {
         &self,
         conn: u32,
     ) -> Option<&crate::game::combat::CombatTracker> {
-        if self.server.lan_acting == Some(conn) {
-            Some(&self.server.combat.0)
+        if self.server.pl.lan_acting == Some(conn) {
+            Some(&self.server.pl.combat.0)
         } else {
             self.server.guest_combat.0.get(&conn)
         }
@@ -167,7 +169,7 @@ impl crate::game::ServerGame<'_> {
     /// The scalar death-tail/death-message source. `living_death` uses the
     /// full accepted hit retained on the body instead.
     pub(in crate::game::server_side) fn guest_damage_source(&self, conn: u32) -> (String, u32) {
-        let cause = if self.server.lan_acting == Some(conn) {
+        let cause = if self.server.pl.lan_acting == Some(conn) {
             self.common.ui.death_cause.as_deref()
         } else {
             self.server
@@ -192,13 +194,13 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         me: sunrise_game_data::text::Text,
     ) -> sunrise_game_data::text::Text {
-        if self.server.lan_acting == Some(conn) {
+        if self.server.pl.lan_acting == Some(conn) {
             return self.combat_death_message_for(me);
         }
         let mut tracker = self.server.guest_combat.0.remove(&conn).unwrap_or_default();
-        std::mem::swap(&mut self.server.combat.0, &mut tracker);
+        std::mem::swap(&mut self.server.pl.combat.0, &mut tracker);
         let text = self.combat_death_message_for(me);
-        std::mem::swap(&mut self.server.combat.0, &mut tracker);
+        std::mem::swap(&mut self.server.pl.combat.0, &mut tracker);
         self.server.guest_combat.0.insert(conn, tracker);
         text
     }
@@ -207,7 +209,7 @@ impl crate::game::ServerGame<'_> {
         let Some(killer) = killer else { return amount };
         let mut value = amount;
         self.with_dying_guest(conn, |game| {
-            let Some(victim) = game.common.player.as_ref() else {
+            let Some(victim) = game.common.pl.player.as_ref() else {
                 return;
             };
             let ctx = sunrise_items::enchant::EffectContext {
@@ -217,7 +219,7 @@ impl crate::game::ServerGame<'_> {
             };
             let mut random = victim.random.clone();
             value = game.kill_experience(killer, ctx, &mut random, amount);
-            if let Some(victim) = game.common.player.as_mut() {
+            if let Some(victim) = game.common.pl.player.as_mut() {
                 victim.random = random;
             }
         });
@@ -232,11 +234,12 @@ impl crate::game::ServerGame<'_> {
         };
         let guest = &host.hub.guests[gi];
         let id = guest.entity_id;
-        let acting = self.server.lan_acting == Some(conn);
+        let acting = self.server.pl.lan_acting == Some(conn);
         let dying = |game: &Self, guest: &sunrise_sim::lan::guest::Guest| {
             !guest.dead
                 && if acting {
-                    game.player
+                    game.pl
+                        .player
                         .as_ref()
                         .is_some_and(|body| body.health.health() <= 0.0)
                 } else {
@@ -262,13 +265,13 @@ impl crate::game::ServerGame<'_> {
             let (uuid, name) = (g.uuid, g.name.clone());
             let here = host.hub.here(g);
             let (at, eye, xp, spectator) = if acting {
-                let Some(body) = self.common.player.as_ref() else {
+                let Some(body) = self.common.pl.player.as_ref() else {
                     return;
                 };
                 (
                     [body.position.x, body.position.y, body.position.z],
                     f64::from(body.dimensions.eye_height),
-                    self.common.experience,
+                    self.common.pl.experience,
                     self.common.spectator(),
                 )
             } else {
@@ -293,10 +296,10 @@ impl crate::game::ServerGame<'_> {
             );
             let drops = (!spectator).then(|| [at[0], at[1] + eye - f64::from(0.3f32), at[2]]);
             let cause = if acting {
-                self.common.mining = None;
-                self.server.destroy_delay = 0;
-                self.common.using = None;
-                self.common.hook.discard();
+                self.common.pl.mining = None;
+                self.server.pl.destroy_delay = 0;
+                self.common.pl.using = None;
+                self.common.pl.hook.discard();
                 self.common.level.last_death = last_death;
                 self.common.ui.death_cause.take()
             } else {
@@ -429,7 +432,7 @@ impl crate::game::ServerGame<'_> {
                     None
                 } else {
                     let credit = if acting {
-                        self.server.combat.0.take_hurt_by_player(now)
+                        self.server.pl.combat.0.take_hurt_by_player(now)
                     } else {
                         self.server
                             .guest_combat
@@ -466,7 +469,7 @@ impl crate::game::ServerGame<'_> {
             self.guest_award_kill_score(conn, at);
             self.with_dying_guest(conn, |game| {
                 game.award_custom_stat("deaths", 1);
-                game.stats.reset_death_timers();
+                game.pl.stats.reset_death_timers();
             });
             // `ServerPlayer.die`'s `broadcastEntityEvent`, after the message,
             // the loot and the experience: Fabric's AFTER_DEATH. The source is
@@ -547,6 +550,7 @@ impl crate::game::ServerGame<'_> {
         // dies inside that blast, before the source is discarded.
         if let Some((_, kind)) = self
             .server
+            .pl
             .combat
             .0
             .exploded_kinds
@@ -682,8 +686,8 @@ impl crate::game::ServerGame<'_> {
                     }
                     // Keep the save's legacy point as a literal position, not a block lookup.
                     if let Some([x, y, z]) = legacy {
-                        g.spawn = Some(Vec3::new(x, y, z));
-                        g.server.respawn_config = None;
+                        g.pl.spawn = Some(Vec3::new(x, y, z));
+                        g.server.pl.respawn_config = None;
                     }
                     true
                 });
@@ -881,7 +885,7 @@ impl crate::game::ServerGame<'_> {
     /// Run part of `ServerPlayer.die` on the victim's body. A hit that already
     /// has the body installed must not try to enter the same guest again.
     pub(in crate::game) fn with_dying_guest(&mut self, conn: u32, f: impl FnOnce(&mut Self)) {
-        if self.server.lan_acting == Some(conn) {
+        if self.server.pl.lan_acting == Some(conn) {
             f(self);
         } else {
             self.as_guest(conn, f);

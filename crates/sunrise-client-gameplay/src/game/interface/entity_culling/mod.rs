@@ -307,7 +307,7 @@ impl crate::game::ClientGame<'_> {
         let eligible = requested
             // Packs can replace opaque models, so their terrain is not a safe occluder.
             && self.model_packs_are_vanilla()
-            && self.common.player.is_some()
+            && self.common.pl.player.is_some()
             && !self.common.spectator();
         if !eligible {
             self.client.occlusion.0.sync_culler = None;

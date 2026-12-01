@@ -27,7 +27,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .filter(|remote| remote.has_level())
             .and_then(|_| self.local_player());
-        let game_mode = player.map(|_| self.common.mode);
+        let game_mode = player.map(|_| self.common.pl.mode);
         self.clear_spectated_entity_post_effect();
         self.reset_client_item_use();
         // Camera.reset clears initialization while keeping the last aligned position.

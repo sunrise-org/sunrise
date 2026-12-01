@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
         };
         let velocity = self.player_drop_motion(false);
         self.join_give_item(prototype, eye, velocity, GiveItem::Fake);
-        let Some(player) = self.common.player.as_mut() else {
+        let Some(player) = self.common.pl.player.as_mut() else {
             return;
         };
         let at = [player.position.x, player.position.y, player.position.z];

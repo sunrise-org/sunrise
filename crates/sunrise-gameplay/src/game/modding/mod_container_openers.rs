@@ -183,7 +183,7 @@ impl ServerGame<'_> {
                     }
                 });
             }
-            if self.common.container == Some(pos)
+            if self.common.pl.container == Some(pos)
                 && !self.common.spectator()
                 && self
                     .player_view()

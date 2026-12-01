@@ -223,16 +223,17 @@ pub(crate) fn host_case(
     case: &Case,
 ) -> Outcome {
     clear_ground(game);
-    game.inventory
+    game.pl
+        .inventory
         .fill(Some(ItemStack::new("minecraft:stone", 64)));
-    game.offhand = Some(ItemStack::new("minecraft:stone", 64));
-    game.inventory[0] = apples(case.room);
+    game.pl.offhand = Some(ItemStack::new("minecraft:stone", 64));
+    game.pl.inventory[0] = apples(case.room);
     arm(probe, case);
     let id = spawn(game, [1.5, 64.0, 1.5], case);
     let mut round = game.native_tick_round();
     game.tick_dropped_items(&mut round);
     game.native_removals_flush();
-    let first = game.inventory[0].as_ref().map_or(0, |stack| {
+    let first = game.pl.inventory[0].as_ref().map_or(0, |stack| {
         if &*stack.item == "minecraft:apple" {
             stack.count
         } else {
@@ -248,7 +249,8 @@ pub(crate) fn host_case(
 pub(crate) use sunrise_client_gameplay::game::client_side::lan_actions_client::pickups::pickup_post_tests::host_animations;
 
 pub(crate) fn host_stat(game: &sunrise_gameplay::game::ServerGame<'_>) -> i64 {
-    game.stats
+    game.pl
+        .stats
         .values
         .get("minecraft:picked_up")
         .and_then(|items| items.get("minecraft:apple"))
@@ -429,13 +431,13 @@ fn pre_pickup_edits_and_removals_match_on_host_and_guest() {
             game.ui.dispatcher = sunrise_gameplay_common::game::chat_common::SessionDispatcher(
                 Arc::new(sunrise_command::vanilla::build_for(false, true)),
             );
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(1.5, 64.0, 1.5),
             ));
             game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(7));
-            game.server.lan_acting_uuid = Some(7);
-            game.server.lan_acting_name = Some("pickup_post".into());
+            game.server.pl.lan_acting_uuid = Some(7);
+            game.server.pl.lan_acting_name = Some("pickup_post".into());
             // The guest fixture reserves network IDs below the pickup entities.
             game.server.next_entity = game.server.next_entity.max(100);
             sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(
@@ -462,10 +464,11 @@ fn pre_pickup_edits_and_removals_match_on_host_and_guest() {
                  -> (u32, Vec<Notice>, Option<(String, u32, i32)>, u32) {
                     clear_ground(game);
                     if is_host {
-                        game.inventory
+                        game.pl
+                            .inventory
                             .fill(Some(ItemStack::new("minecraft:stone", 64)));
-                        game.offhand = Some(ItemStack::new("minecraft:stone", 64));
-                        game.inventory[0] = apples(case.room);
+                        game.pl.offhand = Some(ItemStack::new("minecraft:stone", 64));
+                        game.pl.inventory[0] = apples(case.room);
                     } else {
                         let room = case.room;
                         game.server
@@ -496,7 +499,7 @@ fn pre_pickup_edits_and_removals_match_on_host_and_guest() {
                         game.native_removals_flush();
                     }
                     let first = if is_host {
-                        game.inventory[0].as_ref().map_or(0, |stack| {
+                        game.pl.inventory[0].as_ref().map_or(0, |stack| {
                             if &*stack.item == "minecraft:apple" {
                                 stack.count
                             } else {

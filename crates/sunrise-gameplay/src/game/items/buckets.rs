@@ -13,15 +13,16 @@ impl crate::game::ServerGame<'_> {
     /// empty one, a creative one stays.
     pub(in crate::game::server_side) fn bucket_emptied(&mut self, item: &str) {
         self.award_stat("used", item, 1);
-        if !self.common.creative {
+        if !self.common.pl.creative {
             *self.common.held_mut() = Some(ItemStack::new("minecraft:bucket", 1));
         }
     }
 
     pub(in crate::game) fn server_bucket_liquid_user_entity_id(&self) -> Option<u32> {
         self.server
+            .pl
             .lan_acting_entity
-            .or_else(|| self.common.player.as_ref().map(|p| p.entity_id as u32))
+            .or_else(|| self.common.pl.player.as_ref().map(|p| p.entity_id as u32))
     }
 
     pub(in crate::game) fn server_item_pick(&self) -> Option<Hit> {
@@ -34,6 +35,7 @@ impl crate::game::ServerGame<'_> {
     /// `player.mayUseItemAt` (adventure mode's `can_place_on`).
     pub(in crate::game::server_side) fn bucket_use_refused(&self, pos: [i32; 3]) -> bool {
         self.server
+            .pl
             .lan_acting_spawn_protection
             .is_some_and(|radius| {
                 self.common

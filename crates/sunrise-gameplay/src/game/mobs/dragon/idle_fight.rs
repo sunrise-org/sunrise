@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|p| !p.server.streaming.forced.is_empty())
         };
         let host = level == self.common.lv.dim
-            && self.common.player.is_some()
+            && self.common.pl.player.is_some()
             && loads(self.common.spectator());
         let guests = self.server.lan.as_ref().is_some_and(|h| {
             h.hub

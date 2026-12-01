@@ -29,7 +29,7 @@ impl ServerGame<'_> {
         id: u32,
         vehicle: sunrise_gameplay_common::game::entity_memory::RemovedVehicle,
     ) {
-        if self.common.riding == Some(id)
+        if self.common.pl.riding == Some(id)
             || self.ridden_by_guest(id)
             || self
                 .mob_objects()
@@ -67,7 +67,7 @@ impl ServerGame<'_> {
 
     pub fn release_removed_vehicle(&mut self, id: u32) {
         if self.common.lv.persist.removed_vehicles.contains_key(&id)
-            && self.common.riding != Some(id)
+            && self.common.pl.riding != Some(id)
             && !self.ridden_by_guest(id)
             && !self
                 .mob_objects()
@@ -563,7 +563,7 @@ impl ServerGame<'_> {
                 let controlling = riders::controls_vehicle(
                     vehicle,
                     rider,
-                    vehicle.rider.is_some() || self.common.riding == Some(v),
+                    vehicle.rider.is_some() || self.common.pl.riding == Some(v),
                     self.items().entity_type_tags.has_bit(
                         rider.kind.flags.entity_tag_slot,
                         sunrise_items::items::EntityTypeTags::NON_CONTROLLING_RIDER,

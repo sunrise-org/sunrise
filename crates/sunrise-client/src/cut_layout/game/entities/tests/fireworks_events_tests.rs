@@ -46,7 +46,7 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(2.5, 200.0, 2.5),
     ));
@@ -146,7 +146,7 @@ fn a_detonating_rocket_posts_one_explode_from_its_owner() {
 #[ignore = "daily"]
 fn launching_from_a_block_and_while_gliding_use_the_rocket_up() {
     with_game(|game| {
-        game.creative = false;
+        game.pl.creative = false;
         let stack = ItemStack::new("minecraft:firework_rocket", 1);
         let hit = sunrise_gameplay_common::game::Hit {
             inside: false,
@@ -155,19 +155,19 @@ fn launching_from_a_block_and_while_gliding_use_the_rocket_up() {
             point: [2.5, 200.0, 2.5],
         };
         for used in 1..=5 {
-            let selected = game.selected;
-            game.inventory[selected] = Some(stack.clone());
+            let selected = game.pl.selected;
+            game.pl.inventory[selected] = Some(stack.clone());
             assert!(game.launch_firework(&hit, &stack), "a rocket goes up");
             assert_eq!(
-                game.stats.get("used", "minecraft:firework_rocket"),
+                game.pl.stats.get("used", "minecraft:firework_rocket"),
                 used,
                 "each right-click on the block counts one use"
             );
         }
-        game.player.as_mut().unwrap().fall_flying = true;
-        let selected = game.selected;
-        game.inventory[selected] = Some(stack.clone());
+        game.pl.player.as_mut().unwrap().fall_flying = true;
+        let selected = game.pl.selected;
+        game.pl.inventory[selected] = Some(stack.clone());
         assert!(game.boost_firework(&stack), "the gliding boost launches");
-        assert_eq!(game.stats.get("used", "minecraft:firework_rocket"), 6);
+        assert_eq!(game.pl.stats.get("used", "minecraft:firework_rocket"), 6);
     });
 }

@@ -1346,7 +1346,7 @@ fn a_client_collider_turning_before_the_tick_carries_the_local_player() {
                         PlayerMotion::new(game.motion, Vec3::new(8.0 + RADIUS, 70.0, 8.0));
                     player.entity_id = PLAYER as i32;
                     player.client_side = true;
-                    game.player = Some(player);
+                    game.pl.player = Some(player);
                     let remote = game.client.remote.as_mut().unwrap();
                     remote.entity_id = PLAYER as i32;
                     remote.loaded_sent = true;
@@ -1372,7 +1372,7 @@ fn a_client_collider_turning_before_the_tick_carries_the_local_player() {
                     let total = f64::from(deg_per_tick * STEPS as f32).to_radians();
                     let want =
                         Vec3::new(8.0 + RADIUS * total.cos(), 70.0, 8.0 - RADIUS * total.sin());
-                    let at = game.player.as_ref().unwrap().position;
+                    let at = game.pl.player.as_ref().unwrap().position;
                     assert!(
                         near(at, want, 0.06),
                         "rate {deg_per_tick} deg/tick: got {at:?}, want {want:?}"
@@ -1488,7 +1488,7 @@ fn a_client_descending_collider_carries_the_local_player_without_sideways_drift(
                         let mut player = PlayerMotion::new(game.motion, Vec3::new(9.0, 70.0, 8.0));
                         player.entity_id = PLAYER as i32;
                         player.client_side = true;
-                        game.player = Some(player);
+                        game.pl.player = Some(player);
                         let remote = game.client.remote.as_mut().unwrap();
                         remote.entity_id = PLAYER as i32;
                         remote.loaded_sent = true;
@@ -1519,14 +1519,14 @@ fn a_client_descending_collider_carries_the_local_player_without_sideways_drift(
                             };
                             game.handle_packet(packet).unwrap();
                             tick_client(game, &mut wire);
-                            let at = game.player.as_ref().unwrap().position;
+                            let at = game.pl.player.as_ref().unwrap().position;
                             assert!(
                                 (at.x - 9.0).abs() < 1.0e-9 && (at.z - 8.0).abs() < 1.0e-9,
                                 "by_teleport={by_teleport} tick {tick}: drifted sideways to {at:?}"
                             );
                         }
 
-                        let at = game.player.as_ref().unwrap().position;
+                        let at = game.pl.player.as_ref().unwrap().position;
                         let deck_y = game.client_collider_origin(SOURCE as u32).unwrap().y;
                         assert!(
                             (at.y - deck_y).abs() < 0.02,

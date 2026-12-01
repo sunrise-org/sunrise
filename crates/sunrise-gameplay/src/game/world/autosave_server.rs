@@ -75,7 +75,8 @@ impl crate::game::ServerGame<'_> {
         {
             let stored_owner = self.store_owner();
 
-            if stored_owner.is_some() || (self.server.lan.is_none() && self.common.player.is_some())
+            if stored_owner.is_some()
+                || (self.server.lan.is_none() && self.common.pl.player.is_some())
             {
                 if stored_owner.is_none() {
                     self.sync_level();

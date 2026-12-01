@@ -25,9 +25,9 @@ fn breaking_player(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> PathBuf
     ));
     std::fs::create_dir_all(&scratch).unwrap();
     game.server.world_root = scratch.clone();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
-    game.player.as_mut().unwrap().ground.on_ground = true;
-    game.creative = false;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
+    game.pl.player.as_mut().unwrap().ground.on_ground = true;
+    game.pl.creative = false;
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command("gamemode survival"));
@@ -129,7 +129,7 @@ fn a_part_keeping_the_block_replaces_player_will_destroy_in_creative() {
     with_game(|game| {
         let scratch = breaking_player(game);
         assert!(game.run_command("gamemode creative"));
-        game.creative = true;
+        game.pl.creative = true;
         let air = game
             .pack
             .assets
@@ -198,13 +198,13 @@ fn the_parts_answer_decides_the_tool_wear_and_the_statistics() {
                 place(game, block);
             }
             *game.held_mut() = Some(ItemStack::new(tool, 1));
-            let used = game.stats.get("used", tool);
-            let mined = game.stats.get("mined", block);
+            let used = game.pl.stats.get("used", tool);
+            let mined = game.pl.stats.get("mined", block);
             game.break_block(POS).unwrap();
             assert_eq!(game.held().unwrap().damage, 1, "{block}: wear");
-            assert_eq!(game.stats.get("used", tool) - used, 1, "{block}: used");
+            assert_eq!(game.pl.stats.get("used", tool) - used, 1, "{block}: used");
             assert_eq!(
-                game.stats.get("mined", block) - mined,
+                game.pl.stats.get("mined", block) - mined,
                 i32::from(mined_block),
                 "{block}: mined"
             );

@@ -98,13 +98,13 @@ fn with_player(
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
-    game.server.lan_acting_uuid = Some(123);
-    game.server.lan_acting_entity = Some(20);
-    game.server.lan_acting_name = Some("Breaker".into());
-    game.server.lan_acting_permission = Some(0);
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
+    game.server.pl.lan_acting_uuid = Some(123);
+    game.server.pl.lan_acting_entity = Some(20);
+    game.server.pl.lan_acting_name = Some("Breaker".into());
+    game.server.pl.lan_acting_permission = Some(0);
     game.set_mode(mode);
-    game.common.inventory[game.common.selected] = held;
+    game.common.pl.inventory[game.common.pl.selected] = held;
     // The acting player as a hook would name them: this server's entity 20.
     let epoch = game.native_lifecycle.epoch().unwrap();
     mod_api::__private::game::player_ref(mod_api::EntityRef::new(epoch, 20), 123)
@@ -1127,8 +1127,8 @@ fn the_breaking_client_hears_its_predicted_break_with_a_client_host() {
                 .registry
                 .default_state("minecraft:torch")
                 .unwrap();
-            game.selected = 0;
-            game.inventory[0] = Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
+            game.pl.selected = 0;
+            game.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
             game.set_test_forced_hit(Some(Hit {
                 pos: torch_pos,
                 face: [0, 1, 0],

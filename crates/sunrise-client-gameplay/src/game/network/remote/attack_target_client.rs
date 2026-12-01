@@ -16,6 +16,7 @@ impl crate::game::ClientGame<'_> {
         // ATTACK_DAMAGE, which the held item and effects don't change here.
         let spin = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or(0.0, |p| p.auto_spin_attack_dmg);
@@ -104,7 +105,7 @@ impl crate::game::ClientGame<'_> {
         let knockback = self
             .own_attribute("minecraft:attack_knockback")
             .map_or(0.0, |v| v as f32);
-        let sprinting = self.common.player.as_ref().is_some_and(|p| p.sprinting);
+        let sprinting = self.common.pl.player.as_ref().is_some_and(|p| p.sprinting);
         if sunrise_sim::attack_strength::attacker_slows_after_hit(
             damage, knockback, strength, sprinting,
         ) {

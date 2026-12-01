@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Whether a player in the level in place still sleeps in `head`.
     fn player_in_bed(&self, head: [i32; 3]) -> bool {
-        self.common.sleeping == Some(head)
+        self.common.pl.sleeping == Some(head)
             || self.server.lan.as_ref().is_some_and(|h| {
                 h.hub
                     .guests

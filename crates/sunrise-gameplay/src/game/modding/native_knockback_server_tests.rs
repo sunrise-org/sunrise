@@ -76,8 +76,9 @@ fn player_with_sword(game: &mut ServerGame<'_>) {
     use sunrise_sim::motion::PlayerMotion;
     let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
     player.entity_id = 7;
-    game.player = Some(player);
-    game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:iron_sword", 1));
+    game.pl.player = Some(player);
+    game.common.pl.inventory[game.common.pl.selected] =
+        Some(ItemStack::new("minecraft:iron_sword", 1));
 }
 
 fn zombie_at(game: &mut ServerGame<'_>, id: u32, at: Vec3) {
@@ -242,22 +243,22 @@ fn knockback_fires_and_lends_views_when_stacks_have_unprojectable_components_or_
             sunrise_gameplay_common::game::api_values::TryIntoApi::try_into_api(&broken_sword)
                 .is_err()
         );
-        game.common.inventory[game.common.selected] = Some(broken_sword);
-        game.offhand = Some(ItemStack::new("minecraft:shield", 1));
+        game.common.pl.inventory[game.common.pl.selected] = Some(broken_sword);
+        game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
         assert_eq!(push(game), doubled_push_velocity);
 
         log.lock().unwrap().cancel = true;
         assert_eq!(push(game), Vec3::ZERO);
         log.lock().unwrap().cancel = false;
 
-        game.common.inventory[game.common.selected] =
+        game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("unknown:missing_blade", 1));
-        game.offhand = Some(ItemStack::new("minecraft:shield", 1));
+        game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
         assert_eq!(push(game), doubled_push_velocity);
 
-        game.common.inventory[game.common.selected] =
+        game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("minecraft:iron_sword", 0));
-        game.offhand = Some(ItemStack::new("minecraft:air", 1));
+        game.pl.offhand = Some(ItemStack::new("minecraft:air", 1));
         assert_eq!(push(game), doubled_push_velocity);
     });
 

@@ -65,7 +65,7 @@ pub(crate) mod tests {
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         // Eight blocks south of the breeze: inside the 32 blocks the dust needs.
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(8.5, 66.0, 16.5),
         ));

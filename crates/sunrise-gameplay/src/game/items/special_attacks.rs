@@ -7,7 +7,7 @@ impl crate::game::ServerGame<'_> {
     /// Player.attack's cost after an accepted special-entity hurt. Hanging
     /// decorations consume their hit in skipAttackInteraction, before this tail.
     pub(in crate::game::server_side) fn special_attack_exhaustion(&mut self) {
-        if let Some(player) = self.common.player.as_mut() {
+        if let Some(player) = self.common.pl.player.as_mut() {
             player.cause_food_exhaustion(0.1);
         }
     }
@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
             self.special_attack_slowdown(knockback);
             self.special_attack_exhaustion();
         }
-        self.server.attack_ticks = 0;
+        self.server.pl.attack_ticks = 0;
         true
     }
     /// `VehicleEntity.hurtServer` from the player's attack.
@@ -94,19 +94,27 @@ impl crate::game::ServerGame<'_> {
             position: None,
             direct_type: None,
         };
-        let vanilla =
-            self.saved_refuses_damage(id as u32, "minecraft:player_attack", self.common.creative);
+        let vanilla = self.saved_refuses_damage(
+            id as u32,
+            "minecraft:player_attack",
+            self.common.pl.creative,
+        );
         if !crate::game::entity_server::damage_level_of!(
             self,
-            self.server.combat.0.attack(),
+            self.server.pl.combat.0.attack(),
             no_push,
             None
         )
         .invulnerability_check(
             sunrise_sim::health::Hurting::Entity(id, kind, source),
             vanilla,
-        ) && self.hurt_cart_result(i, damage, self.common.creative, burning, CartHit::player())
-            && damage > 0.0
+        ) && self.hurt_cart_result(
+            i,
+            damage,
+            self.common.pl.creative,
+            burning,
+            CartHit::player(),
+        ) && damage > 0.0
         {
             let (knockback, _) =
                 self.extra_knockback(kind, id as u32, scale, Some("minecraft:player_attack"));
@@ -116,7 +124,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.vehicle_attack_sounds(area, sweep, magic.then_some(id));
         // Player.onAttack: the hit starts the attack strength again.
-        self.server.attack_ticks = 0;
+        self.server.pl.attack_ticks = 0;
         self.swing_arm();
         true
     }

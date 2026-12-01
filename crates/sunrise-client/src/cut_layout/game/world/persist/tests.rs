@@ -447,7 +447,7 @@ mod transient_entities {
     fn a_persistence_write_refuses_players_stale_handles_clients_and_setup() {
         with_server(|game| {
             let display = display(game);
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));

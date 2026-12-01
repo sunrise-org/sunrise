@@ -75,7 +75,7 @@ fn extinguish_fire_preserves_player_guest_stand_and_item_sound_routes() {
         let at = Vec3::new(3.0, 64.0, 5.0);
         let mut body = PlayerMotion::new(game.motion, at);
         body.entity_id = 7;
-        game.player = Some(body);
+        game.pl.player = Some(body);
         game.bind_local_player_residency();
         // The joined-guest fixture starts before its lazy motion body exists.
         game.for_player(
@@ -104,9 +104,9 @@ fn extinguish_fire_preserves_player_guest_stand_and_item_sound_routes() {
                 game.server.effect_rng = LegacyRandom::new(1234);
                 game.lv.entities.dropped[0].random = LegacyRandom::new(1234);
                 game.start_audio_capture();
-                let actor = game.server.lan_acting;
+                let actor = game.server.pl.lan_acting;
                 assert!(entity.extinguish_fire(game));
-                assert_eq!(game.server.lan_acting, actor);
+                assert_eq!(game.server.pl.lan_acting, actor);
                 assert_eq!(entity.fire_ticks(game), Some(ticks.min(0)));
                 let captured = &game.server.pending_sounds;
                 if ticks > 0 {

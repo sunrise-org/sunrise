@@ -174,12 +174,14 @@ impl ServerGame<'_> {
         if let Some(entity) = &mut entity {
             entity.on_fire = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(sunrise_sim::motion::PlayerMotion::is_on_fire);
         }
         let luck = if player.is_some() {
             self.common
+                .pl
                 .player
                 .as_mut()
                 .and_then(|p| p.attribute("minecraft:luck").ok())

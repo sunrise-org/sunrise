@@ -45,7 +45,7 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
         window: i32,
         vehicle_sprint: Option<(bool, bool)>,
     ) -> sunrise_game_data::Result<()> {
-        let Some(player) = self.player.as_mut() else {
+        let Some(player) = self.pl.player.as_mut() else {
             return Ok(());
         };
         if !mod_api::__private::listened(mod_api::HookId::CanStartSwimming) {
@@ -72,6 +72,7 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
                 // Only water has a swimmable fluid type in the current fluid table.
                 vanilla
                     || (game
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.fluid_height(sunrise_sim::motion::WATER) > 0.0)
@@ -79,13 +80,15 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
                             == Some(false))
             },
             |game, value| {
-                game.player
+                game.pl
+                    .player
                     .as_mut()
                     .expect("sprint owns the player")
                     .set_sprinting(value)
             },
         );
-        self.player
+        self.pl
+            .player
             .as_mut()
             .expect("sprint owns the player")
             .sprint_input = state;

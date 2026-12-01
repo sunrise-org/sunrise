@@ -14,7 +14,7 @@ fn inventory_label_default_follows_image_height_not_inventory_slots() {
             game.connect_local(pipe, "labels").unwrap();
             let generation = seed_native_menu(game, 1, "test:menu");
             game.client.screen = Screen::Inventory;
-            game.container = Some((1, 2, 3));
+            game.pl.container = Some((1, 2, 3));
             game.client.mod_screen.0 = Some(OpenNativeScreen {
                 menu: OpenNativeMenu {
                     key: (1, 2, 3),

@@ -21,7 +21,7 @@ fn an_end_crystal_click_on_a_block_ends_there() {
         peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
             .unwrap();
         game.set_local_mode(sunrise_command::args::GameMode::Survival);
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         game.lv
             .world
             .chunks
@@ -34,9 +34,9 @@ fn an_end_crystal_click_on_a_block_ends_there() {
         game.lv.world.set(0, 63, 2, obsidian).unwrap();
         game.lv.world.set(0, 63, 4, grass).unwrap();
         let crystal = ItemStack::new("minecraft:end_crystal", 4);
-        game.inventory[0] = Some(crystal.clone());
-        game.offhand = Some(ItemStack::new("minecraft:shield", 1));
-        game.selected = 0;
+        game.pl.inventory[0] = Some(crystal.clone());
+        game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+        game.pl.selected = 0;
         while peer.recv().is_ok() {}
         let aim = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, z: i32| {
             game.set_test_forced_hit(Some(Hit {
@@ -50,7 +50,7 @@ fn an_end_crystal_click_on_a_block_ends_there() {
         // hand's air use nor the offhand's shield is tried, and nothing is held in use.
         let mut click = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, z: i32| {
             aim(game, z);
-            let swings = game.swings_started;
+            let swings = game.pl.swings_started;
             game.remote_use(mod_api::InteractionAttempt::Press);
             let mut sent = Vec::new();
             while let Ok((id, bytes)) = peer.recv() {
@@ -60,14 +60,15 @@ fn an_end_crystal_click_on_a_block_ends_there() {
                     _ => {}
                 }
             }
-            assert!(game.using.is_none(), "z={z}");
-            (game.swings_started != swings, sent)
+            assert!(game.pl.using.is_none(), "z={z}");
+            (game.pl.swings_started != swings, sent)
         };
         assert_eq!(click(game, 2), (true, vec!["use_item_on"]));
         assert_eq!(click(game, 4), (false, vec!["use_item_on"]));
         assert_eq!(click(game, 0), (false, vec!["use_item_on"]));
         // On cooldown the block use itself passes.
-        game.cooldowns
+        game.pl
+            .cooldowns
             .add(sunrise_items::cooldowns::group(&crystal, None), 20);
         aim(game, 2);
         assert!(!game.remote_use_block(Hand::Main, mod_api::InteractionAttempt::Press, None));
@@ -132,10 +133,10 @@ fn flint_and_steel_use_on_ends_the_click() {
     let (client, _server) = sunrise_protocol::connection::Pipe::pair();
     game.connect_local(client, "FlintTest").unwrap();
     game.client.remote.as_mut().unwrap().entity_id = 7;
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-    game.inventory[0] = Some(ItemStack::new("minecraft:flint_and_steel", 1));
-    game.offhand = Some(ItemStack::new("minecraft:stick", 1));
-    game.selected = 0;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:flint_and_steel", 1));
+    game.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
+    game.pl.selected = 0;
     game.set_test_forced_hit(Some(Hit {
         pos: [0, 63, 0],
         face: [0, 1, 0],

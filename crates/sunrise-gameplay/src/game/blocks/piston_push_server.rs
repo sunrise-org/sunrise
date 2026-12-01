@@ -320,7 +320,7 @@ impl crate::game::ServerGame<'_> {
         use super::commands::Target as Named;
         let vehicle_root = |v: u32| self.native_root_vehicle_id(v, Named::Mob(v));
         match target {
-            MoveWho::Player => self.common.riding.and_then(vehicle_root),
+            MoveWho::Player => self.common.pl.riding.and_then(vehicle_root),
             MoveWho::Guest(conn) => self.command_guest(conn)?.vehicle.and_then(vehicle_root),
             MoveWho::Entity(handle) => {
                 let (id, named) =
@@ -659,7 +659,7 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn stable_push_target(&self, hint: MoveWho) -> Option<PushTarget> {
         let (id, join) = match hint {
-            MoveWho::Player => (self.common.player.as_ref()?.entity_id as u32, None),
+            MoveWho::Player => (self.common.pl.player.as_ref()?.entity_id as u32, None),
             MoveWho::Guest(conn) => (
                 self.server.lan.as_ref()?.hub.guest(conn)?.entity_id as u32,
                 None,
@@ -678,6 +678,7 @@ impl crate::game::ServerGame<'_> {
         match hint {
             MoveWho::Player => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| p.entity_id as u32 == id)
@@ -703,6 +704,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn push_step_heights(&mut self) -> StepHeights {
         let player = self
             .common
+            .pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:step_height").ok())
@@ -723,7 +725,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The entities a moving block can run into: the local player, LAN guests, then listed entities.
     pub(in crate::game) fn push_targets(&self) -> impl Iterator<Item = MoveWho> + use<> {
-        let player = self.common.player.is_some().then_some(MoveWho::Player);
+        let player = self.common.pl.player.is_some().then_some(MoveWho::Player);
         let guests: Vec<MoveWho> = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
             host.hub
                 .guests
@@ -765,7 +767,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Body> {
         match target {
             MoveWho::Player => {
-                let p = self.common.player.as_ref()?;
+                let p = self.common.pl.player.as_ref()?;
                 if p.spectator {
                     return None;
                 }
@@ -819,7 +821,12 @@ impl crate::game::ServerGame<'_> {
             with_piston_noclip(piston_direction, || {
                 let _ = self.server_move_local_player(cause, movement, false);
             });
-            let after = self.common.player.as_ref().map_or(before, |p| p.bounds());
+            let after = self
+                .common
+                .pl
+                .player
+                .as_ref()
+                .map_or(before, |p| p.bounds());
             self.piston_block_triggers(before, after);
             self.piston_cactus_contact(target, before, after, pricked);
             return;
@@ -976,7 +983,7 @@ impl crate::game::ServerGame<'_> {
         }
         let id = match target {
             MoveWho::Player => {
-                if let Some(p) = self.common.player.as_mut() {
+                if let Some(p) = self.common.pl.player.as_mut() {
                     p.position = p.position.add_vector(movement);
                 }
                 u32::try_from(self.own_entity_id()).ok()
@@ -1010,7 +1017,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn bounce(&mut self, target: MoveWho, movement: Direction) {
         match target {
             MoveWho::Player => {
-                if let Some(p) = self.common.player.as_mut() {
+                if let Some(p) = self.common.pl.player.as_mut() {
                     p.velocity = piston_push::bounce_velocity(movement, p.velocity);
                 }
             }
@@ -1047,7 +1054,7 @@ impl crate::game::ServerGame<'_> {
             // Even an observing copy updates support after a vertical move.
             let authoritative = if server {
                 use super::commands::Target;
-                let own = (self.common.riding == Some(mob.core.id))
+                let own = (self.common.pl.riding == Some(mob.core.id))
                     .then(|| self.riding_player())
                     .flatten();
                 let guests = self.server.lan.as_ref().into_iter().flat_map(|host| {
@@ -1323,23 +1330,24 @@ impl crate::game::ServerGame<'_> {
     ) -> sunrise_game_data::Result<Option<Vec3>> {
         use sunrise_sim::landing::PlayerLandingPause;
 
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return Ok(None);
         };
         let (before, id, conn, dim) = (
             player.position,
             player.entity_id,
-            self.server.lan_acting,
+            self.server.pl.lan_acting,
             self.common.lv.dim,
         );
         macro_rules! motion_phase {
             ($world:ident, $body:expr) => {{
-                if self.server.lan_acting != conn || self.common.lv.dim != dim {
+                if self.server.pl.lan_acting != conn || self.common.lv.dim != dim {
                     return Ok(None);
                 }
                 let entities = self.entity_collisions(Mover::Player);
                 let section_scope = self.player_section_scope();
-                let Some(player) = self.common.player.as_mut().filter(|p| p.entity_id == id) else {
+                let Some(player) = self.common.pl.player.as_mut().filter(|p| p.entity_id == id)
+                else {
                     return Ok(None);
                 };
                 let side = server_game_side!(self);
@@ -1394,6 +1402,7 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(self
             .common
+            .pl
             .player
             .as_ref()
             .map(|player| player.position.subtract(before)))
@@ -1441,10 +1450,10 @@ impl crate::game::ServerGame<'_> {
             .filter_map(|target| {
                 let (body, id, join) = match target {
                     MoveWho::Player => {
-                        let p = self.common.player.as_ref().filter(|p| !p.spectator)?;
+                        let p = self.common.pl.player.as_ref().filter(|p| !p.spectator)?;
                         (p.bounds(), p.entity_id as u32, None)
                     }
-                    MoveWho::Guest(conn) if Some(conn) != self.server.lan_acting => {
+                    MoveWho::Guest(conn) if Some(conn) != self.server.pl.lan_acting => {
                         let g = self
                             .server
                             .lan
@@ -1475,7 +1484,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             let body = match target {
-                MoveWho::Player => self.common.player.as_ref().unwrap().bounds(),
+                MoveWho::Player => self.common.pl.player.as_ref().unwrap().bounds(),
                 MoveWho::Guest(conn) => {
                     let g = self.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
                     let [x, y, z] = g.position;
@@ -1488,7 +1497,7 @@ impl crate::game::ServerGame<'_> {
             let dy = 1.0 + added.collide(Axis::Y, body.move_by(Vec3::new(0.0, 1.0, 0.0)), -1.0);
             let (from, motion_y) = match target {
                 MoveWho::Player => {
-                    let p = self.common.player.as_mut().unwrap();
+                    let p = self.common.pl.player.as_mut().unwrap();
                     let from = p.position;
                     p.position.y += dy;
                     (from, None)
@@ -1542,7 +1551,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             match target {
-                MoveWho::Player => self.common.player.as_mut().unwrap().position = from,
+                MoveWho::Player => self.common.pl.player.as_mut().unwrap().position = from,
                 MoveWho::Guest(conn) => {
                     self.server
                         .lan

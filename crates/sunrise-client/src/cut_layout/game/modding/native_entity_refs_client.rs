@@ -358,7 +358,7 @@ pub(crate) mod tests {
                             sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                         local.entity_id = 7;
                         local.position = Vec3::new(15.5, 65.5, 3.0);
-                        game.player = Some(local);
+                        game.pl.player = Some(local);
                         game.bind_local_player_residency();
                         add(game, 92, "minecraft:block_display", [15.5, 65.5, 3.0]);
                         game.handle_packet(C::SetPassengers(play::SetPassengers {
@@ -372,7 +372,7 @@ pub(crate) mod tests {
                         assert!(near(game).is_empty());
                         // No teleport duration: the display snaps, and its rider with it.
                         sync(game, 92, [40.5, 65.5, 3.0]);
-                        let seat = game.player.as_ref().unwrap().position;
+                        let seat = game.pl.player.as_ref().unwrap().position;
                         use sunrise_sim::join_seq::residency::table::SectionKey;
                         assert_eq!(
                             SectionKey::at(seat.components()),

@@ -86,6 +86,7 @@ impl ClientGame<'_> {
     /// `Player.getAttributeBaseValue`: the attribute's default where the player has none.
     fn player_attribute_base(&self, name: &str, default: f64) -> f64 {
         self.common
+            .pl
             .player
             .as_ref()
             .and_then(|player| {

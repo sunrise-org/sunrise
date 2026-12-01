@@ -40,7 +40,7 @@ impl ServerGame<'_> {
         }) else {
             return;
         };
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         // The acting player must be the saved owner (`getOwner`).
@@ -50,7 +50,7 @@ impl ServerGame<'_> {
         ) {
             return;
         }
-        if self.common.riding.is_some()
+        if self.common.pl.riding.is_some()
             || !p.ground.on_ground
             || p.fluids.was_touching_water
             || p.in_powder_snow
@@ -82,7 +82,7 @@ impl ServerGame<'_> {
         for key in KEYS {
             self.play_shoulder_entity_ambient_sound(key);
         }
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         let any = self
@@ -100,7 +100,7 @@ impl ServerGame<'_> {
                 || p.auto_spin_attack_ticks > 0
                 || p.health.hurt.hurt_time > 0
                 || p.health.dead_or_dying()
-                || self.common.sleeping.is_some())
+                || self.common.pl.sleeping.is_some())
         {
             self.remove_entities_on_shoulder();
         }
@@ -130,7 +130,7 @@ impl ServerGame<'_> {
         {
             return;
         }
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         if !parrot {
@@ -180,7 +180,7 @@ impl ServerGame<'_> {
         {
             return;
         }
-        let Some(p) = self.common.player.as_ref().map(|p| p.position) else {
+        let Some(p) = self.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
         let Some(Tag::Compound(map)) = self.common.level.player_extra.as_mut() else {

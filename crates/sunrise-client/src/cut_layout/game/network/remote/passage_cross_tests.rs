@@ -101,13 +101,13 @@ fn a_window_refuses_what_it_cannot_cross_and_keeps_the_servers_refusal() {
             game.cross_passage(PassageId::from_raw(9)),
             Err(PassageCrossError::UnknownPassage)
         );
-        game.riding = Some(5);
+        game.pl.riding = Some(5);
         assert_eq!(
             game.cross_passage(PassageId::from_raw(1)),
             Err(PassageCrossError::Riding)
         );
-        game.riding = None;
-        let player = game.player.as_ref().unwrap();
+        game.pl.riding = None;
+        let player = game.pl.player.as_ref().unwrap();
         assert_eq!(player.position, Vec3::new(0.5, 65.0, 8.25));
         assert!(sent(&mut reader).is_empty());
 
@@ -129,7 +129,7 @@ fn a_window_refuses_what_it_cannot_cross_and_keeps_the_servers_refusal() {
             relatives: 0,
         }))
         .unwrap();
-        let player = game.player.as_ref().unwrap();
+        let player = game.pl.player.as_ref().unwrap();
         assert_eq!(player.position, Vec3::new(0.5, 65.0, 8.25));
         assert_eq!(game.cross_passage(PassageId::from_raw(1)), Ok(()));
         assert_eq!(game.last_passage_refusal(), None);
@@ -162,7 +162,7 @@ fn a_crossing_a_mod_cancels_on_the_wire_moves_nothing() {
     mod_platform::testing::with_mods(mods.into(), || {
         with_client_game(|game| {
             let (mut reader, _server) = scene(game, [0.5, 65.0, 8.25]);
-            let player = game.player.as_mut().unwrap();
+            let player = game.pl.player.as_mut().unwrap();
             player.velocity = Vec3::new(0.0, -0.0784, 0.25);
             game.previous_position = Vec3::new(0.5, 65.0, 8.0);
             for _ in 0..2 {
@@ -170,11 +170,11 @@ fn a_crossing_a_mod_cancels_on_the_wire_moves_nothing() {
                     game.cross_passage(PassageId::from_raw(1)),
                     Err(PassageCrossError::Cancelled)
                 );
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 assert_eq!(player.position, Vec3::new(0.5, 65.0, 8.25));
                 assert_eq!(player.velocity, Vec3::new(0.0, -0.0784, 0.25));
                 assert_eq!(game.previous_position, Vec3::new(0.5, 65.0, 8.0));
-                assert_eq!(game.yaw, 0.0);
+                assert_eq!(game.pl.yaw, 0.0);
                 assert_eq!(game.passages.crossing, None);
             }
             assert!(

@@ -87,7 +87,7 @@ impl ClientGame<'_> {
     fn collector_target(&self, collector: Collector) -> Option<[f64; 3]> {
         let (p, eye) = match collector {
             Collector::Player => {
-                let p = self.common.player.as_ref()?;
+                let p = self.common.pl.player.as_ref()?;
                 (p.position, f64::from(p.dimensions.eye_height))
             }
             Collector::Mob(id) => {

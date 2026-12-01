@@ -320,8 +320,8 @@ pub(in crate::game) fn run_culling_near_plane_uses_max_of_fov_and_option_fov_26_
             .unwrap();
         game.lv.world.set(1, 65, 0, slab).unwrap();
 
-        game.yaw = 0.0;
-        game.pitch = 0.0;
+        game.pl.yaw = 0.0;
+        game.pl.pitch = 0.0;
         game.client.settings.fov = 70.0;
         game.chat_ui_mut_for_test().hide_gui = true;
         let hand_proj = sunrise_client::camera::hand_projection(70.0, 1280.0, 800.0, 512.0);
@@ -336,8 +336,8 @@ pub(in crate::game) fn run_culling_near_plane_uses_max_of_fov_and_option_fov_26_
             "baseline 70-deg near plane must intersect stone_slab at x=1.0"
         );
 
-        game.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
-        game.selected = 0;
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
+        game.pl.selected = 0;
         assert!(game.start_using_item());
         for _ in 0..20 {
             game.tick_fov();
@@ -443,7 +443,7 @@ pub(in crate::game) fn run_camera_entity_excluded_from_pick_for_all_pickable_kin
                 param: 3.0,
             }))
             .unwrap();
-            game.entity_reach = 4.5;
+            game.pl.entity_reach = 4.5;
 
             add_entity_with_data(game, cam_id, kind, spawn_pos, 0.0, 0.0, data);
             if kind == "minecraft:interaction" {

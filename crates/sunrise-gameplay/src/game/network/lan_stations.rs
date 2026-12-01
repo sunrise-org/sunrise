@@ -716,7 +716,7 @@ impl ServerGame<'_> {
             game.enchantment_performed(need);
             // Player.onEnchantmentPerformed draws the next seed from the player's own random
             // right after charging the levels, before the enchant reaches any listener.
-            if let Some(seed) = game.common.player.as_mut().map(|m| m.random.next_int())
+            if let Some(seed) = game.common.pl.player.as_mut().map(|m| m.random.next_int())
                 && let Some(host) = game.server.lan.as_mut()
             {
                 host.hub.guests.update(gi, |guest| guest.xp_seed = seed);

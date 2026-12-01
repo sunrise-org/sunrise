@@ -100,12 +100,15 @@ pub fn prepare_entity_ticking_neighborhood(
 /// Bind the fixture body's canonical identity before configuring its acting context.
 pub fn bind_local_player(game: &mut crate::game::ServerGame<'_>, id: u32, uuid: u128) {
     game.server.next_entity = game.server.next_entity.max(id);
-    game.player.as_mut().expect("fixture player body").entity_id =
-        i32::try_from(id).expect("fixture entity ID fits the protocol");
+    game.pl
+        .player
+        .as_mut()
+        .expect("fixture player body")
+        .entity_id = i32::try_from(id).expect("fixture entity ID fits the protocol");
     game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(uuid));
     game.bind_local_player_residency();
-    game.server.lan_acting_entity = Some(id);
-    game.server.lan_acting_uuid = Some(uuid);
+    game.server.pl.lan_acting_entity = Some(id);
+    game.server.pl.lan_acting_uuid = Some(uuid);
 }
 
 /// Install the server record backing a fixture's already configured acting body.
@@ -116,11 +119,11 @@ pub fn bind_acting_guest(game: &mut crate::game::ServerGame<'_>) {
     };
     use sunrise_protocol::packets::configuration::ClientInformation;
     use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
-    let conn = game.server.lan_acting.unwrap();
-    let id = game.server.lan_acting_entity.unwrap();
-    let uuid = game.server.lan_acting_uuid.unwrap();
-    let name = game.server.lan_acting_name.clone().unwrap();
-    let at = game.player.as_ref().unwrap().position;
+    let conn = game.server.pl.lan_acting.unwrap();
+    let id = game.server.pl.lan_acting_entity.unwrap();
+    let uuid = game.server.pl.lan_acting_uuid.unwrap();
+    let name = game.server.pl.lan_acting_name.clone().unwrap();
+    let at = game.pl.player.as_ref().unwrap().position;
     game.server.next_entity = game.server.next_entity.max(id);
     game.lan_host(
         crate::game::server_side::lan::LanSettings {

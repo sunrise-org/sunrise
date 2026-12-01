@@ -56,7 +56,7 @@ pub(crate) mod tests {
             }
         }
         crate::game::native_guest_turn_tests::with_guests(|game| {
-            game.player = None;
+            game.pl.player = None;
             let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
             for i in 0..guests.len() {
                 guests.update(i, |guest| {

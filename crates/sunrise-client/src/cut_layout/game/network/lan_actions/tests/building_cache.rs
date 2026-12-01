@@ -63,7 +63,7 @@ pub(crate) fn game<'a>(
             .unwrap();
     }
     assert!(game.run_command("fill 0 99 0 31 99 15 stone"));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 100.0, 2.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 100.0, 2.5)));
     let net = NetConfig {
         announce: false,
         ..NetConfig::lan(0, "building-cache-test".into(), 3)
@@ -207,8 +207,8 @@ fn a_guests_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
                 mover.death_time = death_time;
             });
         game.as_guest(3, |g| {
-            g.using = None;
-            g.cooldowns = Default::default();
+            g.pl.using = None;
+            g.pl.cooldowns = Default::default();
             *g.held_mut() = Some(ItemStack::new("minecraft:stone", 1));
             g.server.forced_hit = Some(hit);
             g.server.guest_use = Some(GuestUse::on_block(Hand::Main));

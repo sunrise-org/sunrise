@@ -213,6 +213,7 @@ impl crate::game::ClientGame<'_> {
         let descending = subject.is_local_player
             && self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.shift_key_down);
@@ -376,14 +377,14 @@ impl crate::game::ClientGame<'_> {
     /// The player as `Camera.alignWithEntity` sees it.
     pub fn player_camera_entity(&mut self) -> Option<CameraEntity> {
         let (scale, distance) = {
-            let p = self.common.player.as_mut()?;
+            let p = self.common.pl.player.as_mut()?;
             (
                 p.attribute("minecraft:scale").unwrap_or(1.0) as f32,
                 p.attribute("minecraft:camera_distance").unwrap_or(4.0),
             )
         };
-        let p = self.common.player.as_ref()?;
-        let sleeping = self.common.sleeping.map(|head| {
+        let p = self.common.pl.player.as_ref()?;
+        let sleeping = self.common.pl.sleeping.map(|head| {
             let state = self.common.lv.world.block(head[0], head[1], head[2]);
             let props = self
                 .common
@@ -403,6 +404,7 @@ impl crate::game::ClientGame<'_> {
         });
         let mount = self
             .common
+            .pl
             .riding
             .and_then(|id| {
                 self.common
@@ -419,6 +421,7 @@ impl crate::game::ClientGame<'_> {
         // frames of a tick.
         let ride_turn = self
             .common
+            .pl
             .riding
             .and_then(|id| {
                 self.common
@@ -431,6 +434,7 @@ impl crate::game::ClientGame<'_> {
             .map_or_else(
                 || {
                     self.common
+                        .pl
                         .riding
                         .and_then(|id| {
                             self.common
@@ -453,10 +457,10 @@ impl crate::game::ClientGame<'_> {
             ],
             // Entity.turn moves the old rotation with the new: the mouse
             // turns the view every frame without interpolation.
-            x_rot: self.common.pitch,
-            y_rot: self.common.yaw,
-            x_rot_o: self.common.pitch,
-            y_rot_o: self.common.yaw - ride_turn,
+            x_rot: self.common.pl.pitch,
+            y_rot: self.common.pl.yaw,
+            x_rot_o: self.common.pl.pitch,
+            y_rot_o: self.common.pl.yaw - ride_turn,
             eye_height: p.dimensions.eye_height,
             living: Some(LivingCamera {
                 scale,
@@ -472,15 +476,17 @@ impl crate::game::ClientGame<'_> {
     /// Build the avatar for a newly installed local body, before any frame can read it.
     pub(in crate::game) fn ensure_player_model(&mut self) {
         if self.client.player_model.is_none()
-            && let (Some(p), Some(kind)) =
-                (&self.common.player, self.client_res().player_type().clone())
+            && let (Some(p), Some(kind)) = (
+                &self.common.pl.player,
+                self.client_res().player_type().clone(),
+            )
         {
-            let mut model = Mob::new(0, kind, p.position, self.common.yaw);
+            let mut model = Mob::new(0, kind, p.position, self.common.pl.yaw);
             // The first position packet sets the look, not LivingEntity.yBodyRot.
             model.body_yaw = 0.0;
             model.previous_body_yaw = 0.0;
-            model.head_pitch = self.common.pitch;
-            model.previous_head_pitch = self.common.pitch;
+            model.head_pitch = self.common.pl.pitch;
+            model.previous_head_pitch = self.common.pl.pitch;
             // The render state starts with the profile's paired default skin and model.
             let skin = sunrise_level::profile_lookup::default_skin(self.own_uuid());
             model.skin = Some(skin.into());
@@ -498,7 +504,7 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         rider_movement: Option<Vec3>,
     ) {
-        let (scale, nameplate) = self.common.player.as_mut().map_or_else(
+        let (scale, nameplate) = self.common.pl.player.as_mut().map_or_else(
             || (1.0, NameplateDistances::default()),
             |p| {
                 let scale = p.attribute("minecraft:scale").unwrap_or(1.0) as f32;
@@ -509,12 +515,12 @@ impl crate::game::ClientGame<'_> {
                 (scale, nameplate)
             },
         );
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             self.client.player_model = None;
             return;
         }
         self.ensure_player_model();
-        let p = self.common.player.as_ref().unwrap();
+        let p = self.common.pl.player.as_ref().unwrap();
         let pose = p.pose;
         let crouching = pose == Pose::Crouching;
         let position = p.position;
@@ -522,31 +528,37 @@ impl crate::game::ClientGame<'_> {
         let spinning = p.auto_spin_attack_ticks > 0;
         let using = self
             .common
+            .pl
             .using
             .map(|(_, ticks)| ticks as i32 + 1)
             .unwrap_or(0);
         let using_off_hand = self
             .common
+            .pl
             .using
             .is_some_and(|(slot, _)| slot == super::held_items::OFFHAND_SLOT);
         let use_animation = self
             .common
+            .pl
             .using
             .and_then(|(slot, _)| self.common.stack_in(slot))
             .map_or_else(Default::default, |stack| self.item_use_animation(stack));
-        let charged = self.common.inventory[self.common.selected]
+        let charged = self.common.pl.inventory[self.common.pl.selected]
             .as_ref()
             .is_some_and(|s| s.data().is_some_and(|d| !d.charged.is_empty()));
-        let charge_duration = self.common.inventory[self.common.selected]
+        let charge_duration = self.common.pl.inventory[self.common.pl.selected]
             .as_ref()
             .map_or(25, |s| {
                 sunrise_gameplay_common::game::CommonGame::charge_ticks(s).max(1)
             }) as i32;
-        let attack = (self.common.swing.old_animation, self.common.swing.animation);
-        let swinging = self.common.swing.swinging();
+        let attack = (
+            self.common.pl.swing.old_animation,
+            self.common.pl.swing.animation,
+        );
+        let swinging = self.common.pl.swing.swinging();
         // currentSwing.hand().asArm(mainArm).
         let swing_right_arm = swinging.then(|| {
-            (self.common.swing.attack_hand() == mod_api::Hand::Main)
+            (self.common.pl.swing.attack_hand() == mod_api::Hand::Main)
                 != self.client.settings.main_hand_left
         });
         // LivingEntity.isVisuallySwimming and Entity.isInWater.
@@ -555,11 +567,11 @@ impl crate::game::ClientGame<'_> {
         let in_water = p.fluids.was_touching_water;
         let in_lava = p.is_in_lava();
         let ticks_frozen = p.ticks_frozen;
-        let (yaw, pitch) = (self.common.yaw, self.common.pitch);
-        let main = self.common.inventory[self.common.selected].clone();
-        let off = self.common.offhand.as_ref().map(|s| s.item.clone());
-        let armor = self.common.armor.clone();
-        let riding = self.common.riding.is_some();
+        let (yaw, pitch) = (self.common.pl.yaw, self.common.pl.pitch);
+        let main = self.common.pl.inventory[self.common.pl.selected].clone();
+        let off = self.common.pl.offhand.as_ref().map(|s| s.item.clone());
+        let armor = self.common.pl.armor.clone();
+        let riding = self.common.pl.riding.is_some();
         let hurt = p.health.hurt_animation_time;
         let avatar = self.client.avatar;
         let previous_position = self.common.previous_position;
@@ -567,10 +579,11 @@ impl crate::game::ClientGame<'_> {
         // another player's does (`villager::sleep_pose`).
         let bed = self
             .common
+            .pl
             .sleeping
             .map_or(0, |head| self.common.bed_facing(head));
         let spectator = self.own_player_is_spectator();
-        let boat_yaw = self.common.riding.and_then(|id| {
+        let boat_yaw = self.common.pl.riding.and_then(|id| {
             self.common
                 .lv
                 .entities
@@ -580,7 +593,7 @@ impl crate::game::ClientGame<'_> {
                 .map(|b| b.yaw)
         });
         let blocking = boat_yaw.is_none()
-            && self.common.using.is_some_and(|(slot, ticks)| {
+            && self.common.pl.using.is_some_and(|(slot, ticks)| {
                 self.common
                     .stack_in(slot)
                     .and_then(|s| self.blocks_attacks(s))
@@ -698,6 +711,7 @@ impl crate::game::ClientGame<'_> {
         m.extra.swing_right_arm = swing_right_arm;
         m.extra.swing_stab = self
             .common
+            .pl
             .swing
             .current
             .is_some_and(|c| c.animation.kind == 2);
@@ -719,7 +733,7 @@ impl crate::game::ClientGame<'_> {
         let poses = self.held_arm_poses_with_stacks(
             self.own_entity_id() as u32,
             model,
-            [self.common.selected, super::held_items::OFFHAND_SLOT]
+            [self.common.pl.selected, super::held_items::OFFHAND_SLOT]
                 .map(|slot| self.common.stack_in(slot)),
         );
         self.client
@@ -735,7 +749,8 @@ impl crate::game::ClientGame<'_> {
     /// The model's old pitch is the player's `xRotO`, which the turn moves
     /// with `xRot` (`turn_rotation`).
     pub(in crate::game::client_side) fn apply_player_turn(&mut self, mut xo: f64, mut yo: f64) {
-        if self.common.player.is_some() && mod_api::__private::listened(mod_api::HookId::PlayerTurn)
+        if self.common.pl.player.is_some()
+            && mod_api::__private::listened(mod_api::HookId::PlayerTurn)
         {
             let (orig_x, orig_y) = (xo, yo);
             self.native_player_turn(self.own_entity_id(), self.own_uuid(), &mut xo, &mut yo);
@@ -744,7 +759,7 @@ impl crate::game::ClientGame<'_> {
         }
         // `Entity.turn` adds the delta to the yaw and to `yRotO`: refuse a turn whose result
         // either sum cannot represent, as a whole, so the two never disagree.
-        if !turn_yaw_representable(self.common.yaw, self.client.rope_rot_old.0, xo) {
+        if !turn_yaw_representable(self.common.pl.yaw, self.client.rope_rot_old.0, xo) {
             return;
         }
         let pitch_o = self
@@ -752,18 +767,18 @@ impl crate::game::ClientGame<'_> {
             .player_model
             .as_ref()
             .map(|m| m.previous_head_pitch);
-        let rotation = turn_rotation(self.common.yaw, self.common.pitch, pitch_o, xo, yo);
+        let rotation = turn_rotation(self.common.pl.yaw, self.common.pl.pitch, pitch_o, xo, yo);
         // The held lead's old look (`LocalPlayer.getRopeHoldPosition`'s
         // `yRotO`/`xRotO`) turns with the view (#10276).
         self.client.rope_rot_old = rope_old_after_turn(
             self.client.rope_rot_old,
-            self.common.yaw,
-            self.common.pitch,
+            self.common.pl.yaw,
+            self.common.pl.pitch,
             xo,
             yo,
         );
-        self.common.yaw = rotation.y_rot;
-        self.common.pitch = rotation.x_rot;
+        self.common.pl.yaw = rotation.y_rot;
+        self.common.pl.pitch = rotation.x_rot;
         if let Some(m) = self.client.player_model.as_mut() {
             m.previous_head_pitch = rotation.x_rot_o;
             m.head_pitch = rotation.x_rot;
@@ -771,7 +786,7 @@ impl crate::game::ClientGame<'_> {
         // Entity.turn ends in AbstractBoat.onPassengerTurned: clampRotation
         // keeps the view within 105 degrees of the boat at every turn, not
         // only at the tick, so it never swings past and back.
-        if let Some(b) = self.common.riding.and_then(|id| {
+        if let Some(b) = self.common.pl.riding.and_then(|id| {
             self.common
                 .lv
                 .entities
@@ -780,8 +795,8 @@ impl crate::game::ClientGame<'_> {
                 .find(|b| b.core.id == id)
         }) {
             let (yaw, clamped) =
-                sunrise_level::camera_math::clamp_boat_rotation(self.common.yaw, b.yaw);
-            self.common.yaw = yaw;
+                sunrise_level::camera_math::clamp_boat_rotation(self.common.pl.yaw, b.yaw);
+            self.common.pl.yaw = yaw;
             if let Some(m) = self.client.player_model.as_mut() {
                 m.body_yaw = b.yaw;
             }
@@ -793,7 +808,7 @@ impl crate::game::ClientGame<'_> {
     /// (`handleRotatePlayer`): the model's head snaps to it instead of easing
     /// in over the next tick.
     pub(in crate::game) fn snap_player_model_pitch(&mut self) {
-        let pitch = self.common.pitch;
+        let pitch = self.common.pl.pitch;
         if let Some(m) = self.client.player_model.as_mut() {
             m.previous_head_pitch = pitch;
             m.head_pitch = pitch;
@@ -803,7 +818,7 @@ impl crate::game::ClientGame<'_> {
     /// skips the first-person body unless it is sleeping.
     pub(in crate::game::client_side) fn own_body_in_view(&self) -> bool {
         self.controls_camera()
-            && (!self.client.camera_type.is_first_person() || self.common.sleeping.is_some())
+            && (!self.client.camera_type.is_first_person() || self.common.pl.sleeping.is_some())
     }
     /// Whether the player's own model shows in the world view (its body or,
     /// while invisible, only its armour and held items).
@@ -817,6 +832,7 @@ impl crate::game::ClientGame<'_> {
                 )))
             && self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| !p.health.dead_or_dying())
@@ -848,7 +864,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.player_model.is_none() {
             return;
         }
-        let vehicle_body = self.common.riding.and_then(|id| {
+        let vehicle_body = self.common.pl.riding.and_then(|id| {
             if let Some(mob) = self.common.mob_object(id).filter(|mob| !mob.removed) {
                 return Some((id, mob.previous_body_yaw, mob.body_yaw));
             }
@@ -862,7 +878,7 @@ impl crate::game::ClientGame<'_> {
             Some((id, stand.previous_body_yaw, stand.body_yaw))
         });
         if let Some(model) = self.client.player_model.as_mut() {
-            model.extra.mount = self.common.riding;
+            model.extra.mount = self.common.pl.riding;
             model.extra.vehicle_body = vehicle_body;
         }
     }
@@ -901,6 +917,7 @@ impl crate::game::ClientGame<'_> {
         };
         let eye = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or_else(|| m.eye_height(), |p| f64::from(p.dimensions.eye_height));
@@ -978,7 +995,7 @@ impl crate::game::ClientGame<'_> {
         }
         let model = frame_draw.model();
         if show_layers {
-            let chest = self.common.armor[1].as_ref().map(|s| &*s.item);
+            let chest = self.common.pl.armor[1].as_ref().map(|s| &*s.item);
             let invisible = self.own_invisible();
             // CapeLayer and Deadmau5EarsLayer: `!state.isInvisible`, whoever sees the body.
             if !invisible && !hidden.contains(mod_api::StockLayer::Cape) {
@@ -1082,6 +1099,7 @@ impl crate::game::ClientGame<'_> {
         };
         if self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.health.dead_or_dying())
@@ -1149,7 +1167,7 @@ impl crate::game::ClientGame<'_> {
                 );
             }
         });
-        let chest = self.common.armor[1].as_ref().map(|s| &*s.item);
+        let chest = self.common.pl.armor[1].as_ref().map(|s| &*s.item);
         let invisible = self.own_invisible();
         let name = self.own_profile_name();
         if !invisible && !hidden.contains(mod_api::StockLayer::Cape) {
@@ -1217,6 +1235,7 @@ impl crate::game::ClientGame<'_> {
             * glam::Mat4::from_rotation_x((y_angle * 20.0).to_radians());
         let fire = self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.is_on_fire() && !p.spectator)

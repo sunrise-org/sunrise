@@ -20,7 +20,7 @@ mod tests {
         use sunrise_items::equipment::OFFHAND;
         with_resident_game(|game| {
             sunrise_gameplay::game::native_entity_refs::tests::resolve_parts(game).unwrap();
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));
@@ -32,8 +32,8 @@ mod tests {
             assert_eq!(delay, 0.25, "vanilla's shield");
 
             for hand in [Hand::Main, Hand::Off] {
-                game.selected = 0;
-                (game.inventory[0], game.offhand) = match hand {
+                game.pl.selected = 0;
+                (game.pl.inventory[0], game.pl.offhand) = match hand {
                     Hand::Main => (Some(shield.clone()), None),
                     Hand::Off => (None, Some(shield.clone())),
                 };
@@ -53,7 +53,7 @@ mod tests {
                 assert!(game.living_release_using_item(player));
                 assert_eq!(game.living_is_blocking(player), Some(false), "lowered");
             }
-            game.offhand = Some(ItemStack::new("minecraft:bow", 1));
+            game.pl.offhand = Some(ItemStack::new("minecraft:bow", 1));
             assert!(game.living_start_using_item(player, Hand::Off));
             for _ in 0..10 {
                 game.tick_using_server();

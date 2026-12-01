@@ -62,10 +62,10 @@ impl PlayerId {
 
     #[inline(always)]
     pub(super) fn acting(game: &ServerGame<'_>) -> Option<Self> {
-        if let Some(conn) = game.server.lan_acting {
+        if let Some(conn) = game.server.pl.lan_acting {
             return game.server.lan.as_ref()?.hub.guest(conn).map(Self::guest);
         }
-        game.common.player.as_ref()?;
+        game.common.pl.player.as_ref()?;
         Some(Self::Owner(
             game.common.native_lifecycle.epoch(),
             game.common.resident_entities.local_player.join(),

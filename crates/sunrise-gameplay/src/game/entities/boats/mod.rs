@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
 
             'boat: {
                 let p = self.common.lv.entities.boats[i].core.position;
-                if Some(id) == self.common.riding
+                if Some(id) == self.common.pl.riding
                     || driven.contains(&id)
                     || !ticking(p.x.floor() as i32, p.z.floor() as i32)
                 {
@@ -221,7 +221,7 @@ impl crate::game::ServerGame<'_> {
         if !ticking(p.x.floor() as i32, p.z.floor() as i32) || round.canceled(id) {
             return;
         }
-        if Some(id) != self.common.riding && self.boat_lava_tick(i) {
+        if Some(id) != self.common.pl.riding && self.boat_lava_tick(i) {
             return;
         }
         if self.boat_fire_passes(i) {
@@ -302,7 +302,7 @@ impl crate::game::ServerGame<'_> {
         );
         // Entity.gameEvent(SPLASH, getControllingPassenger()): the window's
         // own player when it drives the boat.
-        let ctx = if self.common.riding == Some(id) && self.common.player.is_some() {
+        let ctx = if self.common.pl.riding == Some(id) && self.common.pl.player.is_some() {
             self.player_context(None)
         } else {
             self.who_context(None, None)
@@ -315,7 +315,7 @@ impl crate::game::ServerGame<'_> {
     pub fn eject_boat_riders(&mut self, i: usize) {
         self.eject_boat_mobs(i);
         let id = self.common.lv.entities.boats[i].core.id;
-        if self.common.riding == Some(id) && self.common.player.is_some() {
+        if self.common.pl.riding == Some(id) && self.common.pl.player.is_some() {
             self.dismount(i);
         } else if self.guest_rides(id) {
             self.common
@@ -634,7 +634,7 @@ impl crate::game::ServerGame<'_> {
             .entities
             .boats
             .iter()
-            .find(|b| Some(b.core.id) == self.common.riding)
+            .find(|b| Some(b.core.id) == self.common.pl.riding)
             .map(|b| RiddenBoat {
                 under_water: b.under_water(),
                 max_y: b.bounds().max_position().y,
@@ -644,10 +644,10 @@ impl crate::game::ServerGame<'_> {
     /// floor there, else on top of the boat.
     pub(in crate::game::server_side) fn dismount(&mut self, i: usize) {
         let id = self.common.lv.entities.boats[i].core.id;
-        if self.common.riding == Some(id) && !self.native_may_leave(id) {
+        if self.common.pl.riding == Some(id) && !self.native_may_leave(id) {
             return;
         }
-        self.common.riding = None;
+        self.common.pl.riding = None;
         // `AbstractBoat.tick`'s non-authoritative branch: the copy of a boat
         // that no player of this side drives drops its cached motion
         // (`setDeltaMovement(Vec3.ZERO)`, `deltaRotation = 0`) and is not
@@ -666,8 +666,8 @@ impl crate::game::ServerGame<'_> {
         if self.dismount_in_portal(self.common.lv.entities.boats[i].core.position) {
             return;
         }
-        let target = self.boat_player_dismount_target(i, self.common.yaw);
-        if let Some(p) = self.common.player.as_mut() {
+        let target = self.boat_player_dismount_target(i, self.common.pl.yaw);
+        if let Some(p) = self.common.pl.player.as_mut() {
             p.position = target;
             p.velocity = Vec3::ZERO;
         }
@@ -797,7 +797,7 @@ impl crate::game::ServerGame<'_> {
             let ctx = self.player_context(None);
             self.post_game_event("minecraft:entity_place", at, ctx);
         }
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         self.award_stat("used", &stack.item, 1);
@@ -833,7 +833,7 @@ impl crate::game::ServerGame<'_> {
         }
         // ChestBoat.interact: sneaking (or a full seat) opens the chest.
         if self.common.lv.entities.boats[i].chest
-            && (sneaking || self.common.riding.is_some() || !self.boat_has_room(i))
+            && (sneaking || self.common.pl.riding.is_some() || !self.boat_has_room(i))
         {
             self.open_chest_boat_container(i);
             self.swing_arm();
@@ -841,7 +841,7 @@ impl crate::game::ServerGame<'_> {
         }
         if sneaking
             || self.common.lv.entities.boats[i].out_of_control >= 60.0
-            || self.common.riding.is_some()
+            || self.common.pl.riding.is_some()
             || !self.boat_has_room(i)
         {
             return false;
@@ -877,7 +877,7 @@ impl crate::game::ServerGame<'_> {
                 .block_entities
                 .insert(key, sunrise_level::containers::BlockEntity::Chest(items));
         }
-        self.common.container = Some(key);
+        self.common.pl.container = Some(key);
         self.server_set_acting_use(false);
         let ctx = self.player_context(None);
         self.post_game_event("minecraft:container_open", at, ctx);
@@ -887,7 +887,7 @@ impl crate::game::ServerGame<'_> {
     /// the inventory key while riding a chest boat: its chest opens, not the
     /// player's inventory.
     pub(in crate::game::server_side) fn open_ridden_chest_boat(&mut self) -> bool {
-        let Some(id) = self.common.riding else {
+        let Some(id) = self.common.pl.riding else {
             return false;
         };
         let Some(i) = self
@@ -937,11 +937,14 @@ impl crate::game::ServerGame<'_> {
             position: None,
             direct_type: None,
         };
-        let vanilla =
-            self.saved_refuses_damage(id as u32, "minecraft:player_attack", self.common.creative);
+        let vanilla = self.saved_refuses_damage(
+            id as u32,
+            "minecraft:player_attack",
+            self.common.pl.creative,
+        );
         let invulnerable = crate::game::entity_server::damage_level_of!(
             self,
-            self.server.combat.0.attack(),
+            self.server.pl.combat.0.attack(),
             no_push,
             None
         )
@@ -952,14 +955,14 @@ impl crate::game::ServerGame<'_> {
         let hurt = if invulnerable {
             None
         } else {
-            self.hurt_boat_result(i, damage, self.common.creative)
+            self.hurt_boat_result(i, damage, self.common.pl.creative)
         };
         // AbstractChestBoat.destroy -> ContainerEntity.chestVehicleDestroyed:
         // with entity_drops on, a player whose hit breaks a chest boat (not a
         // creative discard) angers the piglins that see it.
         if chest
             && hurt == Some(true)
-            && !self.common.creative
+            && !self.common.pl.creative
             && self
                 .common
                 .ui
@@ -997,7 +1000,7 @@ impl crate::game::ServerGame<'_> {
             self.special_attack_exhaustion();
         }
         // Player.onAttack: the hit starts the attack strength again.
-        self.server.attack_ticks = 0;
+        self.server.pl.attack_ticks = 0;
     }
     /// `VehicleEntity.hurtServer`: wobble, add the damage and break past 40
     /// (`creative`: a creative player's hit discards it straight away).

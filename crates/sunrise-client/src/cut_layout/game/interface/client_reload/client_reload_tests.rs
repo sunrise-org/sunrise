@@ -1605,11 +1605,12 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
         [*poses.get("right_arm"), *poses.get("left_arm")]
     }
     with_client_game(|game| {
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-        game.player.as_mut().unwrap().entity_id = 7;
-        game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:stick", 1));
-        game.offhand = Some(ItemStack::new("minecraft:brush", 3));
-        game.offhand.as_mut().unwrap().damage = 9;
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player.as_mut().unwrap().entity_id = 7;
+        game.common.pl.inventory[game.common.pl.selected] =
+            Some(ItemStack::new("minecraft:stick", 1));
+        game.pl.offhand = Some(ItemStack::new("minecraft:brush", 3));
+        game.pl.offhand.as_mut().unwrap().damage = 9;
         game.tick_player_model();
         let own_before =
             anim::humanoid_arm_poses(game.client.player_model.as_ref().unwrap(), [None; 2], 0.0);

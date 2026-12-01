@@ -50,7 +50,7 @@ impl crate::game::ClientGame<'_> {
                 Dim::End => Dimension::End,
                 Dim::Extra(_) => Dimension::Other,
             },
-            mode: match self.common.mode {
+            mode: match self.common.pl.mode {
                 GameMode::Survival => sunrise_hooks::GameMode::Survival,
                 GameMode::Creative => sunrise_hooks::GameMode::Creative,
                 GameMode::Adventure => sunrise_hooks::GameMode::Adventure,

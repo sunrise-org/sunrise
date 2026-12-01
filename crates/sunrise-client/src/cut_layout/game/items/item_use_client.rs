@@ -123,7 +123,7 @@ pub(crate) mod tests {
                 with_client_game(|game| {
                     stand_in_first_person(game);
                     for (i, (slot, item)) in [
-                        (game.selected, "minecraft:iron_sword"),
+                        (game.pl.selected, "minecraft:iron_sword"),
                         (
                             sunrise_gameplay_common::game::held_items::OFFHAND_SLOT,
                             "minecraft:stick",

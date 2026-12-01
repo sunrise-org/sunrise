@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let mut removed: Vec<u32> = Vec::new();
-        let riding = self.common.riding;
+        let riding = self.common.pl.riding;
         let ridden_roots: HashSet<_> = self
             .server
             .lan

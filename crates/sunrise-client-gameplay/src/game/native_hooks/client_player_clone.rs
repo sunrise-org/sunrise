@@ -12,7 +12,7 @@ impl crate::game::ClientGame<'_> {
         dimension_changed: bool,
     ) {
         // The new LocalPlayer has no collision exclusions; a mod sets them again in the hook.
-        if let Some(body) = self.common.player.as_mut() {
+        if let Some(body) = self.common.pl.player.as_mut() {
             body.collision_exclusions.clear();
         }
         self.fire_client_player_clone(old_id, new_id, uuid, died, dimension_changed);

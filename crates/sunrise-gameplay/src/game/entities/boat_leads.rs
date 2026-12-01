@@ -355,7 +355,7 @@ impl ServerGame<'_> {
                         .any(|g| sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == u)
                 });
                 if guest
-                    || (self.common.level.player_uuid == Some(u) && self.common.player.is_some())
+                    || (self.common.level.player_uuid == Some(u) && self.common.pl.player.is_some())
                 {
                     Some((Holder::Player, Some(u)))
                 } else {
@@ -631,7 +631,7 @@ impl ServerGame<'_> {
         }
         if self.boat_led_by_player(i) {
             // hasInfiniteMaterials: removeLeash, else dropLeash.
-            let drop = !self.common.creative;
+            let drop = !self.common.pl.creative;
             self.release_stored_boat_leash(i, drop);
             self.lead_game_event("minecraft:entity_interact", at);
             self.lead_sound("untied", at);

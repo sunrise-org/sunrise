@@ -7,7 +7,7 @@ impl crate::game::ClientGame<'_> {
     /// `Entity.isColliding(pos, state)` for the local player: the state's own
     /// collision shape, at the player's pose, against the player's box.
     pub(in crate::game) fn block_meets_player(&self, pos: [i32; 3], state: BlockStateId) -> bool {
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return false;
         };
         let entity = player.bounds();
@@ -208,15 +208,15 @@ impl crate::game::ClientGame<'_> {
         let particle = match action {
             // Player.stopSleepInBed.
             0 => {
-                if self.common.player.is_some()
+                if self.common.pl.player.is_some()
                     && self
                         .client
                         .remote
                         .as_ref()
                         .is_some_and(|remote| remote.entity_id == id)
                 {
-                    self.common.sleeping = None;
-                    self.common.sleep_timer = 100;
+                    self.common.pl.sleeping = None;
+                    self.common.pl.sleep_timer = 100;
                 }
                 return;
             }
@@ -252,7 +252,7 @@ impl crate::game::ClientGame<'_> {
         }
         // A piercing weapon neither breaks blocks nor swings on its own.
         if self.common.clicks.miss_time > 0
-            || self.common.using.is_some()
+            || self.common.pl.using.is_some()
             || self.client.client_item_use.0.is_some()
             || self
                 .common
@@ -320,7 +320,7 @@ impl crate::game::ClientGame<'_> {
         };
         let stop = std::mem::take(&mut r.stop_mining);
         let ready =
-            r.loaded_sent && self.common.sleeping.is_none() && !self.mod_mappings_screen_open();
+            r.loaded_sent && self.common.pl.sleeping.is_none() && !self.mod_mappings_screen_open();
         self.side_refresh_client_pick(1.0);
         if stop || !ready {
             self.stop_remote_mining();
@@ -359,7 +359,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn remote_look_at(&mut self, p: &play::PlayerLookAt) {
         // `EntityAnchorArgument.Anchor`: 0 feet, 1 eyes.
         const EYES: i32 = 1;
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return;
         };
         let mut from = [player.position.x, player.position.y, player.position.z];
@@ -385,7 +385,7 @@ impl crate::game::ClientGame<'_> {
                 Some([m.core.position.x, y, m.core.position.z])
             })
             .unwrap_or(p.target);
-        (self.common.yaw, self.common.pitch) = look_at_rotation(from, to);
+        (self.common.pl.yaw, self.common.pl.pitch) = look_at_rotation(from, to);
     }
     pub(in crate::game) fn remote_start_attack_inner(&mut self) -> bool {
         if self.common.clicks.miss_time > 0 || self.hands_busy() {
@@ -493,7 +493,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.remote.as_ref().is_some_and(|r| r.is_destroying) {
             return;
         }
-        self.common.use_delay = 4;
+        self.common.pl.use_delay = 4;
         // Minecraft.startUseItem: nothing is used while the hands paddle a boat.
         if self.hands_busy() {
             return;
@@ -625,7 +625,7 @@ impl crate::game::ClientGame<'_> {
         self.send_action(6);
         // a mod's Stop may skip the item's release; a mod's release, then on_stop_using, follow.
         let hand = self.common.used_hand();
-        if let Some((slot, ticks)) = self.common.using.take()
+        if let Some((slot, ticks)) = self.common.pl.using.take()
             && let Some(hand) = hand
             && let Some(stack) = self.common.stack_in(slot).cloned()
         {
@@ -642,7 +642,7 @@ impl crate::game::ClientGame<'_> {
                     Some(g.own_entity_id()),
                     hand,
                     sunrise_gameplay_common::game::item_use_common::ticks_left(
-                        g.common.use_duration,
+                        g.common.pl.use_duration,
                         ticks,
                     ),
                 );

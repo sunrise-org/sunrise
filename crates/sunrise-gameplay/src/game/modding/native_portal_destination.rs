@@ -131,7 +131,7 @@ impl ServerGame<'_> {
             ));
         }
         let [x, _, z] = self.common.level.world_spawn.unwrap_or_else(|| {
-            self.common.spawn.map_or([0, 64, 0], |s| {
+            self.common.pl.spawn.map_or([0, 64, 0], |s| {
                 [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32]
             })
         });

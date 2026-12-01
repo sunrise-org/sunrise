@@ -297,12 +297,15 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
 
         // 1. update_from_neighbors=true, consume_on_use=true: fence connects east, stack shrinks 4 -> 3.
         game.as_guest(12, |game| {
-            let held = game.common.inventory[0].clone().unwrap();
+            let held = game.common.pl.inventory[0].clone().unwrap();
             assert!(
                 game.use_block_transformer(&held, &hit_on([4, 64, 0]))
                     .unwrap()
             );
-            assert_eq!(game.common.inventory[0].as_ref().map(|s| s.count), Some(3));
+            assert_eq!(
+                game.common.pl.inventory[0].as_ref().map(|s| s.count),
+                Some(3)
+            );
         })
         .unwrap();
         let connected = registry.state(game.lv.world.block(4, 64, 0)).unwrap();
@@ -314,12 +317,15 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
 
         // 2. update_from_neighbors=false, consume_on_use=false: fence stays disconnected, stack stays 3.
         game.as_guest(12, |game| {
-            let held = game.common.inventory[0].clone().unwrap();
+            let held = game.common.pl.inventory[0].clone().unwrap();
             assert!(
                 game.use_block_transformer(&held, &hit_on([0, 64, 0]))
                     .unwrap()
             );
-            assert_eq!(game.common.inventory[0].as_ref().map(|s| s.count), Some(3));
+            assert_eq!(
+                game.common.pl.inventory[0].as_ref().map(|s| s.count),
+                Some(3)
+            );
         })
         .unwrap();
         let disconnected = registry.state(game.lv.world.block(0, 64, 0)).unwrap();
@@ -339,12 +345,12 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
             g.inventory[0] = Some(ItemStack::new("minecraft:iron_axe", 1))
         });
         game.as_guest(12, |game| {
-            let held = game.common.inventory[0].clone().unwrap();
+            let held = game.common.pl.inventory[0].clone().unwrap();
             assert!(
                 game.use_block_transformer(&held, &hit_on([0, 64, 0]))
                     .unwrap()
             );
-            let after = game.common.inventory[0].as_ref().unwrap();
+            let after = game.common.pl.inventory[0].as_ref().unwrap();
             assert_eq!(after.count, 1);
             assert_eq!(after.damage, 2);
         })
@@ -359,12 +365,12 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
             g.inventory[0] = Some(ItemStack::new("minecraft:saddle", 1))
         });
         game.as_guest(12, |game| {
-            let held = game.common.inventory[0].clone().unwrap();
+            let held = game.common.pl.inventory[0].clone().unwrap();
             assert!(
                 game.use_block_transformer(&held, &hit_on([4, 64, 0]))
                     .unwrap()
             );
-            let after = game.common.inventory[0].as_ref().unwrap();
+            let after = game.common.pl.inventory[0].as_ref().unwrap();
             assert_eq!(after.count, 1);
             assert_eq!(after.damage, 0);
         })
@@ -391,15 +397,15 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
         game.as_guest(12, |game| {
             let prev_hand = game.common.hand;
             game.common.hand = Hand::Off;
-            let held = game.common.offhand.clone().unwrap();
+            let held = game.common.pl.offhand.clone().unwrap();
             assert!(
                 game.use_block_transformer(&held, &hit_on([0, 64, 0]))
                     .unwrap()
             );
             game.common.hand = prev_hand;
-            assert!(game.common.offhand.is_none(), "off-hand axe must break");
+            assert!(game.common.pl.offhand.is_none(), "off-hand axe must break");
             assert_eq!(
-                game.common.inventory[0].as_ref().map(|s| s.count),
+                game.common.pl.inventory[0].as_ref().map(|s| s.count),
                 Some(2),
                 "main-hand stack must remain untouched"
             );

@@ -157,8 +157,8 @@ pub trait NativeBlockStatesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.recipes().remainders(
             &self.loop_context,
             recipe,
-            &self.craft_grid[..self.craft_size * self.craft_size],
-            self.craft_size,
+            &self.pl.craft_grid[..self.pl.craft_size * self.pl.craft_size],
+            self.pl.craft_size,
             &|s| NativeBlockStatesGameExt1::crafting_remainder(self, s),
         )
     }

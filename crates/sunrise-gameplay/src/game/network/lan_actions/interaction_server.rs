@@ -354,12 +354,13 @@ impl crate::game::ServerGame<'_> {
                 .as_guest_at(gi, conn, |g| {
                     let marked = g
                         .common
+                        .pl
                         .player
                         .as_mut()
                         .is_some_and(|p| std::mem::take(&mut p.health.sync_velocity));
                     g.attack_mob(index);
                     g.swing_arm();
-                    let p = g.common.player.as_mut()?;
+                    let p = g.common.pl.player.as_mut()?;
                     let sent = std::mem::replace(&mut p.health.sync_velocity, marked);
                     sent.then_some(p.velocity)
                 })
@@ -422,6 +423,7 @@ impl crate::game::ServerGame<'_> {
             .as_guest_at(gi, conn, |g| {
                 let marked = g
                     .common
+                    .pl
                     .player
                     .as_mut()
                     .is_some_and(|p| std::mem::take(&mut p.health.sync_velocity));
@@ -435,7 +437,7 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     g.attack();
                 }
-                let p = g.common.player.as_mut()?;
+                let p = g.common.pl.player.as_mut()?;
                 let sent = std::mem::replace(&mut p.health.sync_velocity, marked);
                 sent.then_some(p.velocity)
             })
@@ -492,14 +494,14 @@ impl crate::game::ServerGame<'_> {
         if let Some(knot) = self.knot_at_id(id) {
             let used = self
                 .as_guest_at(gi, conn, |g| {
-                    let swings = g.swings_started;
+                    let swings = g.pl.swings_started;
                     let consumed = g.with_hand(hand, |g| g.use_knot(knot, true));
                     reset_use_attack_strength(
-                        &mut g.server.attack_ticks,
+                        &mut g.server.pl.attack_ticks,
                         swings,
-                        g.common.swings_started,
+                        g.common.pl.swings_started,
                     );
-                    (g.swings_started != swings, consumed)
+                    (g.pl.swings_started != swings, consumed)
                 })
                 .ok();
             self.lan_swing_back(conn, used.map(|u| u.0));
@@ -518,16 +520,16 @@ impl crate::game::ServerGame<'_> {
                 let saved = g.server.guest_use;
                 let failed = std::mem::replace(&mut g.server.use_failed, false);
                 g.server.guest_use = Some(GuestUse::Entity(hand, target));
-                let swings = g.swings_started;
+                let swings = g.pl.swings_started;
                 let consumed = matches!(g.use_item(), Ok(Some(_))) && !g.server.use_failed;
                 g.server.guest_use = saved;
                 g.server.use_failed = failed;
                 reset_use_attack_strength(
-                    &mut g.server.attack_ticks,
+                    &mut g.server.pl.attack_ticks,
                     swings,
-                    g.common.swings_started,
+                    g.common.pl.swings_started,
                 );
-                (g.swings_started != swings, consumed)
+                (g.pl.swings_started != swings, consumed)
             })
             .ok();
         self.lan_swing_back(conn, used.map(|u| u.0));
@@ -548,7 +550,7 @@ impl crate::game::ServerGame<'_> {
         let players = self.stab_players_for(conn);
         let sound = self
             .guest_hit_by(conn, |g| {
-                if g.cannot_attack_with_item(g.server.attack_ticks, 5) {
+                if g.cannot_attack_with_item(g.server.pl.attack_ticks, 5) {
                     None
                 } else {
                     let outer = std::mem::replace(&mut g.server.stab_players, players);
@@ -723,15 +725,15 @@ impl crate::game::ServerGame<'_> {
                 });
                 let saved = g.server.guest_use;
                 g.server.guest_use = Some(GuestUse::Item(hand));
-                let swings = g.swings_started;
+                let swings = g.pl.swings_started;
                 let consumed = matches!(g.use_item(), Ok(Some(_)));
                 g.server.guest_use = saved;
                 reset_use_attack_strength(
-                    &mut g.server.attack_ticks,
+                    &mut g.server.pl.attack_ticks,
                     swings,
-                    g.common.swings_started,
+                    g.common.pl.swings_started,
                 );
-                (g.swings_started != swings, horn, consumed)
+                (g.pl.swings_started != swings, horn, consumed)
             })
             .ok();
         let (swung, horn, consumed) = match used {
@@ -844,7 +846,7 @@ impl crate::game::ServerGame<'_> {
                 let saved = (g.server.forced_hit, g.server.guest_use);
                 g.server.forced_hit = Some(hit);
                 g.server.guest_use = Some(GuestUse::on_block(hand));
-                let swings = g.swings_started;
+                let swings = g.pl.swings_started;
                 let predicted = g.server.predicted_swings;
                 let result = g.with_block_use_original(hand, |g| {
                     let result = g.use_item();
@@ -862,12 +864,12 @@ impl crate::game::ServerGame<'_> {
                 );
                 (g.server.forced_hit, g.server.guest_use) = saved;
                 reset_use_attack_strength(
-                    &mut g.server.attack_ticks,
+                    &mut g.server.pl.attack_ticks,
                     swings,
-                    g.common.swings_started,
+                    g.common.pl.swings_started,
                 );
                 (
-                    g.swings_started != swings && g.server.predicted_swings == predicted,
+                    g.pl.swings_started != swings && g.server.predicted_swings == predicted,
                     result.map(|used| used.is_some()),
                     attempt,
                     fell_through,

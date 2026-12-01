@@ -220,7 +220,7 @@ fn exploding_driven_cart_does_not_reseat_a_player_moved_by_its_dismount_hook() {
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.5, 200.0, 0.5),
             ));
@@ -229,12 +229,12 @@ fn exploding_driven_cart_does_not_reseat_a_player_moved_by_its_dismount_hook() {
             cart.no_gravity = true;
             cart.fuse = 0;
             game.lv.entities.carts.push(cart);
-            game.riding = Some(71);
+            game.pl.riding = Some(71);
             assert!(game.tick_cart_riding(Keys::default()));
             assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
-            assert_eq!(game.riding, Some(71));
+            assert_eq!(game.pl.riding, Some(71));
             assert_eq!(
-                game.player.as_ref().unwrap().position,
+                game.pl.player.as_ref().unwrap().position,
                 Vec3::new(30.5, 210.0, 40.5)
             );
             assert!(game.lv.persist.removed_vehicles.contains_key(&71));
@@ -280,21 +280,21 @@ fn activator_respects_canceled_player_dismount() {
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 70, 70);
             let mut cart = Minecart::new(71, CartKind::Rideable, Vec3::ZERO);
             game.lv.entities.carts.push(cart.clone());
-            game.riding = Some(71);
+            game.pl.riding = Some(71);
             game.activate_cart(&mut cart, true);
             assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
-            assert_eq!(game.riding, Some(71));
+            assert_eq!(game.pl.riding, Some(71));
             cancel.store(false, std::sync::atomic::Ordering::Relaxed);
             game.activate_cart(&mut cart, true);
             assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 2);
-            assert_eq!(game.riding, None);
+            assert_eq!(game.pl.riding, None);
         });
     });
 }
@@ -318,11 +318,11 @@ fn a_bound_cart_commits_the_ridden_tick() {
             .entities
             .carts
             .update(0, |cart| cart.in_water = true);
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             player_cart_seat(Vec3::new(0.5, 70.0, 0.5)),
         ));
-        game.riding = Some(71);
+        game.pl.riding = Some(71);
         assert!(game.tick_cart_riding(Keys::default()));
         assert!(!game.lv.entities.carts[0].in_water);
         assert_eq!(game.lv.entities.carts[0].tick_count, 1);
@@ -343,7 +343,7 @@ fn a_bound_ticked_cart_publishes_its_moved_position_before_pushing() {
             Vec3::new(1.75, 70.0, 0.5),
         ));
         // Keep the other cart's own tick from masking the first cart's push.
-        game.riding = Some(72);
+        game.pl.riding = Some(72);
         game.tick_carts();
         assert!(game.lv.entities.carts[0].core.position.x > 0.5);
         assert!(game.lv.entities.carts[1].core.velocity.x > 0.0);
@@ -354,7 +354,7 @@ fn a_bound_ticked_cart_publishes_its_moved_position_before_pushing() {
 #[ignore = "daily"]
 fn a_bound_tnt_cart_passes_interaction_without_priming() {
     bound_cart_case(CartKind::Tnt, |game| {
-        game.common.inventory[game.common.selected] =
+        game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("minecraft:fire_charge", 1));
         // MinecartTNT inherits Entity.interact (PASS), even with a fire charge.
         assert!(!game.interact_cart(Some(InteractTarget {
@@ -363,7 +363,7 @@ fn a_bound_tnt_cart_passes_interaction_without_priming() {
         })));
         assert_eq!(game.lv.entities.carts[0].fuse, -1);
         assert_eq!(
-            game.inventory[game.selected],
+            game.pl.inventory[game.pl.selected],
             Some(ItemStack::new("minecraft:fire_charge", 1))
         );
     });

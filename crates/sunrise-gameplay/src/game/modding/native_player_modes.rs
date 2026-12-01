@@ -24,7 +24,7 @@ impl ServerGame<'_> {
             PlayerRead::Guest(g) => g.permission,
             // The command being executed keeps its source snapshot in `ui.registries`.
             // A live handle instead sees the same permission as the outgoing tree.
-            PlayerRead::Acting { .. } => match self.server.lan_acting {
+            PlayerRead::Acting { .. } => match self.server.pl.lan_acting {
                 Some(conn) => self.command_guest(conn)?.permission,
                 None if self.common.allow_commands() => 4,
                 None => 0,
@@ -52,7 +52,7 @@ impl ServerGame<'_> {
     pub fn player_previous_game_mode(&self, player: PlayerRef) -> Option<Option<GameMode>> {
         Some(match self.player_handle_read(player)? {
             // The acting player's own: a guest's turn swaps theirs in.
-            PlayerRead::Acting { .. } => self.common.previous_mode,
+            PlayerRead::Acting { .. } => self.common.pl.previous_mode,
             PlayerRead::Guest(guest) => guest.previous_game_mode.and_then(GameMode::from_id),
         })
     }

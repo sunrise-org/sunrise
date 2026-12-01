@@ -58,7 +58,7 @@ pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> 
     fn entity_on_ground(&self, entity: EntityRef) -> Option<bool> {
         let t = self.native_entity_read_target(entity)?;
         if t == Target::Player
-            && let Some(p) = self.player.as_ref()
+            && let Some(p) = self.pl.player.as_ref()
         {
             return Some(p.ground.on_ground);
         }

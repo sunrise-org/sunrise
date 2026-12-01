@@ -294,7 +294,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         use super::commands::Target;
         if let Some(Target::Guest(conn)) = source {
-            if self.server.lan_acting == Some(conn) {
+            if self.server.pl.lan_acting == Some(conn) {
                 let ctx = self.player_context(None);
                 self.post_game_event(event, at, ctx);
                 return;
@@ -352,8 +352,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// `GameEvent.Context.of(player, state)`.
     pub(in crate::game) fn player_context(&self, state: Option<BlockStateId>) -> Context {
-        let (dead, creative) = self.common.player.as_ref().map_or((true, true), |p| {
-            (p.health.dead_or_dying(), self.common.creative)
+        let (dead, creative) = self.common.pl.player.as_ref().map_or((true, true), |p| {
+            (p.health.dead_or_dying(), self.common.pl.creative)
         });
         Context {
             source: Some(Who::Player.into()),
@@ -425,7 +425,7 @@ impl crate::game::ServerGame<'_> {
         );
         let ctx = if mod_api::__private::listened(mod_api::HookId::VanillaGameEvent) {
             let ctx = make_ctx(self);
-            let cause = event_cause(ctx.source, self.server.lan_acting_entity);
+            let cause = event_cause(ctx.source, self.server.pl.lan_acting_entity);
             let mut cancel = false;
             self.native_vanilla_game_event(
                 self.common.lv.dim.id(),
@@ -510,7 +510,7 @@ impl crate::game::ServerGame<'_> {
         state: Option<BlockStateId>,
     ) {
         if let Some(conn) =
-            guest.filter(|conn| owner.is_some() && self.server.lan_acting != Some(*conn))
+            guest.filter(|conn| owner.is_some() && self.server.pl.lan_acting != Some(*conn))
         {
             let posted = self
                 .as_guest(conn, |g| {
@@ -707,7 +707,7 @@ impl crate::game::ServerGame<'_> {
     /// Entity.move emits on the authoritative server too, for each ServerPlayer.
     pub(in crate::game) fn tick_player_sculk_events(&mut self) {
         // The player.
-        let player = self.common.player.as_ref().map(|p| {
+        let player = self.common.pl.player.as_ref().map(|p| {
             (
                 [p.position.x, p.position.y, p.position.z],
                 p.ground.on_ground,
@@ -720,7 +720,7 @@ impl crate::game::ServerGame<'_> {
             if on_ground && !self.common.spectator() {
                 self.step_on_redstone_ore(at, crouch);
             }
-            self.mount_events(Who::Player, self.common.riding, true);
+            self.mount_events(Who::Player, self.common.pl.riding, true);
             let in_water = self.in_water_at(at);
             self.entity_motion_events(
                 Who::Player,
@@ -1430,6 +1430,7 @@ impl crate::game::ServerGame<'_> {
         let at = match who {
             Who::Player => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]),
@@ -1848,7 +1849,7 @@ impl crate::game::ServerGame<'_> {
     /// `stepOn` for the player in place: the host, or a guest swapped in
     /// (`guest_server_tick`), as a server has no player of its own.
     pub(in crate::game) fn sculk_step_on_player(&mut self) {
-        if let Some(p) = self.common.player.as_ref()
+        if let Some(p) = self.common.pl.player.as_ref()
             && p.ground.on_ground
         {
             let at = [p.position.x, p.position.y, p.position.z];
@@ -2091,10 +2092,10 @@ impl crate::game::ServerGame<'_> {
         self.for_each_player(|g| g.darkness_on_player(at, radius));
     }
     pub(in crate::game::server_side) fn darkness_on_player(&mut self, at: [f64; 3], radius: f64) {
-        if self.common.creative || self.common.spectator() {
+        if self.common.pl.creative || self.common.spectator() {
             return;
         }
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         let d = [
@@ -2309,10 +2310,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// The player shot or threw something.
     pub(in crate::game::server_side) fn player_projectile_shot(&mut self) {
-        if let Some(p) = self.common.player.as_ref() {
+        if let Some(p) = self.common.pl.player.as_ref() {
             let at = [
                 p.position.x,
-                p.position.y + f64::from(self.common.eye),
+                p.position.y + f64::from(self.common.pl.eye),
                 p.position.z,
             ];
             self.projectile_event("minecraft:projectile_shoot", Some(Who::Player), at);
@@ -2520,7 +2521,7 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.mainSupportingBlockPos` of a player or mob on the ground.
     pub(in crate::game::server_side) fn main_support(&mut self, who: Who) -> Option<BlockPos> {
         match who {
-            Who::Player => self.common.player.as_ref()?.ground.supporting_block,
+            Who::Player => self.common.pl.player.as_ref()?.ground.supporting_block,
             Who::Mob(id) => {
                 let slot = self.mob_slot(id)?;
                 self.common.lv.entities.mobs[slot].ground.supporting_block

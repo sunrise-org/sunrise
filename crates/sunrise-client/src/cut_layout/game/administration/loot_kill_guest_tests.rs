@@ -73,7 +73,7 @@ fn game(
             .unwrap();
     }
     assert!(game.run_command("fill 0 99 0 31 99 15 stone"));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)));
     let net = NetConfig {
         announce: false,
         ..NetConfig::lan(0, "h038-test".into(), 2)
@@ -129,8 +129,8 @@ fn game(
     sword.data_mut().enchantments = vec![("minecraft:looting".into(), 3)];
     guest.inventory[0] = Some(sword);
     game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-    game.player.as_mut().unwrap().position = Vec3::new(4.5, 100.0, 4.5);
-    game.common.inventory[game.common.selected] =
+    game.pl.player.as_mut().unwrap().position = Vec3::new(4.5, 100.0, 4.5);
+    game.common.pl.inventory[game.common.pl.selected] =
         Some(ItemStack::new("minecraft:diamond_sword", 1));
     assert!(game.run_command("setblock 8 100 8 chest"));
     assert!(game.run_command("difficulty normal"));
@@ -207,9 +207,9 @@ fn loot_kill_as_a_guest_is_killed_by_that_player() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with("Dropped "), "{said:?}");
     // The host's own place and stack are its own again.
-    let p = game.player.as_ref().unwrap().position;
+    let p = game.pl.player.as_ref().unwrap().position;
     assert_eq!([p.x, p.y, p.z], [4.5, 100.0, 4.5]);
-    let held = game.common.inventory[game.common.selected]
+    let held = game.common.pl.inventory[game.common.pl.selected]
         .as_ref()
         .unwrap();
     assert_eq!(
@@ -258,7 +258,7 @@ fn an_empty_handed_guest_is_the_killer_and_a_missing_one_is_not() {
         .guests
         .update_connection(2, |guest| guest.inventory[0] = None)
         .unwrap();
-    first.common.inventory[first.common.selected] = Some(looting.clone());
+    first.common.pl.inventory[first.common.pl.selected] = Some(looting.clone());
     let as_guest = loot_stacks(&mut first, &format!("execute as {GUEST} run {insert}"));
     assert!(
         as_guest.iter().any(|s| s.0 == "minecraft:wet_sponge"),
@@ -267,21 +267,21 @@ fn an_empty_handed_guest_is_the_killer_and_a_missing_one_is_not() {
     // The host's own kill with an empty hand, from the same sequence state.
     let mut other_resources = None;
     let mut other = game(&mut other_resources);
-    other.common.inventory[other.common.selected] = None;
+    other.common.pl.inventory[other.common.pl.selected] = None;
     let as_host = loot_stacks(&mut other, &insert);
     assert_eq!(
         as_guest, as_host,
         "the guest's empty hand, and no extra draw"
     );
     // Everyone is as before.
-    let held = first.common.inventory[first.common.selected]
+    let held = first.common.pl.inventory[first.common.pl.selected]
         .as_ref()
         .unwrap();
     assert_eq!(
         (&*held.item, held.count, held.data().is_some()),
         ("minecraft:diamond_sword", 1, true)
     );
-    let p = first.player.as_ref().unwrap().position;
+    let p = first.pl.player.as_ref().unwrap().position;
     assert_eq!(
         ([p.x, p.y, p.z], first.lv.dim),
         ([4.5, 100.0, 4.5], Dim::Overworld)

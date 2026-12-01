@@ -168,7 +168,7 @@ impl crate::game::ServerGame<'_> {
             first_join(&self.common.lv.entities.armor_stands),
             first_join(&self.common.lv.entities.boats),
             first_join(&self.common.lv.entities.carts),
-            self.common.hook.as_ref().map(Joined::join_seq),
+            self.common.pl.hook.as_ref().map(Joined::join_seq),
             first_join(&self.common.lv.entities.tridents),
             first_join(&self.common.lv.entities.rockets),
             first_join(&self.common.lv.entities.dropped),

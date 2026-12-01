@@ -145,7 +145,7 @@ fn with_probe(
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             let mark = mark.lock().unwrap().clone().expect("probe:mark registered");
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(40.0, 70.0, 40.0)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(40.0, 70.0, 40.0)));
             bind_local_player(game, 7, 7);
             game.set_game_mode(GameMode::Survival);
             test(game, &seen, &mark);
@@ -196,10 +196,10 @@ fn blast(
     player: bool,
     guest: Option<u32>,
 ) {
-    game.server.combat.0.blast_owner =
+    game.server.pl.combat.0.blast_owner =
         Some((owner, sunrise_game_data::text::Text::literal("owner")));
-    game.server.combat.0.blast_owner_player = player;
-    game.server.combat.0.blast_guest = guest;
+    game.server.pl.combat.0.blast_owner_player = player;
+    game.server.pl.combat.0.blast_guest = guest;
     game.server_explode(
         at,
         3.0,
@@ -207,9 +207,9 @@ fn blast(
         false,
     )
     .unwrap();
-    game.server.combat.0.blast_owner = None;
-    game.server.combat.0.blast_owner_player = false;
-    game.server.combat.0.blast_guest = None;
+    game.server.pl.combat.0.blast_owner = None;
+    game.server.pl.combat.0.blast_owner_player = false;
+    game.server.pl.combat.0.blast_guest = None;
 }
 
 /// A projectile of `kind` owned by `owner`, at the origin.
@@ -276,7 +276,7 @@ fn thorns(
     let zombie = summon_mob(game, "minecraft:zombie", "{NoAI:1b}");
     let mut chest = sunrise_items::items::ItemStack::new("minecraft:diamond_chestplate", 1);
     chest.data_mut().enchantments = vec![("minecraft:thorns".into(), 255)];
-    game.armor[1] = Some(chest);
+    game.pl.armor[1] = Some(chest);
     mark.set(game, Holder::Player(7), 9).unwrap();
     game.thorns(zombie);
     assert_caused(seen, zombie, 7, 20.0, Some(9));
@@ -290,7 +290,7 @@ fn sting(game: &mut sunrise_gameplay::game::ServerGame<'_>, seen: &Mutex<Vec<See
         chunk.lit = true;
         game.lv.world.chunks.insert((x, z), Arc::new(chunk));
     }
-    game.player.as_mut().unwrap().position = Vec3::new(3.5, 70.0, 3.5);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(3.5, 70.0, 3.5);
     let fish = summon_mob(game, "minecraft:pufferfish", "{NoAI:1b}");
     let cow = summon_mob(game, "minecraft:cow", "{NoAI:1b}");
     game.lv
@@ -385,7 +385,7 @@ fn trident(
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command("forceload add 0 0"));
-    game.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 8.5);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 8.5);
     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
     game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
         72,
@@ -413,7 +413,7 @@ fn guest(
     mark: &AttachmentKey<i32>,
 ) {
     let pig = summon_mob(game, "minecraft:pig", "{NoAI:1b}");
-    assert!(game.server.lan_acting != Some(12));
+    assert!(game.server.pl.lan_acting != Some(12));
     mark.set(game, Holder::Player(12), 5).unwrap();
     let living = game.living(game.entity(12).unwrap()).unwrap();
     assert_eq!(living.health(game), Some(20.0));
@@ -433,7 +433,7 @@ fn guest_player(
         g.set_game_mode(GameMode::Creative);
         g.set_game_mode(GameMode::Survival);
         mark.set(g, Holder::Player(13), 9).unwrap();
-        let at = g.player.as_ref().unwrap().position;
+        let at = g.pl.player.as_ref().unwrap().position;
         blast(g, [at.x, at.y, at.z], 12, true, Some(12));
     })
     .unwrap();
@@ -471,7 +471,7 @@ fn guest_post(
 /// The player's own blast hurting the player: the source names the victim, which the listener
 /// reads through `victim()`; `causing()` lends nothing more.
 fn self_caused(game: &mut sunrise_gameplay::game::ServerGame<'_>, seen: &Mutex<Vec<Seen>>) {
-    let at = game.player.as_ref().unwrap().position;
+    let at = game.pl.player.as_ref().unwrap().position;
     blast(game, [at.x, at.y, at.z], 7, true, None);
     for hit in calls(seen, "incoming", 7) {
         assert_eq!(hit.source_causing, 7, "{hit:?}");

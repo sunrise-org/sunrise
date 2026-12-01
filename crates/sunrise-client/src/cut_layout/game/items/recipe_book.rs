@@ -37,8 +37,8 @@ pub(crate) mod screen_room_tests {
         mod_platform::testing::with_mods(mods, || {
             sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
                 game.client.screen = Screen::Inventory;
-                game.container = None;
-                game.craft_size = 2;
+                game.pl.container = None;
+                game.pl.craft_size = 2;
                 game.client.settings.gui_scale = 1;
                 game.level.recipe_book.open[BookType::Crafting.index()] = true;
                 let batch = HudBatch::new([640, 240], game.client.settings.gui_scale_inputs());

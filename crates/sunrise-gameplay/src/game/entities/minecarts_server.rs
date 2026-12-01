@@ -237,11 +237,11 @@ impl crate::game::ServerGame<'_> {
         match c.kind {
             CartKind::Rideable if powered => {
                 // Minecart.activateMinecart: ejectPassengers.
-                if self.common.riding == Some(c.core.id)
+                if self.common.pl.riding == Some(c.core.id)
                     && self.native_may_leave(c.core.id)
-                    && self.common.riding == Some(c.core.id)
+                    && self.common.pl.riding == Some(c.core.id)
                 {
-                    self.common.riding = None;
+                    self.common.pl.riding = None;
                 }
                 for (_, rider, player) in self.seated_passengers(c.core.id) {
                     if !player
@@ -581,7 +581,7 @@ impl crate::game::ServerGame<'_> {
         match self.common.lv.entities.carts[i].kind {
             CartKind::Rideable => {
                 let id = self.common.lv.entities.carts[i].core.id;
-                if sneaking || self.common.riding.is_some() || self.has_seated_passengers(id) {
+                if sneaking || self.common.pl.riding.is_some() || self.has_seated_passengers(id) {
                     return false;
                 }
                 self.start_riding_target(
@@ -608,6 +608,7 @@ impl crate::game::ServerGame<'_> {
                     if c.fuel > 0 {
                         let p = self
                             .common
+                            .pl
                             .player
                             .as_ref()
                             .map_or(c.core.position, |p| p.position);
@@ -615,7 +616,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     true
                 });
-                if fueled && !self.common.creative {
+                if fueled && !self.common.pl.creative {
                     self.consume_held();
                 }
             }
@@ -1096,7 +1097,7 @@ impl crate::game::ServerGame<'_> {
                 .block_entities
                 .insert(key, BlockEntity::Chest(c.items.clone()));
         }
-        self.common.container = Some(key);
+        self.common.pl.container = Some(key);
         self.server_set_acting_use(false);
         if c.kind == CartKind::Chest {
             // `MinecartChest.interact` (which overrides
@@ -1266,7 +1267,7 @@ impl crate::game::ServerGame<'_> {
             self.sculk_actor(),
             Some(below),
         );
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         // ItemStack.useOn counts the use.
@@ -1287,8 +1288,8 @@ impl crate::game::ServerGame<'_> {
         }
         // (feet, box)
         let mut pushers: Vec<(Vec3, Aabb)> = Vec::new();
-        if self.common.riding.is_none()
-            && let Some(p) = self.common.player.as_ref()
+        if self.common.pl.riding.is_none()
+            && let Some(p) = self.common.pl.player.as_ref()
         {
             pushers.push((p.position, p.bounds()));
         }
@@ -1716,7 +1717,7 @@ impl crate::game::ServerGame<'_> {
             .entities
             .carts
             .iter()
-            .position(|c| Some(c.core.id) == self.common.riding)
+            .position(|c| Some(c.core.id) == self.common.pl.riding)
         else {
             return false;
         };
@@ -1728,7 +1729,7 @@ impl crate::game::ServerGame<'_> {
         let left = f64::from(i8::from(keys.left) - i8::from(keys.right));
         let forward = f64::from(i8::from(keys.forward) - i8::from(keys.backward));
         let input = sunrise_core::geometry::Vec3::new(left, 0.0, forward);
-        let v = sunrise_world::living_air::input_vector(input, 1.0, self.common.yaw);
+        let v = sunrise_world::living_air::input_vector(input, 1.0, self.common.pl.yaw);
         let intent = [v.x, v.z];
         let id = self.common.lv.entities.carts[i].core.id;
         crate::game::record_turn!(
@@ -1742,9 +1743,10 @@ impl crate::game::ServerGame<'_> {
         // A contact hurt lands on the stored row, not the ticked copy; a
         // breaking hit removes the cart and releases its seat.
         if self.apply_vehicle_contact_hurts(super::commands::Target::Cart(id)) {
-            if self.common.riding == Some(id) && !self.lv.persist.removed_vehicles.contains_key(&id)
+            if self.common.pl.riding == Some(id)
+                && !self.lv.persist.removed_vehicles.contains_key(&id)
             {
-                self.common.riding = None;
+                self.common.pl.riding = None;
             }
             return true;
         }
@@ -1757,7 +1759,7 @@ impl crate::game::ServerGame<'_> {
         // the rider, and getDismountLocationForPassenger places it beside the
         // cart instead of leaving it at the seat.
         if alive
-            && self.common.riding.is_none()
+            && self.common.pl.riding.is_none()
             && let Some(i) = self
                 .common
                 .lv
@@ -1800,7 +1802,7 @@ impl crate::game::ServerGame<'_> {
             };
             hint = i + 1;
             let p = self.common.lv.entities.carts[i].core.position;
-            if Some(id) == self.common.riding
+            if Some(id) == self.common.pl.riding
                 || ridden.contains(&id)
                 || !ticking(p.x.floor() as i32, p.z.floor() as i32)
             {

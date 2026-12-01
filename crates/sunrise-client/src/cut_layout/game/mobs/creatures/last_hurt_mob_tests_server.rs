@@ -51,9 +51,9 @@ fn last_hurt_mob_follows_the_attacking_entity() {
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         assert!(game.entity_ticking_area()(1, 0));
         game.lv.world.game_time = 6000;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 80.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 80.0, 0.5)));
         bind_local_player(game, PLAYER, 123);
-        game.player.as_mut().unwrap().health.tick_count = PLAYER_AGE;
+        game.pl.player.as_mut().unwrap().health.tick_count = PLAYER_AGE;
         add_mob(game, PIG, "minecraft:pig", 4.0);
         let player = living(game, PLAYER);
         let pig = game.entity(PIG).unwrap();
@@ -71,7 +71,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                     "the pig refused damage"
                 );
                 assert_eq!(player.last_hurt_mob(game), Some((pig, PLAYER_AGE)));
-                game.player.as_mut().unwrap().health.tick_count += 200;
+                game.pl.player.as_mut().unwrap().health.tick_count += 200;
                 game.tick_mob_effects();
                 assert_eq!(
                     player.last_hurt_mob(game),
@@ -126,7 +126,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
             }
             "melee" => {
                 game.lv.entities.mobs[0].invulnerable_flag = true;
-                game.server.attack_ticks = 20;
+                game.server.pl.attack_ticks = 20;
                 game.attack_mob(0);
                 assert_eq!(
                     player.last_hurt_mob(game),
@@ -134,7 +134,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                     "a refused hit cannot set it"
                 );
                 game.lv.entities.mobs[0].invulnerable_flag = false;
-                game.server.attack_ticks = 20;
+                game.server.pl.attack_ticks = 20;
                 game.attack_mob(0);
                 assert_eq!(player.last_hurt_mob(game), Some((pig, PLAYER_AGE)));
 
@@ -176,7 +176,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                     .unwrap();
                 assert_eq!(zombie.last_hurt_mob(game), Some((pig, MOB_AGE as i32)));
                 // A later contact whose only effect was a refused hurt writes nothing.
-                game.server.combat.0.hit_landed = false;
+                game.server.pl.combat.0.hit_landed = false;
                 game.handle_mob_events(stab(Who::Player, 2, true, false))
                     .unwrap();
                 assert_eq!(zombie.last_hurt_mob(game), Some((pig, MOB_AGE as i32)));
@@ -189,13 +189,13 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                 );
             }
             "other_level" => {
-                game.server.attack_ticks = 20;
+                game.server.pl.attack_ticks = 20;
                 game.attack_mob(0);
                 assert_eq!(player.last_hurt_mob(game), Some((pig, PLAYER_AGE)));
                 game.enter_level(Dim::Nether).unwrap();
                 game.tick_mob_effects();
                 assert_eq!(
-                    game.player.as_ref().unwrap().health.last_hurt_mob,
+                    game.pl.player.as_ref().unwrap().health.last_hurt_mob,
                     Some((PIG, PLAYER_AGE)),
                     "the pig is alive in the level the player left"
                 );

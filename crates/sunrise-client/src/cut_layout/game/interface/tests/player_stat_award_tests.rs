@@ -54,10 +54,10 @@ fn a_ground_jump_awards_the_jump_statistic() {
     }
     assert!(player.velocity.y > 0.0, "the jump pushed the player up");
     let events = std::mem::take(&mut player.events);
-    game.player = Some(player);
+    game.pl.player = Some(player);
     // The player's turn on the server reads the tick's events (`guest_server_tick`).
     game.record_combat(&events);
-    assert_eq!(game.stats.get("custom", "minecraft:jump"), 1);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:jump"), 1);
 }
 
 /// `ServerPlayer.onEquippedItemBroken` for a helmet worn out by a hit: the
@@ -68,10 +68,10 @@ fn a_worn_out_helmet_awards_the_broken_statistic() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5)));
     let mut helmet = ItemStack::new("minecraft:leather_helmet", 1);
     helmet.damage = 54;
-    game.armor[0] = Some(helmet);
+    game.pl.armor[0] = Some(helmet);
     // `getDamageAfterArmorAbsorb` -> `Player.hurtArmor`: max(1, 4 / 4) points.
     let source = sunrise_sim::health::HurtSource {
         damage_type: "minecraft:generic",
@@ -81,8 +81,8 @@ fn a_worn_out_helmet_awards_the_broken_statistic() {
         direct_type: None,
     };
     game.hurt_armor(&source, 4.0);
-    assert!(game.armor[0].is_none(), "the helmet broke off the head");
-    assert_eq!(game.stats.get("broken", "minecraft:leather_helmet"), 1);
+    assert!(game.pl.armor[0].is_none(), "the helmet broke off the head");
+    assert_eq!(game.pl.stats.get("broken", "minecraft:leather_helmet"), 1);
 }
 
 /// A bed's state with its `part`, facing north.
@@ -122,21 +122,27 @@ fn sleeping_in_a_straw_bed_awards_its_own_statistic() {
     // `Level.isDarkOutside`: midnight, so a bed may be slept in.
     game.lv.world.day_time = 18000;
     let straw = place_bed(game, 2, "minecraft:straw_bed");
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 3.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 3.5)));
     game.try_sleep(straw);
     assert_eq!(
-        game.sleeping,
+        game.pl.sleeping,
         Some(straw),
         "the player lay in the straw bed"
     );
-    assert_eq!(game.stats.get("custom", "minecraft:sleep_in_straw_bed"), 1);
-    assert_eq!(game.stats.get("custom", "minecraft:sleep_in_bed"), 0);
+    assert_eq!(
+        game.pl.stats.get("custom", "minecraft:sleep_in_straw_bed"),
+        1
+    );
+    assert_eq!(game.pl.stats.get("custom", "minecraft:sleep_in_bed"), 0);
     game.wake_up(true, true);
     // An ordinary bed keeps the plain statistic.
     let red = place_bed(game, 4, "minecraft:red_bed");
-    game.player.as_mut().unwrap().position = Vec3::new(4.5, 64.0, 3.5);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(4.5, 64.0, 3.5);
     game.try_sleep(red);
-    assert_eq!(game.sleeping, Some(red), "the player lay in the red bed");
-    assert_eq!(game.stats.get("custom", "minecraft:sleep_in_bed"), 1);
-    assert_eq!(game.stats.get("custom", "minecraft:sleep_in_straw_bed"), 1);
+    assert_eq!(game.pl.sleeping, Some(red), "the player lay in the red bed");
+    assert_eq!(game.pl.stats.get("custom", "minecraft:sleep_in_bed"), 1);
+    assert_eq!(
+        game.pl.stats.get("custom", "minecraft:sleep_in_straw_bed"),
+        1
+    );
 }

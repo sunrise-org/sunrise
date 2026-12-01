@@ -63,7 +63,7 @@ pub(crate) fn game(
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
     }
     assert!(game.run_command("fill 0 99 0 31 99 15 stone"));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)));
     let net = NetConfig {
         announce: false,
         ..NetConfig::lan(0, "h274-test".into(), 2)
@@ -138,11 +138,11 @@ fn test_pos_as_a_guest_uses_the_guest_s_view() {
     let mut game = game(&mut game_resources);
     // One test box, under the guest (TestCommand.createTestPositionAround:
     // around the host, who stands there for it).
-    game.player.as_mut().unwrap().position = Vec3::new(16.5, 100.0, 0.5);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(16.5, 100.0, 0.5);
     assert!(run(&mut game, "test create minecraft:always_pass 10 10 10").0);
     // The host stands away from it, looking straight down.
-    game.player.as_mut().unwrap().position = Vec3::new(4.5, 101.0, 6.5);
-    (game.yaw, game.pitch) = (0.0, 90.0);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(4.5, 101.0, 6.5);
+    (game.pl.yaw, game.pl.pitch) = (0.0, 90.0);
     let host = run(&mut game, "test pos");
     assert!(!host.0, "the host's own view finds no test: {host:?}");
     // As the guest: the guest's view finds its box, and the issuer is told.
@@ -154,9 +154,9 @@ fn test_pos_as_a_guest_uses_the_guest_s_view() {
         )
     );
     // The host's place and view are its own again.
-    let p = game.player.as_ref().unwrap().position;
+    let p = game.pl.player.as_ref().unwrap().position;
     assert_eq!(
-        ([p.x, p.y, p.z], game.yaw, game.pitch),
+        ([p.x, p.y, p.z], game.pl.yaw, game.pl.pitch),
         ([4.5, 101.0, 6.5], 0.0, 90.0)
     );
     let g = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
@@ -177,10 +177,10 @@ fn test_pos_as_a_guest_uses_the_guest_s_view() {
 fn test_pos_refuses_other_sources_and_restores_the_views() {
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
-    game.player.as_mut().unwrap().position = Vec3::new(16.5, 100.0, 0.5);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(16.5, 100.0, 0.5);
     assert!(run(&mut game, "test create minecraft:always_pass 10 10 10").0);
-    game.player.as_mut().unwrap().position = Vec3::new(4.5, 101.0, 6.5);
-    (game.yaw, game.pitch) = (0.0, 90.0);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(4.5, 101.0, 6.5);
+    (game.pl.yaw, game.pl.pitch) = (0.0, 90.0);
     let key = |r: commands_common::R<i32>| format!("{:?}", r.unwrap_err());
     let requires = "permissions.requires.player";
     // An explicit source with no entity (the server's).
@@ -204,9 +204,9 @@ fn test_pos_refuses_other_sources_and_restores_the_views() {
         key(game.execute_line("test pos", guest))
             .contains("commands.test.error.no_test_containing_pos")
     );
-    let p = game.player.as_ref().unwrap().position;
+    let p = game.pl.player.as_ref().unwrap().position;
     assert_eq!(
-        ([p.x, p.y, p.z], game.yaw, game.pitch),
+        ([p.x, p.y, p.z], game.pl.yaw, game.pl.pitch),
         ([4.5, 101.0, 6.5], 0.0, 90.0)
     );
     let g = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();

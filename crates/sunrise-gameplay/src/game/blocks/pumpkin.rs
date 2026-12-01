@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Up or down: player.getDirection().getOpposite().
         let (dx, dz) = if face[1] != 0 {
-            match ((self.common.yaw / 90.0 + 0.5).floor() as i32).rem_euclid(4) {
+            match ((self.common.pl.yaw / 90.0 + 0.5).floor() as i32).rem_euclid(4) {
                 0 => (0, -1),
                 1 => (1, 0),
                 2 => (0, 1),

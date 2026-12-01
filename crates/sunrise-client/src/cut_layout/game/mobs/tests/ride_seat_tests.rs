@@ -57,15 +57,15 @@ fn a_rider_sits_at_the_vehicle_types_own_passenger_attachment() {
             return;
         };
         let at = [1.5, 64.0, -2.5];
-        game.player = Some(PlayerMotion::new(
+        game.pl.player = Some(PlayerMotion::new(
             game.motion,
             Vec3::new(at[0], at[1], at[2]),
         ));
         for (kind, y, z) in SEATS {
             mob_at(&mut game, kind, 1, at);
-            game.riding = Some(1);
+            game.pl.riding = Some(1);
             game.position_rider();
-            let p = game.player.as_ref().expect("a player").position;
+            let p = game.pl.player.as_ref().expect("a player").position;
             let (want_y, want_z) = (at[1] + y - 0.6, at[2] + z);
             assert_eq!(
                 p.y, want_y,
@@ -151,12 +151,12 @@ fn a_marker_takes_no_rider() {
             failed.key, "commands.ride.mount.failure.generic",
             "vanilla's `ERROR_MOUNT_FAILED`"
         );
-        assert_eq!(game.riding, None, "the player stays off the marker");
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+        assert_eq!(game.pl.riding, None, "the player stays off the marker");
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         game.ride_mount(Target::Player, Target::Other(10))
             .expect("a display takes a rider");
-        assert_eq!(game.riding, Some(10));
-        let p = game.player.as_ref().expect("a player").position;
+        assert_eq!(game.pl.riding, Some(10));
+        let p = game.pl.player.as_ref().expect("a player").position;
         assert_eq!(
             p.y, 63.4,
             "the display's seat is 0.6 below its feet: {}",

@@ -336,8 +336,8 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn hotbar_takes_wheel(&self) -> bool {
         self.client.screen == Screen::Playing
             && !self.screen_over_playing()
-            && self.common.sleeping.is_none()
-            && self.common.player.is_some()
+            && self.common.pl.sleeping.is_none()
+            && self.common.pl.player.is_some()
     }
     /// A mod's `MouseScrolling` cancels the step about to turn the hotbar.
     pub(in crate::game::client_side) fn hotbar_scroll_canceled(
@@ -373,7 +373,7 @@ impl crate::game::ClientGame<'_> {
         if self.own_player_is_spectator() && self.client.spectator_gui.is_menu_active() {
             self.spectator_scroll(-wheel);
         } else if self.own_player_is_spectator() {
-            let speed = self.common.player.as_mut().map(|player| {
+            let speed = self.common.pl.player.as_mut().map(|player| {
                 player.flying_speed = sunrise_game_data::move_input::spectator_flying_speed(
                     player.flying_speed,
                     vertical_steps,
@@ -384,9 +384,9 @@ impl crate::game::ClientGame<'_> {
                 self.set_remote_flying_speed(speed);
             }
         } else {
-            self.common.selected = sunrise_client::mouse::ScrollWheelHandler::next_selection(
+            self.common.pl.selected = sunrise_client::mouse::ScrollWheelHandler::next_selection(
                 f64::from(wheel),
-                self.common.selected as i32,
+                self.common.pl.selected as i32,
                 9,
             ) as usize;
         }
@@ -455,7 +455,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// A translated mouse mapping (`Left` = attack, `Right` = use, `Middle` = middle pair) while playing.
     pub fn play_mouse(&mut self, button: MouseButton, pressed: bool) -> Result<()> {
-        if self.common.sleeping.is_some() {
+        if self.common.pl.sleeping.is_some() {
             return Ok(());
         }
         let names: &[&str] = match button {

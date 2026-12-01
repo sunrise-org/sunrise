@@ -19,7 +19,7 @@ fn compass_criterion_sees_two_compasses_before_the_block_takes_one() {
             let stone = registry.default_state("minecraft:lodestone").unwrap();
             game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:compass", 2));
             *observer.0.lock().unwrap() = Controls {
                 block_answer: Some(Answer::Pass),
@@ -54,7 +54,7 @@ fn the_item_phase_criterion_sees_the_stack_from_before_the_block_phase() {
             let stone = registry.default_state("minecraft:stone").unwrap();
             game.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:stick", 2));
             // The block's turn takes a stick from the hand and passes; the
             // item's turn then consumes the click.
@@ -102,7 +102,7 @@ fn tnt_reads_the_hand_the_block_phase_listener_left() {
                 .unwrap();
             game.lv.world.set(0, 64, 0, tnt).unwrap();
             game.set_test_forced_hit(Some(hit()));
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:fire_charge", 1));
             *observer.0.lock().unwrap() = Controls {
                 take_in_block: true,

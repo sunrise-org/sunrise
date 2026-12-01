@@ -47,9 +47,9 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     ));
     std::fs::create_dir_all(&scratch).unwrap();
     game.server.world_root = scratch.clone();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
-    game.player.as_mut().unwrap().ground.on_ground = true;
-    game.creative = false;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
+    game.pl.player.as_mut().unwrap().ground.on_ground = true;
+    game.pl.creative = false;
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command("gamemode survival"));
@@ -75,7 +75,7 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
         0,
         "custom MAX_DAMAGE without DAMAGE is not damageable"
     );
-    assert_eq!(game.stats.get("used", "minecraft:stick"), 1);
+    assert_eq!(game.pl.stats.get("used", "minecraft:stick"), 1);
     assert!(
         game.lv
             .entities
@@ -86,7 +86,7 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     assert!(game.run_command(&format!("item replace entity @s weapon.mainhand with minecraft:diamond_pickaxe[{tool},minecraft:max_damage=20]")));
     assert!(game.mine_block_with_held("minecraft:stone", 1.5).is_none());
     assert_eq!(game.held().unwrap().damage, 3);
-    assert_eq!(game.stats.get("used", "minecraft:diamond_pickaxe"), 1);
+    assert_eq!(game.pl.stats.get("used", "minecraft:diamond_pickaxe"), 1);
 
     game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     assert!(game.run_command(
@@ -95,7 +95,7 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     assert_eq!(game.destroy_progress(pos), 1.0 / 1.5 / 100.0);
     assert!(game.mine_block_with_held("minecraft:stone", 1.5).is_none());
     assert_eq!(game.held().unwrap().damage, 0);
-    assert_eq!(game.stats.get("used", "minecraft:diamond_pickaxe"), 1);
+    assert_eq!(game.pl.stats.get("used", "minecraft:diamond_pickaxe"), 1);
 
     assert!(game.run_command(&format!(
         "item replace entity @s weapon.mainhand with minecraft:stick[{tool}]"
@@ -109,7 +109,7 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     game.lv.world.set(4, 63, 4, shallow).unwrap();
     let surface = 63.0 + f64::from(1.0_f32 / 9.0);
     for (eye, factor) in [(surface - 1e-6, 0.2), (surface, 0.2), (surface + 1e-6, 1.0)] {
-        let player = game.player.as_mut().unwrap();
+        let player = game.pl.player.as_mut().unwrap();
         player.position.y = eye - f64::from(player.dimensions.eye_height);
         assert_eq!(
             game.destroy_progress(pos),
@@ -123,7 +123,7 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
         .unwrap();
     game.lv.world.set(4, 64, 4, stone).unwrap();
     for (eye, factor) in [(64.0 - 1e-6, 0.2), (64.0, 0.2), (64.0 + 1e-6, 1.0)] {
-        let player = game.player.as_mut().unwrap();
+        let player = game.pl.player.as_mut().unwrap();
         player.position.y = eye - f64::from(player.dimensions.eye_height);
         assert_eq!(
             game.destroy_progress(pos),
@@ -133,19 +133,19 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     }
     // The refactored final mutation must keep the caller's explicit break slot.
     assert!(game.run_command("item replace entity @s weapon.mainhand with minecraft:diamond_pickaxe[minecraft:damage=1560]"));
-    game.server.lan_acting = Some(777);
-    game.server.guest_equipment_breaks.clear();
+    game.server.pl.lan_acting = Some(777);
+    game.server.pl.guest_equipment_breaks.clear();
     game.damage_held_in_slot(1, sunrise_core::equipment_slot::EquipmentSlot::OffHand);
     assert!(game.held().is_none());
-    assert_eq!(*game.server.guest_equipment_breaks.last().unwrap(), 48);
-    game.server.lan_acting = None;
+    assert_eq!(*game.server.pl.guest_equipment_breaks.last().unwrap(), 48);
+    game.server.pl.lan_acting = None;
     assert!(game.run_command(&format!("item replace entity @s weapon.mainhand with minecraft:diamond_pickaxe[{tool},minecraft:damage=1560]")));
-    game.server.lan_acting = Some(777);
-    game.server.guest_equipment_breaks.clear();
+    game.server.pl.lan_acting = Some(777);
+    game.server.pl.guest_equipment_breaks.clear();
     assert!(game.mine_block_with_held("minecraft:stone", 1.5).is_some());
     assert!(game.held().is_none());
-    assert_eq!(*game.server.guest_equipment_breaks.last().unwrap(), 47);
-    game.server.lan_acting = None;
+    assert_eq!(*game.server.pl.guest_equipment_breaks.last().unwrap(), 47);
+    game.server.pl.lan_acting = None;
     std::fs::remove_dir_all(scratch).unwrap();
 }
 
@@ -179,9 +179,9 @@ fn with_survival_game(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
-    game.player.as_mut().unwrap().ground.on_ground = true;
-    game.creative = false;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
+    game.pl.player.as_mut().unwrap().ground.on_ground = true;
+    game.pl.creative = false;
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command("gamemode survival"));

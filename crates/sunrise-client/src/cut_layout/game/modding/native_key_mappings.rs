@@ -6,7 +6,7 @@ mod tests {
     fn opening_and_closing_a_direct_screen_discards_pending_clicks() {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             game.client.title.0 = None;
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));

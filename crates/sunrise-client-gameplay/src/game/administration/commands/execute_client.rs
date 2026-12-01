@@ -6,6 +6,7 @@ impl crate::game::ClientGame<'_> {
         match t {
             Target::Player => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map_or(1.62, |p| f64::from(p.dimensions.eye_height)),

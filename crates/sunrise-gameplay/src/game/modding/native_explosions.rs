@@ -84,7 +84,7 @@ impl crate::game::ServerGame<'_> {
         // behind: that blast gets them back after.
         let outer = self.take_blast_state();
         let mod_calculator = settings.calculator.is_some();
-        self.server.combat.0.blast_settings = settings;
+        self.server.pl.combat.0.blast_settings = settings;
         if let Some((id, target)) = source {
             self.attribute_native_blast(id, target);
             // `damageCalculator == null ? makeDamageCalculator(source)`: a
@@ -262,19 +262,20 @@ impl crate::game::ServerGame<'_> {
     /// rocket, a fishing bobber); anything else causes none. The damage
     /// source and kill credit follow the cause.
     pub(in crate::game::server_side) fn attribute_native_blast(&mut self, id: u32, target: Target) {
-        self.server.combat.0.explosion_source = Some(id);
+        self.server.pl.combat.0.explosion_source = Some(id);
         // `getEntities(this.source, ...)`: the source is no victim of its own blast.
-        self.server.combat.0.explosion_source_named = true;
+        self.server.pl.combat.0.explosion_source_named = true;
         let owner = match target {
             Target::Tnt(_) => return self.set_tnt_blast_owner(id),
-            Target::Player => Some((Who::Player, self.server.lan_acting)),
+            Target::Player => Some((Who::Player, self.server.pl.lan_acting)),
             Target::Guest(conn) => Some((Who::Player, Some(conn))),
             Target::Dragon(_) | Target::Stand(_) => {
                 let kind = match target {
                     Target::Dragon(_) => "minecraft:ender_dragon",
                     _ => "minecraft:armor_stand",
                 };
-                self.server.combat.0.blast_owner = Some((id, self.explosion_entity_name(id, kind)));
+                self.server.pl.combat.0.blast_owner =
+                    Some((id, self.explosion_entity_name(id, kind)));
                 return;
             }
             Target::Projectile(_) => self
@@ -302,19 +303,19 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .find(|t| t.core.id == id)
                 .and_then(|t| {
-                    let in_place = self.common.player.as_ref().map(|p| p.entity_id as u32);
+                    let in_place = self.common.pl.player.as_ref().map(|p| p.entity_id as u32);
                     (t.guest.is_some() || in_place == Some(t.owner))
                         .then_some((Who::Player, t.guest))
                 }),
             Target::Hook(_) => self.fishing_hook_by_id(id).map(|(_, caster)| match caster {
                 Target::Guest(conn) => (Who::Player, Some(conn)),
-                _ => (Who::Player, self.server.lan_acting),
+                _ => (Who::Player, self.server.pl.lan_acting),
             }),
             _ => None,
         };
         match owner {
             Some((Who::Player, guest)) => self.set_blast_owner(Some(Who::Player), guest),
-            Some((Who::Mob(mob), _)) => self.server.combat.0.explosion_owner = Some(mob),
+            Some((Who::Mob(mob), _)) => self.server.pl.combat.0.explosion_owner = Some(mob),
             None => {}
         }
     }
@@ -340,8 +341,8 @@ impl crate::game::ServerGame<'_> {
                         && matches!(p.kind, ProjectileKind::WitherSkull { dangerous: true })
                 }) =>
             {
-                self.server.combat.0.blast_resistance_cap = Some(0.8);
-                self.server.combat.0.explosion_direct = Some((id, "minecraft:wither_skull"));
+                self.server.pl.combat.0.blast_resistance_cap = Some(0.8);
+                self.server.pl.combat.0.explosion_direct = Some((id, "minecraft:wither_skull"));
             }
             // MinecartTNT.isPrimed (fuse > -1).
             Target::Cart(_)
@@ -353,8 +354,8 @@ impl crate::game::ServerGame<'_> {
                     .iter()
                     .any(|c| c.core.id == id && c.kind == CartKind::Tnt && c.fuse >= 0) =>
             {
-                self.server.combat.0.rail_proof_blast = true;
-                self.server.combat.0.explosion_direct = Some((id, "minecraft:tnt_minecart"));
+                self.server.pl.combat.0.rail_proof_blast = true;
+                self.server.pl.combat.0.explosion_direct = Some((id, "minecraft:tnt_minecart"));
             }
             _ => {}
         }
@@ -396,12 +397,12 @@ impl crate::game::ServerGame<'_> {
             }
             _ => return,
         };
-        self.server.combat.0.blast_settings.source_calculator = calculator;
+        self.server.pl.combat.0.blast_settings.source_calculator = calculator;
     }
 
     /// The blast going off now, cleared to a sourceless one.
     pub(in crate::game::server_side) fn take_blast_state(&mut self) -> BlastState {
-        let c = &mut self.server.combat.0;
+        let c = &mut self.server.pl.combat.0;
         BlastState {
             explicit_cause: c.explicit_explosion_cause.take(),
             blast_owner: c.blast_owner.take(),
@@ -423,7 +424,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Puts back what `take_blast_state` cleared.
     pub(in crate::game::server_side) fn restore_blast_state(&mut self, s: BlastState) {
-        let c = &mut self.server.combat.0;
+        let c = &mut self.server.pl.combat.0;
         c.explicit_explosion_cause = s.explicit_cause;
         c.blast_owner = s.blast_owner;
         c.blast_guest = s.blast_guest;

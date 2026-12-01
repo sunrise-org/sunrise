@@ -55,21 +55,21 @@ fn a_multishot_bow_fires_three_arrows_ten_degrees_apart() {
     let mut resources = None;
     let mut game = game_with_player(&mut resources, &root);
     // Not creative, with a stack of arrows to draw from.
-    game.creative = false;
+    game.pl.creative = false;
     let mut bow = ItemStack::new("minecraft:bow", 1);
     bow.enchant("minecraft:multishot", 1);
     *game.held_mut() = Some(bow);
-    game.inventory[9] = Some(ItemStack::new("minecraft:arrow", 4));
+    game.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 4));
     let bow = game.held().unwrap().clone();
     // Looking somewhere other than the axes: the fan is centred on the view.
-    game.yaw = 37.0;
+    game.pl.yaw = 37.0;
     let before = game.lv.entities.projectiles.len();
     game.release_bow(&bow, 20);
     let arrows = &game.lv.entities.projectiles[before..];
     let headings: Vec<f32> = arrows.iter().map(heading).collect();
     assert_eq!(headings.len(), 3, "{headings:?}");
     // One of the four arrows is used, and only the first is the player's.
-    assert_eq!(game.inventory[9].as_ref().map(|s| s.count), Some(3));
+    assert_eq!(game.pl.inventory[9].as_ref().map(|s| s.count), Some(3));
     let pickup: Vec<Pickup> = arrows
         .iter()
         .map(|p| p.arrow.as_ref().expect("an arrow").pickup)
@@ -79,7 +79,7 @@ fn a_multishot_bow_fires_three_arrows_ten_degrees_apart() {
         [Pickup::Allowed, Pickup::CreativeOnly, Pickup::CreativeOnly]
     );
     // `Projectile.shoot`'s inaccuracy is up to about a degree of that fan.
-    let yaw = game.yaw;
+    let yaw = game.pl.yaw;
     for (i, want) in [0.0f32, -10.0, 10.0].into_iter().enumerate() {
         let mut off = (headings[i] - yaw + 180.0) % 360.0;
         if off < 0.0 {

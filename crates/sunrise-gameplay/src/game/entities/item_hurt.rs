@@ -150,7 +150,7 @@ impl crate::game::ServerGame<'_> {
         );
         if crate::game::server_side::entity_server::damage_level_of!(
             self,
-            self.server.combat.0.attack(),
+            self.server.pl.combat.0.attack(),
             no_push,
             None
         )

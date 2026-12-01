@@ -9,7 +9,7 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         values: Vec<AttributeSnapshot>,
     ) {
-        if let Some(player) = self.common.player.as_mut() {
+        if let Some(player) = self.common.pl.player.as_mut() {
             apply(&mut player.attributes, &values);
         } else if let Some(carried) = self.client.respawn_attributes.carried.as_mut() {
             carried.early.push(values);
@@ -19,7 +19,10 @@ impl crate::game::ClientGame<'_> {
     /// kept for the next one; a login starts from nothing.
     pub fn drop_remote_player(&mut self) {
         let respawn = &mut self.client.respawn_attributes;
-        match (respawn.keep_modifiers.take(), self.common.player.as_ref()) {
+        match (
+            respawn.keep_modifiers.take(),
+            self.common.pl.player.as_ref(),
+        ) {
             (Some(keep_modifiers), Some(old)) => {
                 respawn.carried = Some(Carried {
                     keep_modifiers,
@@ -36,7 +39,7 @@ impl crate::game::ClientGame<'_> {
             (Some(_), None) => {}
             (None, _) => respawn.carried = None,
         }
-        self.common.equipment = Default::default();
+        self.common.pl.equipment = Default::default();
         self.remove_local_player_body();
     }
     /// The new player of a respawn takes the old one's attributes, then what the server sent.

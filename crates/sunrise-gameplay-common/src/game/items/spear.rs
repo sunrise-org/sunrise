@@ -31,7 +31,7 @@ impl crate::game::CommonGame<'_> {
     /// ridden (`PiercingWeapon.canHitEntity`), with their index.
     pub fn hittable_mob_boxes(&self) -> Vec<(usize, Aabb)> {
         (self.lv.entities.mobs.iter().enumerate())
-            .filter(|(_, m)| m.alive() && !m.removed && self.riding != Some(m.core.id))
+            .filter(|(_, m)| m.alive() && !m.removed && self.pl.riding != Some(m.core.id))
             .map(|(i, m)| (i, m.bounds()))
             .collect()
     }

@@ -51,8 +51,8 @@ fn chest(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) -> (u32, u32)
     game.client.title.0 = None;
     game.client.screen = Screen::Inventory;
     game.client.chat_ui.hide_gui = true;
-    game.container = Some(POS);
-    game.craft_size = 2;
+    game.pl.container = Some(POS);
+    game.pl.craft_size = 2;
     game.level.recipe_book.open = [false; 4];
     game.lv
         .world
@@ -161,7 +161,7 @@ fn chest_render_phases_cover_panel_but_preserve_items_tooltips_and_carried_stack
                     "the real tooltip rendered pixels"
                 );
                 assert_eq!(foreground, tooltip, "the real tooltip covers Foreground");
-                game.carried = Some(ItemStack::new("minecraft:stone", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stone", 1));
                 let foreground = frame(game);
                 let carried = overlay_reference(game, true);
                 assert_ne!(

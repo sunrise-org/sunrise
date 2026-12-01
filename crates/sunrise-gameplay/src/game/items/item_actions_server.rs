@@ -11,8 +11,8 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
     ) -> bool {
         let (Some(uuid), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) else {
             return false;
         };
@@ -120,12 +120,13 @@ impl crate::game::ServerGame<'_> {
     /// The player as a block's `useItemOn` / `useWithoutItem` sees them.
     pub fn use_context(&self) -> PlayerContext {
         PlayerContext {
-            yaw: self.common.yaw,
-            pitch: self.common.pitch,
+            yaw: self.common.pl.yaw,
+            pitch: self.common.pl.pitch,
             may_build: self.may_build(),
-            can_eat: self.common.creative
+            can_eat: self.common.pl.creative
                 || self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.food.food < 20),
@@ -135,6 +136,7 @@ impl crate::game::ServerGame<'_> {
             // explodes before that comparison.
             respawn_point: self
                 .server
+                .pl
                 .respawn_config
                 .filter(|c| self.anchor_works() && c.dim == self.common.lv.dim)
                 .map(|c| BlockPos::new(c.pos[0], c.pos[1], c.pos[2])),
@@ -176,7 +178,7 @@ impl crate::game::ServerGame<'_> {
         }
         let on_block = matches!(guest, Some(GuestUse::OnBlock { .. }));
         if !on_block
-            && self.common.riding.is_some()
+            && self.common.pl.riding.is_some()
             && let Some(item) = self.common.held().map(|s| s.item.clone())
             && self.use_steering_stick(&item)
         {
@@ -226,7 +228,7 @@ impl crate::game::ServerGame<'_> {
         self.apply_use_cooldown(stack);
     }
     pub(in crate::game) fn server_acting_player_ref(&self) -> Option<mod_api::PlayerRef> {
-        let uuid = self.server.lan_acting_uuid.or_else(|| {
+        let uuid = self.server.pl.lan_acting_uuid.or_else(|| {
             self.common
                 .level
                 .player_uuid

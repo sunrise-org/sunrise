@@ -215,9 +215,9 @@ impl crate::game::ServerGame<'_> {
         };
         // ExperienceOrb.playerTouch: delay, take, repair/award positive value,
         // then decrement count and discard at zero.
-        if self.server.lan_acting == Some(conn) {
+        if self.server.pl.lan_acting == Some(conn) {
             // In the guest's own turn its `takeXpDelay` is in place; the turn's end saves it.
-            self.server.xp_delay = 2;
+            self.server.pl.xp_delay = 2;
         } else if let Some(host) = self.server.lan.as_mut() {
             host.play.entry(conn).or_default().xp_delay = 2;
         }

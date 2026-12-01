@@ -224,7 +224,7 @@ impl crate::game::ServerGame<'_> {
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
         self.install_player_stand_after_stack_config(stand);
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         // ItemStack.useOn counts the use.
@@ -298,8 +298,8 @@ impl crate::game::ServerGame<'_> {
                 // `Player.interactOn` gives a creative player the count back.
                 self.consume_held();
                 if let (Some(player), Some(player_name), Some(name)) = (
-                    self.server.lan_acting_uuid,
-                    self.server.lan_acting_name.clone(),
+                    self.server.pl.lan_acting_uuid,
+                    self.server.pl.lan_acting_name.clone(),
                     name,
                 ) {
                     self.native_player_name_entity(player, &player_name, id, &name);
@@ -371,8 +371,8 @@ impl crate::game::ServerGame<'_> {
         if moves
             && target.is_some()
             && let (Some(player), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             )
         {
             let stand = self.common.lv.entities.armor_stands[i].core.id as i32;
@@ -404,7 +404,7 @@ impl crate::game::ServerGame<'_> {
         match held {
             // A player with infinite materials puts a copy of one on an empty
             // slot and keeps the stack.
-            Some(h) if self.common.creative && current.is_none() => {
+            Some(h) if self.common.pl.creative && current.is_none() => {
                 self.common.lv.entities.armor_stands[i].equipment[slot] =
                     Some(ItemStack { count: 1, ..h });
             }
@@ -471,7 +471,7 @@ impl crate::game::ServerGame<'_> {
         });
         // Player.onAttack: the hit starts the attack strength again, hurt or
         // not (skipAttackInteraction only asks mayInteract).
-        self.server.attack_ticks = 0;
+        self.server.pl.attack_ticks = 0;
         if hurt {
             if admitted {
                 self.special_attack_exhaustion();
@@ -517,7 +517,7 @@ impl crate::game::ServerGame<'_> {
         let id = self.common.lv.entities.armor_stands[i].core.id;
         let attacker = self.own_entity_id();
         let vanilla =
-            self.saved_refuses_damage(id, "minecraft:player_attack", self.common.creative);
+            self.saved_refuses_damage(id, "minecraft:player_attack", self.common.pl.creative);
         let source = sunrise_sim::health::HurtSource {
             damage_type: "minecraft:player_attack",
             causing: attacker,
@@ -527,7 +527,7 @@ impl crate::game::ServerGame<'_> {
         };
         if super::entity_server::damage_level_of!(
             self,
-            self.server.combat.0.attack(),
+            self.server.pl.combat.0.attack(),
             no_push,
             None
         )
@@ -540,7 +540,7 @@ impl crate::game::ServerGame<'_> {
 
         self.break_armor_stand_by_hit(
             i,
-            self.common.creative,
+            self.common.pl.creative,
             false,
             Some(super::commands::Target::Player),
             "minecraft:player_attack",
@@ -1370,7 +1370,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Entity.isInvulnerableToBase: the flag, unless a creative player hits.
         let creative = match causing {
-            Some(Target::Player) => self.common.creative,
+            Some(Target::Player) => self.common.pl.creative,
             Some(Target::Guest(conn)) => self.command_guest(conn).is_some_and(|g| g.creative()),
             _ => false,
         };
@@ -1387,7 +1387,7 @@ impl crate::game::ServerGame<'_> {
         };
         if super::entity_server::damage_level_of!(
             self,
-            self.server.combat.0.attack(),
+            self.server.pl.combat.0.attack(),
             no_push,
             None
         )
@@ -1718,22 +1718,23 @@ impl crate::game::ServerGame<'_> {
         if !swappable {
             return false;
         }
-        let current = self.common.armor[index].clone();
+        let current = self.common.pl.armor[index].clone();
         // PREVENT_ARMOR_CHANGE (Curse of Binding) outside creative, or the same item.
         if current.as_ref().is_some_and(|c| {
-            (world_stations!(self).enchantments.prevents_armor_change(c) && !self.common.creative)
+            (world_stations!(self).enchantments.prevents_armor_change(c)
+                && !self.common.pl.creative)
                 || c.same_item_same_components(stack)
         }) {
             return true;
         }
         self.award_stat("used", &stack.item, 1);
-        let swap = swap_with_equipment_slot(stack, current, self.common.creative);
-        self.common.armor[index] = Some(swap.worn.clone());
+        let swap = swap_with_equipment_slot(stack, current, self.common.pl.creative);
+        self.common.pl.armor[index] = Some(swap.worn.clone());
         self.player_equipped(slot, Some(&swap.worn));
         *self.common.held_mut() = swap.hand;
         if let Some(old) = swap.to_inventory
             && let Some(rest) = self.add_stack_to_inventory(old)
-            && !self.common.creative
+            && !self.common.pl.creative
             && let Some(eye) = self.common.eye_position()
         {
             self.throw_from_eyes(rest, eye, false, false);

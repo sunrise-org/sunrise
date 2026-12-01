@@ -775,7 +775,7 @@ pub(crate) fn with_splits(
 }
 
 pub(crate) fn animals_bred(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
-    game.stats.get("custom", "minecraft:animals_bred")
+    game.pl.stats.get("custom", "minecraft:animals_bred")
 }
 
 #[test]
@@ -1354,7 +1354,7 @@ fn fox_breeding_rejects_non_fox_and_trusts_breeders_on_replaced_fox() {
             Flow::Continue
         },
         |game| {
-            game.common.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));

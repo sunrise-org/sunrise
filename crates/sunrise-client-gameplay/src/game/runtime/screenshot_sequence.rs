@@ -85,7 +85,7 @@ impl crate::game::ClientGame<'_> {
             Some("screenshot-sequence needs the world frozen (/tick freeze), not stepping")
         } else if self.client.title.0.is_some()
             || self.client.screen != Screen::Playing
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || self.client.integrated_starting.is_some()
             || self.client.pending_entry.0.is_some()
             || self.client.reload_overlay.is_some()

@@ -54,7 +54,7 @@ mod tests {
                     let source = game.entity(id).unwrap();
                     let level = game.level(game.lv.dim.id()).unwrap();
                     heard.lock().unwrap().clear();
-                    assert!(game.server.lan_acting_entity.is_none());
+                    assert!(game.server.pl.lan_acting_entity.is_none());
                     assert!(game.level_game_event(
                         level,
                         "minecraft:step",
@@ -65,7 +65,7 @@ mod tests {
                         }
                     ));
                     assert!(
-                        game.server.lan_acting_entity.is_none(),
+                        game.server.pl.lan_acting_entity.is_none(),
                         "guest scope must be restored"
                     );
                     assert_eq!(*heard.lock().unwrap(), [Some(id)]);

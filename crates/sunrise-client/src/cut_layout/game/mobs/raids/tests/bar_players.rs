@@ -51,7 +51,7 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
     // The local player, at the raid's centre.
     let ints = [0, 0, 0, 1];
     game.level.player_uuid = Some(ints);
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 200.0, 8.5),
     ));
@@ -62,7 +62,7 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
     assert_eq!(raid_bars(&*game), 1, "the player stands in the raid");
     // Walking out of `getRaidAt` (96 blocks) must not drop the bar before the
     // next beat: ticks 2 to 19 are not beats.
-    game.player.as_mut().unwrap().position = Vec3::new(200.5, 200.0, 8.5);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(200.5, 200.0, 8.5);
     for tick in 2..20 {
         game.tick_raids();
         game.publish_boss_bars();
@@ -80,7 +80,7 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
     // (cooldown 280), ticks 22 to 39 are not.
     game.tick_raids();
     game.publish_boss_bars();
-    game.player.as_mut().unwrap().position = Vec3::new(8.5, 200.0, 8.5);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(8.5, 200.0, 8.5);
     for tick in 22..40 {
         game.tick_raids();
         game.publish_boss_bars();
@@ -94,7 +94,8 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
     // 41 is the countdown's (cooldown 260), ticks 42 to 59 are not.
     game.tick_raids();
     game.publish_boss_bars();
-    game.player
+    game.pl
+        .player
         .as_mut()
         .unwrap()
         .set_health(0.0, false)

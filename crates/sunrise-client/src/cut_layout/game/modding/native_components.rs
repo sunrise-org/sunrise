@@ -566,15 +566,15 @@ pub(crate) mod item_resource_property_tests {
                     .consumable(Some(&info))
                     .is_none()
             );
-            game.creative = false;
+            game.pl.creative = false;
             game.server_set_acting_use(true);
-            game.common.inventory[game.common.selected] = Some(stack);
+            game.common.pl.inventory[game.common.pl.selected] = Some(stack);
             assert!(game.server_start_eating(&info));
-            assert!(game.using.is_some());
+            assert!(game.pl.using.is_some());
             game.tick_using_server();
             assert_eq!(game.held().unwrap().count, 2);
             game.tick_using_server();
-            assert!(game.using.is_none());
+            assert!(game.pl.using.is_none());
             assert_eq!(
                 game.held().unwrap().count,
                 1,
@@ -617,7 +617,7 @@ pub(crate) mod combat_query_tests {
     };
 
     fn actor(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> mod_api::LivingRef {
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
         mod_api::LivingRef::new(game.entity(20).unwrap())
     }
@@ -861,7 +861,7 @@ pub(crate) mod combat_query_tests {
                                 attacker: f64,
                                 direct: f64| {
                         knockback_mob(game, 5000).fall_distance = this;
-                        game.player.as_mut().unwrap().fall_distance = attacker;
+                        game.pl.player.as_mut().unwrap().fall_distance = attacker;
                         knockback_mob(game, 5001).fall_distance = direct;
                         read(game, &falling, hit, o, p)
                     };
@@ -946,7 +946,7 @@ pub(crate) mod combat_query_tests {
             let attacker = actor(game);
             let target = attacker.entity();
             let sword = ItemStack::new("minecraft:diamond_sword", 1);
-            game.common.inventory[game.common.selected] = Some(sword.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(sword.clone());
             let plain = resource(&sword);
             assert_eq!(
                 plain.attack_damage_bonus(game, attacker, target, 7.0),
@@ -976,7 +976,7 @@ pub(crate) mod combat_query_tests {
                 0,
                 "query did not equip the weapon"
             );
-            game.common.inventory[game.common.selected] = Some(weapon.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(weapon.clone());
             assert_eq!(
                 enchanted
                     .attack_damage_bonus(game, attacker, target, 7.0)
@@ -1008,7 +1008,7 @@ pub(crate) mod combat_query_tests {
                 (range.min, range.max, range.hitbox_margin),
                 (2.0, 4.5, 0.125)
             );
-            game.common.inventory[game.common.selected] = Some(spear.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(spear.clone());
             let eye = game.eye_position().unwrap();
             for distance in [1.875, 4.625, 7.625, 7.626] {
                 let box_ = Aabb::new(
@@ -1031,7 +1031,7 @@ pub(crate) mod combat_query_tests {
 
             let mut mace = ItemStack::new("minecraft:mace", 1);
             mace.enchant("minecraft:density", 2);
-            game.player.as_mut().unwrap().fall_distance = 4.0;
+            game.pl.player.as_mut().unwrap().fall_distance = 4.0;
             let preview = resource(&mace);
             assert_eq!(
                 preview
@@ -1045,7 +1045,7 @@ pub(crate) mod combat_query_tests {
                 preview.attack_damage_bonus(game, attacker, target, 6.0),
                 Some(18.0)
             );
-            game.common.inventory[game.common.selected] = Some(mace.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(mace.clone());
             assert_eq!(game.smash_damage_bonus("minecraft:player", None), 18.0);
             patch(
                 &mut mace,
@@ -1056,7 +1056,7 @@ pub(crate) mod combat_query_tests {
             assert_eq!(overridden.damage_type.to_string(), "minecraft:magic");
             assert_eq!(overridden.direct, Some(target));
             assert_eq!(overridden.causing, Some(target));
-            game.common.inventory[game.common.selected] = Some(mace);
+            game.common.pl.inventory[game.common.pl.selected] = Some(mace);
             assert_eq!(
                 sunrise_gameplay_common::game::creatures::source_damage_type(
                     game.attack_source([0.0; 3])
@@ -1194,7 +1194,7 @@ pub(crate) mod combat_query_tests {
                     .to_string(),
                 "minecraft:magic"
             );
-            game.common.inventory[game.common.selected] = Some(sword.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(sword.clone());
             assert_eq!(
                 game.enchanted_damage("minecraft:player", 7.0, Some(target.id())),
                 9.0
@@ -1220,7 +1220,7 @@ pub(crate) mod combat_query_tests {
                     .to_string(),
                 "minecraft:player_attack"
             );
-            game.common.inventory[game.common.selected] = Some(sword);
+            game.common.pl.inventory[game.common.pl.selected] = Some(sword);
             assert_eq!(
                 game.enchanted_damage("minecraft:player", 7.0, Some(target.id())),
                 7.0

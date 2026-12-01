@@ -21,13 +21,13 @@ mod hidden_panic;
 mod status_heights;
 
 fn set_fixture_mode(game: &mut ClientGame<'_>, mode: GameMode) {
-    if mode != game.mode {
-        game.previous_mode = Some(game.mode);
+    if mode != game.pl.mode {
+        game.pl.previous_mode = Some(game.pl.mode);
     }
-    game.mode = mode;
-    game.creative = mode == GameMode::Creative;
+    game.pl.mode = mode;
+    game.pl.creative = mode == GameMode::Creative;
     let spectator = mode == GameMode::Spectator;
-    if let Some(player) = game.player.as_mut() {
+    if let Some(player) = game.pl.player.as_mut() {
         player.invulnerable = mode == GameMode::Creative || spectator;
         player.may_fly = player.invulnerable;
         player.spectator = spectator;
@@ -318,7 +318,7 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
         // At 181/300, Hud.extractAirBubbles has six full bubbles and one popping.
         // Above water the same depleted air instead resets the pop latch, with no sound.
         player.air = 181;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         for (under_water, creative, hidden) in [
             (false, false, false),
             (true, false, false),
@@ -334,7 +334,7 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
                 },
             );
             game.client.chat_ui.hide_gui = hidden;
-            if under_water && !game.player.as_ref().unwrap().is_eye_in_fluid(WATER) {
+            if under_water && !game.pl.player.as_ref().unwrap().is_eye_in_fluid(WATER) {
                 let water = game
                     .pack
                     .assets
@@ -349,7 +349,7 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
                     game.lv.world.set(2, y, 2, water).unwrap();
                 }
                 let common = &mut game.common;
-                let player = common.player.as_mut().unwrap();
+                let player = common.pl.player.as_mut().unwrap();
                 MotionWorld {
                     entities: &[],
                     player,
@@ -915,7 +915,7 @@ fn a_gui_wrapper_panic_is_contained_but_delegated_engine_paint_is_fatal() {
 fn enter_test_world(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
     game.client.title.0 = None;
     game.set_screen(Screen::Playing);
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
     ));
@@ -1149,8 +1149,8 @@ fn hotbar_attack_indicator_progress_edits_only_stock_hotbar_paint() {
         );
         enter_test_world(game);
         game.client.settings.main_hand_left = false;
-        game.selected = 0;
-        game.inventory[1] = Some(ItemStack::new("minecraft:stick", 1));
+        game.pl.selected = 0;
+        game.pl.inventory[1] = Some(ItemStack::new("minecraft:stick", 1));
         game.clock
             .advance(std::time::Duration::from_millis(25), 50.0);
         assert_eq!(game.clock.fraction(), 0.5, "exercise a draw between ticks");
@@ -2127,7 +2127,7 @@ fn render_gui_post_runs_after_hud_layers_respects_hiding_and_exposes_layer_bound
 
             // F1 hides ordinary HUD paint while sleep and deferred subtitles keep their slots.
             game.client.chat_ui.hide_gui = true;
-            game.sleep_timer = 50;
+            game.pl.sleep_timer = 50;
             game.client.screen = Screen::BlockEditor;
             let _ = game.hud([320, 240]);
             assert_eq!(

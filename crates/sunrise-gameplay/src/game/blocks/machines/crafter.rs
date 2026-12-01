@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
         // box around the crafter's centre (8.5 from the centre to a face: the
         // player's own width and height reach into it, not its eye point).
         // `AABB.intersects` is strict: a box that only touches a face is out.
-        let near = self.common.player.as_ref().is_some_and(|p| {
+        let near = self.common.pl.player.as_ref().is_some_and(|p| {
             let c = center(pos);
             let b = p.bounds();
             let (lo, hi) = (b.min_position(), b.max_position());

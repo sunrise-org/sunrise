@@ -58,7 +58,7 @@ fn a_ridden_hopper_cart_takes_one_item_a_tick() {
     let empty = Minecart::new(2, CartKind::Hopper, Vec3::new(12.5, 64.0625, 8.5));
     game.lv.entities.carts.push(ridden);
     game.lv.entities.carts.push(empty);
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 64.5, 8.5),
     ));
@@ -75,12 +75,12 @@ fn a_ridden_hopper_cart_takes_one_item_a_tick() {
         .is_ok(),
         "`/ride` mounts a player on a hopper minecart"
     );
-    assert_eq!(game.riding, Some(1), "the rider is in the first cart");
+    assert_eq!(game.pl.riding, Some(1), "the rider is in the first cart");
     for _ in 0..20 {
         assert!(game.tick_cart_riding(sunrise_sim::sprint::Keys::default()));
         game.tick_carts();
     }
-    assert_eq!(game.riding, Some(1), "the rider keeps its cart");
+    assert_eq!(game.pl.riding, Some(1), "the rider keeps its cart");
     let (ridden_chest, ridden_cart) = counts(&*game, 8, 1);
     let (empty_chest, empty_cart) = counts(&*game, 12, 2);
     assert_eq!((empty_cart, empty_chest), (20, 27 * 64 - 20));

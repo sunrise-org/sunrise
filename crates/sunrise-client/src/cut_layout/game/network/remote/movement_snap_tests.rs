@@ -58,7 +58,7 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
     let (client, _server) = sunrise_protocol::connection::Pipe::pair();
     game.connect_local(client, "SeatTest").unwrap();
     game.client.remote.as_mut().unwrap().entity_id = 7;
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
     game.spawn_entity(40, "minecraft:player", [2.0, 64.0, 3.0], [0.0; 3]);
     game.spawn_entity(41, "minecraft:player", [0.0, 64.0, 0.0], [0.0; 3]);
     game.spawn_entity(42, "minecraft:area_effect_cloud", [0.0; 3], [0.0; 3]);
@@ -79,7 +79,7 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
         );
     };
     assert!(game.remote_ride(Keys::default()));
-    close(game.player.as_ref().unwrap().position, 2.0, 65.7, 3.0);
+    close(game.pl.player.as_ref().unwrap().position, 2.0, 65.7, 3.0);
     close(
         game.lv
             .entities
@@ -105,7 +105,7 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
         game.tick_remote_entities(true);
         game.remote_ride(Keys::default());
     }
-    close(game.player.as_ref().unwrap().position, 12.0, 68.7, -4.0);
+    close(game.pl.player.as_ref().unwrap().position, 12.0, 68.7, -4.0);
     close(
         game.lv
             .entities
@@ -127,7 +127,7 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
     // A remote player riding the local player must follow our own movement too.
     set(&mut game, 42, vec![41]);
     set(&mut game, 7, vec![42]);
-    game.player.as_mut().unwrap().position = Vec3::new(20.0, 70.0, 25.0);
+    game.pl.player.as_mut().unwrap().position = Vec3::new(20.0, 70.0, 25.0);
     game.position_riders();
     close(
         game.lv
@@ -145,7 +145,7 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
     // A direct stack has no intermediary's 0.5-height offset.
     set(&mut game, 40, vec![7, 41]);
     game.remote_ride(Keys::default());
-    close(game.player.as_ref().unwrap().position, 12.0, 68.2, -4.0);
+    close(game.pl.player.as_ref().unwrap().position, 12.0, 68.2, -4.0);
     close(
         game.lv
             .entities
@@ -161,7 +161,7 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
     );
     // Removing the carrier detaches passengers even without a final empty packet.
     game.remove_entity(40);
-    assert_eq!(game.riding, None);
+    assert_eq!(game.pl.riding, None);
     assert_eq!(
         game.lv
             .entities
@@ -379,7 +379,7 @@ fn client_entity_move_fires_for_simulated_bodies_and_not_observed() {
         let mut player = PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 3.0));
         player.entity_id = 7;
         player.velocity = Vec3::new(0.2, 0.0, 0.0);
-        game.common.player = Some(player);
+        game.common.pl.player = Some(player);
         // Client-simulated dropped item (`SERVER_AND_CLIENT`).
         game.common.lv.entities.dropped.push(ItemEntity::new(
             20,
@@ -462,7 +462,7 @@ fn entity_interpolate_to_steps_observed_boat_and_refuses_simulated_bodies() {
             .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
         let mut player = PlayerMotion::new(game.motion, Vec3::new(1.0, 64.0, 1.0));
         player.entity_id = 7;
-        game.common.player = Some(player);
+        game.common.pl.player = Some(player);
         let boat_kind = game
             .client
             .remote

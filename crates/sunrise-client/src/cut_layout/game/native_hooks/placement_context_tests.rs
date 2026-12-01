@@ -366,7 +366,7 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
             remote.logged_in = true;
             remote.entity_id = 7;
             remote.profile = 42;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
             game.lv
                 .world
                 .chunks
@@ -416,13 +416,13 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
             assert!(placed.changes.contains(&(pos, stone)));
             assert_eq!(game.lv.world.block(pos.x, pos.y, pos.z), air);
 
-            game.player.as_mut().unwrap().position = Vec3::new(4.5, 63.0, 4.5);
+            game.pl.player.as_mut().unwrap().position = Vec3::new(4.5, 63.0, 4.5);
             assert!(
                 game.remote_can_place(&hit, &stack("minecraft:stone"))
                     .is_none(),
                 "the player obstructs the final destination"
             );
-            game.player.as_mut().unwrap().position = Vec3::new(12.5, 64.0, 12.5);
+            game.pl.player.as_mut().unwrap().position = Vec3::new(12.5, 64.0, 12.5);
             game.lv.world.set(4, 65, 4, air).unwrap();
             assert_eq!(
                 game.remote_can_place(&hit, &decline).unwrap().pos,

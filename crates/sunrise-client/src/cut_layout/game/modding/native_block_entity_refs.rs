@@ -383,16 +383,16 @@ pub(crate) mod tests {
             // A menu the acting player's action opened counts before the hub records it,
             // and only once when the hub already has it.
             game.as_guest(13, |game| {
-                game.container = Some((0, 64, 0));
+                game.pl.container = Some((0, 64, 0));
                 assert_eq!(single.viewers(game), Some(vec![guest13]));
-                game.container = None;
+                game.pl.container = None;
             })
             .unwrap();
             assert!(guest12.open_menu(game, single).unwrap());
             game.as_guest(12, |game| {
-                game.container = Some((0, 64, 0));
+                game.pl.container = Some((0, 64, 0));
                 assert_eq!(single.viewers(game), Some(vec![guest12]));
-                game.container = None;
+                game.pl.container = None;
             })
             .unwrap();
             game.guest_close_all(12);

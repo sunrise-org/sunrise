@@ -496,7 +496,7 @@ impl ClientGame<'_> {
     ) {
         let id = id as u32;
         // The boat the player drives turns here (isLocalInstanceAuthoritative).
-        let driven = self.common.riding.filter(|&id| self.controls_boat(id));
+        let driven = self.common.pl.riding.filter(|&id| self.controls_boat(id));
         if let Some(i) = self
             .common
             .lv
@@ -608,7 +608,7 @@ impl ClientGame<'_> {
             cart += 1;
         }
         // The boat the player drives moves here, not where the server says.
-        let driven = self.common.riding.filter(|&id| self.controls_boat(id));
+        let driven = self.common.pl.riding.filter(|&id| self.controls_boat(id));
         let mut boat = 0;
         while boat < self.common.lv.entities.boats.len() {
             let (id, from, to) = self.common.lv.entities.boats.update(boat, |b| {
@@ -739,7 +739,7 @@ impl ClientGame<'_> {
             .retain(|a| a.core.id != id);
         // `Entity.setRemoved`: the cushion's rider gets off where it sat
         // (`LivingEntity.dismountVehicle`), not inside the block below.
-        if self.common.riding == Some(id)
+        if self.common.pl.riding == Some(id)
             && let Some(y) = self
                 .common
                 .lv
@@ -892,7 +892,7 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_client_game(|game| {
             let at = Vec3::new(0.5, 64.0, 0.5);
-            game.common.player = Some(PlayerMotion::new(game.common.motion, at));
+            game.common.pl.player = Some(PlayerMotion::new(game.common.motion, at));
             let mut cart = Minecart::new(71, CartKind::Tnt, Vec3::new(2.5, 64.0, 0.5));
             cart.fuse = 3;
             game.common.lv.entities.carts.push(cart);

@@ -26,16 +26,22 @@ impl ClientGame<'_> {
     /// `LivingEntity.spawnItemParticles(stack, count)` for the local player,
     /// drawing from the world random as its eating sounds do.
     pub(in crate::game) fn eat_particles(&mut self, stack: &ItemStack, count: u32) {
-        let Some(p) = self.common.player.as_ref().map(|p| p.position) else {
+        let Some(p) = self.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
         let eye_y = self.common.eye_position().map_or(p.y, |e| e[1]);
         let options = self.item_particle(stack);
         let mut spawned = Vec::new();
         sunrise_level::particle_options::item_use_particles(
-            &mut self.common.player.as_mut().expect("spawning player").random,
-            self.common.pitch,
-            self.common.yaw,
+            &mut self
+                .common
+                .pl
+                .player
+                .as_mut()
+                .expect("spawning player")
+                .random,
+            self.common.pl.pitch,
+            self.common.pl.yaw,
             [p.x, p.y, p.z],
             eye_y,
             count,
@@ -61,17 +67,17 @@ impl ClientGame<'_> {
         {
             let stack = match slot {
                 EquipmentSlot::MainHand => self.common.held().cloned(),
-                EquipmentSlot::OffHand => self.common.offhand.clone(),
-                EquipmentSlot::Head => self.common.armor[0].clone(),
-                EquipmentSlot::Chest => self.common.armor[1].clone(),
-                EquipmentSlot::Legs => self.common.armor[2].clone(),
-                EquipmentSlot::Feet => self.common.armor[3].clone(),
+                EquipmentSlot::OffHand => self.common.pl.offhand.clone(),
+                EquipmentSlot::Head => self.common.pl.armor[0].clone(),
+                EquipmentSlot::Chest => self.common.pl.armor[1].clone(),
+                EquipmentSlot::Legs => self.common.pl.armor[2].clone(),
+                EquipmentSlot::Feet => self.common.pl.armor[3].clone(),
                 EquipmentSlot::Body | EquipmentSlot::Saddle => None,
             };
             let Some(stack) = stack else {
                 return;
             };
-            if let Some(p) = self.common.player.as_ref().map(|p| p.position) {
+            if let Some(p) = self.common.pl.player.as_ref().map(|p| p.position) {
                 self.break_sound_at(&stack, [p.x, p.y, p.z]);
             }
             self.eat_particles(&stack, 5);

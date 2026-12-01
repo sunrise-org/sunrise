@@ -181,7 +181,7 @@ mod tests {
                 Some(mod_api::Text::literal("Shiny"))
             );
 
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));

@@ -278,7 +278,7 @@ pub(crate) mod client_screen_tests {
         with_client_game(|game| {
             let mut reader = logged_in(game);
             for case in &witness.book_edit_cases {
-                game.selected = case.slot;
+                game.pl.selected = case.slot;
                 let book = sunrise_items::item_data::parse_stack(&case.input_snbt)
                     .unwrap()
                     .unwrap();
@@ -448,7 +448,7 @@ pub(crate) mod client_screen_tests {
             let mut horse = Mob::new(42, kind, Vec3::new(0.5, 65.0, 0.5), 0.0);
             horse.extra.tame = true;
             game.lv.entities.mobs.push(horse);
-            game.riding = Some(42);
+            game.pl.riding = Some(42);
             // An overlay counts as an open screen even when a mount would otherwise
             // make open_inventory report that its command was queued.
             let at = (3, 64, -2);

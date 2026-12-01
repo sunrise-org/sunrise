@@ -40,7 +40,7 @@ pub(in crate::game) fn run_local_player_and_camera_entity_draw_like_the_real_cli
         let remote = game.client.remote.as_mut().unwrap();
         remote.logged_in = true;
         remote.entity_id = 7;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
         let villager = game
             .client
             .remote
@@ -72,7 +72,7 @@ pub(in crate::game) fn run_local_player_and_camera_entity_draw_like_the_real_cli
                 "1" => CameraType::ThirdPersonBack,
                 _ => CameraType::ThirdPersonFront,
             };
-            game.sleeping = (f[2] == "1").then_some([0, 64, 0]);
+            game.pl.sleeping = (f[2] == "1").then_some([0, 64, 0]);
             let mob = game
                 .lv
                 .entities

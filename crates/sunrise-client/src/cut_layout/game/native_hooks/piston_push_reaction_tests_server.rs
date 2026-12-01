@@ -184,7 +184,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                 [3, 64, 2],
                 sunrise_level::block_entity_ticks::Bell::default(),
             );
-            game.container = Some(from);
+            game.pl.container = Some(from);
             game.server.open_container_slots = Some((from, 27));
             if case == "same-scope" {
                 let far = (5, 64, 2);
@@ -223,7 +223,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                 );
             });
             assert!(
-                game.container.is_none(),
+                game.pl.container.is_none(),
                 "source menu closes rather than following another holder"
             );
             assert!(game.lv.world.block_entities.get(&from).is_none());
@@ -303,7 +303,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                     assert_eq!(game.hopper_cooldown(to), 40);
                 } else if case != "loot" && case != "mixed-loot" {
                     game.spectator_open_menu([4, 64, 2]);
-                    assert_eq!(game.container, Some(to));
+                    assert_eq!(game.pl.container, Some(to));
                 }
             }
             let tag = game.block_entity_nbt([4, 64, 2]).unwrap();

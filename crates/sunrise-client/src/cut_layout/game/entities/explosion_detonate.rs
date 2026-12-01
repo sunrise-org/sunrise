@@ -192,7 +192,7 @@ mod tests {
             with_resident_game(|game| {
                 zombie(game, 900, 2.0);
                 zombie(game, 910, -2.0);
-                game.server.combat.0.explosion_direct = Some((900, "minecraft:zombie"));
+                game.server.pl.combat.0.explosion_direct = Some((900, "minecraft:zombie"));
                 explode(game);
                 let source = game
                     .lv
@@ -383,7 +383,7 @@ mod tests {
                 let mut blocks = Vec::new();
                 game.explosion_detonate([0.0, 1.0, 0.0], 3.0, &mut blocks);
                 assert!(
-                    game.server.combat.0.blast_hit_list.is_some(),
+                    game.server.pl.combat.0.blast_hit_list.is_some(),
                     "the outer list is set"
                 );
                 let before = health_of(game, SPARED);
@@ -404,8 +404,8 @@ mod tests {
                 );
                 // The outer's list is back: its walk still spares the zombie.
                 assert!(
-                    game.server.combat.0.blast_hit_list.is_some()
-                        && !game.server.combat.0.visits(SPARED),
+                    game.server.pl.combat.0.blast_hit_list.is_some()
+                        && !game.server.pl.combat.0.visits(SPARED),
                     "the outer's list is restored"
                 );
             });
@@ -502,7 +502,7 @@ mod tests {
                             .iter()
                             .all(|cart| ![930, 931].contains(&cart.core.id))
                     );
-                    assert_eq!(game.server.combat.0.blast_hit_list, None);
+                    assert_eq!(game.server.pl.combat.0.blast_hit_list, None);
                 })
             });
         }
@@ -525,7 +525,7 @@ mod tests {
                     );
                 }
                 game.explosion_detonate([0.0, 1.0, 0.0], 3.0, &mut Vec::new());
-                let listed = game.server.combat.0.blast_hit_list.as_ref().unwrap();
+                let listed = game.server.pl.combat.0.blast_hit_list.as_ref().unwrap();
                 assert!(!listed.contains(&940));
                 assert!(listed.contains(&941));
             })

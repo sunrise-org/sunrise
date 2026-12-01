@@ -277,6 +277,7 @@ impl crate::game::ServerGame<'_> {
         for seed in [0_i64, 1, 42, 123456789, -1] {
             let position = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .expect("harness player")
@@ -321,7 +322,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fishing_bobbing_reference(
         &mut self,
     ) -> Vec<serde_json::Value> {
-        let old_position = self.common.player.as_ref().unwrap().position;
+        let old_position = self.common.pl.player.as_ref().unwrap().position;
         let block = [
             old_position.x.floor() as i32,
             300,
@@ -343,14 +344,14 @@ impl crate::game::ServerGame<'_> {
         );
         let x = f64::from(block[0]) + 0.5;
         let z = f64::from(block[2]) + 0.5;
-        self.common.player.as_mut().unwrap().position = Vec3::new(x, 300.0, z - 2.0);
-        let old_offhand = self.common.offhand.replace(ItemStack {
+        self.common.pl.player.as_mut().unwrap().position = Vec3::new(x, 300.0, z - 2.0);
+        let old_offhand = self.common.pl.offhand.replace(ItemStack {
             item: Arc::from("minecraft:fishing_rod"),
             count: 1,
             damage: 0,
             extra: None,
         });
-        let old_hook = self.common.hook.extract();
+        let old_hook = self.common.pl.hook.extract();
         self.common.lv.world.weather.raining = false;
         let mut rows = Vec::new();
         for seed in [0_i64, 1, 42, 123456789, -1] {
@@ -365,13 +366,13 @@ impl crate::game::ServerGame<'_> {
             hook.random = LegacyRandom::new(seed);
             self.install_fishing_hook(hook);
             self.tick_fishing();
-            let mut hook = self.common.hook.extract().expect("bobbing hook removed");
+            let mut hook = self.common.pl.hook.extract().expect("bobbing hook removed");
             rows.push(serde_json::json!({
                 "seed": seed,
                 "vx": hook.velocity.x.to_bits() as i64, "vy": hook.velocity.y.to_bits() as i64,
                 "vz": hook.velocity.z.to_bits() as i64, "nibble": hook.nibble, "next": hook.random.next_long(),
             }));
-            self.common.hook.retire_extracted(hook.id, hook.join);
+            self.common.pl.hook.retire_extracted(hook.id, hook.join);
         }
         // The client must take the same block hit before moving as the server;
         // otherwise it lands farther away and slides back on the next update.
@@ -407,12 +408,12 @@ impl crate::game::ServerGame<'_> {
                 }));
             }
         }
-        self.common.hook.discard();
+        self.common.pl.hook.discard();
         if let Some(hook) = old_hook {
-            self.common.hook.put_back(hook);
+            self.common.pl.hook.put_back(hook);
         }
-        self.common.offhand = old_offhand;
-        self.common.player.as_mut().unwrap().position = old_position;
+        self.common.pl.offhand = old_offhand;
+        self.common.pl.player.as_mut().unwrap().position = old_position;
         self.level_set(block, old_block).unwrap();
         rows
     }
@@ -427,7 +428,12 @@ impl crate::game::ServerGame<'_> {
     /// `FishingHook.shouldStopFishing`: a hand still holds a casting stack.
     pub(in crate::game::server_side) fn holds_rod(&self) -> bool {
         self.common.held().is_some_and(|s| self.casts(s))
-            || self.common.offhand.as_ref().is_some_and(|s| self.casts(s))
+            || self
+                .common
+                .pl
+                .offhand
+                .as_ref()
+                .is_some_and(|s| self.casts(s))
     }
     /// `FishingRodItem.use`.
     pub fn use_fishing_rod(&mut self, stack: &ItemStack) -> bool {
@@ -435,13 +441,13 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // The mods hear a server player's cast or reel-in first.
-        if self.common.player.is_some()
+        if self.common.pl.player.is_some()
             && let (Some(uuid), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             )
         {
-            let state = match self.common.hook.as_ref() {
+            let state = match self.common.pl.hook.as_ref() {
                 None => 0,
                 Some(h) if matches!(h.state, State::Hooked(_)) => 4,
                 Some(h) if h.nibble > 0 => 2,
@@ -455,6 +461,7 @@ impl crate::game::ServerGame<'_> {
         }
         let Some((pos, eye_height)) = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| (p.position, p.dimensions.eye_height))
@@ -462,7 +469,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let at = [pos.x, pos.y, pos.z];
-        if self.common.hook.is_some() {
+        if self.common.pl.hook.is_some() {
             let damage = self.retrieve_hook(stack);
             self.damage_held(damage);
             let pitch = 0.4 / (self.common.lv.world.random.next_float() * 0.4 + 0.8);
@@ -475,7 +482,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             let pitch = 0.4 / (self.common.lv.world.random.next_float() * 0.4 + 0.8);
             self.server_play_sound("minecraft:entity.fishing_bobber.throw", at, 0.5, pitch);
-            let (yaw, pitch) = (self.common.yaw, self.common.pitch);
+            let (yaw, pitch) = (self.common.pl.yaw, self.common.pl.pitch);
             let (y_sin, y_cos, dir_y) = cast_direction(yaw, pitch);
             let eye_y = pos.y + f64::from(eye_height);
             // snapTo(x, getEyeY(), z): the hook's feet start at the owner's eye.
@@ -556,12 +563,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `FishingHook.retrieve`: the rod damage it costs.
     pub fn retrieve_hook(&mut self, rod: &ItemStack) -> u32 {
-        let Some(mut hook) = self.common.hook.extract() else {
+        let Some(mut hook) = self.common.pl.hook.extract() else {
             return 0;
         };
         let (id, join) = (hook.id, hook.join);
         let damage = self.retrieve_hook_extracted(rod, &mut hook);
-        self.common.hook.retire_extracted(id, join);
+        self.common.pl.hook.retire_extracted(id, join);
         crate::game::record_departure!(
             self.common.lv.dim,
             id,
@@ -571,7 +578,7 @@ impl crate::game::ServerGame<'_> {
         damage
     }
     pub fn retrieve_hook_extracted(&mut self, rod: &ItemStack, hook: &mut Hook) -> u32 {
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return 0;
         };
         let owner = p.position;
@@ -662,11 +669,12 @@ impl crate::game::ServerGame<'_> {
                     .update(i, |f| f.core.velocity = pulled(f.core.velocity));
             } else if self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|pl| pl.entity_id as u32 == id)
             {
-                if let Some(pl) = self.common.player.as_mut() {
+                if let Some(pl) = self.common.pl.player.as_mut() {
                     pl.velocity = pulled(pl.velocity);
                 }
             } else if self.server.hook_targets.iter().any(|t| t.id == id) {
@@ -687,6 +695,7 @@ impl crate::game::ServerGame<'_> {
                 .or_else(|| {
                     let kind = if self
                         .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|pl| pl.entity_id as u32 == id)
@@ -715,6 +724,7 @@ impl crate::game::ServerGame<'_> {
             // plus the owner's luck attribute (the Luck and Bad Luck effects).
             let owner_luck = self
                 .common
+                .pl
                 .player
                 .as_mut()
                 .and_then(|p| p.attribute("minecraft:luck").ok())
@@ -786,7 +796,7 @@ impl crate::game::ServerGame<'_> {
                 .collect();
             // ItemFishedEvent may change the catch, rod damage, or cancel rewards.
             let mut rod_damage = if hook.ground.on_ground { 2 } else { 1 };
-            if let Some(player) = self.server.lan_acting_uuid
+            if let Some(player) = self.server.pl.lan_acting_uuid
                 && mod_api::__private::listened(mod_api::HookId::ItemFished)
             {
                 let fished = mod_api::ItemFished::from(mod_api::__private::built::ItemFished {
@@ -953,8 +963,8 @@ impl crate::game::ServerGame<'_> {
                 // The mods hear a server player's fish bite, and may call it
                 // off: the wait starts over.
                 if let (Some(uuid), Some(name)) = (
-                    self.server.lan_acting_uuid,
-                    self.server.lan_acting_name.clone(),
+                    self.server.pl.lan_acting_uuid,
+                    self.server.pl.lan_acting_name.clone(),
                 ) {
                     let mut cancel = false;
                     self.native_player_fish(uuid, &name, 1, &mut cancel);
@@ -1023,15 +1033,15 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         work: impl FnOnce(&mut Self, Hook) -> Option<(Hook, R)>,
     ) -> Option<R> {
-        let hook = self.common.hook.extract()?;
+        let hook = self.common.pl.hook.extract()?;
         let (id, join) = (hook.id, hook.join);
         match work(self, hook) {
             Some((hook, result)) => {
-                self.common.hook.put_back(hook);
+                self.common.pl.hook.put_back(hook);
                 Some(result)
             }
             None => {
-                self.common.hook.retire_extracted(id, join);
+                self.common.pl.hook.retire_extracted(id, join);
                 crate::game::record_departure!(
                     self.common.lv.dim,
                     id,
@@ -1059,7 +1069,7 @@ impl crate::game::ServerGame<'_> {
         mut h: Hook,
     ) -> Option<Hook> {
         h.needs_sync = false;
-        let owner = self.common.player.as_ref().map(|p| p.position)?;
+        let owner = self.common.pl.player.as_ref().map(|p| p.position)?;
         // shouldStopFishing: a rod in either hand, within 32 blocks.
         let d2 = (h.position.x - owner.x).powi(2)
             + (h.position.y - owner.y).powi(2)
@@ -1081,7 +1091,9 @@ impl crate::game::ServerGame<'_> {
         }
         // The players it can catch, as they stand now (the host's own hook;
         // guests' hooks use the ones taken as their turns start).
-        if self.server.lan_acting.is_none() && matches!(h.state, State::Flying | State::Hooked(_)) {
+        if self.server.pl.lan_acting.is_none()
+            && matches!(h.state, State::Flying | State::Hooked(_))
+        {
             self.refresh_hook_targets();
         }
         h.previous = h.position;
@@ -1222,7 +1234,7 @@ impl crate::game::ServerGame<'_> {
                                 id,
                                 Some(sunrise_sim::mobs::Who::Player),
                                 self.common.level.player_uuid,
-                                self.server.lan_acting,
+                                self.server.pl.lan_acting,
                                 None,
                             );
                         }
@@ -1252,7 +1264,7 @@ impl crate::game::ServerGame<'_> {
                 } else if let Some(hit) = block_hit.filter(|_| !canceled && hit.is_none()) {
                     let projectile = ProjectileHitter {
                         owner: Some(sunrise_sim::mobs::Who::Player),
-                        guest: self.server.lan_acting,
+                        guest: self.server.pl.lan_acting,
                         arrow: false,
                         kind: "minecraft:fishing_bobber",
                         position: h.position,
@@ -1436,6 +1448,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         self.common
+                            .pl
                             .player
                             .as_ref()
                             .filter(|pl| pl.entity_id as u32 == id)
@@ -1620,7 +1633,7 @@ impl crate::game::ServerGame<'_> {
         let pulls = std::mem::take(&mut self.server.hook_pulls);
         for (id, delta) in pulls {
             let push = |g: &mut Self| {
-                if let Some(p) = g.player.as_mut() {
+                if let Some(p) = g.pl.player.as_mut() {
                     p.velocity = p.velocity.add_vector(delta);
                 }
             };
@@ -1650,14 +1663,19 @@ impl crate::game::ServerGame<'_> {
         ),
     > {
         use sunrise_gameplay_common::game::commands_common::Target;
-        let own = self.common.hook.iter().map(|hook| (hook, Target::Player));
+        let own = self
+            .common
+            .pl
+            .hook
+            .iter()
+            .map(|hook| (hook, Target::Player));
         let guests = self.server.lan.iter().flat_map(|host| {
             host.hub
                 .guests
                 .iter()
                 .filter(|g| {
                     host.hub.here(g)
-                        && self.server.lan_acting != Some(g.conn)
+                        && self.server.pl.lan_acting != Some(g.conn)
                         && !self.server.lan_guest_swaps.contains(&g.conn)
                 })
                 .filter_map(|g| Some((host.play.get(&g.conn)?.hook.as_ref()?, g.conn)))
@@ -1672,13 +1690,13 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<&mut Hook> {
         use sunrise_gameplay_common::game::commands_common::Target;
         match caster {
-            Target::Guest(conn) if Some(conn) != self.server.lan_acting => self
+            Target::Guest(conn) if Some(conn) != self.server.pl.lan_acting => self
                 .server
                 .lan
                 .as_mut()
                 .and_then(|host| host.play.get_mut(&conn))
                 .and_then(|play| play.hook.as_mut()),
-            Target::Player | Target::Guest(_) => self.common.hook.as_mut(),
+            Target::Player | Target::Guest(_) => self.common.pl.hook.as_mut(),
             _ => None,
         }
     }
@@ -1731,8 +1749,8 @@ impl crate::game::ServerGame<'_> {
         let Source::Hook { caster } = location.source else {
             return;
         };
-        if caster == self.server.lan_acting {
-            self.common.hook.discard();
+        if caster == self.server.pl.lan_acting {
+            self.common.pl.hook.discard();
         } else if let Some(play) =
             caster.and_then(|conn| self.server.lan.as_mut()?.play.get_mut(&conn))
         {

@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let conn = match t {
             Target::Guest(conn) => Some(conn),
-            Target::Player => self.server.lan_acting,
+            Target::Player => self.server.pl.lan_acting,
             _ => return false,
         };
         match conn {
@@ -51,8 +51,10 @@ impl crate::game::ServerGame<'_> {
         let packet = C::ClearDialog(Empty);
         for &t in targets {
             match t {
-                Target::Player if self.server.lan_acting.is_some() || self.server.lan.is_none() => {
-                    self.server.guest_packets.push(packet.clone());
+                Target::Player
+                    if self.server.pl.lan_acting.is_some() || self.server.lan.is_none() =>
+                {
+                    self.server.pl.guest_packets.push(packet.clone());
                 }
                 Target::Player => {}
                 Target::Guest(conn) => {
@@ -288,7 +290,7 @@ impl crate::game::ServerGame<'_> {
         }
         // A guest's camera is the hub's: the view moves in the guests' tick.
         let guest = match player {
-            Target::Player => self.server.lan_acting,
+            Target::Player => self.server.pl.lan_acting,
             Target::Guest(conn) => Some(conn),
             _ => None,
         };
@@ -331,7 +333,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn post_effects_of(&self, t: Target) -> Vec<String> {
         let conn = match t {
             Target::Guest(conn) => Some(conn),
-            Target::Player => self.server.lan_acting,
+            Target::Player => self.server.pl.lan_acting,
             _ => return Vec::new(),
         };
         match conn {
@@ -366,8 +368,10 @@ impl crate::game::ServerGame<'_> {
         });
         for &t in targets {
             match t {
-                Target::Player if self.server.lan_acting.is_some() || self.server.lan.is_none() => {
-                    self.server.guest_packets.push(packet.clone());
+                Target::Player
+                    if self.server.pl.lan_acting.is_some() || self.server.lan.is_none() =>
+                {
+                    self.server.pl.guest_packets.push(packet.clone());
                 }
                 Target::Player => {}
                 Target::Guest(conn) => {
@@ -388,7 +392,7 @@ impl crate::game::ServerGame<'_> {
         self.server.cmds.0.camera = target;
         if let Some(t) = target
             && let Some(p) = self.target_position(t)
-            && let Some(player) = self.common.player.as_mut()
+            && let Some(player) = self.common.pl.player.as_mut()
         {
             player.position = sunrise_core::geometry::Vec3::new(p[0], p[1], p[2]);
             self.common.previous_position = player.position;
@@ -438,11 +442,11 @@ impl crate::game::ServerGame<'_> {
         match self.target_position(t) {
             Some(p) if !sneaking => {
                 let rot = self.target_rotation(t);
-                if let Some(player) = self.common.player.as_mut() {
+                if let Some(player) = self.common.pl.player.as_mut() {
                     player.position = sunrise_core::geometry::Vec3::new(p[0], p[1], p[2]);
                 }
-                self.common.yaw = rot[0];
-                self.common.pitch = rot[1];
+                self.common.pl.yaw = rot[0];
+                self.common.pl.pitch = rot[1];
             }
             _ => self.set_camera(None),
         }
@@ -504,6 +508,7 @@ impl crate::game::ServerGame<'_> {
         if t == Target::Player {
             return self
                 .common
+                .pl
                 .player
                 .as_mut()
                 .and_then(|p| {
@@ -561,7 +566,7 @@ impl crate::game::ServerGame<'_> {
     /// must use its connection so the next server tick still finds that body.
     pub(in crate::game::server_side) fn waypoint_target(&self, t: Target) -> Target {
         match t {
-            Target::Player => self.server.lan_acting.map_or(t, Target::Guest),
+            Target::Player => self.server.pl.lan_acting.map_or(t, Target::Guest),
             _ => t,
         }
     }
@@ -589,7 +594,7 @@ impl crate::game::ServerGame<'_> {
             .into_iter()
             .filter(|t| self.target_level(*t) == self.common.lv.dim)
             .map(|t| match t {
-                Target::Guest(conn) if self.server.lan_acting == Some(conn) => Target::Player,
+                Target::Guest(conn) if self.server.pl.lan_acting == Some(conn) => Target::Player,
                 _ => t,
             })
             .collect()

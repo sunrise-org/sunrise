@@ -31,7 +31,7 @@ impl crate::game::ClientGame<'_> {
     /// Mirror `Remote::abilities` onto the live `PlayerMotion` body.
     pub(in crate::game::client_side) fn apply_remote_abilities(&mut self) {
         let (Some(player), Some(a)) = (
-            self.common.player.as_mut(),
+            self.common.pl.player.as_mut(),
             self.client.remote.as_ref().map(|r| &r.abilities),
         ) else {
             return;
@@ -45,21 +45,21 @@ impl crate::game::ClientGame<'_> {
     /// current one when its bit says relative, then sent back as a `Rot` move with both
     /// flags false.
     pub(in crate::game) fn remote_rotation(&mut self, p: &play::PlayerRotation) {
-        self.common.yaw = if p.relative_yaw {
-            self.common.yaw + p.yaw
+        self.common.pl.yaw = if p.relative_yaw {
+            self.common.pl.yaw + p.yaw
         } else {
             p.yaw
         };
-        self.common.pitch = (if p.relative_pitch {
-            self.common.pitch + p.pitch
+        self.common.pl.pitch = (if p.relative_pitch {
+            self.common.pl.pitch + p.pitch
         } else {
             p.pitch
         })
         .clamp(-90.0, 90.0);
         self.snap_player_model_pitch();
         self.send(S::MovePlayerRot(play::MovePlayerRot {
-            yaw: self.common.yaw,
-            pitch: self.common.pitch,
+            yaw: self.common.pl.yaw,
+            pitch: self.common.pl.pitch,
             flags: 0,
         }));
     }
@@ -72,10 +72,10 @@ impl crate::game::ClientGame<'_> {
     /// Sync local and remote player spectator modes from `PlayerInfo` and `MultiPlayerGameMode`.
     pub(in crate::game::client_side) fn sync_remote_player_game_mode(&mut self) {
         debug_assert!(self.client.remote.is_some());
-        if self.common.player.is_some() {
+        if self.common.pl.player.is_some() {
             let info_spectator = self.own_player_is_spectator();
             let local_spectator = self.common.spectator();
-            if let Some(player) = self.common.player.as_mut() {
+            if let Some(player) = self.common.pl.player.as_mut() {
                 player.spectator = info_spectator;
                 player.local_spectator = local_spectator;
             }

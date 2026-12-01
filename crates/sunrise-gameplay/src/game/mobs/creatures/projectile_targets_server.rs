@@ -155,7 +155,7 @@ impl<'r> crate::game::ServerGame<'r> {
     /// Immediate vehicle (`Entity.getVehicle`) of `who`, if any.
     pub(in crate::game) fn mount_of(&self, who: Who) -> Option<Who> {
         match who {
-            Who::Player => self.common.riding.map(Who::Mob),
+            Who::Player => self.common.pl.riding.map(Who::Mob),
             Who::Mob(id) => self
                 .server
                 .lan
@@ -358,7 +358,7 @@ impl<'r> crate::game::ServerGame<'r> {
         };
         let attacker = match owner {
             Who::Player => match owner_guest {
-                Some(conn) if self.server.lan_acting != Some(conn) => guest(conn),
+                Some(conn) if self.server.pl.lan_acting != Some(conn) => guest(conn),
                 _ => Some((self.own_entity_id(), self.player_team())),
             },
             Who::Mob(oid) => guest_by_id(oid),
@@ -514,7 +514,7 @@ impl<'r> crate::game::ServerGame<'r> {
         let vanilla = self.saved_refuses_damage(id, info.damage_type, creative);
         crate::game::server_side::entity_server::damage_level_of!(
             self,
-            self.server.combat.0.attack(),
+            self.server.pl.combat.0.attack(),
             no_push,
             None
         )
@@ -704,7 +704,7 @@ impl<'r> crate::game::ServerGame<'r> {
         {
             let (may_build, may_interact) = match causing_target {
                 Some(Target::Player) => (self.may_build(), self.may_interact_at(pos)),
-                Some(Target::Guest(conn)) if self.server.lan_acting == Some(conn) => {
+                Some(Target::Guest(conn)) if self.server.pl.lan_acting == Some(conn) => {
                     (self.may_build(), self.may_interact_at(pos))
                 }
                 Some(Target::Guest(conn)) => (
@@ -953,9 +953,9 @@ impl<'r> crate::game::ServerGame<'r> {
         let by_player = resolved == Some(Who::Player);
         let creative = match resolved {
             Some(Who::Player) => match info.guest {
-                Some(conn) if self.server.lan_acting == Some(conn) => self.common.creative,
+                Some(conn) if self.server.pl.lan_acting == Some(conn) => self.common.pl.creative,
                 Some(conn) => self.command_guest(conn).is_some_and(|g| g.creative()),
-                None => self.common.creative,
+                None => self.common.pl.creative,
             },
             _ => false,
         };
@@ -977,10 +977,10 @@ impl<'r> crate::game::ServerGame<'r> {
     ) -> Option<Who> {
         match owner? {
             Who::Player => match guest {
-                Some(conn) if self.server.lan_acting != Some(conn) => {
+                Some(conn) if self.server.pl.lan_acting != Some(conn) => {
                     self.command_guest(conn).map(|_| Who::Player)
                 }
-                _ => self.common.player.as_ref().map(|_| Who::Player),
+                _ => self.common.pl.player.as_ref().map(|_| Who::Player),
             },
             Who::Mob(id) => {
                 if self
@@ -1035,7 +1035,7 @@ impl<'r> crate::game::ServerGame<'r> {
                 .arrow_friendly_fire
                 .is_none_or(|(owner, og)| self.can_arrow_harm_player(owner, og, Who::Player))
         {
-            let pos = self.common.player.as_ref().map_or_else(
+            let pos = self.common.pl.player.as_ref().map_or_else(
                 || {
                     let c = p.bounds.center();
                     Vec3::new(c.x, p.bounds.min_position().y, c.z)

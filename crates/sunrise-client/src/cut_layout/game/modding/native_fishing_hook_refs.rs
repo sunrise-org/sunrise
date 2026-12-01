@@ -35,7 +35,8 @@ mod tests {
             let index = Arc::new(Mutex::new(AttachmentIndex::<u32>::default()));
             let mut map = Attachments::default();
             VALUE.set(&mut map, Holder::Level, 7).unwrap();
-            game.hook
+            game.pl
+                .hook
                 .as_mut()
                 .unwrap()
                 .attachment_lifetime()
@@ -44,14 +45,14 @@ mod tests {
             let retained = index.lock().unwrap().snapshot(&key);
             assert_eq!(retained[0].holder, id);
             assert_eq!(retained[0].entry.read(&VALUE), Ok(&7));
-            let held = game.hook.extract().unwrap();
+            let held = game.pl.hook.extract().unwrap();
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-            game.hook.put_back(held);
+            game.pl.hook.put_back(held);
             assert!(entity.discard(game));
-            assert!(game.hook.is_some());
+            assert!(game.pl.hook.is_some());
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
             game.native_removals_flush();
-            assert!(game.hook.is_none());
+            assert!(game.pl.hook.is_none());
             assert!(index.lock().unwrap().snapshot(&key).is_empty());
             VALUE.set(&mut map, Holder::Level, 23).unwrap();
             assert!(index.lock().unwrap().snapshot(&key).is_empty());
@@ -89,7 +90,7 @@ mod tests {
             assert_eq!(hook.entity(), entity);
             assert_eq!(hook.hooked_in(game), None);
 
-            game.hook.as_mut().unwrap().set_hooked_in(99);
+            game.pl.hook.as_mut().unwrap().set_hooked_in(99);
             assert_eq!(hook.hooked_in(game), Some(mob));
             game.lv.entities.mobs.clear();
             assert_eq!(hook.hooked_in(game), None);
@@ -110,7 +111,7 @@ mod tests {
             assert!(game.fishing_hook(entity).is_none());
             assert_eq!(hook.open_water(game), None);
             game.native_removals_flush();
-            assert!(game.hook.is_none());
+            assert!(game.pl.hook.is_none());
         });
     }
 
@@ -135,7 +136,7 @@ mod tests {
     fn a_hook_belongs_to_the_player_who_cast_it() {
         with_resident_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
             let id = game.take_entity_id();

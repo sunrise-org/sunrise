@@ -775,7 +775,7 @@ fn player_tick_count_survives_teleports_and_deferred_arrivals() {
 
         game.enter_level(Dim::Nether).unwrap();
         game.as_guest(CONN, |game| {
-            game.player.as_mut().unwrap().health.tick_count = 29;
+            game.pl.player.as_mut().unwrap().health.tick_count = 29;
         })
         .unwrap();
         run_as_player(
@@ -803,7 +803,7 @@ fn ordinary_end_exit_with_configured_respawn_keeps_player_tick_count() {
                     Some((Dim::Nether.id().to_owned(), [8, 70, 8], 0.0, 0.0, false));
             });
         game.as_guest(CONN, |game| {
-            game.player.as_mut().unwrap().health.tick_count = 41;
+            game.pl.player.as_mut().unwrap().health.tick_count = 41;
         })
         .unwrap();
         prepare_end_exit(game, true);
@@ -828,7 +828,7 @@ fn credits_world_spawn_fallback_resets_player_tick_count() {
     with_server(ExecutionRole::DedicatedServer, |game| {
         let entity = game.entity(CONN).unwrap();
         game.as_guest(CONN, |game| {
-            game.player.as_mut().unwrap().health.tick_count = 41;
+            game.pl.player.as_mut().unwrap().health.tick_count = 41;
         })
         .unwrap();
         assert_eq!(entity.set_body_yaw(game, 650.0), Ok(true));
@@ -852,7 +852,7 @@ fn credits_respawn_position_unchanged_resets_player_tick_count() {
         with_server(ExecutionRole::DedicatedServer, |game| {
             let entity = game.entity(CONN).unwrap();
             game.as_guest(CONN, |game| {
-                game.player.as_mut().unwrap().health.tick_count = 41;
+                game.pl.player.as_mut().unwrap().health.tick_count = 41;
             })
             .unwrap();
             prepare_end_exit(game, false);
@@ -879,7 +879,7 @@ fn credits_missing_respawn_point_resets_player_tick_count() {
                     Some((Dim::Nether.id().to_owned(), [8, 70, 8], 0.0, 0.0, false));
             });
         game.as_guest(CONN, |game| {
-            game.player.as_mut().unwrap().health.tick_count = 41;
+            game.pl.player.as_mut().unwrap().health.tick_count = 41;
         })
         .unwrap();
         prepare_end_exit(game, false);
@@ -902,7 +902,7 @@ fn credits_respawn_position_redirect_resets_player_tick_count() {
         with_server(ExecutionRole::DedicatedServer, |game| {
             let entity = game.entity(CONN).unwrap();
             game.as_guest(CONN, |game| {
-                game.player.as_mut().unwrap().health.tick_count = 41;
+                game.pl.player.as_mut().unwrap().health.tick_count = 41;
             })
             .unwrap();
             prepare_end_exit(game, false);
@@ -922,7 +922,7 @@ fn credits_respawn_position_cross_dimension_resets_player_tick_count() {
         with_server(ExecutionRole::DedicatedServer, |game| {
             let entity = game.entity(CONN).unwrap();
             game.as_guest(CONN, |game| {
-                game.player.as_mut().unwrap().health.tick_count = 41;
+                game.pl.player.as_mut().unwrap().health.tick_count = 41;
             })
             .unwrap();
             prepare_end_exit(game, false);
@@ -995,7 +995,7 @@ fn credits_configured_respawn_keeps_permanent_player_attributes() {
                     Some((Dim::Nether.id().to_owned(), [8, 70, 8], 0.0, 0.0, false));
             });
         game.as_guest(CONN, |game| {
-            let player = game.player.as_mut().unwrap();
+            let player = game.pl.player.as_mut().unwrap();
             let key = player.attributes.key("minecraft:step_height").unwrap();
             let handle = player.attributes.get_instance(Some(key)).unwrap().unwrap();
             let modifier = Modifier::new("test:credits_step", 0.4, Operation::AddValue).unwrap();
@@ -1015,7 +1015,8 @@ fn credits_configured_respawn_keeps_permanent_player_attributes() {
         finish_trip(game, Dim::Nether);
         let step_height = game
             .as_guest(CONN, |game| {
-                game.player
+                game.pl
+                    .player
                     .as_mut()
                     .unwrap()
                     .attribute("minecraft:step_height")
@@ -1078,7 +1079,7 @@ fn death_respawn_starts_a_new_player_tick_count() {
     with_server(ExecutionRole::DedicatedServer, |game| {
         let entity = game.entity(CONN).unwrap();
         game.as_guest(CONN, |game| {
-            game.player.as_mut().unwrap().health.tick_count = 41;
+            game.pl.player.as_mut().unwrap().health.tick_count = 41;
         })
         .unwrap();
         assert_eq!(entity.set_body_yaw(game, 650.0), Ok(true));

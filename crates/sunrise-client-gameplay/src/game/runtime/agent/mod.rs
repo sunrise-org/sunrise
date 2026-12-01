@@ -470,7 +470,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.title.0.is_some() {
             return Err("no world open (title screen); use: open WORLD [SEED] [creative]".into());
         }
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return Err("the player has not spawned yet; try wait-ready".into());
         }
         if self.client.screen != Screen::Playing
@@ -503,8 +503,8 @@ impl crate::game::ClientGame<'_> {
             Screen::GameModeSwitcher => "gamemode-switcher",
             Screen::Paused => "paused",
             Screen::Options => "options",
-            Screen::Inventory if self.common.station.is_some() => "station",
-            Screen::Inventory if self.common.container.is_some() => "container",
+            Screen::Inventory if self.common.pl.station.is_some() => "station",
+            Screen::Inventory if self.common.pl.container.is_some() => "container",
             Screen::Inventory => "inventory",
             Screen::Creative => "creative",
             Screen::Dead => "dead",
@@ -528,11 +528,12 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn inventory_counts(&self) -> BTreeMap<String, i64> {
         counts(
             self.common
+                .pl
                 .inventory
                 .iter()
-                .chain(self.common.armor.iter())
-                .chain(std::iter::once(&self.common.offhand))
-                .chain(std::iter::once(&self.common.carried))
+                .chain(self.common.pl.armor.iter())
+                .chain(std::iter::once(&self.common.pl.offhand))
+                .chain(std::iter::once(&self.common.pl.carried))
                 .flatten()
                 .cloned(),
         )
@@ -565,13 +566,13 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn state_value(&self) -> Value {
-        let player = self.common.player.as_ref().map(|p| {
+        let player = self.common.pl.player.as_ref().map(|p| {
             json!({
                 "position": [p.position.x, p.position.y, p.position.z],
                 "block_pos": [p.position.x.floor() as i32, p.position.y.floor() as i32, p.position.z.floor() as i32],
                 "eye": self.eye_position(),
-                "yaw": self.yaw,
-                "pitch": self.pitch,
+                "yaw": self.pl.yaw,
+                "pitch": self.pl.pitch,
                 "velocity": [p.velocity.x, p.velocity.y, p.velocity.z],
                 "on_ground": p.ground.on_ground,
                 "flying": p.flying,
@@ -604,8 +605,8 @@ impl crate::game::ClientGame<'_> {
                     .unwrap_or(0),
                 // ItemCooldowns.getCooldownPercent of the shield: what this window's hotbar draws
                 // over it (on a server's client, only what the server's Cooldown packets told it).
-                "shield_cooldown_shown": self.cooldowns.percent("minecraft:shield", 0.0),
-                "xp": { "level": self.experience.level, "progress": self.experience.progress, "total": self.experience.total },
+                "shield_cooldown_shown": self.pl.cooldowns.percent("minecraft:shield", 0.0),
+                "xp": { "level": self.pl.experience.level, "progress": self.pl.experience.progress, "total": self.pl.experience.total },
                 "effects": self.potions.effects.list.iter().map(|e| json!({ "id": e.id, "duration_ticks": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
             })
         });
@@ -618,15 +619,15 @@ impl crate::game::ClientGame<'_> {
                 None => self.level.name.clone(),
             }),
             "dimension": self.lv.dim.id(),
-            "gamemode": format!("{:?}", self.mode).to_lowercase(),
+            "gamemode": format!("{:?}", self.pl.mode).to_lowercase(),
             // The bed (its head) the player sleeps in.
-            "sleeping": self.sleeping,
+            "sleeping": self.pl.sleeping,
             // The item in use: its slot and for how many ticks.
-            "using": self.using.map(|(slot, ticks)| json!({ "slot": slot, "ticks": ticks })),
+            "using": self.pl.using.map(|(slot, ticks)| json!({ "slot": slot, "ticks": ticks })),
             // The block being dug: how far along, after how many ticks.
-            "mining": self.mining.as_ref().map(|m| json!({ "pos": m.pos, "progress": m.progress, "ticks": m.ticks })),
+            "mining": self.pl.mining.as_ref().map(|m| json!({ "pos": m.pos, "progress": m.progress, "ticks": m.ticks })),
             // The arm swings started (LivingEntity.swing).
-            "swings": self.swings_started,
+            "swings": self.pl.swings_started,
             "time": { "day_time": self.lv.world.day_time, "day": self.lv.world.day_time.div_euclid(24000), "time_of_day": self.lv.world.day_time.rem_euclid(24000) },
             "weather": { "raining": self.lv.world.weather.raining, "thundering": self.lv.world.weather.thundering },
             "paused": self.pause,
@@ -634,7 +635,7 @@ impl crate::game::ClientGame<'_> {
             // pointer is grabbed, or an agent's `mouse-move` stands in for it.
             "pointer_grabbed": self.client.captured || self.client.agent_pointer,
             "player": player,
-            "selected": self.selected + 1,
+            "selected": self.pl.selected + 1,
             "held": self.held().map(|s| self.stack_value(s)),
             "looking_at": self.looking_at(),
             "busy": self.client.agent.task.as_ref().map(|t| t.name),
@@ -789,7 +790,7 @@ impl crate::game::ClientGame<'_> {
         radius: f64,
         kind: Option<&str>,
     ) -> Value {
-        let Some(p) = &self.common.player else {
+        let Some(p) = &self.common.pl.player else {
             return json!({ "entities": [] });
         };
         let me = [p.position.x, p.position.y, p.position.z];
@@ -866,17 +867,17 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn inventory_value(&self) -> Value {
         let armor = ["head", "chest", "legs", "feet"];
         json!({
-            "selected": self.selected + 1,
+            "selected": self.pl.selected + 1,
             "held": self.held().map(|s| self.stack_value(s)),
-            "hotbar": (0..9).map(|i| self.slot_value(i, &self.inventory[i])).collect::<Vec<_>>(),
-            "main": (9..36).map(|i| self.slot_value(i, &self.inventory[i])).collect::<Vec<_>>(),
+            "hotbar": (0..9).map(|i| self.slot_value(i, &self.pl.inventory[i])).collect::<Vec<_>>(),
+            "main": (9..36).map(|i| self.slot_value(i, &self.pl.inventory[i])).collect::<Vec<_>>(),
             "armor": armor.iter().enumerate().map(|(i, name)| {
-                let mut v = self.slot_value(500 + i, &self.armor[i]);
+                let mut v = self.slot_value(500 + i, &self.pl.armor[i]);
                 v["part"] = json!(name);
                 v
             }).collect::<Vec<_>>(),
-            "offhand": self.slot_value(504, &self.offhand),
-            "carried": self.carried.as_ref().map(|s| self.stack_value(s)),
+            "offhand": self.slot_value(504, &self.pl.offhand),
+            "carried": self.pl.carried.as_ref().map(|s| self.stack_value(s)),
             "counts": self.inventory_counts(),
         })
     }
@@ -908,10 +909,10 @@ impl crate::game::ClientGame<'_> {
                 slots.push(self.slot_value(i, &stack));
             }
             v["slots"] = json!(slots);
-            v["carried"] = json!(self.carried.as_ref().map(|s| self.stack_value(s)));
-            v["craft_size"] = json!(self.craft_size);
-            v["station"] = json!(self.station.as_ref().map(|s| format!("{:?}", s.kind)));
-            v["container"] = json!(self.container);
+            v["carried"] = json!(self.pl.carried.as_ref().map(|s| self.stack_value(s)));
+            v["craft_size"] = json!(self.pl.craft_size);
+            v["station"] = json!(self.pl.station.as_ref().map(|s| format!("{:?}", s.kind)));
+            v["container"] = json!(self.pl.container);
             // The title a server gave the menu, span by span as it is drawn.
             if let Some(title) = self.remote_menu_title() {
                 let spans = title.spans.iter().map(|s| {
@@ -990,8 +991,8 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn face_point(&mut self, at: [f64; 3]) -> Result<()> {
         let eye = self.common.eye_position().ok_or("no player")?;
         let (yaw, pitch) = yaw_pitch(eye, at);
-        self.common.yaw = yaw;
-        self.common.pitch = pitch.clamp(-90.0, 90.0);
+        self.common.pl.yaw = yaw;
+        self.common.pl.pitch = pitch.clamp(-90.0, 90.0);
         Ok(())
     }
     /// Aim at a face of `pos` the crosshair can reach; the face hit.
@@ -1023,8 +1024,8 @@ impl crate::game::ClientGame<'_> {
                     && hit.pos == pos
                     && (face.is_none() || hit.face == f)
                 {
-                    self.common.yaw = yaw;
-                    self.common.pitch = pitch;
+                    self.common.pl.yaw = yaw;
+                    self.common.pl.pitch = pitch;
                     return Ok(hit.face);
                 }
                 if let Some(hit) = hit
@@ -1340,6 +1341,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 let from = self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .map_or(Vec3::ZERO, |p| p.position);
@@ -1354,7 +1356,7 @@ impl crate::game::ClientGame<'_> {
             "jump" => {
                 self.require_playing_screen()?;
                 self.press_device_key(KeyCode::Space, Source::Agent);
-                let from_y = self.common.player.as_ref().map_or(0.0, |p| p.position.y);
+                let from_y = self.common.pl.player.as_ref().map_or(0.0, |p| p.position.y);
                 let release_tick = self.common.ticks + 3;
                 self.start_task(
                     "jump",
@@ -1371,7 +1373,7 @@ impl crate::game::ClientGame<'_> {
                 let target = [a.column(0, "X")?, a.f64(1, "Y")?, a.column(2, "Z")?];
                 let near = a.num("near", 0.6)?.max(0.3);
                 let timeout = a.num("timeout", 60.0)?;
-                let p = self.common.player.as_ref().ok_or("no player")?.position;
+                let p = self.common.pl.player.as_ref().ok_or("no player")?.position;
                 let from = [p.x.floor() as i32, p.y.round() as i32, p.z.floor() as i32];
                 let (path, warning) = match self.find_path(from, target, near, &[]) {
                     Some(path) => (path, None),
@@ -1426,7 +1428,7 @@ impl crate::game::ClientGame<'_> {
                 if over.is_some() || a.pos.first() == Some(&"entity") {
                     self.turning()?;
                 }
-                let before = (self.common.yaw, self.common.pitch);
+                let before = (self.common.pl.yaw, self.common.pl.pitch);
                 let (aim, value) = match a.pos.first().copied() {
                     Some("block") => {
                         let pos = a.block_pos(1)?;
@@ -1434,7 +1436,7 @@ impl crate::game::ClientGame<'_> {
                         let hit = self.aim_block(pos, face)?;
                         (
                             "block",
-                            json!({ "ok": true, "yaw": self.yaw, "pitch": self.pitch, "face": face_name(hit) }),
+                            json!({ "ok": true, "yaw": self.pl.yaw, "pitch": self.pl.pitch, "face": face_name(hit) }),
                         )
                     }
                     Some("entity") => {
@@ -1464,7 +1466,7 @@ impl crate::game::ClientGame<'_> {
                         self.face_point(at)?;
                         (
                             "point",
-                            json!({ "ok": true, "yaw": self.yaw, "pitch": self.pitch }),
+                            json!({ "ok": true, "yaw": self.pl.yaw, "pitch": self.pl.pitch }),
                         )
                     }
                 };
@@ -1472,8 +1474,8 @@ impl crate::game::ClientGame<'_> {
                     return ok(value);
                 };
                 // Turn there with the mouse instead: the shorter way round.
-                let target = (self.common.yaw, self.common.pitch);
-                (self.common.yaw, self.common.pitch) = before;
+                let target = (self.common.pl.yaw, self.common.pl.pitch);
+                (self.common.pl.yaw, self.common.pl.pitch) = before;
                 let dyaw = f64::from(target.0 - before.0 + 180.0).rem_euclid(360.0) - 180.0;
                 let dpitch = f64::from(target.1 - before.1);
                 let motion =
@@ -1685,12 +1687,12 @@ impl crate::game::ClientGame<'_> {
                 self.need_world()?;
                 let what = a.get(0, "SLOT or ITEM")?;
                 match what.parse::<usize>() {
-                    Ok(n) if (1..=9).contains(&n) => self.common.selected = n - 1,
+                    Ok(n) if (1..=9).contains(&n) => self.common.pl.selected = n - 1,
                     Ok(_) => return Err("hotbar slots are 1..9".into()),
                     Err(_) => self.select_item(&namespaced(what))?,
                 }
                 ok(
-                    json!({ "ok": true, "selected": self.selected + 1, "held": self.held().map(|s| self.stack_value(s)) }),
+                    json!({ "ok": true, "selected": self.pl.selected + 1, "held": self.held().map(|s| self.stack_value(s)) }),
                 )
             }
             "drop" => {
@@ -1957,15 +1959,16 @@ impl crate::game::ClientGame<'_> {
     /// Select the hotbar slot holding `item`.
     pub(in crate::game::client_side) fn select_item(&mut self, item: &str) -> Result<()> {
         if let Some(i) = (0..9).find(|&i| {
-            self.common.inventory[i]
+            self.common.pl.inventory[i]
                 .as_ref()
                 .is_some_and(|s| &*s.item == item)
         }) {
-            self.common.selected = i;
+            self.common.pl.selected = i;
             return Ok(());
         }
         if self
             .common
+            .pl
             .inventory
             .iter()
             .flatten()
@@ -2029,8 +2032,8 @@ impl crate::game::ClientGame<'_> {
         let done = |game: &Self, extra: Value| {
             let mut v = json!({
                 "ok": true,
-                "yaw": game.yaw,
-                "pitch": game.pitch,
+                "yaw": game.pl.yaw,
+                "pitch": game.pl.pitch,
                 "motion": [g.total.0, g.total.1],
             });
             if let (Value::Object(m), Value::Object(e)) = (&mut v, extra) {
@@ -2040,7 +2043,7 @@ impl crate::game::ClientGame<'_> {
         };
         if let Err(e) = self.require_playing_screen() {
             let _ = g.reply.send(
-                json!({ "error": format!("stopped turning: {e}"), "yaw": self.yaw, "pitch": self.pitch })
+                json!({ "error": format!("stopped turning: {e}"), "yaw": self.pl.yaw, "pitch": self.pl.pitch })
                     .to_string(),
             );
             return;
@@ -2075,7 +2078,7 @@ impl crate::game::ClientGame<'_> {
         }
         if now >= g.deadline {
             let _ = g.reply.send(
-                json!({ "error": "no frame was drawn to turn the view", "yaw": self.yaw, "pitch": self.pitch })
+                json!({ "error": "no frame was drawn to turn the view", "yaw": self.pl.yaw, "pitch": self.pl.pitch })
                     .to_string(),
             );
             return;
@@ -2179,6 +2182,7 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game::client_side) fn position(&self) -> [f64; 3] {
         self.common
+            .pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z])
@@ -2191,7 +2195,7 @@ impl crate::game::ClientGame<'_> {
         timed_out: bool,
     ) -> Option<Value> {
         // Leaving the world (death, a screen, the title) ends movement tasks.
-        let interrupted = if self.client.title.0.is_some() || self.common.player.is_none() {
+        let interrupted = if self.client.title.0.is_some() || self.common.pl.player.is_none() {
             Some("the world closed")
         } else if self.client.screen == Screen::Dead {
             Some("the player died")
@@ -2234,6 +2238,7 @@ impl crate::game::ClientGame<'_> {
                     self.release_device_key(&KeyCode::Space, Source::Agent);
                     let on_ground = self
                         .common
+                        .pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.ground.on_ground);
@@ -2445,6 +2450,7 @@ impl crate::game::ClientGame<'_> {
         let p = self.position();
         let on_ground = self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.ground.on_ground);
@@ -2518,7 +2524,7 @@ impl crate::game::ClientGame<'_> {
         };
         let d = [aim[0] - p[0], aim[2] - p[2]];
         if d[0].abs() + d[1].abs() > 1e-3 {
-            self.common.yaw = (-d[0]).atan2(d[1]).to_degrees() as f32;
+            self.common.pl.yaw = (-d[0]).atan2(d[1]).to_degrees() as f32;
         }
         self.press_device_key(KeyCode::KeyW, Source::Agent);
         if g.sprint {

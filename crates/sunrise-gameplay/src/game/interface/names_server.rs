@@ -38,8 +38,8 @@ impl ServerGame<'_> {
         self.post_game_event("minecraft:entity_interact", at, ctx);
         self.swing_arm();
         if let (Some(player), Some(player_name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) {
             self.native_player_name_entity(player, &player_name, entity_id, &entity_name);
         }

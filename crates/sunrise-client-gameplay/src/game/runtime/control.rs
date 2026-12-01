@@ -152,9 +152,9 @@ impl crate::game::ClientGame<'_> {
         let d = [b.x - a.x, b.y - a.y, b.z - a.z];
         let at = Vec3::new(a.x + d[0] * t, a.y + d[1] * t, a.z + d[2] * t);
         // Minecraft yaw: 0 faces +Z, 90 faces -X.
-        self.common.yaw = (-d[0]).atan2(d[2]).to_degrees() as f32;
-        self.common.pitch = flight.pitch;
-        if let Some(player) = self.common.player.as_mut() {
+        self.common.pl.yaw = (-d[0]).atan2(d[2]).to_degrees() as f32;
+        self.common.pl.pitch = flight.pitch;
+        if let Some(player) = self.common.pl.player.as_mut() {
             player.position = at;
             player.velocity = Vec3::new(0.0, 0.0, 0.0);
             player.fall_distance = 0.0;
@@ -992,8 +992,8 @@ impl crate::game::ClientGame<'_> {
                 ok()
             }
             "look" => {
-                self.common.yaw = arg(1)?.parse()?;
-                self.common.pitch = arg(2)?.parse::<f32>()?.clamp(-90.0, 90.0);
+                self.common.pl.yaw = arg(1)?.parse()?;
+                self.common.pl.pitch = arg(2)?.parse::<f32>()?.clamp(-90.0, 90.0);
                 ok()
             }
             "turn" => {
@@ -1005,7 +1005,7 @@ impl crate::game::ClientGame<'_> {
             }
             "tp" => {
                 let to = Vec3::new(arg(1)?.parse()?, arg(2)?.parse()?, arg(3)?.parse()?);
-                let player = self.common.player.as_mut().ok_or("no player yet")?;
+                let player = self.common.pl.player.as_mut().ok_or("no player yet")?;
                 player.position = to;
                 player.velocity = Vec3::new(0.0, 0.0, 0.0);
                 player.fall_distance = 0.0;
@@ -1017,7 +1017,7 @@ impl crate::game::ClientGame<'_> {
                 if !(1..=9).contains(&slot) {
                     return Err("hotbar slot must be 1..9".into());
                 }
-                self.common.selected = slot - 1;
+                self.common.pl.selected = slot - 1;
                 ok()
             }
             "give" => {
@@ -1121,6 +1121,7 @@ impl crate::game::ClientGame<'_> {
                 if let Some(server) = &self.client.integrated {
                     let center = self
                         .common
+                        .pl
                         .player
                         .as_ref()
                         .map_or(Vec3::ZERO, |p| p.position);
@@ -1581,14 +1582,14 @@ impl crate::game::ClientGame<'_> {
             json!({ "name": name, "hurts": hurts, "attacks": attacks })
         }
         let mut players = Vec::new();
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             players.push(drain("host", &mut p.hurt_log, &mut p.attack_log));
         }
         json!({ "ok": true, "players": players })
     }
 
     pub(in crate::game::client_side) fn control_status(&self) -> Value {
-        let player = self.common.player.as_ref().map(|p| {
+        let player = self.common.pl.player.as_ref().map(|p| {
             json!({
                 "position": [p.position.x, p.position.y, p.position.z],
                 "velocity": [p.velocity.x, p.velocity.y, p.velocity.z],
@@ -1683,14 +1684,14 @@ impl crate::game::ClientGame<'_> {
                 "clipboard": self.client.clipboard.0.copied(),
             },
             "dimension": self.lv.dim.id(),
-            "creative": self.creative,
+            "creative": self.pl.creative,
             "player": player,
-            "yaw": self.yaw,
-            "pitch": self.pitch,
+            "yaw": self.pl.yaw,
+            "pitch": self.pl.pitch,
             "target": target,
-            "selected": self.selected + 1,
+            "selected": self.pl.selected + 1,
             "held": self.held().map(|s| json!({ "item": &*s.item, "count": s.count })),
-            "offhand": self.offhand.as_ref().map(|s| json!({ "item": &*s.item, "count": s.count, "damage": s.damage })),
+            "offhand": self.pl.offhand.as_ref().map(|s| json!({ "item": &*s.item, "count": s.count, "damage": s.damage })),
             "keys": self.client.keys.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>(),
             // The keyboard as the OS reports it (Shift and Ctrl in screens).
             "fps": self.client.fps,
@@ -1704,8 +1705,8 @@ impl crate::game::ClientGame<'_> {
             // A client of a server (single player's server thread) knows the
             // carts it was sent.
             "carts": self.remote_carts().unwrap_or_else(|| self.lv.entities.carts.iter().map(|c| serde_json::json!({"kind": c.kind.id(), "position": [c.core.position.x, c.core.position.y, c.core.position.z], "velocity": [c.core.velocity.x, c.core.velocity.y, c.core.velocity.z]})).collect::<Vec<_>>()),
-            "riding": self.riding,
-            "using": self.using,
+            "riding": self.pl.riding,
+            "using": self.pl.using,
             "render_distance": self.client.streaming.radius,
             "chunks": self.lv.world.chunks.len(),
             "mobs": self.lv.entities.mobs.len(),

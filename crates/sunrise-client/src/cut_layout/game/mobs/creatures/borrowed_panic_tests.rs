@@ -988,9 +988,9 @@ fn player_living_breathe_panic_rolls_back_transactional_writes() {
     let calls = Arc::new(AtomicUsize::new(0));
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
         game.as_guest(12, |game| {
-            game.player.as_mut().unwrap().air = 100;
-            game.selected = 0;
-            game.inventory[0] = Some(sunrise_items::items::ItemStack::new(
+            game.pl.player.as_mut().unwrap().air = 100;
+            game.pl.selected = 0;
+            game.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new(
                 "minecraft:iron_sword",
                 1,
             ));
@@ -1016,8 +1016,8 @@ fn player_living_breathe_panic_rolls_back_transactional_writes() {
                 || {
                     assert!(game.ask_player_breath(step).is_none());
                     assert_eq!(calls.load(Ordering::SeqCst), 1);
-                    assert_eq!(game.player.as_ref().unwrap().air, 100);
-                    assert_eq!(game.inventory[0].as_ref().unwrap().damage, 0);
+                    assert_eq!(game.pl.player.as_ref().unwrap().air, 100);
+                    assert_eq!(game.pl.inventory[0].as_ref().unwrap().damage, 0);
                     assert_eq!(
                         mod_api::__private::take_hook_panics(),
                         [mod_api::__private::HookPanicReport {
@@ -1028,7 +1028,7 @@ fn player_living_breathe_panic_rolls_back_transactional_writes() {
                     // Second call skips the poisoned listener and accepts the vanilla breath.
                     assert_eq!(game.ask_player_breath(step), Some(step.vanilla));
                     assert_eq!(calls.load(Ordering::SeqCst), 1);
-                    assert_eq!(game.inventory[0].as_ref().unwrap().damage, 0);
+                    assert_eq!(game.pl.inventory[0].as_ref().unwrap().damage, 0);
                 },
             );
         })

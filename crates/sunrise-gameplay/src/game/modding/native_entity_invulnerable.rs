@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
     /// Whether a named causing entity is a creative player.
     pub(in crate::game::server_side) fn creative_damage_source_id(&self, id: i32) -> bool {
         id != 0
-            && ((id == self.own_entity_id() && self.common.creative)
+            && ((id == self.own_entity_id() && self.common.pl.creative)
                 || self.server.lan.as_ref().is_some_and(|host| {
                     host.hub
                         .guests
@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         crate::game::server_side::entity_server::damage_level_of!(
             self,
-            self.server.combat.0.attack(),
+            self.server.pl.combat.0.attack(),
             no_push,
             None
         )
@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> Option<&sunrise_sim::motion::PlayerMotion> {
         match t {
-            Target::Player => self.common.player.as_ref(),
+            Target::Player => self.common.pl.player.as_ref(),
             Target::Guest(conn) => self.server.lan.as_ref()?.hub.guest(conn)?.motion.as_deref(),
             _ => None,
         }
@@ -75,7 +75,7 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> Option<&mut sunrise_sim::motion::PlayerMotion> {
         match t {
-            Target::Player => self.common.player.as_mut(),
+            Target::Player => self.common.pl.player.as_mut(),
             Target::Guest(conn) => self.server.lan.as_mut()?.hub.guests.motion_mut(conn),
             _ => None,
         }
@@ -232,7 +232,7 @@ impl crate::game::ServerGame<'_> {
     /// dragon's.
     pub(in crate::game::server_side) fn creative_source_of(&self, cause: Option<Target>) -> bool {
         match cause {
-            Some(Target::Player) => self.common.creative,
+            Some(Target::Player) => self.common.pl.creative,
             Some(Target::Guest(conn)) => self.command_guest(conn).is_some_and(|g| g.creative()),
             _ => false,
         }
@@ -375,7 +375,7 @@ impl crate::game::ServerGame<'_> {
             direct_type: None,
         };
         let vanilla =
-            self.saved_refuses_damage(id, "minecraft:player_attack", self.common.creative);
+            self.saved_refuses_damage(id, "minecraft:player_attack", self.common.pl.creative);
         self.native_nonliving_invulnerable(id, kind, source, vanilla)
     }
 

@@ -5,10 +5,10 @@ use sunrise_sim::lan::guest::{Guest, LiveGuestView};
 impl crate::game::ServerGame<'_> {
     /// Menu metadata stays on the guest while the game borrows their body and hands.
     pub(in crate::game) fn live_guest_view<'a>(&'a self, g: &'a Guest) -> LiveGuestView<'a> {
-        if self.server.lan_acting != Some(g.conn) {
+        if self.server.pl.lan_acting != Some(g.conn) {
             return LiveGuestView::from_guest(g);
         }
-        let motion = self.common.player.as_ref();
+        let motion = self.common.pl.player.as_ref();
         let (position, eye_height) = motion.map_or_else(
             || (g.position, g.eye_height()),
             |p| {
@@ -25,9 +25,9 @@ impl crate::game::ServerGame<'_> {
             creative: self.instabuild(),
             spectator: self.common.spectator(),
             motion,
-            inventory: &self.common.inventory,
-            selected: self.common.selected,
-            offhand: self.common.offhand.as_ref(),
+            inventory: &self.common.pl.inventory,
+            selected: self.common.pl.selected,
+            offhand: self.common.pl.offhand.as_ref(),
         }
     }
 
@@ -94,7 +94,7 @@ impl crate::game::ServerGame<'_> {
         partner: Option<(i32, i32, i32)>,
         open: bool,
     ) {
-        let acting = self.server.lan_acting == Some(conn);
+        let acting = self.server.pl.lan_acting == Some(conn);
         let spectator = if acting {
             self.common.spectator()
         } else {
@@ -168,7 +168,7 @@ impl crate::game::ServerGame<'_> {
             !cancel
         };
         // The guest whose turn it is is in place already.
-        if self.server.lan_acting == Some(conn) {
+        if self.server.pl.lan_acting == Some(conn) {
             Some(hook(self))
         } else {
             self.as_guest(conn, hook)

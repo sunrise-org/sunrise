@@ -9,6 +9,7 @@ impl ServerGame<'_> {
     /// own level, else the window's player.
     pub(in crate::game) fn acting_player_is_op(&self) -> bool {
         self.server
+            .pl
             .lan_acting_permission
             .unwrap_or(self.common.ui.registries.permission)
             > 0

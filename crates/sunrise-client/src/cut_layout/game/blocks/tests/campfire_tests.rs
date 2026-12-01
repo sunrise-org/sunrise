@@ -54,8 +54,8 @@ fn campfire_game<'a>(
     );
     // `Player.canEat`: hungry, so the beef's own use can start.
     player.health.food.food = 6;
-    game.player = Some(player);
-    game.creative = false;
+    game.pl.player = Some(player);
+    game.pl.creative = false;
     *game.held_mut() = Some(ItemStack::new("minecraft:beef", 4));
     game.server.forced_hit = Some(Hit {
         pos,
@@ -120,18 +120,18 @@ fn a_sneak_keeps_the_food_and_placing_it_fires_item_used_on_block() {
     assert!(game.use_hand(Some(&hit)).unwrap());
     assert_eq!(slots(&*game, POS), 0, "the sneak put no beef on the fire");
     assert_eq!(game.held().unwrap().count, 4, "the beef stayed in hand");
-    assert!(game.using.is_some(), "the beef is being eaten");
+    assert!(game.pl.using.is_some(), "the beef is being eaten");
     assert!(
         !game.adv.progress.has("sunrise:test/campfire", "food"),
         "the skipped block use triggers nothing"
     );
     // Stop eating, let go of the sneak: the same click now feeds the fire.
-    game.using = None;
+    game.pl.using = None;
     game.server_set_acting_sneak(false);
     assert!(game.use_hand(Some(&hit)).unwrap());
     assert_eq!(slots(&*game, POS), 1, "the beef went on the fire");
     assert_eq!(game.held().unwrap().count, 3, "one beef was used");
-    assert!(game.using.is_none(), "the click was consumed");
+    assert!(game.pl.using.is_none(), "the click was consumed");
     assert!(
         game.adv.progress.has("sunrise:test/campfire", "food"),
         "the placed food fired item_used_on_block"

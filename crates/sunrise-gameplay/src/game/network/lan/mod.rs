@@ -119,7 +119,7 @@ impl crate::game::ServerGame<'_> {
     #[inline(always)]
     #[allow(dead_code)]
     pub(in crate::game) fn lan_guest_acting(&self) -> bool {
-        self.server.lan_acting.is_some()
+        self.server.pl.lan_acting.is_some()
     }
 
     /// `PlayerList.remove`: `player.awardStat(Stats.LEAVE_GAME)` before the
@@ -613,7 +613,7 @@ impl crate::game::ServerGame<'_> {
             .filter_map(|g| g.vehicle)
             .collect();
         if host && super::Dim::from_id(dim) == self.common.lv.dim {
-            others.extend(self.common.riding);
+            others.extend(self.common.pl.riding);
         }
         others
     }
@@ -874,7 +874,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn) {
             // The owner's map is the game's only during their own turn
             // (`guest_turn`); otherwise their record holds it, whoever acts.
-            let live = (self.server.lan_acting_uuid == Some(uuid))
+            let live = (self.server.pl.lan_acting_uuid == Some(uuid))
                 .then(|| self.common.player_state.attachments.clone());
             host.hub.guests.update(i, |g| {
                 let held = live.map(|a| std::mem::replace(&mut g.attachments, a));
@@ -2290,7 +2290,7 @@ impl crate::game::ServerGame<'_> {
         };
         for m in &mut self.common.lv.entities.mobs {
             if m.rider.is_some()
-                && self.common.riding != Some(m.core.id)
+                && self.common.pl.riding != Some(m.core.id)
                 && !host.hub.guests.iter().any(|g| g.vehicle == Some(m.core.id))
             {
                 m.rider = None;
@@ -2970,11 +2970,11 @@ impl crate::game::ServerGame<'_> {
             EquipmentSlot::Body => 65,
             EquipmentSlot::Saddle => 68,
         };
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return;
         }
-        if self.server.lan_acting.is_some() {
-            self.server.guest_equipment_breaks.push(event);
+        if self.server.pl.lan_acting.is_some() {
+            self.server.pl.guest_equipment_breaks.push(event);
         }
     }
     /// `ServerPlayer.crit` (or `magicCrit` when `magic`): queues an animation
@@ -6086,7 +6086,7 @@ pub(in crate::game) mod merchant_packet_tests {
             rx.try_iter().for_each(drop);
 
             let at = [0.5, 4.0, 0.5];
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(at[0], at[1], at[2]),
             ));

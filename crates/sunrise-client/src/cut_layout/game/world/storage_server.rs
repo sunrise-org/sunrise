@@ -58,7 +58,7 @@ pub(crate) mod reach_tests {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
         let game = fixture.game_mut();
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
         let registry = game.pack.assets.registry;
         let half = |kind: &str| {
             let mut state = registry
@@ -86,13 +86,13 @@ pub(crate) mod reach_tests {
                 .insert(key, BlockEntity::Chest(vec![None; 27]));
         }
         game.open_block_effect_menu([8, 64, 8]);
-        assert_eq!(game.container, Some(left), "the double chest opened");
+        assert_eq!(game.pl.container, Some(left), "the double chest opened");
 
         game.destroy_block_dropping([9, 64, 8])
             .expect("the other half breaks");
         game.tick_container_reach();
         assert_eq!(
-            game.container, None,
+            game.pl.container, None,
             "the open double chest kept a menu after its other half broke"
         );
     }
@@ -108,6 +108,7 @@ pub(crate) mod lock_tests {
 
     fn has_overlay(game: &sunrise_gameplay::game::ServerGame<'_>) -> bool {
         game.server
+            .pl
             .guest_packets
             .iter()
             .any(|packet| matches!(packet, Clientbound::SystemChat(chat) if chat.overlay))
@@ -143,29 +144,33 @@ pub(crate) mod lock_tests {
         game.lv.world.set_block_lock(key, &lock);
 
         // An empty hand does not match `lock:{items:"minecraft:gold_ingot"}`.
-        game.server.guest_packets.clear();
+        game.server.pl.guest_packets.clear();
         game.open_block_effect_menu([8, 64, 8]);
-        assert_eq!(game.container, None, "a locked chest opened");
+        assert_eq!(game.pl.container, None, "a locked chest opened");
         assert!(has_overlay(&*game), "no `container.isLocked` action bar");
 
         // `LockCode.canUnlock` reads the main hand: the key in the off hand
         // does not open it.
-        game.inventory[0] = None;
-        game.offhand = Some(ItemStack::new("minecraft:gold_ingot", 1));
-        game.server.guest_packets.clear();
+        game.pl.inventory[0] = None;
+        game.pl.offhand = Some(ItemStack::new("minecraft:gold_ingot", 1));
+        game.server.pl.guest_packets.clear();
         game.open_block_effect_menu([8, 64, 8]);
         assert_eq!(
-            game.container, None,
+            game.pl.container, None,
             "an off-hand key opened a locked chest"
         );
 
         // The lock's own item in the main hand opens it.
-        game.inventory[0] = Some(ItemStack::new("minecraft:gold_ingot", 1));
-        game.offhand = None;
-        game.selected = 0;
-        game.server.guest_packets.clear();
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:gold_ingot", 1));
+        game.pl.offhand = None;
+        game.pl.selected = 0;
+        game.server.pl.guest_packets.clear();
         game.open_block_effect_menu([8, 64, 8]);
-        assert_eq!(game.container, Some(key), "the lock's item did not open it");
+        assert_eq!(
+            game.pl.container,
+            Some(key),
+            "the lock's item did not open it"
+        );
         assert!(!has_overlay(&*game));
     }
 
@@ -212,9 +217,9 @@ pub(crate) mod lock_tests {
         )]);
         game.lv.world.set_block_lock(right_key, &lock);
 
-        game.server.guest_packets.clear();
+        game.server.pl.guest_packets.clear();
         game.open_block_effect_menu([8, 64, 8]);
-        assert_eq!(game.container, None, "a half-locked double chest opened");
+        assert_eq!(game.pl.container, None, "a half-locked double chest opened");
         assert!(has_overlay(&*game));
     }
 }

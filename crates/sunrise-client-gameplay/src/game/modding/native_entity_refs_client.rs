@@ -153,7 +153,7 @@ impl crate::game::ClientGame<'_> {
             | PickKind::LocalKnot
             | PickKind::Crystal => None,
             PickKind::LocalPlayer if self.common.mode_id() != 3 => {
-                self.common.player.as_ref().map(|p| p.bounds())
+                self.common.pl.player.as_ref().map(|p| p.bounds())
             }
             PickKind::LocalPlayer => None,
             _ => {

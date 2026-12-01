@@ -94,7 +94,7 @@ impl crate::game::ServerGame<'_> {
     /// (`ServerPlayer.startRiding`: at once, as a teleport).
     pub(in crate::game::server_side) fn board_seat(&mut self, id: u32, seat: Seat) {
         let at = seat.player_seat();
-        if let Some(player) = self.common.player.as_mut() {
+        if let Some(player) = self.common.pl.player.as_mut() {
             player.position = at;
             player.velocity = Vec3::ZERO;
             player.fall_distance = 0.0;
@@ -106,18 +106,18 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.stopRiding` off such a vehicle: `dismountVehicle` on top of it. A vehicle that is
     /// gone lets the rider go where it is.
     pub(in crate::game::server_side) fn get_off_seat(&mut self) {
-        let Some(id) = self.common.riding else {
+        let Some(id) = self.common.pl.riding else {
             return;
         };
         if !self.native_may_leave(id) {
             return;
         }
-        self.common.riding = None;
+        self.common.pl.riding = None;
         let Some(seat) = self.seat(id) else {
             return;
         };
         let at = seat.dismount();
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             self.common.previous_position = p.position;
             p.position = at;
             p.velocity = Vec3::ZERO;
@@ -128,7 +128,7 @@ impl crate::game::ServerGame<'_> {
     /// `Player.rideTick` on such a vehicle: keep the seat (the vehicle may have been moved), get off on
     /// sneak. The seat, or None once off.
     pub(in crate::game::server_side) fn tick_seat_riding(&mut self, keys: Keys) -> Option<Vec3> {
-        let vehicle = self.common.riding?;
+        let vehicle = self.common.pl.riding?;
         let seat = self.seat(vehicle)?;
         if keys.shift {
             self.get_off_seat();
@@ -142,7 +142,7 @@ impl crate::game::ServerGame<'_> {
                 self.rider_position_override(row.type_slot, vehicle, self.own_entity_id() as u32)
             })
             .unwrap_or_else(|| seat.player_seat());
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             self.common.previous_position = p.position;
             p.position = at;
             p.velocity = Vec3::ZERO;

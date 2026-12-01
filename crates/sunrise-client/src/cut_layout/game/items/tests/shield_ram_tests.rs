@@ -41,9 +41,9 @@ fn game<'a>(resources: &'a mut Option<Arc<Resources>>) -> sunrise_gameplay::game
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
     // Facing the goat, which stands to the south.
-    game.yaw = 0.0;
+    game.pl.yaw = 0.0;
     game.build_registries();
     game.set_allow_commands(true);
     game.lv
@@ -73,15 +73,15 @@ fn a_shield_halves_the_push_of_a_ram() {
             apply_blocking: Some(2.0),
         }])
         .unwrap();
-        game.player.as_ref().unwrap().velocity
+        game.pl.player.as_ref().unwrap().velocity
     };
     // An open victim takes the whole push.
     assert_eq!(ram(&mut game).z, -7.5, "an unblocked ram's push");
     // A raised shield blocks the hit (`blockingFactor` 0.5), and the push with it.
-    game.player.as_mut().unwrap().velocity = Vec3::ZERO;
-    game.offhand = Some(ItemStack::new("minecraft:shield", 1));
+    game.pl.player.as_mut().unwrap().velocity = Vec3::ZERO;
+    game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
     // `BlocksAttacks.blockDelayTicks` of the shield: 0.25s.
-    game.using = Some((sunrise_gameplay::game::server_side::shield::OFFHAND_SLOT, 5));
+    game.pl.using = Some((sunrise_gameplay::game::server_side::shield::OFFHAND_SLOT, 5));
     assert_eq!(
         ram(&mut game).z,
         -3.75,

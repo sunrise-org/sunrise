@@ -989,6 +989,7 @@ pub struct ServerState {
     pub serving: Option<integrated::Serving>,
     pub(in crate::game::server_side) dedicated_services: Option<dedicated::Services>,
     pub lv: Box<levels::ServerLevel>,
+    pub pl: Box<ServerPlayer>,
     pub be_anims: sunrise_level::block_entity_ticks::BlockEntityTicks,
     pub settings: sunrise_level::sim_settings::SimSettings,
     pub(in crate::game) profile: crate::game::server_side::profile_capture_server::ServerProfile,
@@ -997,14 +998,11 @@ pub struct ServerState {
     /// The registries native mods registered data map types for, as of the
     /// server tables' last build: what `data_maps_updated` fires for.
     pub(in crate::game::server_side) data_map_registries: Vec<String>,
-    /// The crafting table the 3x3 grid belongs to (`CraftingMenu.access`).
-    pub craft_table: Option<[i32; 3]>,
     /// The open container and the slots it had when it opened:
     /// `Container.stillValid` holds only while every block entity the menu
     /// took is still there, so a half of a double chest (or the container)
     /// going away closes it.
     pub open_container_slots: Option<((i32, i32, i32), usize)>,
-    pub destroy_delay: u32,
     /// The prepared world is installed. The session lock is taken earlier so tag
     /// reads see ready tables, and is not this marker: a final save before the
     /// prepared `Level` is installed would replace the world with placeholder state.
@@ -1037,12 +1035,6 @@ pub struct ServerState {
     /// Chunks a respawn search waits for this tick, kept loading beside the
     /// player's own (taken by `update_world`).
     pub(in crate::game::server_side) spawn_wait: Vec<(i32, i32)>,
-    pub attack_ticks: i32,
-    /// The main hand's item at the last player tick, whose attack damage and
-    /// speed modifiers apply (`LivingEntity.detectEquipmentUpdates`): a hotbar
-    /// swap just before an attack keeps them, with the new item's enchantments
-    /// (attribute swapping).
-    pub(in crate::game::server_side) attack_item: Option<Arc<str>>,
     /// Mobs a player hurt (`LivingEntity.lastHurtByPlayer`), by player UUID.
     pub last_hurt_by_player: HashMap<u32, combat_common::PlayerCredit>,
     /// Leashed mobs a player killed, with the killer's UUID: the lead drops
@@ -1058,8 +1050,6 @@ pub struct ServerState {
     /// The crossbow charge's start and middle loading sounds played (`game/items/crossbow.rs`):
     /// each charge plays each once, however far a mod's tick moved the charge at a time.
     pub(in crate::game::server_side) crossbow_sounds: [bool; 2],
-    /// The shield's item cooldown after an axe disabled it (ticks).
-    pub shield_cooldown: u32,
     /// The source of a command run through /execute (the player otherwise).
     pub command_source: Option<commands::execute::Source>,
     pub(in crate::game::server_side) native_command_filter: bool,
@@ -1068,10 +1058,7 @@ pub struct ServerState {
     /// `MinecraftServer.ticksUntilAutosave`: the ticks left before the next
     /// autosave, counted down a tick at a time.
     pub ticks_until_autosave: i64,
-    pub(in crate::game::server_side) applied_modifiers: Vec<(String, String)>,
-    pub(in crate::game) xp_delay: u32,
     pub ordered: ordered_tick::OrderedTicks,
-    pub level_up_sound: sunrise_sim::entities::LevelUpSound,
     /// Swings of uses whose client predicts them (`SwingSource.PREDICTED`):
     /// a server does not send these back to the player who swung.
     pub(in crate::game::server_side) predicted_swings: u32,
@@ -1098,9 +1085,6 @@ pub struct ServerState {
     /// Which pass of a server tick runs (`tick_server`): the first one reads
     /// the network, the last one ends the players' tick.
     pub level_pass: levels::Pass,
-    /// The respawn point when it is not the world spawn or a bed: a respawn
-    /// anchor (`game/blocks/respawn_anchor.rs`).
-    pub respawn_config: Option<respawn_anchor::RespawnConfig>,
     /// The next enter_dimension call comes from an End portal.
     pub(in crate::game::server_side) end_portal_travel: bool,
     pub(in crate::game::server_side) tick_scratch: TickScratch,
@@ -1112,8 +1096,6 @@ pub struct ServerState {
     /// Reusable visited-cell set for `sweep_item_inside` and `sweep_projectile_inside`.
     pub(in crate::game) inside_visited_scratch: sunrise_level::fast_hash::FxHashSet<i64>,
     pub(in crate::game) natural_admission: Option<natural_spawning::NaturalAdmission>,
-    /// Worn armor as of the last equipment check (frost walker).
-    pub(in crate::game::server_side) location_armor: [Option<ItemStack>; 4],
     /// The boats a mob's lead can hang on, for this tick's mob ticks.
     pub(in crate::game::server_side) leash_boats: Vec<(u32, sunrise_sim::mobs::leash::HolderState)>,
     /// The boats and minecarts `native_vehicle_moved` follows (lan_vehicles.rs).
@@ -1131,9 +1113,6 @@ pub struct ServerState {
     /// The vehicle the player's file names, waiting for it to be in the world
     /// (`ServerPlayer.loadAndSpawnParentVehicle`).
     pub(in crate::game::server_side) pending_vehicle: Option<[i32; 4]>,
-    /// The ender inventory (27 slots) and the ender chest showing it.
-    pub ender_items: Vec<Option<ItemStack>>,
-    pub ender_open: Option<(i32, i32, i32)>,
     pub(in crate::game::server_side) creaking: creaking::CreakingState,
     /// The source of the running dispenser behaviour, including across mod callbacks.
     pub(in crate::game::server_side) dispense_source: Option<dispenser::DispenseSource>,
@@ -1213,16 +1192,8 @@ pub struct ServerState {
     /// Spear stabs on players worked out in a guest's turn, landed once the
     /// hub is back (`land_player_stabs`).
     pub(in crate::game::server_side) player_stabs: Vec<spear_players::StabBatch>,
-    /// The movement a guest's client reported this tick
-    /// (`ServerPlayer.getKnownMovement`), for their turn.
-    pub(in crate::game::server_side) known_movement: Vec3,
     /// Global level events for every guest (`ServerLevel.globalLevelEvent`), with their level.
     pub lan_global_events: Vec<(&'static str, i32, [i32; 3], i32)>,
-    pub lan_acting: Option<u32>,
-    /// The abilities of the server player whose turn it is (`as_guest`): their record's
-    /// copy, which the turn reads and writes and the put-back at the end of `guest_turn` stores. None outside a turn.
-    pub(in crate::game::server_side) acting_abilities:
-        Option<sunrise_sim::lan::abilities::PlayerAbilities>,
     /// A guest's `/save-all`: saved once their turn ends (`run_guest_command`),
     /// when their own state is back in their record.
     pub(in crate::game::server_side) save_after_guest_turn: bool,
@@ -1243,43 +1214,11 @@ pub struct ServerState {
     pub(in crate::game::server_side) lan_ender_menus: Vec<(u32, sunrise_core::nbt::Tag)>,
     /// Active player breaks waiting on `break_block` listeners.
     pub(in crate::game) active_player_breaks: Vec<ActivePlayerBreak>,
-    /// The name of the guest `lan_acting` acts for (`Player.getName`).
-    pub lan_acting_name: Option<String>,
-    /// Their UUID (`Player.getUUID`).
-    pub lan_acting_uuid: Option<u128>,
     /// Where the mods refused to prime TNT: the sound and game event the level
     /// queued right after the prime are dropped (`prime_tnt_event`).
     pub(in crate::game::server_side) tnt_refused: Option<BlockPos>,
-    /// Their permission level: an op's above 0 (`PlayerList.isOp`).
-    pub lan_acting_permission: Option<u8>,
-    /// The spawn protection radius that holds the acting guest back
-    /// (`DedicatedServer.isUnderSpawnProtection` before the position test):
-    /// None for an operator, without operators, or off a dedicated server.
-    pub lan_acting_spawn_protection: Option<i32>,
-    /// Their entity id, which the hub (often taken out of `lan` while they
-    /// act) would otherwise have to be asked for.
-    pub lan_acting_entity: Option<u32>,
-    /// Whether the player currently swapped into the game is connectionless.
-    pub lan_acting_fake: bool,
     /// Command feedback to forward to a guest.
     pub chat_capture: Option<Vec<sunrise_game_data::text::Text>>,
-    /// Packets for the guest acting now, sent once its action returns.
-    pub guest_packets: Vec<sunrise_protocol::packets::play::Clientbound>,
-    /// The acting guest's cooldowns, as (item, ticks): their packet needs the
-    /// hub's item registry, which the guest's turn does not hold.
-    pub guest_cooldowns: Vec<(Arc<str>, i32)>,
-    /// The acting guest's own entity events (`ServerPlayer.connection.send`),
-    /// sent with their entity id, which the guest's turn does not hold.
-    pub guest_entity_events: Vec<i8>,
-    /// The acting guest's equipment breaks (`onEquippedItemBroken`'s entity
-    /// events), broadcast with their entity id once their turn ends.
-    pub guest_equipment_breaks: Vec<i8>,
-    /// Block sounds queued by the acting guest, excluding that guest.
-    pub(in crate::game::server_side) guest_block_sounds: Vec<(String, [f64; 3], f32, f32)>,
-    /// `Player.playSound` of the acting guest (event, position, volume,
-    /// pitch): `level.playSound(player, ...)` leaves the guest out, whose
-    /// own client plays it.
-    pub guest_player_sounds: Vec<(String, [f64; 3], f32, f32)>,
     /// Sounds bound to an entity this tick, for the players (`game/interface/level_sounds.rs`).
     pub bound_sounds: Vec<level_sounds::BoundSound>,
     /// `broadcastToAdmins` lines for the other operators that a command queued,
@@ -1299,8 +1238,6 @@ pub struct ServerState {
     /// `BrushableBlockEntity`'s brush counts of the blocks being brushed.
     pub(in crate::game::server_side) brushing: brush::Brushing,
     pub(in crate::game::server_side) restore_player_state: bool,
-    pub(in crate::game::server_side) acting_input: acting_state::ServerActingInput,
-    pub(in crate::game::server_side) pending_guest_ui: acting_state::ServerPendingGuestUi,
     pub audio_capture_active: bool,
     pub pending_sounds: Vec<sunrise_game_data::sound_source::ServerSound>,
     #[cfg(any(test, feature = "test-support"))]
@@ -1334,8 +1271,6 @@ pub struct ServerState {
     /// the next server tick asks every mod for its commands and resends them.
     pub native_commands:
         ServerOnly<sunrise_gameplay_common::game::native_server::NativeCommandState>,
-    /// Other players in the current guest turn, including borrowed ancestor bodies.
-    pub lan_building_boxes: ServerOnly<building_players::BuildingPlayers>,
     /// Bodies and their statistics displaced by guest turns, outer first.
     pub(in crate::game::server_side) lan_displaced_players:
         ServerOnly<Vec<lan_actions_server::DisplacedPlayer>>,
@@ -1351,13 +1286,83 @@ pub struct ServerState {
     pub cmds: ServerOnly<commands::extra::CommandExtras>,
     /// The retained server reload listeners of the last successful reload.
     pub(in crate::game::server_side) reload_resources: ServerOnly<mod_api::RetainedListeners>,
-    pub combat: ServerOnly<combat::CombatTracker>,
     /// Each guest's own `CombatTracker`, out of `combat` between turns.
     pub guest_combat: ServerOnly<std::collections::HashMap<u32, combat::CombatTracker>>,
     pub fns: ServerOnly<functions::FnState>,
     pub exec: ServerOnly<commands::execute::ExecState>,
     pub(in crate::game::server_side) profile_resolver:
         Box<dyn sunrise_level::profile_lookup::ProfileResolver>,
+}
+
+/// The server's half of the acting player: what a player's turn exchanges as a whole.
+pub struct ServerPlayer {
+    /// The crafting table the 3x3 grid belongs to (`CraftingMenu.access`).
+    pub craft_table: Option<[i32; 3]>,
+    pub destroy_delay: u32,
+    pub attack_ticks: i32,
+    /// The main hand's item at the last player tick, whose attack damage and
+    /// speed modifiers apply (`LivingEntity.detectEquipmentUpdates`): a hotbar
+    /// swap just before an attack keeps them, with the new item's enchantments
+    /// (attribute swapping).
+    pub(in crate::game::server_side) attack_item: Option<Arc<str>>,
+    /// The shield's item cooldown after an axe disabled it (ticks).
+    pub shield_cooldown: u32,
+    pub(in crate::game::server_side) applied_modifiers: Vec<(String, String)>,
+    pub(in crate::game) xp_delay: u32,
+    pub level_up_sound: sunrise_sim::entities::LevelUpSound,
+    /// The respawn point when it is not the world spawn or a bed: a respawn
+    /// anchor (`game/blocks/respawn_anchor.rs`).
+    pub respawn_config: Option<respawn_anchor::RespawnConfig>,
+    /// Worn armor as of the last equipment check (frost walker).
+    pub(in crate::game::server_side) location_armor: [Option<ItemStack>; 4],
+    /// The ender inventory (27 slots) and the ender chest showing it.
+    pub ender_items: Vec<Option<ItemStack>>,
+    pub ender_open: Option<(i32, i32, i32)>,
+    /// The movement a guest's client reported this tick
+    /// (`ServerPlayer.getKnownMovement`), for their turn.
+    pub(in crate::game::server_side) known_movement: Vec3,
+    pub lan_acting: Option<u32>,
+    /// The abilities of the server player whose turn it is (`as_guest`): their record's
+    /// copy, which the turn reads and writes and the put-back at the end of `guest_turn` stores. None outside a turn.
+    pub(in crate::game::server_side) acting_abilities:
+        Option<sunrise_sim::lan::abilities::PlayerAbilities>,
+    /// The name of the guest `lan_acting` acts for (`Player.getName`).
+    pub lan_acting_name: Option<String>,
+    /// Their UUID (`Player.getUUID`).
+    pub lan_acting_uuid: Option<u128>,
+    /// Their permission level: an op's above 0 (`PlayerList.isOp`).
+    pub lan_acting_permission: Option<u8>,
+    /// The spawn protection radius that holds the acting guest back
+    /// (`DedicatedServer.isUnderSpawnProtection` before the position test):
+    /// None for an operator, without operators, or off a dedicated server.
+    pub lan_acting_spawn_protection: Option<i32>,
+    /// Their entity id, which the hub (often taken out of `lan` while they
+    /// act) would otherwise have to be asked for.
+    pub lan_acting_entity: Option<u32>,
+    /// Whether the player currently swapped into the game is connectionless.
+    pub lan_acting_fake: bool,
+    /// Packets for the guest acting now, sent once its action returns.
+    pub guest_packets: Vec<sunrise_protocol::packets::play::Clientbound>,
+    /// The acting guest's cooldowns, as (item, ticks): their packet needs the
+    /// hub's item registry, which the guest's turn does not hold.
+    pub guest_cooldowns: Vec<(Arc<str>, i32)>,
+    /// The acting guest's own entity events (`ServerPlayer.connection.send`),
+    /// sent with their entity id, which the guest's turn does not hold.
+    pub guest_entity_events: Vec<i8>,
+    /// The acting guest's equipment breaks (`onEquippedItemBroken`'s entity
+    /// events), broadcast with their entity id once their turn ends.
+    pub guest_equipment_breaks: Vec<i8>,
+    /// Block sounds queued by the acting guest, excluding that guest.
+    pub(in crate::game::server_side) guest_block_sounds: Vec<(String, [f64; 3], f32, f32)>,
+    /// `Player.playSound` of the acting guest (event, position, volume,
+    /// pitch): `level.playSound(player, ...)` leaves the guest out, whose
+    /// own client plays it.
+    pub guest_player_sounds: Vec<(String, [f64; 3], f32, f32)>,
+    pub(in crate::game::server_side) acting_input: acting_state::ServerActingInput,
+    pub(in crate::game::server_side) pending_guest_ui: acting_state::ServerPendingGuestUi,
+    /// Other players in the current guest turn, including borrowed ancestor bodies.
+    pub lan_building_boxes: ServerOnly<building_players::BuildingPlayers>,
+    pub combat: ServerOnly<combat::CombatTracker>,
 }
 
 impl ServerState {
@@ -1485,15 +1490,46 @@ impl ServerState {
                 creaking: creaking_level,
                 spawn_scratch,
             }),
+            pl: Box::new(ServerPlayer {
+                craft_table: None,
+                destroy_delay: 0,
+                attack_ticks: 100,
+                attack_item: None,
+                shield_cooldown: 0,
+                applied_modifiers: Vec::new(),
+                xp_delay: 0,
+                level_up_sound,
+                respawn_config: None,
+                location_armor,
+                ender_items,
+                ender_open: None,
+                known_movement: Vec3::ZERO,
+                lan_acting: None,
+                acting_abilities: None,
+                lan_acting_name: None,
+                lan_acting_uuid: None,
+                lan_acting_permission: None,
+                lan_acting_spawn_protection: None,
+                lan_acting_entity: None,
+                lan_acting_fake: false,
+                guest_packets: Vec::new(),
+                guest_cooldowns: Vec::new(),
+                guest_entity_events: Vec::new(),
+                guest_equipment_breaks: Vec::new(),
+                guest_block_sounds: Vec::new(),
+                guest_player_sounds: Vec::new(),
+                acting_input,
+                pending_guest_ui,
+                lan_building_boxes: ws.lan_building_boxes,
+                combat: ws.combat,
+            }),
             be_anims,
             settings,
             profile,
             structure_spawns,
             vehicle_contact_hurts: Vec::new(),
             data_map_registries: Vec::new(),
-            craft_table: None,
             open_container_slots: None,
-            destroy_delay: 0,
             world_adopted: false,
             startup_ticket_restore_pending: false,
             ticket_activation: None,
@@ -1507,23 +1543,17 @@ impl ServerState {
             spawn_spiral,
             player_spawn: None,
             spawn_wait: Vec::new(),
-            attack_ticks: 100,
-            attack_item: None,
             last_hurt_by_player,
             lead_killers,
             love_cause,
             died,
             crossbow_sounds: [false; 2],
-            shield_cooldown: 0,
             command_source: None,
             native_command_filter: false,
             chat_broadcasts,
             // `computeNextAutosaveInterval` at the clock's 20 ticks a second.
             ticks_until_autosave: 6000,
-            applied_modifiers: Vec::new(),
-            xp_delay: 0,
             ordered,
-            level_up_sound,
             predicted_swings: 0,
             player_beds: Vec::new(),
             sleep_seen,
@@ -1535,7 +1565,6 @@ impl ServerState {
             level_teleports: Vec::new(),
             teleport_notes: Vec::new(),
             level_pass,
-            respawn_config: None,
             end_portal_travel: false,
             tick_scratch,
             menu_publications,
@@ -1543,7 +1572,6 @@ impl ServerState {
             link_scratch,
             inside_visited_scratch,
             natural_admission: None,
-            location_armor,
             leash_boats: Vec::new(),
             watched_vehicles: Vec::new(),
             fight,
@@ -1551,8 +1579,6 @@ impl ServerState {
             started_riding: Vec::new(),
             rotation_forced: false,
             pending_vehicle: None,
-            ender_items,
-            ender_open: None,
             creaking,
             dispense_source: None,
             slot_changed_active: Vec::new(),
@@ -1584,31 +1610,16 @@ impl ServerState {
             stabbed,
             stab_players: Vec::new(),
             player_stabs: Vec::new(),
-            known_movement: Vec3::ZERO,
             lan_global_events: Vec::new(),
-            lan_acting: None,
-            acting_abilities: None,
             save_after_guest_turn: false,
             world_save_starting: false,
             lan_guest_swaps: Vec::new(),
             interrupted_turns: Vec::new(),
             crash_save,
             lan_ender_menus: Vec::new(),
-            guest_packets: Vec::new(),
-            guest_cooldowns: Vec::new(),
-            guest_entity_events: Vec::new(),
-            guest_equipment_breaks: Vec::new(),
-            guest_block_sounds: Vec::new(),
-            guest_player_sounds: Vec::new(),
             bound_sounds: Vec::new(),
             active_player_breaks: Vec::new(),
-            lan_acting_name: None,
-            lan_acting_uuid: None,
             tnt_refused: None,
-            lan_acting_permission: None,
-            lan_acting_spawn_protection: None,
-            lan_acting_entity: None,
-            lan_acting_fake: false,
             chat_capture: None,
             admin_feedback: Vec::new(),
             console_broadcast: None,
@@ -1617,8 +1628,6 @@ impl ServerState {
             rand_sequences,
             brushing,
             restore_player_state: true,
-            acting_input,
-            pending_guest_ui,
             audio_capture_active: false,
             pending_sounds: Vec::new(),
             #[cfg(any(test, feature = "test-support"))]
@@ -1639,14 +1648,12 @@ impl ServerState {
             creative_catalog,
             game_tests: ws.game_tests,
             native_commands: ws.native_commands,
-            lan_building_boxes: ws.lan_building_boxes,
             lan_displaced_players: ws.lan_displaced_players,
             fake_action: ws.fake_action,
             server_lists: ws.server_lists,
             user_cache: None,
             cmds: ws.cmds,
             reload_resources: ws.reload_resources,
-            combat: ws.combat,
             guest_combat: ws.guest_combat,
             fns: ws.fns,
             exec: ws.exec,
@@ -1760,7 +1767,7 @@ impl sunrise_gameplay_common::game::Side for ServerState {
         self.world_tables.0.as_ref()
     }
     fn lan_acting_uuid(&self) -> Option<u128> {
-        self.lan_acting_uuid
+        self.pl.lan_acting_uuid
     }
     fn levels_generation(&self, id: &str) -> u32 {
         self.levels.0.runtime.generation_of(id)
@@ -1787,19 +1794,19 @@ impl sunrise_gameplay_common::game::Side for ServerState {
         &self.held_out
     }
     fn lan_acting(&self) -> Option<u32> {
-        self.lan_acting
+        self.pl.lan_acting
     }
     fn lan_acting_entity(&self) -> Option<u32> {
-        self.lan_acting_entity
+        self.pl.lan_acting_entity
     }
     fn lan_acting_fake(&self) -> bool {
-        self.lan_acting_fake
+        self.pl.lan_acting_fake
     }
     fn lan_guest_swaps(&self) -> &[u32] {
         &self.lan_guest_swaps
     }
     fn acting_abilities(&self) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
-        self.acting_abilities
+        self.pl.acting_abilities
     }
     fn native_command_filter(&self) -> bool {
         self.native_command_filter
@@ -1808,7 +1815,7 @@ impl sunrise_gameplay_common::game::Side for ServerState {
         self.riding_order
     }
     fn lan_acting_name(&self) -> Option<&str> {
-        self.lan_acting_name.as_deref()
+        self.pl.lan_acting_name.as_deref()
     }
     fn server_tick_deadline(&self) -> Option<std::time::Instant> {
         self.server_tick_deadline

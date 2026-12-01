@@ -130,7 +130,7 @@ impl crate::game::ServerGame<'_> {
             .world
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         self.award_stat("used", &stack.item, 1);
@@ -164,14 +164,16 @@ impl crate::game::ServerGame<'_> {
         // BlockAttachedEntity.kill, before dropItem.
         self.entity_killed_event_by(at, source);
         let creative = match source {
-            Some(super::commands::Target::Player) => self.common.creative,
-            Some(super::commands::Target::Guest(conn)) if self.server.lan_acting == Some(conn) => {
-                self.common.creative
+            Some(super::commands::Target::Player) => self.common.pl.creative,
+            Some(super::commands::Target::Guest(conn))
+                if self.server.pl.lan_acting == Some(conn) =>
+            {
+                self.common.pl.creative
             }
             Some(super::commands::Target::Guest(conn)) => {
                 self.command_guest(conn).is_some_and(|g| g.creative())
             }
-            _ => by_player && self.common.creative,
+            _ => by_player && self.common.pl.creative,
         };
         self.drop_painting(p, at, creative);
         true

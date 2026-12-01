@@ -247,7 +247,7 @@ impl crate::game::ServerGame<'_> {
                             player,
                         );
                     };
-                    if game.server.lan_acting == Some(conn) {
+                    if game.server.pl.lan_acting == Some(conn) {
                         roll(game);
                     } else if game.as_guest(conn, roll).is_none() {
                         return Err(MenuOpen::Refused);
@@ -754,7 +754,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let other_viewers = sunrise_gameplay_common::game::CommonGame::vehicle_has_other_viewers(
-            self.common.container,
+            self.common.pl.container,
             &host.hub.guests,
             Some(conn),
             key,

@@ -888,9 +888,10 @@ pub(crate) mod tests {
                                     assert_eq!(game.perform_native_command(12, 4, line, false), Some(true), "{line}");
                                 }
                             }).unwrap();
-                            game.spawn = Some(sunrise_core::geometry::Vec3::new(10.5, 70.0, -2.5));
-                            game.yaw = 45.0;
-                            game.pitch = 30.0;
+                            game.pl.spawn =
+                                Some(sunrise_core::geometry::Vec3::new(10.5, 70.0, -2.5));
+                            game.pl.yaw = 45.0;
+                            game.pl.pitch = 30.0;
                             for (line, key) in [
                                 ("typed give guest13 nope", "parsing.int.expected"),
                                 ("typed give missing 1", "argument.entity.notfound.player"),
@@ -1153,7 +1154,7 @@ pub(crate) mod fake_action_tests {
                 count(game).is_none_or(|c| c == 0),
                 "the use is refused at the open, nothing opened"
             );
-            assert!(game.container.is_none());
+            assert!(game.pl.container.is_none());
             assert_eq!(
                 game.player_perform_action(player, on_top(shulker)),
                 Ok(ActionOutcome::EffectBlocked(FakeEffect::Menu)),
@@ -1165,7 +1166,7 @@ pub(crate) mod fake_action_tests {
             );
 
             let diamonds = Some(ItemStack::new("minecraft:diamond", 5));
-            game.server.ender_items[0] = diamonds.clone();
+            game.server.pl.ender_items[0] = diamonds.clone();
             let ender = [2, 64, 0];
             place(game, ender, "minecraft:ender_chest");
             let key = (ender[0], ender[1], ender[2]);
@@ -1173,12 +1174,12 @@ pub(crate) mod fake_action_tests {
             // whose preservation this refused action is meant to check.
             game.open_ender_chest(key);
             game.close_ender_chest();
-            game.container = None;
+            game.pl.container = None;
             assert_eq!(
                 game.player_perform_action(player, on_top(ender)),
                 Ok(ActionOutcome::EffectBlocked(FakeEffect::Menu))
             );
-            assert!(game.server.ender_open.is_none());
+            assert!(game.server.pl.ender_open.is_none());
             match game.lv.world.block_entities.get(&key) {
                 Some(sunrise_level::chunk::block_entity::BlockEntity::Chest(items)) => assert!(
                     items.iter().all(Option::is_none),
@@ -1187,7 +1188,7 @@ pub(crate) mod fake_action_tests {
                 other => panic!("the ender chest lost its block entity: {other:?}"),
             }
             assert_eq!(
-                game.server.ender_items[0], diamonds,
+                game.server.pl.ender_items[0], diamonds,
                 "the server's own ender items changed"
             );
             assert!(
@@ -1400,16 +1401,16 @@ pub(crate) mod fake_action_tests {
                 forced: false,
             };
             let spawn = sunrise_core::geometry::Vec3::new(1.0, 2.0, 3.0);
-            game.station = Some(Station::new_kind(Kind::Anvil, [4, 5, 6]));
-            game.server.craft_table = Some([7, 8, 9]);
-            game.experience.level = 7;
-            game.server.respawn_config = Some(config);
-            game.spawn = Some(spawn);
+            game.pl.station = Some(Station::new_kind(Kind::Anvil, [4, 5, 6]));
+            game.server.pl.craft_table = Some([7, 8, 9]);
+            game.pl.experience.level = 7;
+            game.server.pl.respawn_config = Some(config);
+            game.pl.spawn = Some(spawn);
             // An ender inventory left open goes back while the fake player
             // acts, and its stand-in returns afterwards, as a guest's turn does.
             let stand_in = (12, 64, 8);
             game.open_ender_chest(stand_in);
-            game.container = None;
+            game.pl.container = None;
 
             place(game, [1, 64, 0], "minecraft:crafting_table");
             assert_eq!(
@@ -1417,14 +1418,14 @@ pub(crate) mod fake_action_tests {
                 Ok(ActionOutcome::EffectBlocked(FakeEffect::Menu))
             );
             assert_eq!(
-                game.station.as_ref().map(|s| (s.kind, s.pos)),
+                game.pl.station.as_ref().map(|s| (s.kind, s.pos)),
                 Some((Kind::Anvil, [4, 5, 6])),
             );
-            assert_eq!(game.server.craft_table, Some([7, 8, 9]));
-            assert_eq!(game.experience.level, 7);
-            assert_eq!(game.server.respawn_config, Some(config));
-            assert_eq!(game.spawn, Some(spawn));
-            assert_eq!(game.server.ender_open, Some(stand_in));
+            assert_eq!(game.server.pl.craft_table, Some([7, 8, 9]));
+            assert_eq!(game.pl.experience.level, 7);
+            assert_eq!(game.server.pl.respawn_config, Some(config));
+            assert_eq!(game.pl.spawn, Some(spawn));
+            assert_eq!(game.server.pl.ender_open, Some(stand_in));
             assert!(game.lv.world.block_entities.get(&stand_in).is_some());
 
             let setup = PlayerActionSetup::new(
@@ -1440,7 +1441,10 @@ pub(crate) mod fake_action_tests {
                 .perform_action_scoped(game, PlayerAction::UseItem { hand: Hand::Main }, setup)
                 .unwrap();
             assert_eq!(rod.outcome, ActionOutcome::Consumed, "the rod casts");
-            assert!(game.hook.is_none(), "no hook is left for nobody to reel in");
+            assert!(
+                game.pl.hook.is_none(),
+                "no hook is left for nobody to reel in"
+            );
         });
     }
 

@@ -45,9 +45,9 @@ pub(crate) fn check_answer(g: &sunrise_gameplay::game::ServerGame<'_>, slot: usi
 fn dragon_takes_player_thorns_through_its_body() {
     with_game(|g| {
         for wing in [false, true] {
-            g.player = Some(PlayerMotion::new(g.motion, Vec3::new(30.0, 64.0, 0.5)));
-            g.player.as_mut().unwrap().entity_id = 77;
-            g.armor[1] = Some(thorny());
+            g.pl.player = Some(PlayerMotion::new(g.motion, Vec3::new(30.0, 64.0, 0.5)));
+            g.pl.player.as_mut().unwrap().entity_id = 77;
+            g.pl.armor[1] = Some(thorny());
             let mut d = Dragon::new(Vec3::new(0.0, 70.0, 0.0), 0.0, 1);
             d.id = SPECIAL;
             g.lv.entities.dragon.replace(d);
@@ -68,7 +68,7 @@ fn dragon_takes_player_thorns_through_its_body() {
             // Player.hurtArmor adds floor(max(1, damage / 4)) before
             // Thorns' two durability: 10-point head hit = 4, 5-point wing = 3.
             assert_eq!(
-                g.armor[1].as_ref().unwrap().damage,
+                g.pl.armor[1].as_ref().unwrap().damage,
                 if wing { 3 } else { 4 }
             );
             assert_eq!(
@@ -82,22 +82,22 @@ fn dragon_takes_player_thorns_through_its_body() {
         }
         // Head contacts run effects through a refused player hit; breath does not.
         g.lv.entities.dragon.as_mut().unwrap().invulnerable = 0;
-        g.player.as_mut().unwrap().health.advance_clock();
-        let health = g.player.as_ref().unwrap().health.health();
+        g.pl.player.as_mut().unwrap().health.advance_clock();
+        let health = g.pl.player.as_ref().unwrap().health.health();
         g.dragon_hurts_player("minecraft:mob_attack", 1.0);
-        assert_eq!(g.player.as_ref().unwrap().health.health(), health);
+        assert_eq!(g.pl.player.as_ref().unwrap().health.health(), health);
         // The refused head hit adds only Thorns wear to the wing's 3;
         // the refused breath hit adds neither ordinary armor wear nor Thorns.
-        assert_eq!(g.armor[1].as_ref().unwrap().damage, 5);
+        assert_eq!(g.pl.armor[1].as_ref().unwrap().damage, 5);
         let before = g.lv.entities.dragon.as_ref().unwrap().health;
         g.dragon_hurts_player("minecraft:indirect_magic", 1.0);
         assert_eq!(g.lv.entities.dragon.as_ref().unwrap().health, before);
-        assert_eq!(g.armor[1].as_ref().unwrap().damage, 5);
+        assert_eq!(g.pl.armor[1].as_ref().unwrap().damage, 5);
 
         // Move past knockBack's two-tick recent-attacker exclusion, but stay
         // inside the ten-tick damage cooldown so this is an actual refused hurt.
         for _ in 0..3 {
-            g.player.as_mut().unwrap().health.advance_clock();
+            g.pl.player.as_mut().unwrap().health.advance_clock();
             g.lv.world.game_time += 1;
         }
         // A refused wing still retaliates, but neither wears ordinary armor
@@ -107,16 +107,16 @@ fn dragon_takes_player_thorns_through_its_body() {
         d.last_source = None;
         let before = d.health;
         g.server.pending_sounds.clear();
-        let p = g.player.as_mut().unwrap();
+        let p = g.pl.player.as_mut().unwrap();
         p.health.sync_velocity = false;
         let velocity = Vec3::new(0.25, -0.125, 0.75);
         p.velocity = velocity;
         g.dragon_wing_knock_back(Vec3::new(0.5, 0.2, -0.25), false);
-        let p = g.player.as_ref().unwrap();
+        let p = g.pl.player.as_ref().unwrap();
         assert_eq!(p.health.health(), health);
         assert_eq!(p.velocity, velocity);
         assert!(!p.health.sync_velocity);
-        assert_eq!(g.armor[1].as_ref().unwrap().damage, 7);
+        assert_eq!(g.pl.armor[1].as_ref().unwrap().damage, 7);
         let d = g.lv.entities.dragon.as_ref().unwrap();
         assert!(d.health < before);
         assert_eq!(
@@ -181,8 +181,8 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
     .unwrap();
     g.options.dedicated = Some(Vec::new());
     g.lv.world = World::new(g.res.facts().air, 1);
-    g.player = Some(PlayerMotion::new(g.motion, Vec3::new(30.0, 64.0, 0.5)));
-    g.player.as_mut().unwrap().entity_id = 77;
+    g.pl.player = Some(PlayerMotion::new(g.motion, Vec3::new(30.0, 64.0, 0.5)));
+    g.pl.player.as_mut().unwrap().entity_id = 77;
     g.start_audio_capture();
     test(&mut g);
 }

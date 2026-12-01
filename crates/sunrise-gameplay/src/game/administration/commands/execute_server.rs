@@ -139,14 +139,14 @@ impl crate::game::ServerGame<'_> {
             Target::Mob(id) | Target::Boat(id) | Target::Cart(id) => id,
             _ => return Vec::new(),
         };
-        let in_place = self.common.player.is_some() && self.common.riding == Some(id);
+        let in_place = self.common.pl.player.is_some() && self.common.pl.riding == Some(id);
         let guests = self.server.lan.iter().flat_map(|host| {
             host.hub
                 .guests
                 .iter()
                 .filter(move |g| {
                     g.placed
-                        && Some(g.conn) != self.server.lan_acting
+                        && Some(g.conn) != self.server.pl.lan_acting
                         && host.hub.here(g)
                         && g.vehicle == Some(id)
                 })
@@ -248,7 +248,7 @@ impl crate::game::ServerGame<'_> {
                         match (owner, p.guest) {
                             // A guest's shot: `Who::Player` is them.
                             (sunrise_sim::mobs::Who::Player, Some(conn))
-                                if self.server.lan_acting == Some(conn) =>
+                                if self.server.pl.lan_acting == Some(conn) =>
                             {
                                 Some(Target::Player)
                             }
@@ -369,8 +369,10 @@ impl crate::game::ServerGame<'_> {
                                         None
                                     };
                                     Some(
-                                        conn.filter(|&conn| self.server.lan_acting != Some(conn))
-                                            .map_or(Target::Player, Target::Guest),
+                                        conn.filter(|&conn| {
+                                            self.server.pl.lan_acting != Some(conn)
+                                        })
+                                        .map_or(Target::Player, Target::Guest),
                                     )
                                 }
                                 Who::Mob(i) if attacker => Some(Target::Mob(i)),

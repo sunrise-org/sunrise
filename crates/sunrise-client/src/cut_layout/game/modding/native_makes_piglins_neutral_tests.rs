@@ -57,9 +57,9 @@ const GUEST: u32 = 12;
 /// A serving game with a survival host player, entity `PLAYER`, at `at`.
 fn serving(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: Vec3) {
     game.options.dedicated = Some(Vec::new());
-    game.player = Some(PlayerMotion::new(game.motion, at));
+    game.pl.player = Some(PlayerMotion::new(game.motion, at));
     bind_local_player(game, PLAYER, u128::from(PLAYER));
-    game.creative = false;
+    game.pl.creative = false;
 }
 
 fn armor(head: Option<&str>, feet: Option<&str>) -> [Option<ItemStack>; 4] {
@@ -77,7 +77,7 @@ fn wearing(
     head: Option<&str>,
     feet: Option<&str>,
 ) -> bool {
-    game.armor = armor(head, feet);
+    game.pl.armor = armor(head, feet);
     ASKED.lock().unwrap().clear();
     game.player_view().unwrap().gold_armor
 }
@@ -202,7 +202,7 @@ fn targets_the_wearer(
         assert!(game.run_command(command), "{command}");
     }
     serving(game, Vec3::new(8.5, 100.0, 8.5));
-    game.armor = armor(head, feet);
+    game.pl.armor = armor(head, feet);
     for _ in 0..100 {
         assert!(game.run_command("tick step 1"));
         game.tick_server(false).unwrap();

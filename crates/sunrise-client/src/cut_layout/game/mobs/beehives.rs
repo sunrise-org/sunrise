@@ -25,19 +25,19 @@ pub(crate) mod honey_overflow_tests {
             full.properties.insert("honey_level".into(), "5".into());
             let full = registry.id(&full).unwrap();
             game.lv.world.set(8, 64, 10, full).unwrap();
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(8.5, 64.0, 8.5),
             ));
             // Facing south (+z), towards the hive.
-            game.yaw = 0.0;
-            game.pitch = 0.0;
-            for slot in game.inventory.iter_mut() {
+            game.pl.yaw = 0.0;
+            game.pl.pitch = 0.0;
+            for slot in game.pl.inventory.iter_mut() {
                 *slot = Some(ItemStack::new("minecraft:stone", 64));
             }
-            game.selected = 0;
+            game.pl.selected = 0;
             let bottles = ItemStack::new("minecraft:glass_bottle", 2);
-            game.inventory[0] = Some(bottles.clone());
+            game.pl.inventory[0] = Some(bottles.clone());
             game.lv.entities.dropped.clear();
 
             assert!(game.use_beehive([8, 64, 10], Some(&bottles)).unwrap());

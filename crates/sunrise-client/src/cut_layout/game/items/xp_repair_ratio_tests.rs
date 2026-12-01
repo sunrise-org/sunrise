@@ -72,19 +72,19 @@ fn with_parts(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &Ra
 /// Holds a Mending diamond pickaxe with `damage`, and the helmet slot an
 /// undamaged Mending diamond helmet.
 fn hold_pickaxe(game: &mut sunrise_gameplay::game::ServerGame<'_>, damage: u32) {
-    game.selected = 0;
+    game.pl.selected = 0;
     let mut pickaxe = ItemStack::new("minecraft:diamond_pickaxe", 1);
     pickaxe.damage = damage;
     pickaxe.enchant("minecraft:mending", 1);
-    game.inventory[0] = Some(pickaxe);
-    game.offhand = None;
+    game.pl.inventory[0] = Some(pickaxe);
+    game.pl.offhand = None;
     let mut helmet = ItemStack::new("minecraft:diamond_helmet", 1);
     helmet.enchant("minecraft:mending", 1);
-    game.armor = [None, None, None, Some(helmet)];
+    game.pl.armor = [None, None, None, Some(helmet)];
 }
 
 fn pickaxe_damage(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
-    game.inventory[0].as_ref().unwrap().damage
+    game.pl.inventory[0].as_ref().unwrap().damage
 }
 
 /// Mending with 5 points and a part's `answer`: the pickaxe's damage after,
@@ -146,7 +146,7 @@ fn bad_ratios_never_break_the_repair() {
 #[ignore = "daily"]
 fn orb_pickup_repairs_through_the_part() {
     with_parts(|game, pickaxe, _| {
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::ZERO,
         ));
@@ -160,12 +160,12 @@ fn orb_pickup_repairs_through_the_part() {
         ] {
             hold_pickaxe(game, damage);
             pickaxe.answer(answer);
-            game.experience = Default::default();
+            game.pl.experience = Default::default();
             assert!(game.player_set_exp_cooldown(player, 0));
             game.add_orb([0.0; 3], 5);
             game.tick_experience();
             assert_eq!(pickaxe_damage(game), after);
-            assert_eq!(game.experience.total, experience);
+            assert_eq!(game.pl.experience.total, experience);
         }
         assert_eq!(pickaxe.take_asked()[0], (5, 2.0));
     });

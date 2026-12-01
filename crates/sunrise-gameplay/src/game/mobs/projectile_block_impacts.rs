@@ -43,7 +43,7 @@ impl crate::game::ServerGame<'_> {
             let _ = self.server_process_level_events();
             self.native_target_hit(self.common.lv.dim.id(), pos, strength);
             if p.owner == Some(Who::Player)
-                && (p.guest.is_none() || p.guest == self.server.lan_acting)
+                && (p.guest.is_none() || p.guest == self.server.pl.lan_acting)
             {
                 self.award_custom_stat("target_hit", 1);
                 let projectile = sunrise_sim::advancements::EntityView {

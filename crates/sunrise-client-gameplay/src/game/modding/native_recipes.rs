@@ -67,12 +67,12 @@ impl crate::game::ClientGame<'_> {
         stack: &mod_api::ItemStack,
     ) -> Result<Option<mod_api::ItemStack>, CreativeGiveError> {
         if self.common.is_logical_server()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || self.common.res.rest.get().is_none()
         {
             return Err(CreativeGiveError::Unavailable);
         }
-        if !self.common.creative {
+        if !self.common.pl.creative {
             return Err(CreativeGiveError::NotCreative);
         }
         let mut stack = stack.try_into_engine(self.items())?;
@@ -87,15 +87,15 @@ impl crate::game::ClientGame<'_> {
             return Err(CreativeGiveError::FeatureDisabled);
         }
         let max = self.stack_max_size(&stack);
-        let inventory = self.common.inventory[..36].to_vec();
-        let offhand = self.common.offhand.clone();
+        let inventory = self.common.pl.inventory[..36].to_vec();
+        let offhand = self.common.pl.offhand.clone();
         self.insert_stack_up_to(&mut stack, max);
         for i in 0..36 {
-            if self.common.inventory[i] != inventory[i] {
+            if self.common.pl.inventory[i] != inventory[i] {
                 self.remote_creative_slot_add(i);
             }
         }
-        if self.common.offhand != offhand {
+        if self.common.pl.offhand != offhand {
             self.remote_creative_slot_add(36);
         }
         if stack.count == 0 {
@@ -121,7 +121,7 @@ impl crate::game::ClientGame<'_> {
     /// `RecipesClientHost::recipe_book_ids`: the display ids the recipe book
     /// gives `recipe_id`, as `transfer_recipe` looks them up.
     pub(in crate::game) fn recipe_book_ids(&mut self, recipe_id: &str) -> Arc<[i32]> {
-        if self.common.player.is_none() || self.common.res.rest.get().is_none() {
+        if self.common.pl.player.is_none() || self.common.res.rest.get().is_none() {
             return Arc::from([]);
         }
         self.viewer_book_ids(recipe_id)
@@ -142,7 +142,7 @@ impl crate::game::ClientGame<'_> {
     /// has its player: the recipes of a join come before it, and the helpers
     /// answer nothing until then. Once a frame.
     pub(in crate::game::client_side) fn recipes_received_now(&mut self) {
-        if self.common.player.is_some()
+        if self.common.pl.player.is_some()
             && let Some(types) = self.common.recipe_tables.received.take()
         {
             self.native_recipes_received(&types);

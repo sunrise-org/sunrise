@@ -31,7 +31,7 @@ mod player_heart_type_tests {
     #[cfg(feature = "client")]
     fn add_player(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
         let at = sunrise_core::geometry::Vec3::ZERO;
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
     }
 
     /// `PlayerHeartTypeEvent`: the mod gets vanilla's pick and its answer is drawn; without a
@@ -44,9 +44,9 @@ mod player_heart_type_tests {
             assert_eq!(game.player_heart_kind(), None, "no player, no hearts");
             add_player(game);
             assert_eq!(game.player_heart_kind(), Some(HeartKind::Normal));
-            game.player.as_mut().unwrap().ticks_frozen = 1000;
+            game.pl.player.as_mut().unwrap().ticks_frozen = 1000;
             assert_eq!(game.player_heart_kind(), Some(HeartKind::Frozen));
-            game.player.as_mut().unwrap().ticks_frozen = 0;
+            game.pl.player.as_mut().unwrap().ticks_frozen = 0;
         });
         let seen = Arc::default();
         let mods: mod_api::Mods =
@@ -55,7 +55,7 @@ mod player_heart_type_tests {
             crate::game::native_entity_refs::tests::with_client_game(|game| {
                 add_player(game);
                 assert_eq!(game.player_heart_kind(), Some(HeartKind::Frozen));
-                game.player.as_mut().unwrap().ticks_frozen = 1000;
+                game.pl.player.as_mut().unwrap().ticks_frozen = 1000;
                 assert_eq!(game.player_heart_kind(), Some(HeartKind::Withered));
                 assert_eq!(
                     *seen.lock().unwrap(),

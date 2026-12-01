@@ -137,7 +137,7 @@ impl crate::game::ClientGame<'_> {
             }
             Screen::Creative => {
                 self.clear_screen_focus();
-                self.common.carried = None;
+                self.common.pl.carried = None;
                 self.set_screen_with(Screen::Playing, |g| g.close_creative_menu());
                 self.capture(true);
             }
@@ -225,7 +225,7 @@ impl crate::game::ClientGame<'_> {
             .map_or([w as u32, h as u32], |r| [r.config.width, r.config.height]);
         self.draw_debug_overlay_under(batch, size);
         let atlas = &self.client.gui.atlas;
-        let in_world = self.common.player.is_some();
+        let in_world = self.common.pl.player.is_some();
         ui::menu_background(batch, atlas, 0.0, 0.0, w, h, in_world);
         let reduced = self.reduced_debug_info();
         let rows = rows(&self.client.registered_debug_entries.0, &s.search.value);

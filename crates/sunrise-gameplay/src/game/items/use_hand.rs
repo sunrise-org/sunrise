@@ -15,8 +15,9 @@ impl crate::game::ServerGame<'_> {
         at: [f64; 3],
         pitch: f32,
     ) {
-        if self.server.lan_acting.is_some() {
+        if self.server.pl.lan_acting.is_some() {
             self.server
+                .pl
                 .guest_block_sounds
                 .push((sound.to_owned(), at, 1.0, pitch));
         } else {
@@ -36,8 +37,8 @@ impl crate::game::ServerGame<'_> {
         // isSecondaryUseActive with something in either hand keeps blocks
         // from reacting.
         let sneaking = self.server_acting_sneak();
-        let hands_full =
-            self.common.stack_in(self.common.selected).is_some() || self.common.offhand.is_some();
+        let hands_full = self.common.stack_in(self.common.pl.selected).is_some()
+            || self.common.pl.offhand.is_some();
         let mut anchor_passed = false;
         // Native mods, where ServerPlayerGameMode.useItemOn starts
         // (RightClickBlock): a cancel answers for the block and the item, and
@@ -311,8 +312,8 @@ impl crate::game::ServerGame<'_> {
                     self.award_custom_stat("pot_flower", 1);
                     self.consume_held();
                     if let (Some(player), Some(name)) = (
-                        self.server.lan_acting_uuid,
-                        self.server.lan_acting_name.clone(),
+                        self.server.pl.lan_acting_uuid,
+                        self.server.pl.lan_acting_name.clone(),
                     ) {
                         self.native_player_flower_pot_manipulate(
                             player, &name, hit.pos, &used.item,
@@ -400,6 +401,7 @@ impl crate::game::ServerGame<'_> {
                 .zip(info.as_ref())
                 .is_none_or(|(stack, info)| {
                     self.common
+                        .pl
                         .cooldowns
                         .is_on_cooldown(&sunrise_items::cooldowns::group(
                             stack,
@@ -480,7 +482,7 @@ impl crate::game::ServerGame<'_> {
             // `Minecraft.startUseItem`: the stick's client-side `useOn` is
             // SUCCESS, so the actor's hand swings; a remote guest swings in
             // its own client, not on the server.
-            if self.server.lan_acting.is_none() {
+            if self.server.pl.lan_acting.is_none() {
                 self.swing_arm();
             }
             if success {
@@ -506,10 +508,12 @@ impl crate::game::ServerGame<'_> {
         // (throw, drink, eat, raise, equip) waits for its UseItem.
         let spawn_egg = stack.item.ends_with("_spawn_egg");
         use sunrise_sim::first_person_sim::UseResult;
-        let swings = self.common.swings_started;
+        let swings = self.common.pl.swings_started;
         match self.use_tool(&stack, block_hit.is_some())? {
             UseResult::Success { swing } => {
-                if (UseResult::Success { swing }).should_swing(swings, self.common.swings_started) {
+                if (UseResult::Success { swing })
+                    .should_swing(swings, self.common.pl.swings_started)
+                {
                     self.swing_arm();
                 }
                 return self.finish_item_block_use(block_hit, before);
@@ -588,7 +592,7 @@ impl crate::game::ServerGame<'_> {
         if !on_block && &*stack.item == "minecraft:bow" {
             // BowItem.use: ArrowNockEvent, then FAIL without ammunition.
             let found_projectile = self.get_projectile(&stack).is_some();
-            let has_ammo = found_projectile || self.common.creative;
+            let has_ammo = found_projectile || self.common.pl.creative;
             let player = sunrise_sim::lan::playerdata::ints_uuid(self.acting_player_uuid());
             let name = self.acting_player_name().to_owned();
             let (hand, mut cancel) = (self.common.hand, false);
@@ -714,7 +718,7 @@ impl crate::game::ServerGame<'_> {
                             .random
                             .next_float()
                     }
-                    None => self.common.player.as_mut()?.random.next_float(),
+                    None => self.common.pl.player.as_mut()?.random.next_float(),
                 };
                 if draw >= *probability {
                     return Some(false);
@@ -793,7 +797,7 @@ impl crate::game::ServerGame<'_> {
                             .find(|m| m.core.id == id)
                             .map(|m| m.core.position)?
                     }
-                    None => self.common.player.as_ref()?.position,
+                    None => self.common.pl.player.as_ref()?.position,
                 };
                 let source = match mob {
                     Some(living) => self.entity_sound_source(living.entity())?,
@@ -860,7 +864,7 @@ impl crate::game::ServerGame<'_> {
             &ammo.stack,
             shooter,
             "minecraft:player",
-            self.common.creative,
+            self.common.pl.creative,
         );
         if drawn.is_empty() {
             return;
@@ -881,6 +885,7 @@ impl crate::game::ServerGame<'_> {
         let spread = if spread < 0.0 { 0.0 } else { spread };
         let (velocity, on_ground) = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or((Vec3::ZERO, true), |pl| {
@@ -924,8 +929,8 @@ impl crate::game::ServerGame<'_> {
 
             // BowItem.shootProjectile: shootFromRotation(power * 3, inaccuracy 1).
             arrow.shoot_from_rotation(
-                self.common.pitch,
-                self.common.yaw + angle,
+                self.common.pl.pitch,
+                self.common.pl.yaw + angle,
                 0.0,
                 power * 3.0,
                 1.0,
@@ -947,6 +952,7 @@ impl crate::game::ServerGame<'_> {
         // the feet: an eye-height source a few cm from the listener pans hard.
         let feet = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or(eye, |pl| [pl.position.x, pl.position.y, pl.position.z]);
@@ -956,7 +962,7 @@ impl crate::game::ServerGame<'_> {
     /// `SpyglassItem.use`: the sound, then start scoping (a mod's `Start`
     /// may refuse that, not the sound).
     pub(in crate::game) fn use_spyglass(&mut self) {
-        if let Some(p) = self.common.player.as_ref() {
+        if let Some(p) = self.common.pl.player.as_ref() {
             let at = [p.position.x, p.position.y, p.position.z];
             self.server_play_sound("minecraft:item.spyglass.use", at, 1.0, 1.0);
         }

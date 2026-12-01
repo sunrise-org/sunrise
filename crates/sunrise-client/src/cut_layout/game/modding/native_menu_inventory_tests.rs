@@ -136,7 +136,7 @@ fn exercise(reopen: bool) {
             let give = ItemPlace::MenuSlot { menu, slot: 10 };
             let partial = ItemPlace::MenuSlot { menu, slot: 11 };
             // The hook runs without a guest swapped in; use that same Host state.
-            assert!(game.server.lan_acting.is_none());
+            assert!(game.server.pl.lan_acting.is_none());
             let hand = ItemPlace::PlayerHand {
                 player: 12,
                 hand: mod_api::Hand::Main,
@@ -316,11 +316,11 @@ mod owner {
             game.level.player_uuid = Some(playerdata::uuid_ints(12));
             assert_ne!(game.lv.dim.id(), "minecraft:the_nether");
             // The `Game`'s own player, living and with room: not the owner's, who is a guest.
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(8.5, 64.0, 8.5),
             ));
-            game.inventory.fill(None);
+            game.pl.inventory.fill(None);
             game.server
                 .lan
                 .as_mut()
@@ -365,7 +365,7 @@ mod owner {
                     Err(())
                 });
             assert!(moved.is_err());
-            assert!(game.inventory.iter().all(Option::is_none));
+            assert!(game.pl.inventory.iter().all(Option::is_none));
             let giver = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
             assert_eq!(giver.inventory[0].as_ref().map(|s| s.count), Some(1));
             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];

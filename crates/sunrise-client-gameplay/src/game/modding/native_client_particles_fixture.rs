@@ -49,9 +49,9 @@ impl ClientGame<'_> {
         let at = [0.0, 100.0, 0.0];
         let smoke = ParticleOptions::simple(ParticleType::Smoke);
         self.client.particles.0.requested = Some(Vec::new());
-        self.common.player = None;
+        self.common.pl.player = None;
         assert!(!add(self, &smoke, at, [0.0; 3]), "menu has no client level");
-        self.common.player = Some(PlayerMotion::new(
+        self.common.pl.player = Some(PlayerMotion::new(
             self.common.motion,
             Vec3::new(0.0, 100.0, 0.0),
         ));
@@ -380,7 +380,7 @@ mod tests {
                         let at = [5.5, 101.0, 4.5];
                         let velocity = [f64::from(0xff12ab), 7.0, -2.0];
                         let options = ty.options(257);
-                        game.player = Some(PlayerMotion::new(
+                        game.pl.player = Some(PlayerMotion::new(
                             game.motion,
                             Vec3::new(at[0], at[1], at[2]),
                         ));

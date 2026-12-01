@@ -268,7 +268,7 @@ fn dropped(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> u32 {
 }
 fn open(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: (i32, i32, i32), luck: f64) {
     game.as_guest(12, |g| {
-        let p = g.player.as_mut().unwrap();
+        let p = g.pl.player.as_mut().unwrap();
         let key = p.attributes.key("minecraft:luck").unwrap();
         let h = p.attributes.get_instance(Some(key)).unwrap().unwrap();
         p.attributes
@@ -365,7 +365,7 @@ fn block_break_unpacks_before_contents_drop() {
     with_game(|g| {
         place(g, POS, TABLE, 37);
         g.as_guest(12, |g| {
-            g.creative = false;
+            g.pl.creative = false;
             g.break_block([8, 64, 8]).unwrap();
         })
         .unwrap();
@@ -450,7 +450,7 @@ fn chest_minecart_open_uses_opener_once() {
     with_game(|g| {
         let id = cart(g);
         g.as_guest(12, |g| {
-            let p = g.player.as_mut().unwrap();
+            let p = g.pl.player.as_mut().unwrap();
             let k = p.attributes.key("minecraft:luck").unwrap();
             let h = p.attributes.get_instance(Some(k)).unwrap().unwrap();
             p.attributes

@@ -117,8 +117,8 @@ impl crate::game::ServerGame<'_> {
     /// The entity id of the acting player: a guest's while their action runs (kept with the
     /// action, as the hub is often out of `lan` then), else none (0).
     pub(in crate::game) fn native_acting_entity(&self) -> u32 {
-        match self.server.lan_acting {
-            Some(conn) => self.server.lan_acting_entity.unwrap_or_else(|| {
+        match self.server.pl.lan_acting {
+            Some(conn) => self.server.pl.lan_acting_entity.unwrap_or_else(|| {
                 let guests = self.lan_guest_entities();
                 guests.iter().find(|g| g.0 == conn).map_or(0, |g| g.1)
             }),

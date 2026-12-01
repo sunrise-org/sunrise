@@ -150,7 +150,7 @@ fn issue_6828_host_menus_close_on_live_range_decrease() {
     let mut resources = None;
     let mut fixture = crate::game::game_tests::tests::server_game(&mut resources);
     let game = fixture.game_mut();
-    game.common.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.common.motion,
         Vec3::new(0.5, 64.0, 0.5),
     ));
@@ -165,6 +165,7 @@ fn issue_6828_host_menus_close_on_live_range_decrease() {
     }
     let extend_range = |game: &mut crate::game::ServerGame<'_>, present| {
         game.common
+            .pl
             .player
             .as_mut()
             .unwrap()
@@ -184,20 +185,20 @@ fn issue_6828_host_menus_close_on_live_range_decrease() {
     game.open_block_effect_menu(chest);
     game.common.update_interaction_ranges();
     game.tick_container_reach();
-    assert_eq!(game.common.container, Some((10, 65, 0)));
+    assert_eq!(game.common.pl.container, Some((10, 65, 0)));
     extend_range(game, false);
     game.tick_container_reach();
-    assert_eq!(game.common.container, None, "the host chest menu closes");
+    assert_eq!(game.common.pl.container, None, "the host chest menu closes");
 
     extend_range(game, true);
     game.open_block_effect_menu(table);
     game.common.update_interaction_ranges();
     game.tick_craft_table();
-    assert_eq!(game.server.craft_table, Some(table));
+    assert_eq!(game.server.pl.craft_table, Some(table));
     extend_range(game, false);
     game.tick_craft_table();
     assert_eq!(
-        game.server.craft_table, None,
+        game.server.pl.craft_table, None,
         "the host crafting menu closes"
     );
 }

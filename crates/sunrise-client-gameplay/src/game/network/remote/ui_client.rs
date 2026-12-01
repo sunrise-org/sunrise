@@ -11,7 +11,7 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let loading = r.level_load.is_active();
-        if self.common.player.is_some() && !loading {
+        if self.common.pl.player.is_some() && !loading {
             return false;
         }
         let (w, h) = (batch.width, batch.height);

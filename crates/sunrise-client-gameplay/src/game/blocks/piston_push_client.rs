@@ -42,14 +42,14 @@ impl crate::game::ClientGame<'_> {
         movement: Vec3,
         auto_jump: bool,
     ) -> sunrise_game_data::Result<Option<Vec3>> {
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return Ok(None);
         };
         let before = player.position;
         let entities = self.entity_collisions(Mover::Player);
         let section_scope = self.player_section_scope();
         let side_server = self.game_side_client();
-        let Some(player) = self.common.player.as_mut() else {
+        let Some(player) = self.common.pl.player.as_mut() else {
             return Ok(None);
         };
         let side = client_game_side!(self, side_server);
@@ -76,6 +76,7 @@ impl crate::game::ClientGame<'_> {
         let _ = world.move_ordinary(&mut MoveGate::new(), mover, movement, auto_jump, false)?;
         Ok(self
             .common
+            .pl
             .player
             .as_ref()
             .map(|player| player.position.subtract(before)))
@@ -102,12 +103,13 @@ impl crate::game::ClientGame<'_> {
         let index = self.common.build_piston_index();
         let player_step = self
             .common
+            .pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:step_height").ok())
             .map_or(0.6, |v| v as f32);
         let mut targets = Vec::new();
-        if let Some(p) = self.common.player.as_ref().filter(|p| !p.spectator)
+        if let Some(p) = self.common.pl.player.as_ref().filter(|p| !p.spectator)
             && p.bounds().intersects(reach)
         {
             targets.push(PushTarget {
@@ -280,6 +282,7 @@ impl crate::game::ClientGame<'_> {
         match selected.hint {
             MoveWho::Player => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| p.entity_id as u32 == selected.id)
@@ -311,7 +314,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<Body> {
         let body = match target {
             MoveWho::Player => {
-                let p = self.common.player.as_ref()?;
+                let p = self.common.pl.player.as_ref()?;
                 if p.spectator {
                     return None;
                 }
@@ -338,7 +341,7 @@ impl crate::game::ClientGame<'_> {
     fn client_bounce(&mut self, target: MoveWho, movement: Direction) {
         match target {
             MoveWho::Player => {
-                if let Some(p) = self.common.player.as_mut() {
+                if let Some(p) = self.common.pl.player.as_mut() {
                     p.velocity = piston_push::bounce_velocity(movement, p.velocity);
                 }
             }
@@ -526,7 +529,7 @@ impl crate::game::ClientGame<'_> {
 
     fn client_push_root(&self, target: MoveWho) -> Option<u32> {
         match target {
-            MoveWho::Player => self.common.riding.map(|v| self.client_vehicle_root(v)),
+            MoveWho::Player => self.common.pl.riding.map(|v| self.client_vehicle_root(v)),
             MoveWho::Entity(EntityHandle::Boat(i)) => {
                 Some(self.client_vehicle_root(self.common.lv.entities.boats[i].core.id))
             }
@@ -555,6 +558,7 @@ impl crate::game::ClientGame<'_> {
             .collect();
         if self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| !p.spectator && p.bounds().intersects(area))
@@ -758,8 +762,8 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn observe_carry_age(&mut self, start: &Prepared) {
         let carrier = (!start.is_empty())
             .then(|| {
-                let p = self.common.player.as_ref()?;
-                if p.spectator || !p.ground.on_ground || self.common.riding.is_some() {
+                let p = self.common.pl.player.as_ref()?;
+                if p.spectator || !p.ground.on_ground || self.common.pl.riding.is_some() {
                     return None;
                 }
                 support_of(start, p.bounds(), p.entity_id as u32)
@@ -788,9 +792,10 @@ impl crate::game::ClientGame<'_> {
             })
         {
             let mut carried_support = None;
-            if self.common.riding.is_none()
+            if self.common.pl.riding.is_none()
                 && let Some((player_id, bounds)) = self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .filter(|p| !p.spectator && p.ground.on_ground)
@@ -809,6 +814,7 @@ impl crate::game::ClientGame<'_> {
                         now.placed().find(|p| p.id == support),
                     ) && let Some(bounds) = self
                         .common
+                        .pl
                         .player
                         .as_ref()
                         .filter(|p| !p.spectator)
@@ -842,13 +848,14 @@ impl crate::game::ClientGame<'_> {
                         }
                         let grounded = self
                             .common
+                            .pl
                             .player
                             .as_ref()
                             .filter(|p| !p.spectator)
                             .is_some_and(|p| {
                                 self.client_carried_body_grounded(player_id, p.position, p.bounds())
                             });
-                        if let Some(player) = self.common.player.as_mut() {
+                        if let Some(player) = self.common.pl.player.as_mut() {
                             player.ground.on_ground = grounded;
                         }
                     }
@@ -908,11 +915,12 @@ impl crate::game::ClientGame<'_> {
         let mut current = end.clone();
         let mut shoved = false;
         for (after, kind, swept) in sweeps {
-            if self.common.riding.is_some() {
+            if self.common.pl.riding.is_some() {
                 break;
             }
             let Some((player_id, before_pos, bounds)) = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| !p.spectator)
@@ -937,7 +945,7 @@ impl crate::game::ClientGame<'_> {
                     let _ = self.client_move_local_player(MoverType::Carried, movement, false);
                 }
                 shoved = true;
-                if let Some(player) = self.common.player.as_mut() {
+                if let Some(player) = self.common.pl.player.as_mut() {
                     let moved = player.position.subtract(before_pos);
                     if moved != Vec3::ZERO {
                         let rise = after.collider.frame.origin.y - kind.before().frame.origin.y;

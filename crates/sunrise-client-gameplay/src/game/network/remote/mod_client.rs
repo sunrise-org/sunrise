@@ -302,10 +302,10 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
         self.0.release_tick_targets();
     }
     fn using_item(&self) -> bool {
-        self.0.client.client_item_use.0.is_some() || self.0.using.is_some()
+        self.0.client.client_item_use.0.is_some() || self.0.pl.using.is_some()
     }
     fn release_using(&mut self) {
-        if !self.0.end_client_item_use(true) && self.0.using.is_some() {
+        if !self.0.end_client_item_use(true) && self.0.pl.using.is_some() {
             self.0.release_remote_use();
         }
     }
@@ -363,7 +363,7 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
         }
     }
     fn use_delay(&self) -> u32 {
-        self.0.use_delay
+        self.0.pl.use_delay
     }
     fn continue_attack(&mut self, down: bool) {
         self.0.remote_continue_attack(down);
@@ -646,9 +646,9 @@ impl crate::game::ClientGame<'_> {
                 // (or confirms) a group's cooldown; 0 ends it.
                 let group: Arc<str> = Arc::from(p.group.as_str());
                 if p.duration == 0 {
-                    self.common.cooldowns.remove(&group);
+                    self.common.pl.cooldowns.remove(&group);
                 } else {
-                    self.common.cooldowns.add(group, p.duration);
+                    self.common.pl.cooldowns.add(group, p.duration);
                 }
             }
             // ClientPacketListener.handleGameTestHighlightPos.
@@ -981,6 +981,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn player_position(&self) -> [f64; 3] {
         let at = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| p.position)
@@ -1134,7 +1135,7 @@ impl crate::game::ClientGame<'_> {
         // server's stack agrees, so no creative slot edit follows at the end of the tick.
         let before = self.creative_stacks();
         let dropped = sunrise_items::items::take_held_drop(
-            &mut self.common.inventory[self.common.selected],
+            &mut self.common.pl.inventory[self.common.pl.selected],
             all,
             false,
         );
@@ -1266,7 +1267,7 @@ impl crate::game::ClientGame<'_> {
         self.client
             .remote
             .as_ref()
-            .is_some_and(|r| self.common.player.is_none() || r.level_load.is_active())
+            .is_some_and(|r| self.common.pl.player.is_none() || r.level_load.is_active())
     }
     /// The `SetPassengers` bookkeeping of the tracked entities.
     pub(in crate::game::client_side) fn remote_seat_passengers(
@@ -1281,8 +1282,8 @@ impl crate::game::ClientGame<'_> {
     /// Whether secondary use skips a block's default interaction on this client.
     pub(in crate::game::client_side) fn remote_secondary_use_skips_block(&self) -> bool {
         self.remote_shift_down()
-            && (self.common.stack_in(self.common.selected).is_some()
-                || self.common.offhand.is_some())
+            && (self.common.stack_in(self.common.pl.selected).is_some()
+                || self.common.pl.offhand.is_some())
     }
     /// `handleServerData`: the server list entry of the server joined keeps
     /// the icon the server sends (`ServerList.saveSingleServer`). Single
@@ -1381,7 +1382,7 @@ impl crate::game::ClientGame<'_> {
     /// The velocity is left alone, and the player has no separate previous
     /// position to reset (its box is drawn from `position`).
     pub(in crate::game) fn snap_player_to(&mut self, at: [f64; 3]) {
-        let Some(player) = self.common.player.as_mut() else {
+        let Some(player) = self.common.pl.player.as_mut() else {
             return;
         };
         let x = at[0].clamp(-3.0e7, 3.0e7);
@@ -1439,8 +1440,8 @@ impl crate::game::ClientGame<'_> {
         self.send_action(7);
         // Equal stacks swap with no slot update to wait for.
         let (main, off) = (
-            self.common.stack_in(self.common.selected),
-            self.common.offhand.as_ref(),
+            self.common.stack_in(self.common.pl.selected),
+            self.common.pl.offhand.as_ref(),
         );
         let moves = !super::hand::matches_for_swap(main, off);
         if let Some(r) = self.client.remote.as_mut() {

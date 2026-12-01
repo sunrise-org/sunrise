@@ -58,7 +58,7 @@ impl ClientGame<'_> {
                     .filter(|b| b.paddle_controller)
                     .map(|b| b.core.id),
             )
-            .chain(self.common.riding)
+            .chain(self.common.pl.riding)
         {
             include(id);
         }

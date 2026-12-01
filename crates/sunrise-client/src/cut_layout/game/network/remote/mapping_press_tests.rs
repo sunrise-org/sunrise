@@ -75,9 +75,10 @@ pub(crate) use crate::game::server_side::remote_server::interaction_event_tests:
 #[ignore = "daily"]
 fn holding_use_draws_a_bow_once_and_letting_go_releases_it() {
     with_pressing_game(|game, packets, triggered| {
-        game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:bow", 1));
+        game.common.pl.inventory[game.common.pl.selected] =
+            Some(ItemStack::new("minecraft:bow", 1));
         let use_mapping = game.vanilla_key_mapping("key.use").unwrap();
-        game.inventory[9] = Some(ItemStack::new("minecraft:arrow", 64));
+        game.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 64));
         let sequence = game.client.remote.as_ref().unwrap().sequence;
         assert_eq!(use_mapping.set_down(game, true), Ok(()));
         assert!(game.mapped_key_down("key.use"));
@@ -89,10 +90,10 @@ fn holding_use_draws_a_bow_once_and_letting_go_releases_it() {
         game.remote_handle_input();
         assert_eq!(sent(packets), ["minecraft:use_item"]);
         assert_eq!(game.client.remote.as_ref().unwrap().sequence - sequence, 1);
-        assert!(game.using.is_some());
+        assert!(game.pl.using.is_some());
         assert_eq!(*triggered.lock().unwrap(), [Hand::Main]);
         for _ in 0..5 {
-            game.use_delay = 0;
+            game.pl.use_delay = 0;
             game.remote_handle_input();
         }
         assert_eq!(
@@ -104,7 +105,7 @@ fn holding_use_draws_a_bow_once_and_letting_go_releases_it() {
         assert!(!game.mapped_key_down("key.use"));
         game.remote_handle_input();
         assert_eq!(sent(packets), ["minecraft:player_action"]);
-        assert!(game.using.is_none());
+        assert!(game.pl.using.is_none());
         assert_eq!(*triggered.lock().unwrap(), [Hand::Main]);
     });
 }
@@ -122,7 +123,7 @@ fn a_mod_shortens_the_right_click_delay_of_a_held_use() {
         assert!(!ClientInputClientHost::set_right_click_delay(game, 0));
     });
     with_pressing_game(|game, packets, _| {
-        game.common.inventory[game.common.selected] =
+        game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("minecraft:snowball", 16));
         let use_mapping = game.vanilla_key_mapping("key.use").unwrap();
         assert_eq!(use_mapping.set_down(game, true), Ok(()));
@@ -227,7 +228,7 @@ fn the_host_presses_by_name_and_refuses_the_others() {
             .set("key.hotbar.3", "key.keyboard.4");
         assert_eq!(hotbar.click(game), Ok(()));
         game.remote_handle_input();
-        assert_eq!(game.selected, 2);
+        assert_eq!(game.pl.selected, 2);
         assert_eq!(sent(packets), Vec::<String>::new());
         // `MultiPlayerGameMode.tick` tells the server first thing in the next tick.
         game.remote_send_carried();
@@ -266,7 +267,7 @@ fn the_host_presses_by_name_and_refuses_the_others() {
         assert_eq!(forward.is_down(game), Ok(false));
         assert_eq!(game.pending_mapping_clicks("key.hotbar.3"), 0);
         // An open screen suppresses polling, not changes to the logical mappings.
-        game.player = None;
+        game.pl.player = None;
         game.test_show_title_screen();
         assert!(game.mod_mappings_screen_open());
         let hotbar_slot = game.vanilla_mapping_slot(hotbar).unwrap();
@@ -311,7 +312,7 @@ fn the_held_slot_goes_out_before_a_closing_screens_packet() {
     with_pressing_game(|game, packets, _| {
         game.open_sign_editor((0, 64, 40), true);
         sent(packets);
-        game.selected = (game.selected + 1) % 9;
+        game.pl.selected = (game.pl.selected + 1) % 9;
         game.tick_remote_level().unwrap();
         let sent = sent(packets);
         let at = |id: &str| sent.iter().position(|p| p == id);

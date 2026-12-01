@@ -18,7 +18,7 @@ fn client_player_ticks_on_the_death_screen_too() {
             remote.logged_in = true;
             remote.profile = 456;
             remote.entity_id = 42;
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
@@ -43,14 +43,14 @@ fn client_player_ticks_on_the_death_screen_too() {
                 sunrise_core::geometry::Vec3::ZERO,
                 0.0,
             ));
-            game.cooldowns.add("minecraft:ender_pearl".into(), 3);
-            game.sleep_timer = 4;
+            game.pl.cooldowns.add("minecraft:ender_pearl".into(), 3);
+            game.pl.sleep_timer = 4;
             // LocalPlayer.tick waits for the client load: only
             // the other player's pair runs, and the level pass still ticks.
             game.tick_remote().unwrap();
             // Player.tick owns both counters, so they wait with it.
-            assert_eq!(game.cooldowns.remaining().next().unwrap().1, 3);
-            assert_eq!(game.sleep_timer, 4);
+            assert_eq!(game.pl.cooldowns.remaining().next().unwrap().1, 3);
+            assert_eq!(game.pl.sleep_timer, 4);
             let phases = || {
                 std::mem::take(&mut *heard.lock().unwrap())
                     .iter()
@@ -65,10 +65,11 @@ fn client_player_ticks_on_the_death_screen_too() {
             );
             // The other player's tick ends before the local player's starts.
             game.tick_remote().unwrap();
-            assert_eq!(game.cooldowns.remaining().next().unwrap().1, 2);
-            assert_eq!(game.sleep_timer, 5);
+            assert_eq!(game.pl.cooldowns.remaining().next().unwrap().1, 2);
+            assert_eq!(game.pl.sleep_timer, 5);
             game.client.screen = sunrise_gameplay_common::game::Screen::Dead;
-            game.player
+            game.pl
+                .player
                 .as_mut()
                 .unwrap()
                 .set_health(0.0, false)

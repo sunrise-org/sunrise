@@ -113,7 +113,7 @@ pub(crate) mod tests {
                 .extend([target, nearby, caller]);
             game.as_guest(21, |game| {
                 for _ in 0..101 {
-                    game.server.level_up_sound.tick();
+                    game.server.pl.level_up_sound.tick();
                 }
             })
             .unwrap();
@@ -366,7 +366,7 @@ pub(crate) mod tests {
                 // `Player.playSound` for the first guest (eating): the other
                 // guest hears it, and the mods were asked first.
                 game.as_guest(21, |game| {
-                    game.server.guest_player_sounds.push((
+                    game.server.pl.guest_player_sounds.push((
                         "minecraft:entity.generic.eat".into(),
                         at,
                         1.0,

@@ -205,6 +205,7 @@ impl crate::game::ClientGame<'_> {
             self.camera_subject().is_some_and(|c| c.is_sleeping),
             self.client.camera_type.is_first_person(),
             self.common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| !p.health.dead_or_dying()),
@@ -213,19 +214,20 @@ impl crate::game::ClientGame<'_> {
             return (out, runs);
         }
         let a = alpha as f32;
-        let interpolated_pitch = self
-            .client
-            .player_model
-            .as_ref()
-            .map_or(self.common.pitch, |model| {
-                model.previous_head_pitch + a * (self.common.pitch - model.previous_head_pitch)
-            });
+        let interpolated_pitch =
+            self.client
+                .player_model
+                .as_ref()
+                .map_or(self.common.pl.pitch, |model| {
+                    model.previous_head_pitch
+                        + a * (self.common.pl.pitch - model.previous_head_pitch)
+                });
         // FirstPersonHandsAndItemsRenderer: the swing goes to the hand that
         // swings; each hand has its inverse arm height (the swap scale is 1
         // for every item but spears).
-        let swing = self.common.swing.animation(a);
+        let swing = self.common.pl.swing.animation(a);
         let attacks = Hand::BOTH.map(|h| {
-            if self.common.swing.attack_hand() == h {
+            if self.common.pl.swing.attack_hand() == h {
                 swing
             } else {
                 0.0
@@ -245,6 +247,7 @@ impl crate::game::ClientGame<'_> {
         let used_hand = self.common.used_hand();
         let spinning = self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.auto_spin_attack_ticks > 0);
@@ -327,7 +330,7 @@ impl crate::game::ClientGame<'_> {
                 if !self.own_invisible() {
                     runs.push((out.len() as u32, 0));
                     for (arm, pose) in
-                        map_arm_poses(hold, left, self.common.pitch, inverse_height, attack)
+                        map_arm_poses(hold, left, self.common.pl.pitch, inverse_height, attack)
                     {
                         self.first_person_arm(arm, to_world * pose, packed, a, &mut out);
                     }
@@ -407,6 +410,7 @@ impl crate::game::ClientGame<'_> {
                 // ItemInHandRenderer: a STAB swing of this hand jabs.
                 _ if self
                     .common
+                    .pl
                     .swing
                     .current
                     .is_some_and(|c| c.hand == hand && c.animation.kind == 2) =>

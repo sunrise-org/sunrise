@@ -180,7 +180,7 @@ fn death_weapon_dispenser_arrow_without_recorded_weapon_is_none() {
 }
 
 pub(crate) fn player(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::ZERO,
     ));
@@ -197,9 +197,9 @@ fn death_weapon_riptide_iii_uses_spin_trident() {
         trident.enchant("minecraft:riptide", 3);
         fixture(Some(trident.clone()), |game| {
             player(game);
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:diamond_sword", 1));
-            let motion = game.player.as_mut().unwrap();
+            let motion = game.pl.player.as_mut().unwrap();
             motion.auto_spin_attack_ticks = 20;
             motion.auto_spin_attack_item = Some(trident);
             let mut dead = victim(game);
@@ -224,7 +224,7 @@ fn death_weapon_harming_potion_does_not_read_thrower_sword() {
     }
     fixture_with_source(None, Some(("minecraft:indirect_magic", 11)), |game| {
         player(game);
-        game.common.inventory[game.common.selected] =
+        game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("minecraft:diamond_sword", 1));
         let mut target = victim(game);
         target.health = 1.0;

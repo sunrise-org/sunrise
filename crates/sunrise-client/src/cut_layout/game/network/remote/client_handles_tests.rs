@@ -223,9 +223,9 @@ fn client_handle_reads_answer_from_the_clients_copy() {
         remote.logged_in = true;
         remote.entity_id = 7;
         remote.profile = 42;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 65.0, -2.5)));
-        game.yaw = 90.0;
-        game.pitch = 10.0;
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 65.0, -2.5)));
+        game.pl.yaw = 90.0;
+        game.pl.pitch = 10.0;
 
         // The local player and the level it shows.
         let player = game.local_player().unwrap();
@@ -235,7 +235,7 @@ fn client_handle_reads_answer_from_the_clients_copy() {
         assert!(game.level("minecraft:the_nether").is_none());
         assert_eq!(me.position(game), Some([1.5, 65.0, -2.5]));
         assert_eq!(me.rotation(game), Some([90.0, 10.0]));
-        game.player.as_mut().unwrap().velocity = Vec3::new(0.0, -0.5, 0.25);
+        game.pl.player.as_mut().unwrap().velocity = Vec3::new(0.0, -0.5, 0.25);
         assert_eq!(me.delta_movement(game), Some([0.0, -0.5, 0.25]));
 
         // Last death: the login/respawn packet's, as a GlobalPos.

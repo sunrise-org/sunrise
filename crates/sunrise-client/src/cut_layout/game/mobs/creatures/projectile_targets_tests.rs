@@ -104,7 +104,7 @@ pub(crate) fn setup_game<'a>(
     let mut player =
         sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 12.5));
     player.client_loaded = true;
-    game.player = Some(player);
+    game.pl.player = Some(player);
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 1);
     for command in [
         "gamerule spawn_mobs false",
@@ -137,7 +137,7 @@ pub(crate) fn reset_arena(game: &mut sunrise_gameplay::game::ServerGame<'_>, tar
         let _ = game.run_command("setblock 3 64 4 minecraft:oak_fence");
     }
     game.set_mode(sunrise_command::args::GameMode::Spectator);
-    if let Some(p) = game.player.as_mut() {
+    if let Some(p) = game.pl.player.as_mut() {
         p.position = Vec3::new(0.5, 64.0, 12.5);
         p.velocity = Vec3::ZERO;
     }

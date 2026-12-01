@@ -267,7 +267,7 @@ impl ServerGame<'_> {
     /// effective transmit range, like the item's equipment modifier.
     pub fn update_player_attributes(&mut self) {
         let creative = self.common.mode_id() == 1;
-        let Some(p) = self.common.player.as_mut() else {
+        let Some(p) = self.common.pl.player.as_mut() else {
             return;
         };
         // LivingEntity.aiStep's removeFrost reads the movement speed instance

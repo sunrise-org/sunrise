@@ -620,6 +620,7 @@ impl crate::game::ClientGame<'_> {
     fn client_section_player(&self) -> Option<&sunrise_sim::motion::PlayerMotion> {
         let remote = self.client.remote.as_ref()?;
         self.common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.entity_id == remote.entity_id)
@@ -1589,11 +1590,11 @@ impl crate::game::ClientGame<'_> {
                 return Some(Aabb::new(v, v));
             }
             if cam_id == r.entity_id {
-                return self.common.player.as_ref().map(|p| p.bounds());
+                return self.common.pl.player.as_ref().map(|p| p.bounds());
             }
             return self.live_entity_bounds_for_pick(cam_id as u32);
         }
-        self.common.player.as_ref().map(|p| p.bounds())
+        self.common.pl.player.as_ref().map(|p| p.bounds())
     }
 
     /// `Level.getEntities(cameraEntity, search_box, EntitySelector.CAN_BE_PICKED)`:

@@ -61,8 +61,8 @@ fn game<'a>(
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-    game.selected = 0;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.selected = 0;
     game.set_mode_id(0);
     game
 }
@@ -92,7 +92,7 @@ fn a_click_that_does_nothing_still_keeps_the_nautilus() {
     let mut game = game(&mut resources);
     for (id, item) in [(7, ""), (8, "minecraft:dirt")] {
         spawn(&mut game, "minecraft:nautilus", id, [2.5, 64.0, 2.5]);
-        game.inventory[0] = if item.is_empty() {
+        game.pl.inventory[0] = if item.is_empty() {
             None
         } else {
             Some(ItemStack::new(item, 2))
@@ -114,7 +114,7 @@ fn a_click_that_does_nothing_still_keeps_the_nautilus() {
             "{item:?}: no love"
         );
         assert_eq!(
-            game.inventory[0].as_ref().map(|s| s.count),
+            game.pl.inventory[0].as_ref().map(|s| s.count),
             if item.is_empty() { None } else { Some(2) },
             "{item:?}: nothing was eaten"
         );
@@ -141,13 +141,13 @@ fn a_tame_zombie_nautilus_at_full_health_falls_in_love() {
         spawn(&mut game, kind, id, [2.5, 64.0, 2.5]);
         game.lv.entities.mobs[0].extra.tame = true;
         game.lv.entities.mobs[0].extra.owner = Some([1, 2, 3, 4]);
-        game.inventory[0] = Some(ItemStack::new("minecraft:cod", 2));
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:cod", 2));
         game.start_audio_capture();
         assert!(game.interact_entity(target(id)).unwrap(), "{kind}");
         assert_eq!(game.lv.entities.mobs[0].extra.in_love, 600, "{kind}");
         assert_eq!(game.lv.entities.mobs[0].extra.age, 0, "{kind}");
         assert_eq!(
-            game.inventory[0].as_ref().map(|s| s.count),
+            game.pl.inventory[0].as_ref().map(|s| s.count),
             Some(1),
             "{kind}: the fish is eaten"
         );

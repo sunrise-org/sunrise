@@ -195,7 +195,7 @@ mod tests {
                 game.connect_local(client, "CartCameraTest").unwrap();
                 game.client.remote.as_mut().unwrap().features =
                     Arc::from(["minecraft:minecart_improvements".to_owned()]);
-                game.common.player = Some(PlayerMotion::new(game.common.motion, Vec3::ZERO));
+                game.common.pl.player = Some(PlayerMotion::new(game.common.motion, Vec3::ZERO));
                 game.client.title.0 = None;
                 game.client.screen = Screen::Playing;
                 game.client.camera_type = sunrise_level::camera_math::CameraType::FirstPerson;
@@ -220,7 +220,7 @@ mod tests {
                     .unwrap()
                     .cart_lerps
                     .insert(id as i32, lerp);
-                game.common.riding = Some(id);
+                game.common.pl.riding = Some(id);
 
                 // A quarter of the way from the old cart position to its first queued step,
                 // plus the seat and the local player's interpolated eye height.

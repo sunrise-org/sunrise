@@ -25,14 +25,14 @@ mod tests {
             .lv
             .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0));
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
-        game.server.lan_acting_uuid = Some(123);
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
+        game.server.pl.lan_acting_uuid = Some(123);
         // The host acts, whose entity the hooks name as 0 while no guest acts.
-        game.server.lan_acting_entity = Some(0);
-        game.server.lan_acting_name = Some("Breaker".into());
-        game.server.lan_acting_permission = Some(0);
+        game.server.pl.lan_acting_entity = Some(0);
+        game.server.pl.lan_acting_name = Some("Breaker".into());
+        game.server.pl.lan_acting_permission = Some(0);
         game.set_mode(GameMode::Survival);
-        game.common.inventory[game.common.selected] = Some(held);
+        game.common.pl.inventory[game.common.pl.selected] = Some(held);
         game.native_acting_player().unwrap()
     }
     fn place(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3], block: &str) {
@@ -44,7 +44,7 @@ mod tests {
         game.res.facts().get(state).name.to_string()
     }
     fn carried(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> u32 {
-        let held = game.inventory.iter().flatten();
+        let held = game.pl.inventory.iter().flatten();
         held.filter(|s| &*s.item == item).map(|s| s.count).sum()
     }
     fn popped(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> bool {
@@ -70,14 +70,17 @@ mod tests {
             let pos = [6, 64, 4];
             place(game, pos, "minecraft:stone");
             // A break requested from an offhand interaction still uses the main hand.
-            game.offhand = Some(ItemStack::new("minecraft:debug_stick", 1));
+            game.pl.offhand = Some(ItemStack::new("minecraft:debug_stick", 1));
             game.hand = Hand::Off;
             assert!(game.player_destroy_block(player, pos, false));
             assert!(matches!(game.hand, Hand::Off));
             assert_eq!(block(game, pos), "minecraft:air");
             assert!(popped(game, "minecraft:cobblestone"));
-            assert_eq!(game.inventory[game.selected].as_ref().unwrap().damage, 1);
-            assert_eq!(game.stats.get("mined", "minecraft:stone"), 1);
+            assert_eq!(
+                game.pl.inventory[game.pl.selected].as_ref().unwrap().damage,
+                1
+            );
+            assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 1);
         });
     }
 
@@ -101,8 +104,8 @@ mod tests {
                 "selected pickaxe harvests"
             );
             game.lv.entities.dropped.clear();
-            game.common.inventory[game.common.selected] = None;
-            game.offhand = Some(pickaxe.clone());
+            game.common.pl.inventory[game.common.pl.selected] = None;
+            game.pl.offhand = Some(pickaxe.clone());
             game.hand = sunrise_sim::first_person_sim::Hand::Off;
             place(game, iron, "minecraft:iron_block");
             assert!(game.player_destroy_block(player, iron, false));
@@ -110,8 +113,8 @@ mod tests {
                 !popped(game, "minecraft:iron_block"),
                 "offhand cannot harvest"
             );
-            game.common.inventory[game.common.selected] = Some(pickaxe.clone());
-            game.offhand = None;
+            game.common.pl.inventory[game.common.pl.selected] = Some(pickaxe.clone());
+            game.pl.offhand = None;
             game.hand = sunrise_sim::first_person_sim::Hand::Main;
             let (lower, upper) = ([6, 64, 4], [6, 65, 4]);
             let door =
@@ -150,8 +153,8 @@ mod tests {
             assert!(popped(game, "minecraft:iron_door"));
 
             game.lv.entities.dropped.clear();
-            game.common.inventory[game.common.selected] = None;
-            game.offhand = Some(pickaxe);
+            game.common.pl.inventory[game.common.pl.selected] = None;
+            game.pl.offhand = Some(pickaxe);
             game.hand = sunrise_sim::first_person_sim::Hand::Off;
             door(game, "lower", lower);
             door(game, "upper", upper);
@@ -186,7 +189,7 @@ mod tests {
             assert_eq!(carried(game, "minecraft:stone"), 1);
             assert!(!popped(game, "minecraft:stone"));
 
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
             place(game, ore, "minecraft:diamond_ore");
             assert!(game.player_destroy_block(player, ore, true));
@@ -223,7 +226,7 @@ mod tests {
             game.set_mode(GameMode::Creative);
             assert!(!game.player_destroy_block(player, command, false));
             assert_eq!(block(game, command), "minecraft:command_block");
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:diamond_sword", 1));
             assert!(!game.player_destroy_block(player, stone, false));
             assert_eq!(block(game, stone), "minecraft:stone");
@@ -243,7 +246,7 @@ mod tests {
             let pos = [13, 64, 13];
             place(game, pos, "minecraft:bedrock");
             game.level.world_spawn = Some(pos);
-            game.server.lan_acting_spawn_protection = Some(1);
+            game.server.pl.lan_acting_spawn_protection = Some(1);
             assert!(game.spawn_protects(1, game.lv.dim.id(), pos));
             assert!(game.player_destroy_block(player, pos, false));
             assert_eq!(block(game, pos), "minecraft:air");
@@ -365,7 +368,7 @@ mod tests {
                 assert!(!game.player_break_block(origin, None).unwrap());
                 assert!(vein.iter().all(|&pos| block(game, pos) == "minecraft:air"));
                 assert_eq!(game.held().unwrap().damage, vein.len() as u32);
-                assert_eq!(game.stats.get("mined", "minecraft:stone"), 66);
+                assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 66);
 
                 let near = |at: [f64; 3], by: f64| {
                     (0..3).all(|i| (at[i] - (f64::from(origin[i]) + 0.5)).abs() <= by)
@@ -607,7 +610,7 @@ mod tests {
                 assert_eq!(block(game, pos), "minecraft:air");
                 assert_eq!(game.held().unwrap().damage, 1);
                 assert!(!popped(game, "minecraft:cobblestone"));
-                assert_eq!(game.stats.get("mined", "minecraft:stone"), 0);
+                assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 0);
             });
         });
     }
@@ -700,7 +703,7 @@ mod tests {
                 assert!(!game.player_destroy_block(player, nest, false));
                 assert_eq!(game.lv.world.block(nest[0], nest[1], nest[2]), egg(2));
                 assert_eq!(game.held().unwrap().damage, 1);
-                assert_eq!(game.stats.get("mined", "minecraft:turtle_egg"), 1);
+                assert_eq!(game.pl.stats.get("mined", "minecraft:turtle_egg"), 1);
 
                 // A nested survival break of ice over stone leaves water, not air;
                 // the outer break must still skip removal, wear, and statistics.
@@ -711,7 +714,7 @@ mod tests {
                 assert!(!game.player_destroy_block(player, ice, false));
                 assert_eq!(block(game, ice), "minecraft:water");
                 assert_eq!(game.held().unwrap().damage, 2);
-                assert_eq!(game.stats.get("mined", "minecraft:ice"), 1);
+                assert_eq!(game.pl.stats.get("mined", "minecraft:ice"), 1);
             });
         });
     }
@@ -806,7 +809,7 @@ mod tests {
                 // Creative sword: pre-canceled by the item check; staying canceled
                 // keeps the block, while un-canceling lets the break proceed as in
                 // NeoForge BreakBlockEvent.
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(ItemStack::new("minecraft:diamond_sword", 1));
                 clear_cancel.store(false, Ordering::Relaxed);
                 assert!(!game.player_destroy_block(player, stone, false));

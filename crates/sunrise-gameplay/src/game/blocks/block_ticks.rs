@@ -37,6 +37,7 @@ impl crate::game::ServerGame<'_> {
         let guests = self.lan_block_trigger_boxes();
         let boxes = self
             .common
+            .pl
             .player
             .iter()
             .filter(|_| !self.common.spectator())
@@ -97,6 +98,7 @@ impl crate::game::ServerGame<'_> {
         scratch.standing.clear();
         let feet = self
             .common
+            .pl
             .player
             .iter()
             .filter(|_| !self.common.spectator())

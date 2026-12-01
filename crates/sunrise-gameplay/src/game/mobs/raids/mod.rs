@@ -336,7 +336,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn player_block(&self) -> Option<[i32; 3]> {
-        self.common.player.as_ref().map(|p| block_of(p.position))
+        self.common.pl.player.as_ref().map(|p| block_of(p.position))
     }
     /// `dimensions/<dimension>/data/minecraft/raids.dat`: each dimension
     /// keeps its own raids.
@@ -483,7 +483,7 @@ impl crate::game::ServerGame<'_> {
     /// player's effect tick: Bad Omen inside a village becomes Raid Omen,
     /// whose last tick starts or extends a raid where it began.
     pub(in crate::game) fn omen_tick(&mut self, e: TickingEffect) -> OmenTick {
-        if self.common.spectator() || self.common.player.is_none() {
+        if self.common.spectator() || self.common.pl.player.is_none() {
             return OmenTick::Continue;
         }
         let Some(pos) = self.player_block() else {
@@ -855,12 +855,13 @@ impl crate::game::ServerGame<'_> {
             let uuid = ints_uuid(hero);
             let acting_uuid = self
                 .server
+                .pl
                 .lan_acting_uuid
                 .or_else(|| self.common.level.player_uuid.map(ints_uuid));
-            if let Some(p) = self.common.player.as_ref()
+            if let Some(p) = self.common.pl.player.as_ref()
                 && acting_uuid == Some(uuid)
             {
-                if !self.server.lan_acting_fake
+                if !self.server.pl.lan_acting_fake
                     && !self.common.spectator()
                     && !p.health.dead_or_dying()
                 {
@@ -897,7 +898,7 @@ impl crate::game::ServerGame<'_> {
         let (rx, rz) = (f64::from(pos[0]) + 0.5, f64::from(pos[2]) + 0.5);
         // The raid tracks one participant (`bar.player`): the first player in
         // the level. Everyone else is heard by distance alone.
-        let local_first = self.common.player.is_some();
+        let local_first = self.common.pl.player.is_some();
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };

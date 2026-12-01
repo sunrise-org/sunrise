@@ -145,7 +145,7 @@ impl crate::game::ClientGame<'_> {
         if !self.client.settings.extras.own_name_tag
             || !self.controls_camera()
             || self.client.camera_type.is_first_person()
-            || self.common.sleeping.is_some()
+            || self.common.pl.sleeping.is_some()
             || self.common.spectator()
             || self.own_invisible()
             || self.own_render_canceled()
@@ -228,7 +228,7 @@ impl crate::game::ClientGame<'_> {
         let ridden = collect_vehicle_ids(
             &self.common.lv.entities.mobs,
             self.remote_vehicle_ids(),
-            self.common.riding,
+            self.common.pl.riding,
             local_entity_id,
         );
         for (m, name, player) in named.chain(players) {

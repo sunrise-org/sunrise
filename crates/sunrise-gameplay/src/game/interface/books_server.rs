@@ -27,8 +27,10 @@ impl crate::game::ServerGame<'_> {
                 .stack_in(p.slot as usize)
                 .is_some_and(|stack| &*stack.item == "minecraft:writable_book");
             if writable
-                && let (Some(player), Some(name)) =
-                    (g.server.lan_acting_uuid, g.server.lan_acting_name.clone())
+                && let (Some(player), Some(name)) = (
+                    g.server.pl.lan_acting_uuid,
+                    g.server.pl.lan_acting_name.clone(),
+                )
             {
                 g.native_player_edit_book(
                     player,
@@ -71,8 +73,8 @@ impl crate::game::ServerGame<'_> {
             self.set_lectern_has_book(key, false, None);
             self.container_changed(key);
             if let (Some(player), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             ) {
                 self.native_player_take_lectern_book(
                     player,
@@ -87,8 +89,8 @@ impl crate::game::ServerGame<'_> {
             self.server_level_event_at(1043, [key.0, key.1, key.2], 0);
             self.container_changed(key);
             if let (Some(player), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             ) {
                 self.native_player_lectern_page_change(
                     player,
@@ -133,9 +135,10 @@ impl crate::game::ServerGame<'_> {
         } else {
             stack
         };
-        if self.server.lan_acting.is_some() && written {
+        if self.server.pl.lan_acting.is_some() && written {
             let hand = i32::from(self.common.hand == Hand::Off);
             self.server
+                .pl
                 .guest_packets
                 .push(C::OpenBook(play::OpenBook { hand }));
         }
@@ -185,7 +188,7 @@ impl crate::game::ServerGame<'_> {
             true,
             self.common.is_logical_server().then_some(Who::Player),
         );
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         let at = [
@@ -196,8 +199,8 @@ impl crate::game::ServerGame<'_> {
         self.server_play_sound("minecraft:item.book.put", at, 1.0, 1.0);
         self.container_changed(key);
         if let (Some(player), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) {
             self.native_player_insert_lectern_book(player, &name, pos, &book.item);
         }
@@ -208,6 +211,7 @@ impl crate::game::ServerGame<'_> {
     pub fn write_book(&mut self, slot: usize, pages: Vec<String>, title: Option<String>) {
         let author = self
             .server
+            .pl
             .lan_acting_name
             .clone()
             .unwrap_or_else(|| super::chat_common::PLAYER_NAME.to_owned());

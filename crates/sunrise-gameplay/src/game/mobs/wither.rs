@@ -242,16 +242,16 @@ impl ServerGame<'_> {
             Some(Who::Player) => {
                 // WitherSkull.onHitEntity's source: the wither launched
                 // it, and `magic` names no entity and no position.
-                self.server.combat.0.projectile_owner = owner;
+                self.server.pl.combat.0.projectile_owner = owner;
                 if skull.from.is_none() {
-                    self.server.combat.0.projectile_direct = None;
+                    self.server.pl.combat.0.projectile_direct = None;
                 }
                 let damage_type =
                     sunrise_gameplay_common::game::creatures::damage_type(kind, false);
                 let hit = self.hurt_player_from(amount, skull.from, damage_type, cause, false);
                 // A totem that fired saves the player inside hurtServer:
                 // still alive, so run the enchantments instead of healing the owner.
-                let killed = self.common.player.as_ref().is_some_and(|pl| {
+                let killed = self.common.pl.player.as_ref().is_some_and(|pl| {
                     killed(
                         hit,
                         pl.health.dead_or_dying(),
@@ -287,7 +287,7 @@ impl ServerGame<'_> {
                 };
                 if id >= SPECIAL
                     && mod_api::__private::enabled_listened(mod_api::HookId::LivingDeath)
-                    && self.server.combat.0.attack().projectile != Some(p.core.id as i32)
+                    && self.server.pl.combat.0.attack().projectile != Some(p.core.id as i32)
                 {
                     let attack = self.projectile_attack(p);
                     self.with_attack(attack, hit);
@@ -318,7 +318,7 @@ impl ServerGame<'_> {
                         let plan = self.prepare_knockback_credit(
                             id as i32,
                             source.attacker,
-                            self.server.combat.0.attack(),
+                            self.server.pl.combat.0.attack(),
                         );
                         // The hit's causing entity, lent to its listeners beside the victim.
                         let causing = self.causer_id(source.attacker);
@@ -330,7 +330,7 @@ impl ServerGame<'_> {
                         let hit = victim.damage(
                             crate::game::entity_server::damage_level_of!(
                                 self,
-                                self.server.combat.0.attack(),
+                                self.server.pl.combat.0.attack(),
                                 &mut credit,
                                 lend
                             ),
@@ -395,8 +395,8 @@ impl ServerGame<'_> {
         }
         // Projectile.onHit emits PROJECTILE_LAND after onHitEntity and before WitherSkull.onHit explodes.
         self.projectile_hit_landed_event(p.core.id, p.owner, hit);
-        self.server.combat.0.explosion_owner = owner;
-        self.server.combat.0.explosion_in_water = p.touching_water;
+        self.server.pl.combat.0.explosion_owner = owner;
+        self.server.pl.combat.0.explosion_in_water = p.touching_water;
         // The blast's source names a player owner, for the dragon's kill credit.
         self.set_blast_by_player(live_owner == Some(Who::Player));
         // WitherSkull.getBlockExplosionResistance: only a blue skull's blast
@@ -405,9 +405,9 @@ impl ServerGame<'_> {
             p.kind,
             sunrise_sim::projectiles::ProjectileKind::WitherSkull { dangerous: true }
         ) {
-            self.server.combat.0.blast_resistance_cap = Some(0.8);
+            self.server.pl.combat.0.blast_resistance_cap = Some(0.8);
         }
-        self.server.combat.0.explosion_direct = Some((p.core.id, p.entity_type()));
+        self.server.pl.combat.0.explosion_direct = Some((p.core.id, p.entity_type()));
         let result = self.with_impacting_projectile(p, |g| {
             g.with_hive_emptying_blast(|g| {
                 g.explode(
@@ -424,11 +424,11 @@ impl ServerGame<'_> {
                 )
             })
         });
-        self.server.combat.0.explosion_direct = None;
-        self.server.combat.0.blast_resistance_cap = None;
+        self.server.pl.combat.0.explosion_direct = None;
+        self.server.pl.combat.0.blast_resistance_cap = None;
         self.set_blast_by_player(false);
-        self.server.combat.0.explosion_owner = None;
-        self.server.combat.0.explosion_in_water = false;
+        self.server.pl.combat.0.explosion_owner = None;
+        self.server.pl.combat.0.explosion_in_water = false;
         result
     }
     /// Runs `blast` with the impacting projectile `p` back among the level's
@@ -477,7 +477,7 @@ impl ServerGame<'_> {
                 }
             }
             // The player (or the guest acting now) who owns the skull.
-            Some(Who::Player) if p.guest.is_none() || p.guest == self.server.lan_acting => {
+            Some(Who::Player) if p.guest.is_none() || p.guest == self.server.pl.lan_acting => {
                 self.apply_effect_action(sunrise_level::effects::EffectAction::Heal(5.0));
             }
             _ => {}

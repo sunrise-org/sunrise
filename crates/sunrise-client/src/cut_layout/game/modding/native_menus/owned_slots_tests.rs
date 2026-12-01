@@ -764,25 +764,25 @@ fn owned_click_prediction_applies_caps_and_the_server_corrects_an_override() {
             game.handle_packet(cursor()).unwrap();
             assert!(game.menu_ops(&[(Some(first), 0, Input::Pickup)]));
             assert_eq!(*game.slot_mut(first), stack(1));
-            assert_eq!(game.carried, stack(6));
+            assert_eq!(game.pl.carried, stack(6));
             assert!(game.menu_ops(&[(Some(first), 0, Input::QuickMove)]));
             assert_eq!(*game.slot_mut(first), stack(1));
 
             game.handle_packet(cursor()).unwrap();
             assert!(game.menu_ops(&[(Some(second), 0, Input::Pickup)]));
             assert_eq!(*game.slot_mut(second), stack(4));
-            assert_eq!(game.carried, stack(3));
+            assert_eq!(game.pl.carried, stack(3));
             for packet in corrections {
                 game.handle_packet(packet).unwrap();
             }
             assert_eq!(*game.slot_mut(first), stack(1));
             assert_eq!(*game.slot_mut(second), stack(1));
-            assert_eq!(game.carried, stack(7));
+            assert_eq!(game.pl.carried, stack(7));
             for packet in component_correction {
                 game.handle_packet(packet).unwrap();
             }
             assert_eq!(*game.slot_mut(second), Some(named_one));
-            assert_eq!(game.carried, Some(named));
+            assert_eq!(game.pl.carried, Some(named));
         });
     });
 }
@@ -877,10 +877,10 @@ fn a_player_turn_closes_its_native_window_and_returns_both_kinds_of_stack_once()
         let dirt = ItemStack::new("minecraft:dirt", 2);
         CLOSE_NOTICES.set(0);
         game.as_guest(1, |game| {
-            game.common.carried = Some(dirt.clone());
+            game.common.pl.carried = Some(dirt.clone());
             assert!(menu.close_container(game));
             assert!(!menu.close_container(game));
-            assert!(game.common.carried.is_none());
+            assert!(game.common.pl.carried.is_none());
         })
         .unwrap();
         game.run_native_menu_events();

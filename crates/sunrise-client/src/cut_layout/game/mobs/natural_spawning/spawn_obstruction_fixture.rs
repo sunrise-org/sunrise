@@ -159,7 +159,7 @@ fn spawner_batch(
     if installation == "admission-intra" {
         spawner.spawn_count = 1;
     }
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(4.5, 64.0, z),
     ));

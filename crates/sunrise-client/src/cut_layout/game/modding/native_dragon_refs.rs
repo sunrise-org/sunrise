@@ -299,7 +299,7 @@ mod tests {
         with_resident_game(|game| {
             let (entity, _) = dragon_in(game);
             let mob = game.mob(entity).unwrap();
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));
@@ -307,7 +307,7 @@ mod tests {
             let target = game.entity(30).unwrap();
             let living = game.living(target).unwrap();
             assert!(mob.set_target(game, Some(living)));
-            game.player.as_mut().unwrap().invulnerable = true;
+            game.pl.player.as_mut().unwrap().invulnerable = true;
             assert_eq!(mob.target(game), None);
             assert!(!mob.set_target(game, Some(living)));
         });
@@ -485,7 +485,7 @@ mod tests {
             remote.logged_in = true;
             remote.entity_id = 7;
             remote.profile = 42;
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));

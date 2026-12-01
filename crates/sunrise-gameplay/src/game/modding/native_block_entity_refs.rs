@@ -869,7 +869,7 @@ impl ServerGame<'_> {
             .filter(|(host, g)| {
                 // The acting guest's mode is live in `Game` during its turn; the hub
                 // hears of a change only in the put-back at the end of `guest_turn`.
-                let spectator = if self.server.lan_acting_uuid == Some(g.uuid) {
+                let spectator = if self.server.pl.lan_acting_uuid == Some(g.uuid) {
                     self.common.spectator()
                 } else {
                     g.spectator()
@@ -888,10 +888,11 @@ impl ServerGame<'_> {
             })
             .collect();
         if self.level_in_place(level)
-            && !self.server.lan_acting_fake
+            && !self.server.pl.lan_acting_fake
             && !self.common.spectator()
             && self
                 .common
+                .pl
                 .container
                 .is_some_and(|open| open == key || self.common.chest_other_half(open) == Some(key))
             && let Some(player) = self.native_acting_player()

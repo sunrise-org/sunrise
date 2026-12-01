@@ -43,17 +43,17 @@ impl crate::game::ServerGame<'_> {
                 .map_err(|error| format!("attack damage update: {error:?}"))?;
         }
         player.set_sprinting(op["sprint"].as_bool().unwrap_or(false))?;
-        self.common.player = Some(player);
-        self.common.mode = if creative {
+        self.common.pl.player = Some(player);
+        self.common.pl.mode = if creative {
             sunrise_command::args::GameMode::Creative
         } else {
             sunrise_command::args::GameMode::Survival
         };
-        self.common.creative = creative;
-        self.common.inventory.fill(None);
-        self.common.inventory[self.common.selected] =
+        self.common.pl.creative = creative;
+        self.common.pl.inventory.fill(None);
+        self.common.pl.inventory[self.common.pl.selected] =
             parse_stack(op["item"].as_str().unwrap_or("-"))?;
-        self.common.offhand = None;
+        self.common.pl.offhand = None;
         // Every case installed a fresh player attribute map; the previous
         // actor's applied-effect cache must not suppress this actor's modifiers.
         self.common.potions = Default::default();
@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
                 "weakness", 200, 0,
             ));
         }
-        self.server.attack_ticks = op["ticks"].as_i64().unwrap_or(20) as i32;
+        self.server.pl.attack_ticks = op["ticks"].as_i64().unwrap_or(20) as i32;
         self.common.lv.world.game_time = 100;
         let at = Vec3::new(0.5, 1.0, 0.5);
         // The fixture targets and the live drops from breaking them share one allocator.
@@ -168,8 +168,8 @@ impl crate::game::ServerGame<'_> {
         let dx = center.x - eye[0];
         let dy = center.y - eye[1];
         let dz = center.z - eye[2];
-        self.common.yaw = (-dx).atan2(dz).to_degrees() as f32;
-        self.common.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+        self.common.pl.yaw = (-dx).atan2(dz).to_degrees() as f32;
+        self.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
         self.attack();
         // A ray miss must not pass as an accepted hit with an unchanged cost.
         let accepted = match kind {
@@ -210,6 +210,7 @@ impl crate::game::ServerGame<'_> {
         let outcome = accepted.map_or("control", |hit| if hit { "accepted" } else { "unchanged" });
         let player = self
             .common
+            .pl
             .player
             .take()
             .ok_or("special attack player missing")?;
@@ -219,7 +220,7 @@ impl crate::game::ServerGame<'_> {
             player.velocity.x.to_bits(),
             player.velocity.z.to_bits(),
             player.sprinting,
-            self.server.attack_ticks
+            self.server.pl.attack_ticks
         )])
     }
 }

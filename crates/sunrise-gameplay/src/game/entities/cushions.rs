@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
     /// The cushion under the crosshair, its distance and the hit point.
     pub(in crate::game::server_side) fn cushion_hit(&self) -> Option<(usize, f64, [f64; 3])> {
         let (eye, dir) = self.aim()?;
-        let reach: f64 = self.common.entity_reach;
+        let reach: f64 = self.common.pl.entity_reach;
         let (from, to) = super::pick_ray::pick_ray_segment(eye, dir, reach);
         let mut pick = super::pick_ray::PickAccumulator::new(reach * reach);
         let mut best: Option<(usize, f64, [f64; 3])> = None;
@@ -107,7 +107,7 @@ impl crate::game::ServerGame<'_> {
             id,
             position,
             pos: attached,
-            yaw: snap_yaw(self.common.yaw),
+            yaw: snap_yaw(self.common.pl.yaw),
             color,
             check_interval: 0,
             // `EntityType.createDefaultStackConfig`: `Entity.applyImplicitComponents`
@@ -136,7 +136,7 @@ impl crate::game::ServerGame<'_> {
             [position.x, position.y, position.z],
             ctx,
         );
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         // `CushionItem.useOn` returns SUCCESS: the hand swings.
@@ -155,7 +155,7 @@ impl crate::game::ServerGame<'_> {
         // `Cushion.hurtServer` refuses a player who may not build, so
         // skipAttackInteraction is false and Player.attack goes on to onAttack.
         if !self.may_build() {
-            self.server.attack_ticks = 0;
+            self.server.pl.attack_ticks = 0;
             return true;
         }
         self.break_cushion(i, true);
@@ -187,11 +187,11 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         use super::commands::Target;
         match source {
-            Some(Target::Player) => self.common.creative,
+            Some(Target::Player) => self.common.pl.creative,
             // The guest whose turn it is is in place already (the hub is out of
             // `self.lan` while it acts), as `sculk::entity_event_by` reads it.
-            Some(Target::Guest(conn)) if self.server.lan_acting == Some(*conn) => {
-                self.common.creative
+            Some(Target::Guest(conn)) if self.server.pl.lan_acting == Some(*conn) => {
+                self.common.pl.creative
             }
             Some(Target::Guest(conn)) => self.command_guest(*conn).is_some_and(|g| g.creative()),
             _ => false,
@@ -244,12 +244,12 @@ impl crate::game::ServerGame<'_> {
     /// and `Cushion.removePassenger`'s get-up sound for a rider that left
     /// rather than one whose cushion was killed.
     pub(in crate::game::server_side) fn get_up_from_cushion(&mut self, c: &Cushion) {
-        if self.common.riding == Some(c.id) && !self.native_may_leave(c.id) {
+        if self.common.pl.riding == Some(c.id) && !self.native_may_leave(c.id) {
             return;
         }
         let at = c.dismount();
-        self.common.riding = None;
-        if let Some(p) = self.common.player.as_mut() {
+        self.common.pl.riding = None;
+        if let Some(p) = self.common.pl.player.as_mut() {
             self.common.previous_position = p.position;
             p.position = at;
             p.velocity = Vec3::ZERO;
@@ -286,7 +286,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let id = self.common.lv.entities.cushions[i].id;
-        let occupied = self.common.riding == Some(id)
+        let occupied = self.common.pl.riding == Some(id)
             || self
                 .server
                 .lan
@@ -315,7 +315,7 @@ impl crate::game::ServerGame<'_> {
         self.stop_riding();
         // startRiding stops when stopRiding left the passenger seated (a mod
         // canceled the dismount).
-        if self.common.riding.is_some() {
+        if self.common.pl.riding.is_some() {
             return true;
         }
         let Some(i) = sunrise_gameplay_common::game::item_actions::named_entity(
@@ -466,7 +466,7 @@ impl crate::game::ServerGame<'_> {
             .entities
             .cushions
             .iter()
-            .find(|c| Some(c.id) == self.common.riding)
+            .find(|c| Some(c.id) == self.common.pl.riding)
             .cloned()
         else {
             return false;
@@ -476,7 +476,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let seat = c.seat();
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             self.common.previous_position = p.position;
             p.position = seat;
             p.velocity = Vec3::ZERO;

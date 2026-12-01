@@ -43,7 +43,7 @@ mod player_game_mode_changed_tests {
                 game.as_guest(13, |g| {
                     g.set_game_mode(GameMode::Survival);
                     assert!(g.set_game_mode(GameMode::Creative));
-                    assert_eq!(g.mode, GameMode::Adventure);
+                    assert_eq!(g.pl.mode, GameMode::Adventure);
                 })
                 .unwrap();
                 assert_eq!(mode(game), GameMode::Adventure.id());

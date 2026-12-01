@@ -40,7 +40,7 @@ impl ClientGame<'_> {
         velocity: [f64; 3],
     ) -> bool {
         if !self.common.native_window()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || !at.into_iter().all(f64::is_finite)
             || !velocity.into_iter().all(f64::is_finite)
             || !finite_options(options)
@@ -106,7 +106,7 @@ impl ClientGame<'_> {
     pub(in crate::game) fn create_fireworks(&mut self, request: &FireworksRequest) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine;
         if !self.common.native_window()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || !request
                 .at
                 .into_iter()

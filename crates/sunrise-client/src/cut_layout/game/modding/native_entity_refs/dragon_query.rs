@@ -465,7 +465,7 @@ mod tests {
             remote.profile = 42;
             let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             local.entity_id = 7;
-            game.player = Some(local);
+            game.pl.player = Some(local);
             game.spawn_entity(15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
             game.pick_section_sync_id(15);
             game.bind_local_player_residency();

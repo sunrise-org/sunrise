@@ -14,16 +14,16 @@ const FINISH: &str = "G 10,64,-4 minecraft:item_interact_finish";
 /// vibrations posted after the start's.
 fn eating(ticks: u32, f: impl FnOnce(&mut ServerGame<'_>)) -> Vec<String> {
     let lines = with_game("minecraft:golden_apple", |game| {
-        game.creative = false;
+        game.pl.creative = false;
         game.build_registries();
         game.ui.registries.permission = 4;
         game.server_set_acting_use(true);
-        game.inventory[9] = Some(ItemStack::new("minecraft:arrow", 64));
+        game.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 64));
         assert!(game.start_using_item());
         for _ in 0..ticks {
             game.tick_using_server();
         }
-        assert_eq!(game.using, Some((game.selected, ticks)));
+        assert_eq!(game.pl.using, Some((game.pl.selected, ticks)));
         f(game);
     })
     .expect("prepared resources");
@@ -36,7 +36,7 @@ fn eating(ticks: u32, f: impl FnOnce(&mut ServerGame<'_>)) -> Vec<String> {
 }
 
 fn arrows(game: &ServerGame<'_>) -> u32 {
-    game.common.inventory[9].as_ref().map_or(0, |s| s.count)
+    game.common.pl.inventory[9].as_ref().map_or(0, |s| s.count)
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn a_bow_put_in_place_of_the_apple_stops_the_use() {
     let lines = eating(5, |game| {
         *game.held_mut() = Some(ItemStack::new("minecraft:bow", 1));
         game.tick_using_server();
-        assert!(game.using.is_none());
+        assert!(game.pl.using.is_none());
         game.server_set_acting_use(false);
         assert!(!game.release_using_item());
         assert_eq!(arrows(game), 64, "no arrow is fired");
@@ -59,7 +59,7 @@ fn replacing_the_apple_with_air_stops_the_use() {
     let lines = eating(5, |game| {
         assert!(game.run_command("item replace entity @s weapon.mainhand with air"));
         game.tick_using_server();
-        assert!(game.using.is_none());
+        assert!(game.pl.using.is_none());
     });
     assert_eq!(lines, [FINISH]);
 }
@@ -70,7 +70,7 @@ fn clearing_the_apple_ends_the_use_silently() {
     let lines = eating(5, |game| {
         assert!(game.run_command("clear @s minecraft:golden_apple"));
         game.tick_using_server();
-        assert!(game.using.is_none());
+        assert!(game.pl.using.is_none());
     });
     assert!(lines.is_empty(), "{lines:?}");
 }
@@ -81,10 +81,10 @@ fn another_apple_stack_goes_on_with_the_use() {
     eating(5, |game| {
         assert!(game.run_command("item replace entity @s weapon.mainhand with golden_apple 3"));
         for _ in 5..32 {
-            assert!(game.using.is_some());
+            assert!(game.pl.using.is_some());
             game.tick_using_server();
         }
-        assert!(game.using.is_none());
+        assert!(game.pl.using.is_none());
         assert_eq!(game.held().map(|s| s.count), Some(2));
     });
 }
@@ -96,7 +96,7 @@ fn releasing_right_after_a_bow_replaced_the_apple_fires_nothing() {
         *game.held_mut() = Some(ItemStack::new("minecraft:bow", 1));
         game.server_set_acting_use(false);
         assert!(game.release_using_item());
-        assert!(game.using.is_none());
+        assert!(game.pl.using.is_none());
         assert_eq!(arrows(game), 64, "no arrow is fired");
     });
     assert_eq!(lines, [FINISH]);
@@ -111,7 +111,7 @@ fn a_command_putting_the_apple_back_keeps_the_use() {
         *game.held_mut() = Some(ItemStack::new("minecraft:bow", 1));
         assert!(game.run_command("item replace entity @s weapon.mainhand with golden_apple"));
         game.tick_using_server();
-        assert_eq!(game.using, Some((game.selected, 6)));
+        assert_eq!(game.pl.using, Some((game.pl.selected, 6)));
     });
     assert!(lines.is_empty(), "{lines:?}");
 }

@@ -550,7 +550,7 @@ pub(in crate::game) fn write_report(game: &crate::game::ClientGame<'_>) -> Resul
             "chunks": game.lv.world.chunks.len(),
             "generated": game.client.streaming.generated_total,
             "meshed_sections": game.client.streaming.meshed_total,
-            "player": game.player.as_ref().map(|p| [p.position.x, p.position.y, p.position.z]),
+            "player": game.pl.player.as_ref().map(|p| [p.position.x, p.position.y, p.position.z]),
             "error": game.error.as_ref().map(|e| e.to_string()),
         });
         std::fs::write(path, serde_json::to_vec_pretty(&report)?)?;

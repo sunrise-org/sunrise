@@ -12,7 +12,7 @@ impl crate::game::ClientGame<'_> {
     /// stack, its hunger and the sounds.
     pub fn remote_tick_using(&mut self) {
         self.side_tick_client_item_use();
-        let Some((slot, ticks)) = self.common.using else {
+        let Some((slot, ticks)) = self.common.pl.using else {
             return;
         };
         // The may-still-use check (`ItemStack.isSameItem`, then a part's
@@ -22,10 +22,10 @@ impl crate::game::ClientGame<'_> {
         let (hand_slot, hand) = if offhand {
             (slot, Hand::Off)
         } else {
-            (self.common.selected, Hand::Main)
+            (self.common.pl.selected, Hand::Main)
         };
         let held = self.common.stack_in(hand_slot).cloned();
-        let began = self.common.use_start.item.clone();
+        let began = self.common.pl.use_start.item.clone();
         let goes_on = began
             .as_ref()
             .zip(held.as_ref())
@@ -33,26 +33,26 @@ impl crate::game::ClientGame<'_> {
                 self.can_continue_using(began, held, Some(self.own_entity_id()), hand)
             });
         let Some(stack) = held.filter(|_| goes_on) else {
-            self.common.using = None;
-            self.common.use_start = Default::default();
+            self.common.pl.using = None;
+            self.common.pl.use_start = Default::default();
             // Another item stops the use (`stopUsingItem`); an emptied hand is used up.
             if let Some(began) = began.filter(|_| self.common.stack_in(hand_slot).is_some()) {
-                let time_left = ticks_left(self.common.use_duration, ticks);
+                let time_left = ticks_left(self.common.pl.use_duration, ticks);
                 self.stopped_using(&began, Some(self.own_entity_id()), hand, time_left);
             }
             return;
         };
-        self.common.use_start.item = Some(stack.clone());
-        self.common.using = Some((hand_slot, ticks));
+        self.common.pl.use_start.item = Some(stack.clone());
+        self.common.pl.using = Some((hand_slot, ticks));
         // A client cancel skips this tick's effects; the countdown and release continue.
         if !self.use_item_ticked(&stack, ticks) {
-            self.common.using = Some((hand_slot, ticks.saturating_add(1)));
+            self.common.pl.using = Some((hand_slot, ticks.saturating_add(1)));
             return;
         }
         // BrushItem.onUseTick: with no block aimed the use ends (the server
         // ends it too); a stroke shows its dust. Its sounds are the server's.
         if &*stack.item == "minecraft:brush" {
-            let elapsed = 201i32.wrapping_sub(ticks_left(self.common.use_duration, ticks));
+            let elapsed = 201i32.wrapping_sub(ticks_left(self.common.pl.use_duration, ticks));
             let hit = self.pick();
             if let Some(hit) = &hit
                 && elapsed % 10 == 5
@@ -62,12 +62,12 @@ impl crate::game::ClientGame<'_> {
             if hit.is_none() {
                 self.send_action(6);
             }
-            self.common.using = hit.and(Some((hand_slot, ticks + 1)));
+            self.common.pl.using = hit.and(Some((hand_slot, ticks + 1)));
             return;
         }
         // A bundle's 200-tick use ends with the server's entity event 9, not here.
         if self.items().get(&stack.item).is_some_and(|i| i.bundle) {
-            self.common.using = Some((hand_slot, ticks + 1));
+            self.common.pl.using = Some((hand_slot, ticks + 1));
             return;
         }
         // A drawn bow, a charging crossbow, a raised shield...: held until
@@ -76,29 +76,29 @@ impl crate::game::ClientGame<'_> {
             if self.mod_use(&stack) || self.blocks_attacks(&stack).is_some() {
                 self.item_on_use_tick(&stack, ticks);
             }
-            self.common.using = Some((hand_slot, ticks + 1));
+            self.common.pl.using = Some((hand_slot, ticks + 1));
             return;
         }
         // A goat horn is held up for its instrument's use duration.
         if self.items().instrument(&stack).is_some() {
-            self.common.using = Some((hand_slot, ticks + 1));
+            self.common.pl.using = Some((hand_slot, ticks + 1));
             return;
         }
         let Some(consumable) = self.consumable(&stack) else {
-            self.common.using = None;
+            self.common.pl.using = None;
             return;
         };
         // Consumable.startConsuming eats one with no use time at once, without
         // a use (nor a USE_ITEM_COMPLETE).
         if consumable.ticks() <= 0 {
-            self.common.using = None;
+            self.common.pl.using = None;
             return;
         }
         // Consumable.shouldEmitParticlesAndSounds, as in tick_used_item. The
         // countdown goes on past zero (LivingEntity.updateUsingItem completes
         // only on the server) until the server's USE_ITEM_COMPLETE.
         // getUseItemRemainingTicks: the duration this use started with.
-        let remaining = self.common.use_duration - ticks as i32;
+        let remaining = self.common.pl.use_duration - ticks as i32;
         if remaining > 0 && consumable.should_emit(remaining) {
             // `emit_consume` plays the eat sound and spawns the bites (when the
             // item has consume particles), as `tick_used_item` does on the
@@ -106,7 +106,7 @@ impl crate::game::ClientGame<'_> {
             self.emit_consume(&consumable, &stack, 5);
         }
         self.item_on_use_tick(&stack, ticks);
-        self.common.using = Some((hand_slot, ticks + 1));
+        self.common.pl.using = Some((hand_slot, ticks + 1));
     }
     /// MultiPlayerGameMode.useItem for `hand`, if it holds something: whether
     /// the click ends there, as far as this client can tell (`use_ends_click`).
@@ -122,8 +122,8 @@ impl crate::game::ClientGame<'_> {
         self.send(S::UseItem(play::UseItem {
             hand: hand_id(hand),
             sequence: seq,
-            yaw: self.common.yaw,
-            pitch: self.common.pitch,
+            yaw: self.common.pl.yaw,
+            pitch: self.common.pl.pitch,
         }));
         let Some(info) = self.items().get(&held.item).cloned() else {
             return false;
@@ -131,7 +131,7 @@ impl crate::game::ClientGame<'_> {
         // MultiPlayerGameMode.useItem's prediction: an item cooling down
         // passes (its packet still goes).
         let group = sunrise_items::cooldowns::group(&held, info.use_cooldown.as_ref());
-        if self.common.cooldowns.is_on_cooldown(&group) {
+        if self.common.pl.cooldowns.is_on_cooldown(&group) {
             return false;
         }
         if let Some(handled) = self.client_item_interaction(hand, &held) {
@@ -234,7 +234,12 @@ impl crate::game::ClientGame<'_> {
         if instant_cooldown {
             self.client_apply_use_cooldown(&held);
         }
-        let gliding = self.common.player.as_ref().is_some_and(|p| p.fall_flying);
+        let gliding = self
+            .common
+            .pl
+            .player
+            .as_ref()
+            .is_some_and(|p| p.fall_flying);
         // FireworkRocketItem.use while gliding: SUCCESS (SwingSource.PREDICTED),
         // so startUseItem swings this hand itself; a vanilla server swings it
         // for the other players only.

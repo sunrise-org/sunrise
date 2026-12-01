@@ -363,7 +363,7 @@ pub trait NativeLivingBodyGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     {
         Some(match target {
             Target::Player => {
-                let p = self.player.as_ref()?;
+                let p = self.pl.player.as_ref()?;
                 LivingBody::Player(PlayerBody {
                     id: p.entity_id,
                     uuid: None,
@@ -371,11 +371,11 @@ pub trait NativeLivingBodyGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     attributes: Some(&p.attributes),
                     effects: self.native_living_player_effects(target),
                     equipment: sunrise_sim::health::player_equipment(
-                        &self.inventory,
-                        self.selected,
-                        &self.armor,
-                        &self.offhand,
-                        &self.equipment,
+                        &self.pl.inventory,
+                        self.pl.selected,
+                        &self.pl.armor,
+                        &self.pl.offhand,
+                        &self.pl.equipment,
                     ),
                     attachments: None,
                 })
@@ -526,7 +526,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// for an armor stand or the dragon.
     fn living_gliding_ticks(&self, living: LivingRef) -> Option<i32> {
         match self.native_living_read_target(living)? {
-            Target::Player => Some(self.player.as_ref()?.fall_fly_ticks),
+            Target::Player => Some(self.pl.player.as_ref()?.fall_fly_ticks),
             Target::Guest(conn) => Some(
                 self.command_guest(conn)?
                     .motion
@@ -552,7 +552,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// armor stand or the dragon: the game keeps no glide for them.
     fn living_is_gliding(&self, living: LivingRef) -> Option<bool> {
         match self.native_living_read_target(living)? {
-            Target::Player => Some(self.player.as_ref()?.fall_flying),
+            Target::Player => Some(self.pl.player.as_ref()?.fall_flying),
             Target::Guest(conn) => Some(self.command_guest(conn)?.fall_flying),
             Target::Mob(id) => Some(
                 self.lv
@@ -573,7 +573,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// dragon.
     fn living_is_sleeping(&self, living: LivingRef) -> Option<bool> {
         match self.native_living_read_target(living)? {
-            Target::Player => Some(self.sleeping.is_some()),
+            Target::Player => Some(self.pl.sleeping.is_some()),
             Target::Guest(conn) => Some(self.command_guest(conn)?.sleeping),
             Target::Mob(id) => Some(
                 self.lv
@@ -594,7 +594,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// an awake entity, another mob, an armor stand or the dragon.
     fn living_sleeping_pos(&self, living: LivingRef) -> Option<[i32; 3]> {
         match self.native_living_read_target(living)? {
-            Target::Player => self.sleeping,
+            Target::Player => self.pl.sleeping,
             Target::Guest(conn) => {
                 let g = self.command_guest(conn)?;
                 g.bed.filter(|_| g.sleeping)
@@ -617,7 +617,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// an armor stand or the dragon.
     fn living_is_jumping(&self, living: LivingRef) -> Option<bool> {
         match self.native_living_read_target(living)? {
-            Target::Player => Some(self.player.as_ref()?.jumping),
+            Target::Player => Some(self.pl.player.as_ref()?.jumping),
             Target::Guest(_) => Some(false),
             Target::Mob(_) => Some(false),
             _ => None,
@@ -627,7 +627,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     /// `LivingEntity.noJumpDelay`: ticks before a held jump can jump again.
     fn living_no_jump_delay(&self, living: LivingRef) -> Option<i32> {
         match self.native_living_read_target(living)? {
-            Target::Player => Some(self.player.as_ref()?.no_jump_delay),
+            Target::Player => Some(self.pl.player.as_ref()?.no_jump_delay),
             Target::Mob(id) if self.is_logical_server() => Some(
                 self.lv
                     .entities
@@ -651,7 +651,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         let target = self.native_living_read_target(living)?;
         let (position, spectator, gliding) = match target {
             Target::Player => {
-                let p = self.player.as_ref()?;
+                let p = self.pl.player.as_ref()?;
                 (p.position, p.spectator, p.fall_flying)
             }
             Target::Guest(conn) => {
@@ -929,6 +929,7 @@ pub trait NativeLivingBodyGameExt6<'__sg>: crate::game::SideGame<'__sg> {
         let catalog = self.motion.attributes();
         let modifiers = match self.native_living_visit_target(living)? {
             Target::Player => self
+                .pl
                 .player
                 .as_ref()
                 .ok_or(EntityReadError::Unavailable)?

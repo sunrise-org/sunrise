@@ -142,7 +142,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             let hook = |game: &mut Self| game.native_vehicle_moved(Some(uuid), &kind, from, to);
-            if self.server.lan_acting == Some(conn) {
+            if self.server.pl.lan_acting == Some(conn) {
                 hook(self);
             } else {
                 self.as_guest(conn, hook);
@@ -164,7 +164,7 @@ impl crate::game::ServerGame<'_> {
             h.hub
                 .guests
                 .iter()
-                .any(|g| Some(g.conn) != self.server.lan_acting && g.vehicle == Some(vehicle))
+                .any(|g| Some(g.conn) != self.server.pl.lan_acting && g.vehicle == Some(vehicle))
         })
     }
 
@@ -250,7 +250,7 @@ impl crate::game::ServerGame<'_> {
                 .entities
                 .cushions
                 .iter()
-                .any(|c| Some(c.id) == game.riding)
+                .any(|c| Some(c.id) == game.pl.riding)
             {
                 if keys.shift {
                     game.tick_cushion_riding(keys);
@@ -261,13 +261,13 @@ impl crate::game::ServerGame<'_> {
                     .entities
                     .cushions
                     .iter()
-                    .find(|c| Some(c.id) == game.riding)?;
+                    .find(|c| Some(c.id) == game.pl.riding)?;
                 let p = c.seat();
                 return Some([p.x, p.y, p.z]);
             }
             // An armor stand, a display, a marker...: the rider keeps its seat as the vehicle is
             // moved (/tp, a mod) until it sneaks.
-            if game.riding.is_some_and(|id| game.seat(id).is_some()) {
+            if game.pl.riding.is_some_and(|id| game.seat(id).is_some()) {
                 let p = game.tick_seat_riding(keys)?;
                 return Some([p.x, p.y, p.z]);
             }
@@ -276,7 +276,7 @@ impl crate::game::ServerGame<'_> {
                 .entities
                 .boats
                 .iter()
-                .position(|b| Some(b.core.id) == game.riding)
+                .position(|b| Some(b.core.id) == game.pl.riding)
             {
                 if keys.shift || ejected {
                     game.dismount(i);
@@ -284,7 +284,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let p = game.position_boat_player(i);
                 // AbstractBoat.positionRider's clampRotation sets the raw body yaw.
-                if let Some(player) = &mut game.common.player {
+                if let Some(player) = &mut game.common.pl.player {
                     player.body_yaw = game.common.lv.entities.boats[i].yaw;
                 }
                 return Some([p.x, p.y, p.z]);
@@ -293,11 +293,11 @@ impl crate::game::ServerGame<'_> {
             // it sneaks or the cart breaks. An animal takes the rider's input
             // for its own tick (`travelRidden`), or lets it off.
             if !game.tick_cart_riding(keys) && game.tick_mount_riding(keys) {
-                game.riding?;
+                game.pl.riding?;
                 game.position_rider();
             }
-            game.riding?;
-            let p = game.player.as_ref()?.position;
+            game.pl.riding?;
+            let p = game.pl.player.as_ref()?.position;
             Some([p.x, p.y, p.z])
         });
         if let Some(Some(at)) = seat
@@ -411,7 +411,8 @@ impl crate::game::ServerGame<'_> {
         // An animal: the rider sits where `positionRider` puts it.
         let seat = self.as_guest(conn, |game| {
             game.position_rider();
-            game.player
+            game.pl
+                .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z])
         });

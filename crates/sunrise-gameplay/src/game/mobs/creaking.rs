@@ -252,7 +252,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         by_player: bool,
     ) {
-        let award = by_player && !self.common.creative && !self.common.spectator();
+        let award = by_player && !self.common.pl.creative && !self.common.spectator();
         self.creaking_heart_broken_by(pos, award);
     }
     /// `creaking_heart_broken` once the breaker is known: `award` is

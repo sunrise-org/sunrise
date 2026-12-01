@@ -7,11 +7,13 @@ impl crate::game::ServerGame<'_> {
         let mut entity = self.killer_loot_entity(None);
         entity.on_fire = self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(sunrise_sim::motion::PlayerMotion::is_on_fire);
         entity.vehicle = self
             .common
+            .pl
             .riding
             .and_then(|id| self.vehicle_loot_entity(id))
             .map(Box::new);
@@ -69,6 +71,7 @@ impl crate::game::ServerGame<'_> {
     /// `Player.getLuck`: the luck attribute (the Luck and Bad Luck effects).
     pub(in crate::game) fn acting_luck(&mut self) -> f32 {
         self.common
+            .pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:luck").ok())
@@ -91,12 +94,12 @@ impl crate::game::ServerGame<'_> {
         let own = |g: &mut Self| {
             let mut e = sunrise_world::loot::LootEntity::new("minecraft:player");
             let slots = [
-                ("mainhand", g.stack_in(g.selected)),
+                ("mainhand", g.stack_in(g.pl.selected)),
                 ("offhand", g.stack_in(crate::game::shield::OFFHAND_SLOT)),
-                ("head", g.armor[0].as_ref()),
-                ("chest", g.armor[1].as_ref()),
-                ("legs", g.armor[2].as_ref()),
-                ("feet", g.armor[3].as_ref()),
+                ("head", g.pl.armor[0].as_ref()),
+                ("chest", g.pl.armor[1].as_ref()),
+                ("legs", g.pl.armor[2].as_ref()),
+                ("feet", g.pl.armor[3].as_ref()),
             ];
             for (slot, stack) in slots {
                 if let Some(stack) = stack {
@@ -110,7 +113,7 @@ impl crate::game::ServerGame<'_> {
             }
             e
         };
-        if let Some(conn) = guest.filter(|_| self.server.lan_acting.is_none())
+        if let Some(conn) = guest.filter(|_| self.server.pl.lan_acting.is_none())
             && let Some(entity) = self.as_guest(conn, |g| own(g))
         {
             return entity;

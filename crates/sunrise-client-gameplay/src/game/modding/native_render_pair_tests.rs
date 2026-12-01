@@ -249,7 +249,7 @@ fn a_spectator_following_an_entity_submits_no_local_body() {
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
         game.connect_local(pipe, "Steve").unwrap();
         admit_own_player(game, true);
-        game.mode = GameMode::Spectator;
+        game.pl.mode = GameMode::Spectator;
         game.common
             .lv
             .entities
@@ -697,9 +697,9 @@ fn a_canceled_pre_keeps_the_local_players_flames() {
         game.client.settings.entity_shadows = false;
         let expected = 20; // FlameFeatureRenderer submits five quads for a standing player.
         let added = |game: &mut crate::game::ClientGame<'_>| {
-            game.player.as_mut().unwrap().fire_ticks = 0;
+            game.pl.player.as_mut().unwrap().fire_ticks = 0;
             let plain = entity_frame(game);
-            game.player.as_mut().unwrap().fire_ticks = 100;
+            game.pl.player.as_mut().unwrap().fire_ticks = 100;
             entity_frame(game) - plain
         };
         assert_eq!(added(game), expected);
@@ -736,7 +736,7 @@ fn admit_own_player(game: &mut crate::game::ClientGame<'_>, spectator: bool) {
     let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
     let mut player = sunrise_sim::motion::PlayerMotion::new(game.common.motion, at);
     player.entity_id = 4321;
-    game.common.player = Some(player);
+    game.common.pl.player = Some(player);
     game.common.previous_position = at;
     if let Some(remote) = game.client.remote.as_mut() {
         remote.entity_id = 4321;

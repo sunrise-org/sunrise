@@ -32,27 +32,28 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                     .other_held
                     .then(|| ItemStack::new("minecraft:stick", 1));
                 let common = game.common_mut();
-                (common.inventory[common.selected], common.offhand) = if hand == Hand::Main {
+                (common.pl.inventory[common.pl.selected], common.pl.offhand) = if hand == Hand::Main
+                {
                     (held, other)
                 } else {
                     (other, held)
                 };
                 // Each case supplies the logical sneak state of the acting player.
                 S::interaction_set_sneak(game, case.sneak);
-                game.swing = Default::default();
+                game.pl.swing = Default::default();
                 S::interaction_reset_use_failed(game);
                 advancement_tree(game);
                 fixture::begin(case.controls);
-                let swings = game.swings_started;
+                let swings = game.pl.swings_started;
                 let used = S::interaction_use_block_hand(game, hand);
                 assert_eq!(used, case.used, "{client:?} {hand:?} {case:?}");
                 assert_eq!(
-                    game.swings_started - swings,
+                    game.pl.swings_started - swings,
                     case.swings[usize::from(client)],
                     "{client:?} {hand:?} {case:?}"
                 );
-                if game.swings_started != swings {
-                    assert_eq!(game.swing.attack_hand(), hand);
+                if game.pl.swings_started != swings {
+                    assert_eq!(game.pl.swing.attack_hand(), hand);
                 }
                 assert_eq!(
                     game.lv.world.block(0, 64, 0) != state,

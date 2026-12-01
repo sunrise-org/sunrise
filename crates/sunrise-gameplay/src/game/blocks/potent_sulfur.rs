@@ -121,7 +121,7 @@ impl ServerGame<'_> {
         if self.common.spectator() {
             return;
         }
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         let eye = [

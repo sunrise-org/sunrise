@@ -22,11 +22,12 @@ impl crate::game::ServerGame<'_> {
         // One decision about the hit's causing entity for its three levels.
         let decision =
             crate::game::server_side::entity_server::causer_decision!(self, attack.attacker);
-        let helmet = self.common.armor[0]
+        let helmet = self.common.pl.armor[0]
             .as_ref()
             .is_some_and(|s| s.count > 0 && &*s.item != "minecraft:air");
         let mut hit = self
             .common
+            .pl
             .player
             .as_mut()
             .ok_or("missing damage target")?
@@ -36,7 +37,7 @@ impl crate::game::ServerGame<'_> {
                     attack,
                     no_push,
                     crate::game::server_side::entity_server::player_victim_causer!(self, decision),
-                    acting_equipment!(self.common)
+                    acting_equipment!(self.common.pl)
                 ),
                 &self.common.health_resources,
                 rules,
@@ -47,7 +48,7 @@ impl crate::game::ServerGame<'_> {
                 causing,
                 creative_source,
                 helmet,
-                !self.server.combat.0.refuse_player_hit,
+                !self.server.pl.combat.0.refuse_player_hit,
                 armor_weapon,
             )?;
         if let Some(damage) = hit.helmet_damage() {
@@ -57,6 +58,7 @@ impl crate::game::ServerGame<'_> {
         }
         let armor_damage = self
             .common
+            .pl
             .player
             .as_mut()
             .ok_or("missing damage target")?
@@ -77,6 +79,7 @@ impl crate::game::ServerGame<'_> {
             self.refresh_armor_protection();
         }
         self.common
+            .pl
             .player
             .as_mut()
             .ok_or("missing damage target")?
@@ -86,7 +89,7 @@ impl crate::game::ServerGame<'_> {
                     attack,
                     no_push,
                     crate::game::server_side::entity_server::player_victim_causer!(self, decision),
-                    acting_equipment!(self.common)
+                    acting_equipment!(self.common.pl)
                 ),
                 &self.common.health_resources,
                 rules,
@@ -160,7 +163,7 @@ impl crate::game::ServerGame<'_> {
         let name = source.damage_type;
         // The pieces that may wear (`doHurtEquipment`'s checks).
         let mut eligible: [Option<ItemStack>; 4] = std::array::from_fn(|i| {
-            let stack = self.common.armor[i]
+            let stack = self.common.pl.armor[i]
                 .clone()
                 .filter(|_| slots.contains(&i))?;
             let info = world_items!(self).get(&stack.item)?;
@@ -192,8 +195,10 @@ impl crate::game::ServerGame<'_> {
         // ArmorHurtEvent: once for the pieces that would wear, a server player's only.
         let mut amounts = [amount; 4];
         if mod_api::__private::listened(mod_api::HookId::ArmorHurt)
-            && let (Some(uuid), Some(player)) =
-                (self.server.lan_acting_uuid, self.server.lan_acting_entity)
+            && let (Some(uuid), Some(player)) = (
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_entity,
+            )
         {
             let mut entries: Vec<mod_api::ArmorHurt> = eligible
                 .iter()
@@ -228,15 +233,15 @@ impl crate::game::ServerGame<'_> {
             let Some(before) = eligible[index].take() else {
                 continue;
             };
-            if amounts[index] == 0 || self.common.armor[index].as_ref() != Some(&before) {
+            if amounts[index] == 0 || self.common.pl.armor[index].as_ref() != Some(&before) {
                 continue;
             }
             let (updated, broken) =
                 self.damage_stack(&before, amounts[index].min(i32::MAX as u32) as i32, true);
             if updated.as_ref() != Some(&before)
-                && self.common.armor[index].as_ref() == Some(&before)
+                && self.common.pl.armor[index].as_ref() == Some(&before)
             {
-                self.common.armor[index] = updated;
+                self.common.pl.armor[index] = updated;
                 if let Some(stack) = broken {
                     self.player_equipment_broke(armor_slot(index), &stack);
                     self.player_item_destroyed(&before, None);
@@ -302,7 +307,7 @@ impl crate::game::ServerGame<'_> {
     /// `ItemStack.hurtWithoutBreaking`: Unbreaking applies, but the stack stops at
     /// one point of durability left instead of breaking.
     pub(in crate::game::server_side) fn hurt_held_without_breaking(&mut self, amount: u32) {
-        if self.common.creative {
+        if self.common.pl.creative {
             return;
         }
         let Some(held) = self.common.held().cloned() else {

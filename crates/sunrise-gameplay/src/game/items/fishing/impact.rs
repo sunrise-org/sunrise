@@ -15,7 +15,7 @@ impl crate::game::ServerGame<'_> {
         }
         let (id, join, position, velocity) = (h.id, h.join, h.position, h.velocity);
         let target = self.native_impact_target(hit);
-        self.common.hook.put_back(h);
+        self.common.pl.hook.put_back(h);
         let canceled = self.native_separate_projectile_impact(
             id,
             "minecraft:fishing_bobber",
@@ -24,13 +24,14 @@ impl crate::game::ServerGame<'_> {
         );
         if !self
             .common
+            .pl
             .hook
             .as_ref()
             .is_some_and(|h| h.id == id && h.join == join)
         {
             return None;
         }
-        let h = self.common.hook.extract()?;
+        let h = self.common.pl.hook.extract()?;
         if self
             .common
             .lv

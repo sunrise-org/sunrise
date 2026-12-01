@@ -351,11 +351,11 @@ fn a_server_side_turning_shove_never_moves_the_local_player() {
                 let holder = holder(game, 4.5);
                 let from = Vec3::new(5.2, 70.0, 4.5);
                 let velocity = Vec3::new(-0.4, 0.0, 0.25);
-                game.player = Some(PlayerMotion::new(game.motion, from));
-                game.player.as_mut().unwrap().velocity = velocity;
+                game.pl.player = Some(PlayerMotion::new(game.motion, from));
+                game.pl.player.as_mut().unwrap().velocity = velocity;
                 turn(game, holder, 90.0);
-                assert_eq!(game.player.as_ref().unwrap().position, from);
-                assert_eq!(game.player.as_ref().unwrap().velocity, velocity);
+                assert_eq!(game.pl.player.as_ref().unwrap().position, from);
+                assert_eq!(game.pl.player.as_ref().unwrap().velocity, velocity);
             });
         },
     );
@@ -375,7 +375,7 @@ fn a_client_side_turning_shove_moves_the_local_player() {
                 player.entity_id = PLAYER as i32;
                 player.client_side = true;
                 player.velocity = Vec3::new(-0.4, 0.0, 0.25);
-                game.player = Some(player);
+                game.pl.player = Some(player);
                 let source = 80;
                 game.spawn_entity(source, "minecraft:pig", [4.5, PIG_Y, 4.5], [0.0; 3]);
                 let remote = game.client.remote.as_mut().unwrap();
@@ -396,7 +396,7 @@ fn a_client_side_turning_shove_moves_the_local_player() {
                     .colliders
                     .insert(source as u32, rotated);
                 game.carry_pass(&start);
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 assert_ne!(player.position, Vec3::new(5.2, 70.0, 4.5));
             });
         },
@@ -469,7 +469,7 @@ fn a_vanilla_piston_shove_leaves_the_players_velocity_alone() {
                 game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(5.5, 200.0, 5.5));
                 player.velocity = Vec3::new(-0.4, -0.2, 0.1);
-                game.player = Some(player);
+                game.pl.player = Some(player);
                 let pos = BlockPos::new(5, 200, 5);
                 let piston = MovingPiston {
                     moved_state: stone,
@@ -492,12 +492,12 @@ fn a_vanilla_piston_shove_leaves_the_players_velocity_alone() {
                 game.sync_moving_pistons();
                 game.push_piston_entities(vec![(pos, piston, 0.5)]);
                 assert!(
-                    (game.player.as_ref().unwrap().position.x - 5.81).abs() < 1.0e-6,
+                    (game.pl.player.as_ref().unwrap().position.x - 5.81).abs() < 1.0e-6,
                     "piston shove: {}",
-                    game.player.as_ref().unwrap().position.x
+                    game.pl.player.as_ref().unwrap().position.x
                 );
                 assert_eq!(
-                    game.player.as_ref().unwrap().velocity,
+                    game.pl.player.as_ref().unwrap().velocity,
                     Vec3::new(-0.4, -0.2, 0.1)
                 );
             });
@@ -526,7 +526,7 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
                     let mut player = PlayerMotion::new(game.motion, from);
                     player.entity_id = PLAYER as i32;
                     player.client_side = true;
-                    game.player = Some(player);
+                    game.pl.player = Some(player);
                     let source = 80;
                     game.spawn_entity(source, "minecraft:pig", [4.0, PIG_Y, 4.5], [0.0; 3]);
                     let remote = game.client.remote.as_mut().unwrap();
@@ -557,7 +557,7 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
                     }))
                     .unwrap();
                     game.tick().unwrap();
-                    let player = game.player.as_ref().unwrap();
+                    let player = game.pl.player.as_ref().unwrap();
                     let to = player.position.components();
                     assert_eq!(player.bounds().min_position().x, 5.0 + 0.01);
                     let mut movement = None;
@@ -580,15 +580,15 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
             with_game(|game| {
                 empty_chunk(game);
                 holder(game, 4.75);
-                game.player = Some(PlayerMotion::new(game.motion, from));
-                game.server.lan_acting = Some(CONN);
-                game.server.lan_acting_entity = Some(PLAYER);
-                game.server.lan_acting_uuid = Some(11);
-                game.server.lan_acting_name = Some("pushed-player".into());
+                game.pl.player = Some(PlayerMotion::new(game.motion, from));
+                game.server.pl.lan_acting = Some(CONN);
+                game.server.pl.lan_acting_entity = Some(PLAYER);
+                game.server.pl.lan_acting_uuid = Some(11);
+                game.server.pl.lan_acting_name = Some("pushed-player".into());
                 bind_acting_guest(game);
                 // The packet belongs to the hub guest, not a second local body.
                 game.side_remove_local_player_body();
-                game.server.lan_acting = None;
+                game.server.pl.lan_acting = None;
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 hub.update_guest(CONN, |g| {
                     g.loaded = true;

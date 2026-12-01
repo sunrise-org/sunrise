@@ -136,11 +136,11 @@ fn interception_does_not_send_item_use_or_release_packets() {
             game.client.remote.as_mut().unwrap().loaded_sent = true;
 
             // An owner for the off-hand kind does not suppress normal off-hand use or release.
-            game.offhand = Some(ItemStack::new(SHIELD, 1));
+            game.pl.offhand = Some(ItemStack::new(SHIELD, 1));
             game.set_mapping_held("key.use", true);
             game.queue_mapping_click(Button::Use.mapping());
             game.remote_handle_input();
-            assert!(game.using.is_some());
+            assert!(game.pl.using.is_some());
             assert!(
                 sent(&mut reader)
                     .iter()
@@ -148,7 +148,7 @@ fn interception_does_not_send_item_use_or_release_packets() {
             );
             game.set_mapping_held("key.use", false);
             game.remote_handle_input();
-            assert!(game.using.is_none());
+            assert!(game.pl.using.is_none());
             assert!(sent(&mut reader).iter().any(|packet| matches!(
                 packet,
                 S::PlayerAction(play::PlayerAction { action: 6, .. })
@@ -157,8 +157,8 @@ fn interception_does_not_send_item_use_or_release_packets() {
 
             // Now target a block with the registered kind in the main hand. Two presses in one
             // input drain both reach start-use handling, but only the first can capture it.
-            let previous_use = game.use_start.item.clone();
-            game.common.inventory[game.common.selected] = game.offhand.take();
+            let previous_use = game.pl.use_start.item.clone();
+            game.common.pl.inventory[game.common.pl.selected] = game.pl.offhand.take();
             let stone = game
                 .pack
                 .assets
@@ -181,18 +181,18 @@ fn interception_does_not_send_item_use_or_release_packets() {
             game.queue_mapping_click(Button::Use.mapping());
             game.remote_handle_input();
             assert!(game.test_has_client_item_use());
-            assert!(game.using.is_none());
+            assert!(game.pl.using.is_none());
 
-            game.use_delay = 0;
+            game.pl.use_delay = 0;
             game.remote_handle_input();
             game.remote_tick_using();
-            assert!(game.using.is_none());
-            assert_eq!(game.use_start.item, previous_use);
+            assert!(game.pl.using.is_none());
+            assert_eq!(game.pl.use_start.item, previous_use);
 
             game.set_mapping_held("key.use", false);
             game.remote_handle_input();
             assert!(!game.test_has_client_item_use());
-            assert!(game.using.is_none());
+            assert!(game.pl.using.is_none());
             assert_eq!(
                 calls
                     .take()

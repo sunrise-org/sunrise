@@ -74,8 +74,8 @@ pub(crate) fn with_stick_part(
 /// Puts `main` in slot 0, selects it, and ticks until the attack strength is
 /// full and the hand is up.
 pub(crate) fn settle(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, main: ItemStack) {
-    game.inventory[0] = Some(main);
-    game.selected = 0;
+    game.pl.inventory[0] = Some(main);
+    game.pl.selected = 0;
     for _ in 0..20 {
         game.tick_hand();
     }
@@ -118,8 +118,8 @@ fn a_part_decides_whether_the_hand_lowers_for_a_new_stack() {
                 let stick = |count| ItemStack::new("minecraft:stick", count);
                 // From one stick in slot 0 to one in slot 1, as vanilla: shown at once.
                 settle(game, stick(1));
-                game.inventory[1] = Some(stick(1));
-                game.selected = 1;
+                game.pl.inventory[1] = Some(stick(1));
+                game.pl.selected = 1;
                 close(&dip(game)[..1], &[(1.0, 1)]);
                 assert_eq!(
                     REEQUIP_ASKED.lock().unwrap().drain(..).collect::<Vec<_>>(),
@@ -130,7 +130,7 @@ fn a_part_decides_whether_the_hand_lowers_for_a_new_stack() {
                 // takes the new stick at the bottom and rises again.
                 *REEQUIP.lock().unwrap() = Some(true);
                 settle(game, stick(1));
-                game.selected = 1;
+                game.pl.selected = 1;
                 close(
                     &dip(game),
                     &[(0.6, 1), (0.2, 1), (0.0, 1), (0.4, 1), (0.8, 1), (1.0, 1)],
@@ -140,7 +140,7 @@ fn a_part_decides_whether_the_hand_lowers_for_a_new_stack() {
                 // `false` shows them at once.
                 *REEQUIP.lock().unwrap() = None;
                 settle(game, stick(1));
-                game.inventory[0] = Some(stick(2));
+                game.pl.inventory[0] = Some(stick(2));
                 game.hand_stack_replaced(0);
                 close(&dip(game)[..2], &[(0.6, 1), (0.2, 1)]);
                 assert_eq!(
@@ -149,7 +149,7 @@ fn a_part_decides_whether_the_hand_lowers_for_a_new_stack() {
                 );
                 *REEQUIP.lock().unwrap() = Some(false);
                 settle(game, stick(1));
-                game.inventory[0] = Some(stick(2));
+                game.pl.inventory[0] = Some(stick(2));
                 game.hand_stack_replaced(0);
                 close(&dip(game)[..1], &[(1.0, 2)]);
 
@@ -158,7 +158,7 @@ fn a_part_decides_whether_the_hand_lowers_for_a_new_stack() {
                 for _ in 0..20 {
                     game.tick_hand();
                 }
-                game.inventory[0] = None;
+                game.pl.inventory[0] = None;
                 game.tick_hand();
                 assert!(REEQUIP_ASKED.lock().unwrap().is_empty());
             });
@@ -173,19 +173,22 @@ fn a_part_decides_whether_a_changed_stick_restarts_the_break() {
         "cut_layout::game::client_side::hand_part_tests::a_part_decides_whether_a_changed_stick_restarts_the_break",
         || {
             with_stick_part(|game| {
-                game.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
-                game.selected = 0;
+                game.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.selected = 0;
                 let began = game.main_hand_key();
                 // The same stick, a few more of it or a little damage: the same break,
                 // and the part sees it asked.
                 assert!(game.same_destroying_item(&began));
-                game.inventory[0].as_mut().unwrap().count = 3;
+                game.pl.inventory[0].as_mut().unwrap().count = 3;
                 assert!(game.same_destroying_item(&began));
                 assert_eq!(*RESET_ASKED.lock().unwrap(), [false, false]);
 
                 // The stick gains a component (a name): vanilla restarts the break.
-                game.inventory[0].as_mut().unwrap().data_mut().custom_name =
-                    Some(sunrise_core::nbt::Tag::String("Wand".into()));
+                game.pl.inventory[0]
+                    .as_mut()
+                    .unwrap()
+                    .data_mut()
+                    .custom_name = Some(sunrise_core::nbt::Tag::String("Wand".into()));
                 assert!(!game.same_destroying_item(&began));
                 // The part's `false` keeps it going; it saw the stick the break began with.
                 *RESET.lock().unwrap() = Some(false);
@@ -204,18 +207,18 @@ fn a_part_decides_whether_a_changed_stick_restarts_the_break() {
 #[ignore = "daily"]
 fn without_a_part_the_break_compares_item_and_components() {
     crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-        game.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
-        game.selected = 0;
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
+        game.pl.selected = 0;
         let began = game.main_hand_key();
         // A use shrinks the stack in place: the same break.
-        game.inventory[0].as_mut().unwrap().count = 5;
+        game.pl.inventory[0].as_mut().unwrap().count = 5;
         assert!(game.same_destroying_item(&began));
         // The server's new stack with more wear: a damage component apart, so it restarts.
-        game.inventory[0].as_mut().unwrap().damage = 2;
+        game.pl.inventory[0].as_mut().unwrap().damage = 2;
         assert!(!game.same_destroying_item(&began));
-        game.inventory[0] = Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
         assert!(!game.same_destroying_item(&began));
-        game.inventory[0] = None;
+        game.pl.inventory[0] = None;
         assert!(!game.same_destroying_item(&began));
         assert!(game.same_destroying_item(&None));
     });
@@ -242,9 +245,9 @@ fn remote_mining_component_update_restarts_unless_the_part_refuses() {
                     game.set_local_mode(sunrise_command::args::GameMode::Survival);
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5));
                     player.ground.on_ground = true;
-                    game.player = Some(player);
-                    game.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
-                    game.selected = 0;
+                    game.pl.player = Some(player);
+                    game.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
+                    game.pl.selected = 0;
                     game.lv
                         .world
                         .chunks
@@ -267,10 +270,13 @@ fn remote_mining_component_update_restarts_unless_the_part_refuses() {
                     for _ in 0..4 {
                         game.remote_continue_attack(true);
                     }
-                    let before = game.mining.as_ref().unwrap().progress;
+                    let before = game.pl.mining.as_ref().unwrap().progress;
                     while peer.recv().is_ok() {}
-                    game.inventory[0].as_mut().unwrap().data_mut().custom_name =
-                        Some(sunrise_core::nbt::Tag::String("Wand".into()));
+                    game.pl.inventory[0]
+                        .as_mut()
+                        .unwrap()
+                        .data_mut()
+                        .custom_name = Some(sunrise_core::nbt::Tag::String("Wand".into()));
                     game.remote_continue_attack(true);
                     let mut actions = Vec::new();
                     while let Ok((id, bytes)) = peer.recv() {
@@ -280,7 +286,7 @@ fn remote_mining_component_update_restarts_unless_the_part_refuses() {
                             actions.push(action.action);
                         }
                     }
-                    let after = game.mining.as_ref().unwrap().progress;
+                    let after = game.pl.mining.as_ref().unwrap().progress;
                     if keep {
                         assert!(actions.is_empty());
                         assert!((after - before - 1.0 / 150.0).abs() < 1e-6);

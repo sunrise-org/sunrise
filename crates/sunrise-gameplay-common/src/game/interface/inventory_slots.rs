@@ -41,7 +41,8 @@ impl crate::game::CommonGame<'_> {
 impl crate::game::CommonGame<'_> {
     /// Slot ids: 0..36 player inventory, 100..109 crafting grid, 200 result.
     pub fn container_kind(&self) -> Option<&BlockEntity> {
-        self.container
+        self.pl
+            .container
             .and_then(|k| self.lv.world.block_entities.get(&k))
     }
 }

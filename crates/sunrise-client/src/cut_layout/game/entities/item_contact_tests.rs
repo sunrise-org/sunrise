@@ -843,12 +843,12 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                     };
                     let seat = Vec3::new(8.5, 64.0, 4.5);
                     game.lv.world.set(8, 63, 4, stone).unwrap();
-                    game.player = Some(PlayerMotion::new(game.motion, seat));
+                    game.pl.player = Some(PlayerMotion::new(game.motion, seat));
                     bind_local_player(game, 80, 1);
-                    game.server.lan_acting = Some(2);
-                    game.server.lan_acting_name = Some("boat_step".into());
+                    game.server.pl.lan_acting = Some(2);
+                    game.server.pl.lan_acting_name = Some("boat_step".into());
                     bind_acting_guest(game);
-                    game.server.lan_acting = None;
+                    game.server.pl.lan_acting = None;
                     game.server
                         .lan
                         .as_mut()
@@ -1528,16 +1528,16 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                         player.invulnerable = creative;
                         player
                     };
-                    game.player = Some(new_player());
+                    game.pl.player = Some(new_player());
                     // Equip or remove the boots and hit immediately, without a body tick.
-                    game.armor[3] = wears_boots.then(|| boots.clone());
+                    game.pl.armor[3] = wears_boots.then(|| boots.clone());
                     game.hurt_player_by("test:stove_burn", 40.0);
                     assert_eq!(
-                        game.player.as_ref().unwrap().health.health(),
+                        game.pl.player.as_ref().unwrap().health.health(),
                         health,
                         "direct hit, boots: {wears_boots}, bypass tag: {bypass}"
                     );
-                    game.player = Some(new_player());
+                    game.pl.player = Some(new_player());
                     let (common, state) =
                         sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                     let items = match (
@@ -1564,7 +1564,7 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(state, &common.res)
                     );
                     let mut world = MotionWorld {
-                        player: common.player.as_mut().unwrap(),
+                        player: common.pl.player.as_mut().unwrap(),
                         scene: &mut common.lv.world,
                         assets: &common.pack.assets,
                         collision_binding: common.collision,

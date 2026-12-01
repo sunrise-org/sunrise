@@ -22,7 +22,7 @@ pub(crate) mod tests {
         use sunrise_core::random::RandomSource;
         super::super::native_entity_refs::tests::with_game(|game| {
             sunrise_gameplay::game::server_side::bossbars::audience_tests::add_real_and_fake(game);
-            game.player = None;
+            game.pl.player = None;
             game.lv.world.day_time = 18000;
             let host = game.server.lan.as_mut().unwrap();
             let guests = &mut host.hub.guests;
@@ -49,7 +49,7 @@ pub(crate) mod tests {
             game.lv.world.random = sunrise_core::random::LevelRandom::for_level(
                 sunrise_core::random::LegacyRandom::new(12345),
             );
-            game.stats.set_phantom_tick(0);
+            game.pl.stats.set_phantom_tick(0);
             game.server
                 .lan
                 .as_mut()
@@ -77,7 +77,7 @@ pub(crate) mod tests {
             let _ = std::fs::remove_dir_all(&world);
             game.server.world_root = world.clone();
             game.level.player_uuid = Some([0, 0, 0, 5]);
-            game.stats.loaded = true;
+            game.pl.stats.loaded = true;
             game.adv.loaded = true;
             assert!(!game.advancement_tree().list.is_empty());
             let guest = sunrise_sim::lan::playerdata::uuid_ints(12);

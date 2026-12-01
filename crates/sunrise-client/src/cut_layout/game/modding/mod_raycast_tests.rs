@@ -97,9 +97,9 @@ fn run_command(client: &mut ClientGame<'_>, server: &mut ServerGame<'_>, command
         &mut client.common.lv.block_ticks,
         &mut server.common.lv.block_ticks,
     );
-    server.common.player.clone_from(&client.common.player);
-    server.common.yaw = client.common.yaw;
-    server.common.pitch = client.common.pitch;
+    server.common.pl.player.clone_from(&client.common.pl.player);
+    server.common.pl.yaw = client.common.pl.yaw;
+    server.common.pl.pitch = client.common.pl.pitch;
     let succeeded = server.run_command(command);
     std::mem::swap(&mut client.common.lv.world, &mut server.common.lv.world);
     std::mem::swap(
@@ -115,9 +115,9 @@ fn mod_raycasts_hit_loaded_blocks_only_with_far_terrain_on_or_off() {
     let mut resources = None;
     let (mut game, mut server) = game(&mut resources);
     // Looking straight down at the stone under the player.
-    game.pitch = 90.0;
+    game.pl.pitch = 90.0;
     let at = |game: &mut ClientGame<'_>, x: f64| {
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(x, 100.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(x, 100.0, 0.5)));
     };
     at(&mut game, 0.5);
     let without = game.view_hit().expect("the stone below");
@@ -147,8 +147,8 @@ fn mod_raycasts_hit_loaded_blocks_only_with_far_terrain_on_or_off() {
         &mut server,
         "fill 0 100 1600 15 103 1600 stone"
     ));
-    game.yaw = 0.0;
-    game.pitch = 0.0;
+    game.pl.yaw = 0.0;
+    game.pl.pitch = 0.0;
     at(&mut game, 0.5);
     let (far_distance, far_hit) = game.view_hit().expect("loaded stone past 1024 blocks");
     assert_eq!(

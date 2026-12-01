@@ -224,7 +224,7 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
                     .bed
                     .is_none()
             );
-            assert!(game.inventory.iter().all(Option::is_none));
+            assert!(game.pl.inventory.iter().all(Option::is_none));
             heard.lock().unwrap().clear();
             // A real zero-health death-screen tick still gets both endpoints,
             // without use/cooldown/pickup work re-enabled.

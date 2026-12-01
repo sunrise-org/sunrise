@@ -142,7 +142,7 @@ fn a_packs_clouds_draw_with_and_without_improved_transparency() {
         game.client.screen_fx.vignette_brightness = 0.0;
         // Straight up at the layer, with the field of view a tick would have settled
         // (`Camera.tick` eases the modifier from 0; this scene runs no tick).
-        game.pitch = -90.0;
+        game.pl.pitch = -90.0;
         game.client.view.fov_modifier = 1.0;
         game.client.view.old_fov_modifier = 1.0;
         game.client.settings.clouds = "true".into();

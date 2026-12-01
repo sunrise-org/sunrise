@@ -58,7 +58,12 @@ impl ClientGame<'_> {
     }
     /// The selected stack as `Hud.tick` compares it for the name highlight.
     pub(in crate::game::client_side) fn held_name(&self) -> Option<HeldName> {
-        let stack = self.common.inventory.get(self.common.selected)?.as_ref()?;
+        let stack = self
+            .common
+            .pl
+            .inventory
+            .get(self.common.pl.selected)?
+            .as_ref()?;
         let custom = stack.data().is_some_and(|data| data.custom_name.is_some());
         let previous = self
             .client
@@ -105,7 +110,12 @@ impl ClientGame<'_> {
         if self.client.tool_highlight.timer <= 0 {
             return None;
         }
-        let stack = self.common.inventory.get(self.common.selected)?.as_ref()?;
+        let stack = self
+            .common
+            .pl
+            .inventory
+            .get(self.common.pl.selected)?
+            .as_ref()?;
         if !mod_api::__private::item_listens(mod_api::HookId::HighlightTip, &stack.item) {
             return None;
         }

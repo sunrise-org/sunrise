@@ -484,7 +484,7 @@ impl crate::game::ClientGame<'_> {
             // A fishing hook keeps a LinearInterpolationHandler: eased towards the
             // update over three ticks, on top of its own movement (`tick_remote_hooks`).
             if path.is_some() {
-                if let Some(h) = self.common.hook.as_mut().filter(|h| h.id() == id as u32) {
+                if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == id as u32) {
                     h.move_to(position, on_ground);
                     return;
                 }
@@ -720,6 +720,7 @@ impl crate::game::ClientGame<'_> {
                 .any(|f| f.core.id == entity_id)
             || self
                 .common
+                .pl
                 .hook
                 .as_ref()
                 .is_some_and(|h| h.id() == entity_id)

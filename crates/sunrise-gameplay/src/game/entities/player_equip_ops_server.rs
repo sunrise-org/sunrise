@@ -10,6 +10,7 @@ impl ServerGame<'_> {
         }
         let Some(at) = self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|_| self.acting_in_level_in_place())

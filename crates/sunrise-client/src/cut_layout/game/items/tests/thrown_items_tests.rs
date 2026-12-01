@@ -21,7 +21,7 @@ pub(crate) fn standing_game<'a>(
     let mut fixture = server_game(resources);
     let game = fixture.game_mut();
     let feet = Vec3::new(8.5, 70.0, 8.5);
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, feet));
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, feet));
     game.lv
         .world
         .chunks
@@ -57,9 +57,9 @@ fn a_thrown_item_takes_the_throwers_random_not_the_levels() {
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
     let game = fixture.game_mut();
-    game.yaw = 0.0;
-    game.pitch = 0.0;
-    game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:stone", 4));
+    game.pl.yaw = 0.0;
+    game.pl.pitch = 0.0;
+    game.common.pl.inventory[game.common.pl.selected] = Some(ItemStack::new("minecraft:stone", 4));
     let level = game.lv.world.random.state();
     game.drop_held_item(false);
     let thrown = game
@@ -97,7 +97,7 @@ fn a_death_scatter_takes_the_throwers_random_not_the_levels() {
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
     let game = fixture.game_mut();
-    game.inventory[0] = Some(ItemStack::new("minecraft:stone", 2));
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 2));
     let level = game.lv.world.random.state();
     game.drop_inventory(
         [8.5, 70.0, 8.5],
@@ -182,7 +182,7 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
         };
         game.build_registries();
         game.as_guest(12, |game| {
-            game.player.as_mut().unwrap().random = EntityRandom::own(LegacyRandom::new(0x5eed));
+            game.pl.player.as_mut().unwrap().random = EntityRandom::own(LegacyRandom::new(0x5eed));
         })
         .unwrap();
         let level = game.lv.world.random.state();

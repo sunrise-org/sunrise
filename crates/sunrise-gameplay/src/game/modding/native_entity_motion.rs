@@ -143,7 +143,7 @@ impl crate::game::ServerGame<'_> {
     /// `Entity.fallDistance` on the server body, including the player's accepted moves.
     pub(in crate::game) fn entity_fall_distance(&self, entity: EntityRef) -> Option<f64> {
         match self.native_entity_target(entity)? {
-            Target::Player => Some(self.common.player.as_ref()?.fall_distance),
+            Target::Player => Some(self.common.pl.player.as_ref()?.fall_distance),
             Target::Guest(conn) => Some(self.command_guest(conn)?.motion.as_ref()?.fall_distance),
             _ => Some(self.common.native_walk_entity(entity.id()).map_or(
                 0.0,
@@ -244,15 +244,17 @@ impl crate::game::ServerGame<'_> {
                 body.bounds(),
                 // PlayerInput updates the guest row before the sneak callback and the body tick.
                 self.server
+                    .pl
                     .lan_acting
                     .and_then(|conn| self.command_guest(conn))
                     .map_or(body.shift_key_down, |guest| guest.sneaking),
                 self.common
+                    .pl
                     .inventory
-                    .get(self.common.selected)
+                    .get(self.common.pl.selected)
                     .and_then(Option::as_ref),
-                &self.common.armor,
-                self.server.lan_acting,
+                &self.common.pl.armor,
+                self.server.pl.lan_acting,
             ),
             Target::Guest(conn) => {
                 let Some(guest) = self.command_guest(conn) else {
@@ -372,7 +374,7 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> Option<BlockPos> {
         match t {
-            Target::Player => return self.common.player.as_ref()?.ground.supporting_block,
+            Target::Player => return self.common.pl.player.as_ref()?.ground.supporting_block,
             Target::Guest(_) => {
                 return self
                     .native_target_guest(t)?
@@ -1000,7 +1002,7 @@ pub(in crate::game) mod tests {
                     assert_eq!(entity.on_ground(game), Some(false));
                     // The sneak callback runs after assigning the hub flag, before the body tick.
                     game.lv.world.set(1, 64, 0, scaffolding).unwrap();
-                    assert!(!game.player.as_ref().unwrap().shift_key_down);
+                    assert!(!game.pl.player.as_ref().unwrap().shift_key_down);
                     game.server
                         .lan
                         .as_mut()

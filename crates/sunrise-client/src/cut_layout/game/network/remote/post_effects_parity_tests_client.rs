@@ -126,8 +126,8 @@ pub(crate) fn post_effects_cleared_on_login_respawn_and_reconfigure_body() {
         // Respawn creates a fresh LocalPlayer with empty post_effects for every keep mask,
         // and clears any spectated entity shader effect.
         game.client.title.0 = None;
-        if game.player.is_none() {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        if game.pl.player.is_none() {
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));

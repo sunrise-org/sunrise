@@ -51,24 +51,29 @@ pub(crate) mod tests {
         use sunrise_sim::motion::PlayerMotion;
 
         with_resident_guests(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
-            game.player.as_mut().unwrap().health.tick_count = i32::MAX;
-            game.player.as_mut().unwrap().health.advance_entity_clock();
+            game.pl.player.as_mut().unwrap().health.tick_count = i32::MAX;
+            game.pl
+                .player
+                .as_mut()
+                .unwrap()
+                .health
+                .advance_entity_clock();
             assert_eq!(player.tick_count(game), Some(i32::MIN));
 
             let acting_guest = game.entity(12).unwrap();
             let parked_guest = game.entity(13).unwrap();
             assert_eq!(parked_guest.tick_count(game), Some(0));
             game.as_guest(13, |game| {
-                game.player.as_mut().unwrap().health.tick_count = 314;
+                game.pl.player.as_mut().unwrap().health.tick_count = 314;
             })
             .unwrap();
             assert_eq!(parked_guest.tick_count(game), Some(314));
 
             game.as_guest(12, |game| {
-                game.player.as_mut().unwrap().health.tick_count = 2718;
+                game.pl.player.as_mut().unwrap().health.tick_count = 2718;
                 assert_eq!(acting_guest.tick_count(game), Some(2718));
             })
             .unwrap();
@@ -167,7 +172,7 @@ pub(crate) mod tests {
             let host = game.server.lan.as_mut().unwrap();
             host.play.entry(12).or_default().portal.cooldown = 7;
             host.play.entry(13).or_default().portal.cooldown = 4;
-            game.portal_player.cooldown = 99;
+            game.pl.portal_player.cooldown = 99;
             let (acting, other) = (game.entity(12).unwrap(), game.entity(13).unwrap());
             assert_eq!(acting.portal_cooldown(game), Some(7));
             game.as_guest(12, |game| {
@@ -364,7 +369,7 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_player(|g, player| {
                 for ticks in [-1, 0, 1] {
-                    g.player.as_mut().unwrap().fire_ticks = ticks;
+                    g.pl.player.as_mut().unwrap().fire_ticks = ticks;
                     assert_eq!(player.is_on_fire(g), Some(ticks > 0));
                 }
                 for (id, kind, expected) in [
@@ -388,7 +393,7 @@ pub(crate) mod tests {
             });
             super::super::native_entity_refs::tests::with_client_game(|g| {
                 let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(g);
-                g.player = Some(PlayerMotion::new(
+                g.pl.player = Some(PlayerMotion::new(
                     g.motion,
                     sunrise_core::geometry::Vec3::ZERO,
                 ));
@@ -517,7 +522,7 @@ pub(crate) mod tests {
                         );
                     }
                 }
-                g.player.as_mut().unwrap().fire_ticks = 2;
+                g.pl.player.as_mut().unwrap().fire_ticks = 2;
                 assert_eq!(
                     local.is_on_fire(&*g as &dyn mod_api::ClientHost),
                     Some(true)
@@ -537,7 +542,7 @@ pub(crate) mod tests {
         ) {
             for old_eye in [false, true] {
                 for contact in [false, true] {
-                    let p = g.player.as_mut().unwrap();
+                    let p = g.pl.player.as_mut().unwrap();
                     p.fluids.was_eye_in_water = old_eye;
                     p.fluids.was_touching_water = contact;
                     assert_eq!(
@@ -563,7 +568,7 @@ pub(crate) mod tests {
         }
         mod_platform::testing::with_mods(Vec::new().into(), || {
             super::super::native_entity_refs::tests::with_resident_game(|g| {
-                g.player = Some(PlayerMotion::new(
+                g.pl.player = Some(PlayerMotion::new(
                     g.motion,
                     sunrise_core::geometry::Vec3::ZERO,
                 ));
@@ -582,7 +587,7 @@ pub(crate) mod tests {
             });
             super::super::native_entity_refs::tests::with_client_game(|g| {
                 let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(g);
-                g.player = Some(PlayerMotion::new(
+                g.pl.player = Some(PlayerMotion::new(
                     g.motion,
                     sunrise_core::geometry::Vec3::ZERO,
                 ));
@@ -610,15 +615,15 @@ pub(crate) mod tests {
             remote.logged_in = true;
             remote.entity_id = 7;
             remote.profile = 42;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let local = game.local_player().unwrap();
             let entity = game.entity(7).unwrap();
             assert_eq!(local.entity(), entity);
             game.insert_device_key(KeyCode::ShiftLeft);
-            assert!(!game.player.as_ref().unwrap().shift_key_down);
+            assert!(!game.pl.player.as_ref().unwrap().shift_key_down);
             assert_eq!(entity.is_shift_key_down(game), Some(true));
             game.remove_device_key(&KeyCode::ShiftLeft);
-            game.player.as_mut().unwrap().shift_key_down = true;
+            game.pl.player.as_mut().unwrap().shift_key_down = true;
             assert_eq!(
                 entity.is_shift_key_down(game),
                 Some(false),
@@ -632,7 +637,7 @@ pub(crate) mod tests {
             game.clear_device_keys();
         });
         with_player(|game, player| {
-            game.player.as_mut().unwrap().shift_key_down = true;
+            game.pl.player.as_mut().unwrap().shift_key_down = true;
             assert_eq!(
                 player.is_shift_key_down(game),
                 Some(true),
@@ -653,7 +658,7 @@ pub(crate) mod tests {
 
         with_client_game(|game| {
             let _server = logged_client(game);
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let local = game.entity(7).unwrap();
             let host = &*game as &dyn mod_api::ClientHost;
             assert_eq!(
@@ -778,7 +783,7 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(Default::default(), || {
             with_client_game(|game| {
                 let _server = logged_client(game);
-                game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let types = game.client.remote.as_ref().unwrap().builtin.clone();
                 let kind = |name: &str| {
                     types
@@ -865,7 +870,7 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(Default::default(), || {
             with_client_game(|game| {
                 let _server = logged_client(game);
-                game.player = Some(PlayerMotion::new(
+                game.pl.player = Some(PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::ZERO,
                 ));

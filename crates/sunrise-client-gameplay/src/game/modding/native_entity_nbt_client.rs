@@ -451,7 +451,7 @@ impl ClientGame<'_> {
             // for a rider while retaining the rider's vertical position.
             if let Some(vehicle) = remote.passenger_vehicle(id) {
                 let position = if vehicle as i32 == remote.entity_id {
-                    c.player
+                    c.pl.player
                         .as_ref()
                         .map(|p| [p.position.x, p.position.y, p.position.z])
                 } else {

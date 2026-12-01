@@ -91,16 +91,17 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 game.server.world_root = scratch.clone();
                 game.enter_level(dimension).unwrap();
                 loaded += 1;
-                game.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5)));
-                game.inventory
+                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5)));
+                game.pl
+                    .inventory
                     .fill(Some(ItemStack::new("minecraft:stone", 64)));
-                game.offhand = Some(ItemStack::new("minecraft:stone", 64));
-                game.inventory[0] = Some(ItemStack::new("minecraft:apple", 62));
+                game.pl.offhand = Some(ItemStack::new("minecraft:stone", 64));
+                game.pl.inventory[0] = Some(ItemStack::new("minecraft:apple", 62));
                 let uuid = sunrise_sim::lan::playerdata::uuid_ints(7);
                 game.level.player_uuid = Some(uuid);
-                game.server.lan_acting_uuid = Some(7);
-                game.server.lan_acting_name = Some("pickup_test".into());
-                game.server.lan_acting_entity = Some(42);
+                game.server.pl.lan_acting_uuid = Some(7);
+                game.server.pl.lan_acting_name = Some("pickup_test".into());
+                game.server.pl.lan_acting_entity = Some(42);
                 let data = scratch.join("data/pickup_test/advancement");
                 std::fs::create_dir_all(&data).unwrap();
                 std::fs::write(data.join("pickup.json"), br#"{"criteria":{"take":{"trigger":"minecraft:thrown_item_picked_up_by_player"}}}"#).unwrap();
@@ -175,9 +176,9 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                     [(1, None), (3, Some(2))],
                     "the whole and the partial pickup are heard, not the refused one"
                 );
-                assert_eq!(game.inventory[0].as_ref().unwrap().count, 64);
+                assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 64);
                 assert_eq!(
-                    game.stats.values["minecraft:picked_up"]["minecraft:apple"],
+                    game.pl.stats.values["minecraft:picked_up"]["minecraft:apple"],
                     2
                 );
                 assert_eq!(
@@ -263,19 +264,20 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
 
                 // The same production pass must restore its binding on all early returns.
                 for mode in 0..3 {
-                    game.player = match mode {
+                    game.pl.player = match mode {
                         0 => None,
                         _ => Some(PlayerMotion::new(game.motion, Vec3::ZERO)),
                     };
                     if mode == 1 {
-                        game.player
+                        game.pl
+                            .player
                             .as_mut()
                             .unwrap()
                             .set_health(0.0, false)
                             .unwrap();
                     }
                     if mode == 2 {
-                        game.mode = sunrise_command::args::GameMode::Spectator;
+                        game.pl.mode = sunrise_command::args::GameMode::Spectator;
                     }
                     let before: Vec<_> = game
                         .lv
@@ -296,7 +298,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                         before
                     );
                     table.end_tick().expect("early return closes pass");
-                    game.mode = sunrise_command::args::GameMode::Survival;
+                    game.pl.mode = sunrise_command::args::GameMode::Survival;
                 }
             });
             let _ = std::fs::remove_dir_all(scratch);

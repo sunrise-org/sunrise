@@ -223,14 +223,14 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                         assert_eq!(shown.custom_name().as_deref(), Some("Diary"));
 
                         // EnchantCommand's refusal names the held stack by `getHoverName().getString()`.
-                        game.common.inventory[game.common.selected] = Some(named.clone());
+                        game.common.pl.inventory[game.common.pl.selected] = Some(named.clone());
                         let refusal = game
                             .execute_line("enchant @s minecraft:sharpness", game.player_source())
                             .unwrap_err();
                         let message = refusal.message.component();
                         assert_eq!(message["translate"], "commands.enchant.failed.incompatible");
                         assert!(refusal.message.plain().contains(KEY), "{message}");
-                        game.common.inventory[game.common.selected] = None;
+                        game.common.pl.inventory[game.common.pl.selected] = None;
                     });
 
                     // ItemEntity.getName: the dropped item takes its name from the Part, not the
@@ -355,12 +355,12 @@ fn a_client_anvil_click_fills_the_rename_box_with_the_parts_name() {
                 assert!(game.remote_menu_ops(&[(Some(INPUT), 0, Input::Pickup)]));
             };
             let input = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                game.station.as_ref().unwrap().inputs[0].clone()
+                game.pl.station.as_ref().unwrap().inputs[0].clone()
             };
 
             // The Part names a stack of two: the box shows its name, as the anvil menu compares.
             let notes = ItemStack::new("minecraft:paper", 2);
-            game.carried = Some(notes.clone());
+            game.pl.carried = Some(notes.clone());
             click(game);
             assert_eq!(input(game), Some(notes.clone()));
             assert_eq!(rename_box(game), (KEY.to_owned(), true));
@@ -368,13 +368,13 @@ fn a_client_anvil_click_fills_the_rename_box_with_the_parts_name() {
             // Taken out again: `setValue("")`, read-only.
             click(game);
             assert_eq!(input(game), None);
-            assert_eq!(game.carried, Some(notes.clone()));
+            assert_eq!(game.pl.carried, Some(notes.clone()));
             assert_eq!(rename_box(game), (String::new(), false));
 
             // `ItemStack.getHoverName`: the custom name wins over the Part's name.
             let mut diary = notes.clone();
             diary.data_mut().custom_name = Some(Tag::String("Diary".into()));
-            game.carried = Some(diary);
+            game.pl.carried = Some(diary);
             click(game);
             assert_eq!(rename_box(game), ("Diary".to_owned(), true));
             click(game);
@@ -386,7 +386,7 @@ fn a_client_anvil_click_fills_the_rename_box_with_the_parts_name() {
                 sunrise_sim::stations::hover_name_text(&game.pack.names, &sheet).plain()
             });
             assert_eq!(vanilla, "Paper");
-            game.carried = Some(sheet);
+            game.pl.carried = Some(sheet);
             click(game);
             assert_eq!(rename_box(game), (vanilla, true));
         });

@@ -48,12 +48,12 @@ fn click_sign(
     // North of the sign, looking south at its front
     // (`SignBlockEntity.getSlotPlayerIsFacing`): a wall hanging sign facing
     // north and a ceiling one at rotation 8 both show it towards -Z.
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(0.5, 70.0, -0.5),
     ));
-    game.yaw = 0.0;
-    game.pitch = 0.0;
+    game.pl.yaw = 0.0;
+    game.pl.pitch = 0.0;
     let registry = &game.pack.assets.registry;
     let mut state = registry
         .state(registry.default_state(sign_block)?)

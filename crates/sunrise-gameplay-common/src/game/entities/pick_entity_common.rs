@@ -175,7 +175,7 @@ pub trait PickEntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let d2: f64 = (0..3)
             .map(|a| (eye[a] - eye[a].clamp(b.0[a], b.1[a])).powi(2))
             .sum();
-        let range = self.entity_reach + 3.0;
+        let range = self.pl.entity_reach + 3.0;
         d2 < range * range
     }
 }

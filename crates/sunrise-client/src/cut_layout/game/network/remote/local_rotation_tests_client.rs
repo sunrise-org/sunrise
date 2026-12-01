@@ -29,14 +29,14 @@ fn a_mod_set_look_is_clamped_and_sent_once_by_the_tick() {
                 .unwrap();
             finish_login(game, &mut server);
             game.client.title.0 = None;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             // The baseline: the first sync sends the position.
             game.remote_send_state(0);
             sent_moves(game, &mut server);
 
             // Yaw stays unwrapped, pitch is clamped; the call itself sends nothing.
             assert_eq!(game.set_local_rotation(450.0, 120.0), Ok(()));
-            assert_eq!((game.yaw, game.pitch), (450.0, 90.0));
+            assert_eq!((game.pl.yaw, game.pl.pitch), (450.0, 90.0));
             assert!(sent_moves(game, &mut server).is_empty());
             for (yaw, pitch) in [
                 (f32::NAN, 0.0),
@@ -47,7 +47,7 @@ fn a_mod_set_look_is_clamped_and_sent_once_by_the_tick() {
                     game.set_local_rotation(yaw, pitch),
                     Err(LocalRotationError::NotFinite)
                 );
-                assert_eq!((game.yaw, game.pitch), (450.0, 90.0), "unchanged");
+                assert_eq!((game.pl.yaw, game.pl.pitch), (450.0, 90.0), "unchanged");
             }
             game.remote_send_state(0);
             assert_eq!(sent_moves(game, &mut server), [("rot", 450.0, 90.0)]);
@@ -61,11 +61,11 @@ fn a_mod_set_look_is_clamped_and_sent_once_by_the_tick() {
             assert!(sent_moves(game, &mut server).is_empty(), "nothing new");
 
             // Riding: the passenger's rotation-only packet.
-            game.riding = Some(99);
+            game.pl.riding = Some(99);
             game.set_local_rotation(12.0, 3.0).unwrap();
             game.remote_send_state(0);
             assert_eq!(sent_moves(game, &mut server), [("rot", 12.0, 3.0)]);
-            game.riding = None;
+            game.pl.riding = None;
 
             game.client.remote.as_mut().unwrap().logged_in = false;
             assert_eq!(
@@ -90,19 +90,19 @@ fn a_player_dead_for_twenty_ticks_sends_nothing_until_it_respawns() {
                 .unwrap();
             finish_login(game, &mut server);
             game.client.title.0 = None;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             game.remote_send_state(0);
             sent_packets(game, &mut server);
 
             game.client.screen = sunrise_gameplay_common::game::Screen::Dead;
             game.client.chat_ui.death_time = 19;
-            game.yaw = 10.0;
+            game.pl.yaw = 10.0;
             game.remote_send_state(1);
             assert!(sent_packets(game, &mut server) > 0, "still sent at 19");
 
             game.client.chat_ui.death_time = 20;
             for call in 0..25 {
-                game.yaw = 20.0 + call as f32;
+                game.pl.yaw = 20.0 + call as f32;
                 game.remote_send_state(call as u8 & 1);
                 assert_eq!(sent_packets(game, &mut server), 0, "call {call}");
             }
@@ -110,7 +110,7 @@ fn a_player_dead_for_twenty_ticks_sends_nothing_until_it_respawns() {
             // The respawn's new player starts its death clock again.
             game.client.screen = sunrise_gameplay_common::game::Screen::Playing;
             game.client.chat_ui.death_time = 0;
-            game.yaw = 90.0;
+            game.pl.yaw = 90.0;
             game.remote_send_state(1);
             assert!(sent_packets(game, &mut server) > 0, "sent after respawn");
         });
@@ -196,7 +196,7 @@ fn new_player_input_and_sprint(
                 server: &mut Connection,
                 keys: u8,
                 sprint: bool| {
-        game.player.as_mut().unwrap().sprinting = sprint;
+        game.pl.player.as_mut().unwrap().sprinting = sprint;
         game.remote_send_state(keys);
         sent_input(game, server)
     };

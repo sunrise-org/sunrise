@@ -56,7 +56,7 @@ fn with_spectator(kind: &str, test: impl FnOnce(&mut Game<'_>, &Calls)) {
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.flying = true;
             player.speed = 0.4;
-            game.common.player = Some(player);
+            game.common.pl.player = Some(player);
             game.spawn_entity(31, kind, [10.0, 64.0, 12.0], [0.0; 3]);
             game.handle_packet(C::SetCamera(play::SetCamera { camera_id: 31 }))
                 .unwrap();
@@ -85,8 +85,8 @@ fn spyglass_mouse_sensitivity_only_applies_in_first_person() {
         return;
     }
     with_client_game(|game| {
-        game.common.using = Some((0, 0));
-        game.common.use_start.item = Some(ItemStack::new("minecraft:spyglass", 1));
+        game.common.pl.using = Some((0, 0));
+        game.common.pl.use_start.item = Some(ItemStack::new("minecraft:spyglass", 1));
         game.client.smooth_camera = false;
         game.client.settings.sensitivity = 0.5;
         game.client.settings.invert_x = false;

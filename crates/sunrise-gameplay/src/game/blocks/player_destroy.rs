@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
         facts: &StateFacts,
         filled_hive: bool,
     ) -> PlayerRemoval {
-        let creative = self.common.creative;
+        let creative = self.common.pl.creative;
         let block_entity = self.removed_block_entity_data(pos, state);
         let state = self.player_will_destroy(pos, state, facts, filled_hive);
         let tool = self.common.held().cloned();
@@ -98,7 +98,7 @@ impl crate::game::ServerGame<'_> {
         facts: &StateFacts,
         filled_hive: bool,
     ) -> BlockStateId {
-        let creative = self.common.creative;
+        let creative = self.common.pl.creative;
         let state = self.crack_mined_pot(pos, state);
         // Block.playerWillDestroy: mining their gold angers all nearby piglins.
         if self.guarded_by_piglins(&facts.name) {

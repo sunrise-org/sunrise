@@ -284,7 +284,7 @@ mod tests {
                 sunrise_gameplay::game::server_side::lan_actions_server::GuestPlay::default();
             play.stats.add("custom", "minecraft:jump", 7);
             host.play.insert(1, play);
-            game.stats.add("custom", "minecraft:jump", 3);
+            game.pl.stats.add("custom", "minecraft:jump", 3);
 
             let player = game.player(123).unwrap();
             let jump = |game: &sunrise_gameplay::game::ServerGame<'_>| {
@@ -310,8 +310,8 @@ mod tests {
             assert_eq!(recipes, ["minecraft:stick"]);
             // In the guest's turn their state is in the game, not merged with the resting book.
             game.level.recipe_book.recipes.clear();
-            game.server.lan_acting_uuid = Some(123);
-            game.server.lan_acting_entity = Some(20);
+            game.server.pl.lan_acting_uuid = Some(123);
+            game.server.pl.lan_acting_entity = Some(20);
             assert_eq!(jump(game), Some(3));
             assert_eq!(
                 player.visit_discovered_recipes(game, &mut |_| panic!("empty acting book")),
@@ -329,8 +329,8 @@ mod tests {
                 Ok(ControlFlow::Break(()))
             );
             assert_eq!(first, ["minecraft:oak_planks"]);
-            game.server.lan_acting_uuid = None;
-            game.server.lan_acting_entity = None;
+            game.server.pl.lan_acting_uuid = None;
+            game.server.pl.lan_acting_entity = None;
             // A guest without play state yet has counted nothing.
             game.server.lan.as_mut().unwrap().play.remove(&1);
             assert_eq!(jump(game), Some(0));

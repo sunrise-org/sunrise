@@ -408,7 +408,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
             );
             let stack = ItemStack::new("minecraft:dirt", 5);
             game.as_guest(13, |game| {
-                game.common.inventory[game.common.selected] = Some(stack.clone())
+                game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone())
             })
             .unwrap();
             if is_bed {

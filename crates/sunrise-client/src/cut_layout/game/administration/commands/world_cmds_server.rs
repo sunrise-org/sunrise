@@ -22,17 +22,17 @@ pub(crate) mod allay_owner_damage_tests {
             let other = [10, 20, 30, 40];
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 7;
-            game.player = Some(player);
+            game.pl.player = Some(player);
             game.level.player_uuid = Some(actual);
             assert_eq!(game.attack_of(7).player_uuid, Some(actual));
-            game.server.lan_acting = Some(12);
-            game.server.lan_acting_uuid = Some(sunrise_sim::lan::playerdata::ints_uuid(other));
+            game.server.pl.lan_acting = Some(12);
+            game.server.pl.lan_acting_uuid = Some(sunrise_sim::lan::playerdata::ints_uuid(other));
             assert_eq!(
                 game.attack_of(7).player_uuid,
                 Some(other),
                 "the acting guest is the causing player"
             );
-            game.server.lan_acting_uuid = None;
+            game.server.pl.lan_acting_uuid = None;
             game.level.player_uuid = None;
             assert_eq!(
                 game.attack_of(7).player_uuid,
@@ -40,7 +40,7 @@ pub(crate) mod allay_owner_damage_tests {
                 "no invented UUID for an unknown source"
             );
             game.level.player_uuid = Some(actual);
-            game.server.lan_acting = None;
+            game.server.pl.lan_acting = None;
             let kind = game.res.mob_types().get("minecraft:allay").unwrap().clone();
             let before = game.lv.world.game_time;
             for melee in [true, false] {
@@ -232,9 +232,9 @@ pub(crate) mod vehicle_damage_command_tests {
         use sunrise_gameplay_common::game::commands_common::Target;
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 4.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 4.5)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 99);
-            game.creative = true;
+            game.pl.creative = true;
             assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
             assert!(game.run_command("attribute @s minecraft:armor base set 2"));
             let host_uuid = game.acting_uuid();
@@ -249,6 +249,7 @@ pub(crate) mod vehicle_damage_command_tests {
                 assert_eq!(g.game_mode, 1);
                 assert_eq!(
                     game.for_player(Target::Guest(conn), |g| g
+                        .pl
                         .player
                         .as_mut()
                         .unwrap()
@@ -265,6 +266,7 @@ pub(crate) mod vehicle_damage_command_tests {
             );
             assert_eq!(
                 game.for_player(Target::Guest(2), |g| g
+                    .pl
                     .player
                     .as_mut()
                     .unwrap()
@@ -281,6 +283,7 @@ pub(crate) mod vehicle_damage_command_tests {
             // This assertion fails old on the actual guest model, not feedback alone.
             assert_eq!(
                 game.for_player(Target::Guest(2), |g| g
+                    .pl
                     .player
                     .as_mut()
                     .unwrap()
@@ -297,7 +300,8 @@ pub(crate) mod vehicle_damage_command_tests {
                 "success belongs to issuer, not Bob"
             );
             assert_eq!(
-                game.player
+                game.pl
+                    .player
                     .as_mut()
                     .unwrap()
                     .attribute("minecraft:armor")
@@ -306,6 +310,7 @@ pub(crate) mod vehicle_damage_command_tests {
             );
             assert_eq!(
                 game.for_player(Target::Guest(3), |g| g
+                    .pl
                     .player
                     .as_mut()
                     .unwrap()
@@ -315,6 +320,7 @@ pub(crate) mod vehicle_damage_command_tests {
             );
             assert_eq!(
                 game.for_player(Target::Guest(2), |g| g
+                    .pl
                     .player
                     .as_mut()
                     .unwrap()
@@ -339,6 +345,7 @@ pub(crate) mod vehicle_damage_command_tests {
             assert_eq!(game.server.chat_capture.take().unwrap().len(), 1);
             assert_eq!(
                 game.for_player(Target::Guest(2), |g| g
+                    .pl
                     .player
                     .as_mut()
                     .unwrap()
@@ -347,10 +354,10 @@ pub(crate) mod vehicle_damage_command_tests {
                 Some(0.0)
             );
             assert_eq!(game.acting_uuid(), host_uuid);
-            assert_eq!(game.server.lan_acting, None);
+            assert_eq!(game.server.pl.lan_acting, None);
             assert_eq!(game.lv.dim, dimension);
             assert_eq!(game.lv.world.game_time, clock);
-            assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
+            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 20.0);
         });
     }
 
@@ -360,7 +367,7 @@ pub(crate) mod vehicle_damage_command_tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 99);
             assert!(
                 game.run_command("summon pig 6.5 200 4.5 {UUID:[I;82,0,0,1],NoAI:1b,NoGravity:1b}")

@@ -22,7 +22,7 @@ impl crate::game::ClientGame<'_> {
             .remote
             .as_ref()
             .is_some_and(|r| r.session.connected());
-        if !live || self.common.player.is_none() {
+        if !live || self.common.pl.player.is_none() {
             return None;
         }
         Some(

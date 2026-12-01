@@ -58,7 +58,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
         game.build_registries();
         game.set_allow_commands(true);
         game.set_mode_id(1);
@@ -78,7 +78,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         check(&initial, 0, false, "new owner", &mut failures);
         game.level.player_extra = Some(raw("owner", 99, false));
         {
-            let body = game.player.as_mut().unwrap();
+            let body = game.pl.player.as_mut().unwrap();
             body.impulse.apply_grace_time(37);
             body.spawn_extra_particles_on_fall = true;
             assert_eq!(body.impulse.reset_grace_time, 37);
@@ -95,7 +95,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         );
         assert_eq!(live.get("h157_marker"), Some(&Tag::String("owner".into())));
         {
-            let body = game.player.as_mut().unwrap();
+            let body = game.pl.player.as_mut().unwrap();
             body.impulse.reset();
             body.spawn_extra_particles_on_fall = false;
             assert_eq!(body.impulse.reset_grace_time, 0);
@@ -108,7 +108,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             &mut failures,
         );
         // Without a body, the old file is retained until a real body supplies a snapshot.
-        game.player = None;
+        game.pl.player = None;
         game.sync_level();
         check(
             &game.level.player_tag(&Default::default()),
@@ -117,9 +117,16 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             "no body raw retention",
             &mut failures,
         );
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
-        assert_eq!(game.player.as_ref().unwrap().impulse.reset_grace_time, 0);
-        assert!(!game.player.as_ref().unwrap().spawn_extra_particles_on_fall);
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
+        assert_eq!(game.pl.player.as_ref().unwrap().impulse.reset_grace_time, 0);
+        assert!(
+            !game
+                .pl
+                .player
+                .as_ref()
+                .unwrap()
+                .spawn_extra_particles_on_fall
+        );
         check(
             &game.player_nbt().unwrap(),
             0,
@@ -127,8 +134,17 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             "new body replaces snapshot",
             &mut failures,
         );
-        game.player.as_mut().unwrap().impulse.apply_grace_time(37);
-        game.player.as_mut().unwrap().spawn_extra_particles_on_fall = true;
+        game.pl
+            .player
+            .as_mut()
+            .unwrap()
+            .impulse
+            .apply_grace_time(37);
+        game.pl
+            .player
+            .as_mut()
+            .unwrap()
+            .spawn_extra_particles_on_fall = true;
         check(
             &game.player_nbt().unwrap(),
             37,
@@ -195,8 +211,8 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             .for_player(
                 sunrise_gameplay_common::game::commands_common::Target::Guest(2),
                 |g| {
-                    assert_eq!(g.player.as_ref().unwrap().impulse.reset_grace_time, 7);
-                    assert!(!g.player.as_ref().unwrap().spawn_extra_particles_on_fall);
+                    assert_eq!(g.pl.player.as_ref().unwrap().impulse.reset_grace_time, 7);
+                    assert!(!g.pl.player.as_ref().unwrap().spawn_extra_particles_on_fall);
                     g.player_nbt().unwrap()
                 },
             )
@@ -210,8 +226,17 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             Some(&Tag::String("guest".into()))
         );
         check(&guest_tag, 7, false, "active guest body", &mut failures);
-        assert_eq!(game.player.as_ref().unwrap().impulse.reset_grace_time, 37);
-        assert!(game.player.as_ref().unwrap().spawn_extra_particles_on_fall);
+        assert_eq!(
+            game.pl.player.as_ref().unwrap().impulse.reset_grace_time,
+            37
+        );
+        assert!(
+            game.pl
+                .player
+                .as_ref()
+                .unwrap()
+                .spawn_extra_particles_on_fall
+        );
         // Read the real writer before another sync can hide a context leak.
         let restored = game.level.player_tag(&Default::default());
         assert_eq!(

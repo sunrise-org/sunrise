@@ -140,13 +140,14 @@ impl crate::game::ServerGame<'_> {
         };
         let held = if self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.entity_id == attacker)
         {
             [
-                main(self.common.stack_in(self.common.selected)),
-                listens.then(|| self.common.offhand.clone()).flatten(),
+                main(self.common.stack_in(self.common.pl.selected)),
+                listens.then(|| self.common.pl.offhand.clone()).flatten(),
             ]
         } else if let Some(index) = self
             .common
@@ -170,11 +171,12 @@ impl crate::game::ServerGame<'_> {
         };
         let player_uuid = if self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.entity_id == attacker)
         {
-            self.player_uuid_of(self.server.lan_acting)
+            self.player_uuid_of(self.server.pl.lan_acting)
         } else {
             self.server
                 .lan
@@ -260,20 +262,21 @@ impl crate::game::ServerGame<'_> {
         };
         let player_victim = self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.entity_id == entity);
         let hub = self.server.lan.as_ref().map(|lan| &lan.hub);
         let parked = move || HitLend::parked_guest(hub, parked?);
         let (victim, lend) = if player_victim {
-            let p = self.common.player.as_ref().expect("the player victim");
+            let p = self.common.pl.player.as_ref().expect("the player victim");
             let body = LivingBody::Player(PlayerBody {
                 id: p.entity_id,
                 uuid: None,
                 health: PlayerHealthRead::Synced(&p.health.data, p.health.ids),
                 attributes: Some(&p.attributes),
                 effects: Some(&self.common.potions.effects),
-                equipment: acting_equipment!(self.common),
+                equipment: acting_equipment!(self.common.pl),
                 attachments: None,
             });
             (Some(body), lend_mob.and_then(HitLend::mob).or_else(parked))
@@ -283,10 +286,10 @@ impl crate::game::ServerGame<'_> {
                 None => original_lend
                     .and_then(|id| {
                         HitLend::attacking_player(
-                            self.common.player.as_mut(),
+                            self.common.pl.player.as_mut(),
                             id,
                             &self.common.potions.effects,
-                            acting_equipment!(self.common),
+                            acting_equipment!(self.common.pl),
                         )
                     })
                     .or_else(parked),
@@ -403,11 +406,11 @@ impl crate::game::ServerGame<'_> {
         slot: i32,
     ) -> Option<&mut Option<ItemStack>> {
         match slot {
-            0.. if (slot as usize) < self.common.inventory.len() => {
-                self.common.inventory.get_mut(slot as usize)
+            0.. if (slot as usize) < self.common.pl.inventory.len() => {
+                self.common.pl.inventory.get_mut(slot as usize)
             }
-            100..=103 => self.common.armor.get_mut(103 - slot as usize),
-            -106 => Some(&mut self.common.offhand),
+            100..=103 => self.common.pl.armor.get_mut(103 - slot as usize),
+            -106 => Some(&mut self.common.pl.offhand),
             _ => None,
         }
     }
@@ -417,6 +420,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_clicker(&mut self) -> (u128, i32) {
         let entity = self
             .server
+            .pl
             .lan_acting_entity
             .map_or_else(|| self.own_entity_id(), |id| id as i32);
         (self.server_acting_id(), entity)
@@ -471,7 +475,7 @@ impl crate::game::ServerGame<'_> {
     pub fn attack_of_who(&self, attacker: Option<Who>) -> Attack {
         match attacker {
             Some(Who::Player) => {
-                self.attack_of(self.common.player.as_ref().map_or(0, |p| p.entity_id))
+                self.attack_of(self.common.pl.player.as_ref().map_or(0, |p| p.entity_id))
             }
             Some(Who::Mob(id)) => self.attack_of(id as i32),
             None => self.current_attack(),
@@ -781,16 +785,16 @@ impl crate::game::ServerGame<'_> {
     /// `Inventory.tick` for the acting player: each carried stack goes through
     /// `native_inventory_tick`.
     pub fn native_inventory_ticks(&mut self) {
-        if self.common.player.is_none()
+        if self.common.pl.player.is_none()
             || !mod_api::__private::has_part_hook(mod_api::HookId::InventoryTick)
         {
             return;
         }
-        for i in 0..self.common.inventory.len() {
-            self.native_slot_tick(i as i32, i == self.common.selected);
+        for i in 0..self.common.pl.inventory.len() {
+            self.native_slot_tick(i as i32, i == self.common.pl.selected);
         }
         // Head first here; `Inventory` saves feet as 100 and head as 103.
-        for i in 0..self.common.armor.len() {
+        for i in 0..self.common.pl.armor.len() {
             self.native_slot_tick(103 - i as i32, false);
         }
         self.native_slot_tick(-106, false);

@@ -76,7 +76,7 @@ impl crate::game::ClientGame<'_> {
     /// world.
     pub(in crate::game) fn local_item_use(&self) -> Option<mod_api::ItemUse> {
         self.native_session()?;
-        let (_, ticks) = self.common.using?;
+        let (_, ticks) = self.common.pl.using?;
         let ticks_used = i32::try_from(ticks).unwrap_or(i32::MAX);
         let hand = match self.common.used_hand()? {
             sunrise_sim::first_person_sim::Hand::Main => mod_api::Hand::Main,
@@ -85,7 +85,7 @@ impl crate::game::ClientGame<'_> {
         Some(mod_api::ItemUse::new(
             hand,
             ticks_used,
-            self.common.use_duration.saturating_sub(ticks_used),
+            self.common.pl.use_duration.saturating_sub(ticks_used),
         ))
     }
 
@@ -103,16 +103,16 @@ impl crate::game::ClientGame<'_> {
     /// `Minecraft.rightClickDelay`, which `startUseItem` sets to 4 and the client tick counts
     /// down; None outside a client world.
     pub(in crate::game) fn right_click_delay(&self) -> Option<u32> {
-        (self.native_session().is_some() && self.common.player.is_some())
-            .then_some(self.common.use_delay)
+        (self.native_session().is_some() && self.common.pl.player.is_some())
+            .then_some(self.common.pl.use_delay)
     }
 
     /// Sets `Minecraft.rightClickDelay`; false, changing nothing, outside a client world.
     pub(in crate::game) fn set_right_click_delay(&mut self, ticks: u32) -> bool {
-        if self.native_session().is_none() || self.common.player.is_none() {
+        if self.native_session().is_none() || self.common.pl.player.is_none() {
             return false;
         }
-        self.common.use_delay = ticks;
+        self.common.pl.use_delay = ticks;
         true
     }
 
@@ -124,18 +124,18 @@ impl crate::game::ClientGame<'_> {
         yaw: f32,
         pitch: f32,
     ) -> Result<(), mod_api::LocalRotationError> {
-        if self.native_session().is_none() || self.common.player.is_none() {
+        if self.native_session().is_none() || self.common.pl.player.is_none() {
             return Err(mod_api::LocalRotationError::NoWorld);
         }
         if !(yaw.is_finite() && pitch.is_finite()) {
             return Err(mod_api::LocalRotationError::NotFinite);
         }
         let pitch = (pitch % 360.0).clamp(-90.0, 90.0);
-        let (turned_yaw, turned_pitch) = (yaw - self.common.yaw, pitch - self.common.pitch);
+        let (turned_yaw, turned_pitch) = (yaw - self.common.pl.yaw, pitch - self.common.pl.pitch);
         self.client.rope_rot_old.0 += turned_yaw;
         self.client.rope_rot_old.1 += turned_pitch;
-        self.common.yaw = yaw;
-        self.common.pitch = pitch;
+        self.common.pl.yaw = yaw;
+        self.common.pl.pitch = pitch;
         if let Some(model) = self.client.player_model.as_mut() {
             model.previous_head_pitch += turned_pitch;
             model.head_pitch = pitch;
@@ -220,6 +220,7 @@ impl crate::game::ClientGame<'_> {
         self.native_local_status(player)?;
         Some(
             self.common
+                .pl
                 .mining
                 .as_ref()
                 .map_or(BlockBreakingState::Idle, |mining| {
@@ -1168,23 +1169,23 @@ pub mod tests {
             assert_eq!(game.client_session().client_latency(), Some(87));
 
             // A bow (use duration 72000) drawn in the main hand for 7 ticks.
-            game.using = Some((game.selected, 7));
-            game.use_duration = 72_000;
+            game.pl.using = Some((game.pl.selected, 7));
+            game.pl.use_duration = 72_000;
             assert_eq!(
                 game.local_item_use(),
                 Some(mod_api::ItemUse::new(mod_api::Hand::Main, 7, 71_993))
             );
-            game.using = Some((sunrise_gameplay_common::game::held_items::OFFHAND_SLOT, 3));
+            game.pl.using = Some((sunrise_gameplay_common::game::held_items::OFFHAND_SLOT, 3));
             assert_eq!(
                 game.local_item_use().map(|u| u.hand),
                 Some(mod_api::Hand::Off)
             );
-            game.using = None;
+            game.pl.using = None;
             assert_eq!(game.local_item_use(), None, "released");
 
             game.client.remote.as_mut().unwrap().logged_in = false;
             assert_eq!(game.client_session().client_latency(), None);
-            game.using = Some((game.selected, 7));
+            game.pl.using = Some((game.pl.selected, 7));
             assert_eq!(game.local_item_use(), None, "no world");
         });
     }

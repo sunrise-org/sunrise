@@ -1119,7 +1119,7 @@ impl crate::game::ClientGame<'_> {
                     position.get(1).and_then(Value::as_f64),
                     position.get(2).and_then(Value::as_f64),
                 )
-                && let Some(player) = self.common.player.as_mut()
+                && let Some(player) = self.common.pl.player.as_mut()
             {
                 let to = Vec3::new(x, y, z);
                 player.position = to;
@@ -1134,15 +1134,15 @@ impl crate::game::ClientGame<'_> {
                     velocity.get(1).and_then(Value::as_f64),
                     velocity.get(2).and_then(Value::as_f64),
                 )
-                && let Some(player) = self.common.player.as_mut()
+                && let Some(player) = self.common.pl.player.as_mut()
             {
                 player.velocity = Vec3::new(x, y, z);
             }
             if let Some(yaw) = start.pointer("/player/yaw").and_then(Value::as_f64) {
-                self.common.yaw = yaw as f32;
+                self.common.pl.yaw = yaw as f32;
             }
             if let Some(pitch) = start.pointer("/player/pitch").and_then(Value::as_f64) {
-                self.common.pitch = pitch as f32;
+                self.common.pl.pitch = pitch as f32;
             }
         }
         let start_tick = self.common.ticks.saturating_add(3);

@@ -369,7 +369,7 @@ impl ClientGame<'_> {
                         continue;
                     }
                     let me = self.client.remote.as_ref().map(|r| r.entity_id as u32);
-                    let own_seat = self.common.player.as_ref().map(|p| {
+                    let own_seat = self.common.pl.player.as_ref().map(|p| {
                         p.position
                             .add_vector(Vec3::new(0.0, f64::from(p.dimensions.height), 0.0))
                     });
@@ -433,7 +433,7 @@ impl ClientGame<'_> {
                 let controlling = riders::controls_vehicle(
                     vehicle,
                     rider,
-                    vehicle.rider.is_some() || self.common.riding == Some(v),
+                    vehicle.rider.is_some() || self.common.pl.riding == Some(v),
                     self.items().entity_type_tags.has_bit(
                         rider.kind.flags.entity_tag_slot,
                         sunrise_items::items::EntityTypeTags::NON_CONTROLLING_RIDER,
@@ -465,7 +465,7 @@ impl ClientGame<'_> {
         // Seat mob-backed rows only after the mobs have reached their seats.
         self.position_remote_general_passengers(&index, true);
         let me = self.client.remote.as_ref().map(|r| r.entity_id as u32);
-        let own_seat = self.common.player.as_ref().map(|p| {
+        let own_seat = self.common.pl.player.as_ref().map(|p| {
             p.position
                 .add_vector(Vec3::new(0.0, f64::from(p.dimensions.height), 0.0))
         });
@@ -533,7 +533,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn seat_own_stands(&mut self) {
         let (Some(me), Some(p)) = (
             self.client.remote.as_ref().map(|r| r.entity_id as u32),
-            self.common.player.as_ref(),
+            self.common.pl.player.as_ref(),
         ) else {
             return;
         };

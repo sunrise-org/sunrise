@@ -125,8 +125,8 @@ fn a_render_arm_textured_quad_is_refused_as_a_hand_draw() {
                 let arm = game.hand_geometry(0.0);
                 // A sword in the main hand: `render_hand` is asked, `render_arm` is not.
                 let sword = sunrise_items::items::ItemStack::new("minecraft:iron_sword", 1);
-                game.common.inventory[game.common.selected] = Some(sword);
-                game.client.visible_hands[0].1 = game.inventory[game.selected].clone();
+                game.common.pl.inventory[game.common.pl.selected] = Some(sword);
+                game.client.visible_hands[0].1 = game.pl.inventory[game.pl.selected].clone();
                 drawn = Some((arm, game.hand_geometry(0.0)));
             },
         );

@@ -98,6 +98,7 @@ impl<'g> DatapackValuesSide<'g> for ClientGame<'g> {
             && !self.common.spectator()
             && self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| obstructs(p.bounds()))

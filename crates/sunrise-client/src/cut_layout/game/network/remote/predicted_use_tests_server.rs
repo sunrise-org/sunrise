@@ -29,20 +29,20 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                 ] {
                     for server_only in [false, true] {
                         game.set_local_mode(sunrise_command::args::GameMode::Survival);
-                        game.common.inventory[game.common.selected] =
+                        game.common.pl.inventory[game.common.pl.selected] =
                             Some(ItemStack::new("minecraft:paper", 1));
                         let target_state = if path >= 3 { air } else { stone };
                         game.lv.world.set(0, 64, 0, target_state).unwrap();
-                        game.offhand = Some(ItemStack::new("minecraft:torch", 2));
+                        game.pl.offhand = Some(ItemStack::new("minecraft:torch", 2));
                         game.lv.world.set(0, 65, 0, air).unwrap();
                         game.set_test_forced_hit((path == 1).then(hit));
                         game.side_release_tick_targets();
                         game.lv.entities.mobs.clear();
                         game.clear_device_keys();
-                        game.yaw = 0.0;
-                        game.pitch = 0.0;
+                        game.pl.yaw = 0.0;
+                        game.pl.pitch = 0.0;
                         let player_z = if path >= 3 { 0.5 } else { 3.5 };
-                        game.player = Some(PlayerMotion::new(
+                        game.pl.player = Some(PlayerMotion::new(
                             game.motion,
                             Vec3::new(0.5, 64.0, player_z),
                         ));
@@ -50,9 +50,9 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                             game.spawn_entity(42, "minecraft:zombie", [0.5, 64.0, 2.5], [0.0; 3]);
                         }
                         game.refresh_client_pick(1.0);
-                        game.swing = Default::default();
+                        game.pl.swing = Default::default();
                         fixture::begin(path, answer, server_only);
-                        let swings = game.swings_started;
+                        let swings = game.pl.swings_started;
                         sunrise_client::interaction_input::use_on_target(
                             &mut sunrise_client_gameplay::game::client_side::remote_client::RemoteUseWorld(
                                 game,
@@ -80,11 +80,11 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                             assert_eq!(&*game.block_name([0, 65, 0]), "minecraft:torch");
                         }
                         assert_eq!(
-                            game.offhand.as_ref().unwrap().count,
+                            game.pl.offhand.as_ref().unwrap().count,
                             if placed { 1 } else { 2 }
                         );
                         assert_eq!(
-                            game.common.inventory[game.common.selected]
+                            game.common.pl.inventory[game.common.pl.selected]
                                 .as_ref()
                                 .unwrap()
                                 .count,
@@ -99,7 +99,7 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                                 .all(|mob| !mob.removed && mob.alive())
                         );
                         assert_eq!(
-                            game.swings_started - swings,
+                            game.pl.swings_started - swings,
                             if server_only {
                                 u32::from(placed)
                             } else if consumes {

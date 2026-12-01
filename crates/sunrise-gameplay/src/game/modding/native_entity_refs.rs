@@ -314,7 +314,7 @@ impl crate::game::ServerGame<'_> {
                 if !guest.participates_in_player_simulation() || !guest.placed {
                     return None;
                 }
-                self.common.player.as_ref().map(|p| p.bounds())
+                self.common.pl.player.as_ref().map(|p| p.bounds())
             }
             Target::Guest(conn) => self
                 .command_guest(conn)

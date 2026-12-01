@@ -427,7 +427,7 @@ impl crate::game::ServerGame<'_> {
         context: &SlotChangedSnapshot,
     ) -> Option<Vec<(usize, Option<ItemStack>)>> {
         let conn = menu.conn;
-        if self.server.lan_acting == Some(conn) || self.server.lan_guest_swaps.contains(&conn) {
+        if self.server.pl.lan_acting == Some(conn) || self.server.lan_guest_swaps.contains(&conn) {
             self.fire_validated_slot_changed(menu, changed, context)
         } else {
             self.as_guest(conn, |game| {
@@ -724,7 +724,7 @@ impl crate::game::ServerGame<'_> {
         });
         let Some(rep) = viewers
             .iter()
-            .find(|v| Some(v.conn) == self.server.lan_acting)
+            .find(|v| Some(v.conn) == self.server.pl.lan_acting)
             .or(viewers.first())
         else {
             return;

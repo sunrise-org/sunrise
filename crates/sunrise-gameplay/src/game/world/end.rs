@@ -127,7 +127,7 @@ impl crate::game::ServerGame<'_> {
         let id = registry.resolve(&filled)?;
         self.level_set(hit.pos, id)?;
         // Block.pushEntitiesUp: the eye raises the frame's top from 13/16 to a full block.
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             let top = f64::from(hit.pos[1]) + 1.0;
             let w = f64::from(p.dimensions.width) / 2.0;
             let over = |c: f64, b: i32| c + w > f64::from(b) && c - w < f64::from(b) + 1.0;
@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Leaving the End: the respawn position, a bed's found once it has
         // loaded (findRespawnPositionAndUseSpawnBlock, not using it up).
-        if let Some(c) = self.server.respawn_config.filter(|c| c.dim == target) {
+        if let Some(c) = self.server.pl.respawn_config.filter(|c| c.dim == target) {
             return Some(Vec3::new(
                 f64::from(c.pos[0]) + 0.5,
                 f64::from(c.pos[1]),
@@ -288,7 +288,7 @@ impl crate::game::ServerGame<'_> {
             ));
         }
         Some(fallback_spawn(
-            self.common.spawn,
+            self.common.pl.spawn,
             self.common.level.world_spawn,
         ))
     }
@@ -342,18 +342,19 @@ impl crate::game::ServerGame<'_> {
         let mut target = target;
         if let Some(c) = self
             .server
+            .pl
             .respawn_config
             .filter(|c| c.dim == self.common.lv.dim)
         {
             if let Some((at, yaw, pitch)) = self.find_respawn_and_use(c, false)? {
                 return Ok(Some((at, [Some(yaw), Some(pitch)])));
             }
-            target = fallback_spawn(self.common.spawn, self.common.level.world_spawn);
+            target = fallback_spawn(self.common.pl.spawn, self.common.level.world_spawn);
         }
         // TeleportTransition.createDefault: the world spawn's yaw and pitch; a bed of
         // the player's own (`spawn`) keeps the way it faced.
         let [yaw, pitch] = self.common.level.world_spawn_angle;
-        let facing = if self.common.spawn.is_some() {
+        let facing = if self.common.pl.spawn.is_some() {
             [None, None]
         } else {
             [Some(yaw), Some(pitch)]
@@ -1362,8 +1363,8 @@ pub(in crate::game) mod tests {
                 chunk,
                 Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
             );
-            game.server.respawn_config = None;
-            game.spawn = None;
+            game.server.pl.respawn_config = None;
+            game.pl.spawn = None;
             game.level.world_spawn = None;
             game.level.world_spawn_angle = [45.0, -10.0];
             let target = Vec3::new(9.5, 70.0, -3.5);

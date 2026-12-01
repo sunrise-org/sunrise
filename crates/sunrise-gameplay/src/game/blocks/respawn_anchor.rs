@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
             }
             return Ok(AnchorUse::Charged);
         }
-        if self.common.hand == Hand::Main && fuel(self.common.offhand.as_ref()) && chargeable {
+        if self.common.hand == Hand::Main && fuel(self.common.pl.offhand.as_ref()) && chargeable {
             return Ok(AnchorUse::Pass);
         }
         Ok(AnchorUse::Other)
@@ -175,8 +175,8 @@ impl crate::game::ServerGame<'_> {
         forced: bool,
     ) -> bool {
         let (Some(player), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) else {
             return false;
         };
@@ -205,9 +205,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         if config.is_some() {
-            self.common.spawn = None;
+            self.common.pl.spawn = None;
         }
-        self.server.respawn_config = config;
+        self.server.pl.respawn_config = config;
         true
     }
     /// `RespawnAnchorBlock.useWithoutItem` on a charged anchor: outside the
@@ -230,6 +230,7 @@ impl crate::game::ServerGame<'_> {
         // RespawnConfig.isSamePosition: dimension and block.
         let same = self
             .server
+            .pl
             .respawn_config
             .is_some_and(|c| c.dim == config.dim && c.pos == config.pos);
         if !same {
@@ -239,9 +240,9 @@ impl crate::game::ServerGame<'_> {
             // setRespawnPosition(config, true): the message, the point; the
             // anchor replaces a bed.
             self.server_system_message(Text::translate("block.minecraft.set_spawn", &[]));
-            self.server.respawn_config = Some(config);
+            self.server.pl.respawn_config = Some(config);
             if let Some([x, y, z]) = self.common.level.world_spawn {
-                self.common.spawn = Some(Vec3::new(
+                self.common.pl.spawn = Some(Vec3::new(
                     f64::from(x) + 0.5,
                     f64::from(y),
                     f64::from(z) + 0.5,

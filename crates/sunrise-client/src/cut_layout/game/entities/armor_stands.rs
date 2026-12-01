@@ -96,12 +96,12 @@ pub(crate) mod pumpkin_equippable_use_tests {
             let held = format!("minecraft:carved_pumpkin[{}{}{}]", component.unwrap_or(""), if component.is_some() { "," } else { "" }, marker);
             let before = game.as_guest(2, |g| {
                 assert_eq!(g.ui.registries.permission, 2);
-                assert!(g.run_command("clear @s") || g.inventory.iter().all(Option::is_none));
+                assert!(g.run_command("clear @s") || g.pl.inventory.iter().all(Option::is_none));
                 g.run_command("item replace entity @s armor.head with air");
                 g.run_command(&format!("gamemode {mode}"));
                 assert!(g.run_command(&format!("item replace entity @s weapon.mainhand with {held} {count}")));
                 if let Some(old) = old { assert!(g.run_command(&format!("item replace entity @s armor.head with {old}"))); }
-                assert_eq!(g.player.as_ref().unwrap().position, Vec3::new(8.5, 200.0, 8.5));
+                assert_eq!(g.pl.player.as_ref().unwrap().position, Vec3::new(8.5, 200.0, 8.5));
                 let hand = g.held().unwrap().clone();
                 assert_eq!(hand.item.as_ref(), "minecraft:carved_pumpkin");
                 assert_eq!(hand.count, count);
@@ -112,9 +112,9 @@ pub(crate) mod pumpkin_equippable_use_tests {
                     assert_eq!(actual.get("slot"), Some(&sunrise_core::nbt::Tag::String("head".into())));
                     assert_eq!(actual.get("swappable").and_then(sunrise_items::item_data::component_bool), if label == "false" { Some(false) } else { None });
                 }
-                if label == "binding" { assert_eq!(g.armor[0].as_ref().unwrap().enchantment_level("minecraft:binding_curse"), 1); }
-                if label == "same" { assert!(g.armor[0].as_ref().unwrap().same_item_same_components(&hand)); }
-                (g.inventory.clone(), g.armor.clone(), hand)
+                if label == "binding" { assert_eq!(g.pl.armor[0].as_ref().unwrap().enchantment_level("minecraft:binding_curse"), 1); }
+                if label == "same" { assert!(g.pl.armor[0].as_ref().unwrap().same_item_same_components(&hand)); }
+                (g.pl.inventory.clone(), g.pl.armor.clone(), hand)
             }).unwrap();
             let sequence = 207 + i as i32;
             game.lan_guest_packet(2, Serverbound::UseItem(UseItem { hand: 0, yaw: 0.0, pitch: 0.0, sequence }));
@@ -129,8 +129,8 @@ pub(crate) mod pumpkin_equippable_use_tests {
                     if label == "swap" { expected_inventory[0] = before.1[0].clone(); }
                     else if label == "empty" { expected_inventory[0].as_mut().unwrap().count = 2; }
                 }
-                if g.inventory != expected_inventory || g.armor != expected_armor {
-                    failures.push((label, g.inventory.clone(), g.armor.clone()));
+                if g.pl.inventory != expected_inventory || g.pl.armor != expected_armor {
+                    failures.push((label, g.pl.inventory.clone(), g.pl.armor.clone()));
                 }
                 assert_eq!(g.lv.world.game_time, clock);
             }).unwrap();
@@ -158,7 +158,7 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
         game.build_registries();
         game.set_allow_commands(true);
         game.level.health = 20.0;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(14.5, 200.0, 14.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(14.5, 200.0, 14.5)));
         game.lv
             .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())

@@ -62,7 +62,7 @@ fn client_critical_hit_isolated() {
                 (203, true, None),
             ] {
                 game.client.hand_strength.ticker = 100;
-                let p = game.player.as_mut().unwrap();
+                let p = game.pl.player.as_mut().unwrap();
                 p.ground.on_ground = !falling;
                 p.fall_distance = if falling { 1.0 } else { 0.0 };
                 sent(&mut reader);

@@ -32,12 +32,12 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
     }
     fn start(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
         game.select_hotbar_slot(3).unwrap();
-        game.inventory[3] = Some(marked(SHIELD, 1, Tag::Byte(23)));
+        game.pl.inventory[3] = Some(marked(SHIELD, 1, Tag::Byte(23)));
         game.set_mapping_held("key.use", true);
         game.queue_mapping_click(Button::Use.mapping());
         game.remote_handle_input();
         assert!(game.client.client_item_use.0.is_some());
-        assert!(game.using.is_none());
+        assert!(game.pl.using.is_none());
     }
     fn key_up(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
         game.set_mapping_held("key.use", false);
@@ -65,9 +65,9 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
             start(game);
             assert_eq!(calls.take(), [original(Phase::Start)]);
             game.remote_tick_using();
-            game.inventory[3] = Some(marked(SHIELD, 3, Tag::Int(99)));
+            game.pl.inventory[3] = Some(marked(SHIELD, 3, Tag::Int(99)));
             game.remote_tick_using();
-            game.inventory[3] = Some(marked(SHIELD, 2, Tag::Int(101)));
+            game.pl.inventory[3] = Some(marked(SHIELD, 2, Tag::Int(101)));
             key_up(game);
             game.reset_client_item_use();
             assert_eq!(
@@ -81,9 +81,9 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
             // Another registered item (even for the same mod) cannot receive this use's end;
             // on_stop_using keeps the last valid stack of the captured item kind.
             start(game);
-            game.inventory[3] = Some(marked(SHIELD, 4, Tag::Int(77)));
+            game.pl.inventory[3] = Some(marked(SHIELD, 4, Tag::Int(77)));
             game.remote_tick_using();
-            game.inventory[3] = Some(marked(STICK, 1, Tag::Int(99)));
+            game.pl.inventory[3] = Some(marked(STICK, 1, Tag::Int(99)));
             key_up(game);
             game.reset_client_item_use();
             assert_eq!(
@@ -96,9 +96,9 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
 
             // Emptying the active slot also preserves the last valid stack for on_stop_using.
             start(game);
-            game.inventory[3] = Some(marked(SHIELD, 5, Tag::Int(88)));
+            game.pl.inventory[3] = Some(marked(SHIELD, 5, Tag::Int(88)));
             game.remote_tick_using();
-            game.inventory[3] = None;
+            game.pl.inventory[3] = None;
             game.remote_tick_using();
             assert!(game.client.client_item_use.0.is_none());
             assert_eq!(
@@ -111,7 +111,7 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
 
             // The same kind in a different slot is a reset, even on the key-up tick.
             start(game);
-            game.inventory[4] = Some(marked(SHIELD, 1, Tag::Int(99)));
+            game.pl.inventory[4] = Some(marked(SHIELD, 1, Tag::Int(99)));
             game.select_hotbar_slot(4).unwrap();
             key_up(game);
             game.reset_client_item_use();
@@ -215,10 +215,11 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
         });
 
         with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5)));
-            game.common.inventory[game.common.selected] = Some(marked(SHIELD, 1, Tag::Byte(23)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5)));
+            game.common.pl.inventory[game.common.pl.selected] =
+                Some(marked(SHIELD, 1, Tag::Byte(23)));
             assert!(game.use_hand(None).unwrap());
-            assert_eq!(game.using, Some((game.selected, 0)));
+            assert_eq!(game.pl.using, Some((game.pl.selected, 0)));
             assert!(
                 calls.take().is_empty(),
                 "normal server item use has no client owner"

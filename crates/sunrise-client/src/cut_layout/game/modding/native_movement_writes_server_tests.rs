@@ -151,7 +151,7 @@ fn server_player_movement_writes_match_vanilla_packets_for_self_and_trackers() {
                 })
                 .unwrap();
             game.as_guest(conn, |game| {
-                let body = game.player.as_mut().unwrap();
+                let body = game.pl.player.as_mut().unwrap();
                 body.velocity = Vec3::ZERO;
                 body.ground.on_ground = false;
             })
@@ -521,7 +521,7 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
 fn server_non_finite_movement_writes_refuse_without_drawing_random() {
     with_resident_guests(|game| {
         game.as_guest(12, |game| {
-            game.player.as_mut().unwrap().velocity = Vec3::new(0.25, 0.5, -0.25);
+            game.pl.player.as_mut().unwrap().velocity = Vec3::new(0.25, 0.5, -0.25);
         })
         .unwrap();
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();

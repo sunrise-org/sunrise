@@ -97,11 +97,11 @@ pub(crate) fn with_wear_part(
 
 /// Uses `tool` once for `points` on the player, and the damage it has afterwards.
 fn used(game: &mut sunrise_gameplay::game::ServerGame<'_>, tool: &str, points: u32) -> u32 {
-    game.creative = false;
-    game.selected = 0;
-    game.inventory[0] = Some(ItemStack::new(tool, 1));
+    game.pl.creative = false;
+    game.pl.selected = 0;
+    game.pl.inventory[0] = Some(ItemStack::new(tool, 1));
     game.damage_held(points);
-    game.inventory[0]
+    game.pl.inventory[0]
         .as_ref()
         .map_or(u32::MAX, |stack| stack.damage)
 }
@@ -129,10 +129,10 @@ fn a_part_changes_the_wear_of_its_own_tool_on_the_player() {
         assert_eq!(game.damage_item_dispatches(), dispatches);
 
         // A creative player's tools take no wear, so the part is not asked.
-        game.creative = true;
-        game.inventory[0] = Some(ItemStack::new("minecraft:iron_pickaxe", 1));
+        game.pl.creative = true;
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:iron_pickaxe", 1));
         game.damage_held(10);
-        assert_eq!(game.inventory[0].as_ref().unwrap().damage, 0);
+        assert_eq!(game.pl.inventory[0].as_ref().unwrap().damage, 0);
         assert!(wear.take_asked().is_empty());
     });
 }
@@ -146,27 +146,27 @@ fn part_amount_boundaries_and_threshold_crossing() {
             assert_eq!(used(game, "minecraft:iron_pickaxe", 1), 0);
             assert_eq!(wear.take_asked(), [1]);
         }
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
         ));
-        game.server.lan_acting = Some(1);
+        game.server.pl.lan_acting = Some(1);
         for amount in [250, i32::MAX] {
-            game.server.guest_equipment_breaks.clear();
-            let broken_before = game.stats.get("broken", "minecraft:iron_pickaxe");
+            game.server.pl.guest_equipment_breaks.clear();
+            let broken_before = game.pl.stats.get("broken", "minecraft:iron_pickaxe");
             wear.set(Rule::Set(amount));
             assert_eq!(used(game, "minecraft:iron_pickaxe", 1), u32::MAX);
             assert_eq!(wear.take_asked(), [1]);
-            assert_eq!(game.server.guest_equipment_breaks, [47]);
+            assert_eq!(game.server.pl.guest_equipment_breaks, [47]);
             assert_eq!(
-                game.stats.get("broken", "minecraft:iron_pickaxe"),
+                game.pl.stats.get("broken", "minecraft:iron_pickaxe"),
                 broken_before + 1
             );
             game.damage_held(1);
             assert!(wear.take_asked().is_empty());
-            assert_eq!(game.server.guest_equipment_breaks, [47]);
+            assert_eq!(game.server.pl.guest_equipment_breaks, [47]);
             assert_eq!(
-                game.stats.get("broken", "minecraft:iron_pickaxe"),
+                game.pl.stats.get("broken", "minecraft:iron_pickaxe"),
                 broken_before + 1
             );
         }
@@ -175,7 +175,7 @@ fn part_amount_boundaries_and_threshold_crossing() {
         assert_eq!(wear.take_asked(), [1]);
         wear.set(Rule::Set(1));
         game.damage_held(1);
-        assert!(game.inventory[0].is_none());
+        assert!(game.pl.inventory[0].is_none());
         assert_eq!(wear.take_asked(), [1]);
     });
 }
@@ -190,16 +190,16 @@ fn a_part_is_asked_after_unbreaking() {
         game.lv.world.random = sunrise_core::random::LevelRandom::for_level(
             sunrise_core::random::LegacyRandom::new(12345),
         );
-        game.creative = false;
-        game.selected = 0;
+        game.pl.creative = false;
+        game.pl.selected = 0;
         let mut pickaxe = ItemStack::new("minecraft:iron_pickaxe", 1);
         pickaxe.enchant("minecraft:unbreaking", 3);
-        game.inventory[0] = Some(pickaxe);
+        game.pl.inventory[0] = Some(pickaxe);
         for _ in 0..200 {
             game.damage_held(1);
         }
         let asked = wear.take_asked();
-        let damage = game.inventory[0].as_ref().unwrap().damage;
+        let damage = game.pl.inventory[0].as_ref().unwrap().damage;
         // One point each, and each worn point is one the part was asked about.
         assert!(asked.iter().all(|points| *points == 1));
         assert_eq!(asked.len() as u32, damage);
@@ -208,14 +208,17 @@ fn a_part_is_asked_after_unbreaking() {
 
         // Two points at once reach the part as what Unbreaking left of them.
         wear.set(Rule::Halve);
-        game.inventory[0].as_mut().unwrap().damage = 0;
+        game.pl.inventory[0].as_mut().unwrap().damage = 0;
         for _ in 0..100 {
             game.damage_held(2);
         }
         let asked = wear.take_asked();
         assert!(asked.iter().all(|points| (1..=2).contains(points)));
         let expected: i32 = asked.iter().map(|points| points / 2).sum();
-        assert_eq!(game.inventory[0].as_ref().unwrap().damage as i32, expected);
+        assert_eq!(
+            game.pl.inventory[0].as_ref().unwrap().damage as i32,
+            expected
+        );
     });
 }
 
@@ -226,18 +229,18 @@ fn a_part_is_asked_after_unbreaking() {
 #[ignore = "daily"]
 fn a_part_breaks_its_tool_now() {
     with_wear_part("minecraft:iron_pickaxe", Rule::Break, |game, wear| {
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
         ));
-        game.server.lan_acting = Some(1);
-        game.server.guest_equipment_breaks.clear();
-        let broken_before = game.stats.get("broken", "minecraft:iron_pickaxe");
+        game.server.pl.lan_acting = Some(1);
+        game.server.pl.guest_equipment_breaks.clear();
+        let broken_before = game.pl.stats.get("broken", "minecraft:iron_pickaxe");
         assert_eq!(used(game, "minecraft:iron_pickaxe", 1), u32::MAX);
         assert_eq!(wear.take_asked(), [1]);
-        assert_eq!(game.server.guest_equipment_breaks, [47]);
+        assert_eq!(game.server.pl.guest_equipment_breaks, [47]);
         assert_eq!(
-            game.stats.get("broken", "minecraft:iron_pickaxe"),
+            game.pl.stats.get("broken", "minecraft:iron_pickaxe"),
             broken_before + 1
         );
         let player = game
@@ -324,7 +327,7 @@ fn a_mod_wears_a_stack_nobody_holds_as_vanilla_does() {
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.options.dedicated = Some(Vec::new());
-        game.creative = false;
+        game.pl.creative = false;
         game.lv.world.random = sunrise_core::random::LevelRandom::for_level(
             sunrise_core::random::LegacyRandom::new(12345),
         );
@@ -354,18 +357,18 @@ fn a_mod_wears_a_stack_nobody_holds_as_vanilla_does() {
         // A quarter of 200 points is 50: far from none and from all of them.
         assert!((20..=90).contains(&tough.damage()), "{}", tough.damage());
 
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
         ));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
         let player = game.player(123).unwrap();
-        game.creative = true;
+        game.pl.creative = true;
         assert_eq!(
             pickaxe.hurt_and_break(game, level, 1, Some(player)),
             Ok(Some(pickaxe.clone()))
         );
-        game.creative = false;
+        game.pl.creative = false;
         // Refusals: a stale level, a player handle whose uuid is not the player's, a client.
         let stale = mod_api::LevelRef::new(mod_api::WorldEpoch::new(u64::MAX), game.lv.dim.key());
         assert_eq!(

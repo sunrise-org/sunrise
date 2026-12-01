@@ -167,8 +167,8 @@ impl crate::game::ClientGame<'_> {
         // screen, with the block entity the menu shows.
         self.client.screen = Screen::Inventory;
         self.client.title.0 = None;
-        self.common.craft_size = 2;
-        self.common.container = None;
+        self.common.pl.craft_size = 2;
+        self.common.pl.container = None;
         self.common.lv.world.block_entities.clear();
         self.common.level.recipe_book.open = [false; 4];
         let state = match kind {
@@ -201,11 +201,11 @@ impl crate::game::ClientGame<'_> {
                     BlockEntity::Chest(vec![None; slots])
                 };
                 self.common.lv.world.block_entities.insert(POS, entity);
-                self.common.container = Some(POS);
+                self.common.pl.container = Some(POS);
                 state
             }
             "crafting" => {
-                self.common.craft_size = 3;
+                self.common.pl.craft_size = 3;
                 self.common
                     .pack
                     .assets

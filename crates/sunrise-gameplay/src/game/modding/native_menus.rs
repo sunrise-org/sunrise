@@ -653,7 +653,7 @@ impl crate::game::ServerGame<'_> {
     /// the guest has no body to swap in.
     fn player_hook(&mut self, conn: u32, f: impl FnOnce(&mut Self)) {
         let mut f = Some(f);
-        if self.server.lan_acting != Some(conn) {
+        if self.server.pl.lan_acting != Some(conn) {
             self.as_guest(conn, |g| {
                 if let Some(f) = f.take() {
                     f(g);

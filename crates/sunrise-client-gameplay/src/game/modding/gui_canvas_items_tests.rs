@@ -238,9 +238,9 @@ fn scoped_items_keep_the_seed_and_draw_decorations_outside_the_squeeze() {
             let _server = logged_client(game);
             game.client.gui.atlas.font = crate::game::host::draw::canvas_test_font();
             game.clock.reset();
-            game.cooldowns.add(Arc::from(ITEM), 4);
-            assert!(game.cooldowns.tick().is_empty());
-            assert!(game.cooldowns.tick().is_empty());
+            game.pl.cooldowns.add(Arc::from(ITEM), 4);
+            assert!(game.pl.cooldowns.tick().is_empty());
+            assert!(game.pl.cooldowns.tick().is_empty());
             let renderer = Arc::get_mut(&mut game.client.client_pack.item_renderer)
                 .expect("the game's item renderer is shared");
             let definition = Arc::make_mut(&mut renderer.models)
@@ -254,7 +254,7 @@ fn scoped_items_keep_the_seed_and_draw_decorations_outside_the_squeeze() {
                 models: vec![("paper".into(), paper)],
             };
             // This count is legal to draw, but exceeds paper's resident stack limit.
-            game.inventory[0] = Some(ItemStack::new(ITEM, 65));
+            game.pl.inventory[0] = Some(ItemStack::new(ITEM, 65));
             let hover = Text::from(serde_json::json!({
                 "text": "x", "hover_event": { "action": "show_text", "value": "hi" }
             }));
@@ -319,7 +319,7 @@ fn scoped_items_keep_the_seed_and_draw_decorations_outside_the_squeeze() {
                 }
             }
 
-            game.inventory[0] = None;
+            game.pl.inventory[0] = None;
             game.component_hover_effect(&mut canvas, style, (40.0, 30.0));
             assert_eq!(
                 bytemuck::cast_slice::<_, u8>(&canvas.vertices),
@@ -327,10 +327,10 @@ fn scoped_items_keep_the_seed_and_draw_decorations_outside_the_squeeze() {
             );
 
             // The ordinary hotbar resolves real sparse slots, then the off hand.
-            game.inventory[..9].fill(None);
-            game.inventory[2] = Some(ItemStack::new(ITEM, 2));
-            game.inventory[7] = Some(ItemStack::new(ITEM, 7));
-            game.offhand = Some(ItemStack::new(ITEM, 10));
+            game.pl.inventory[..9].fill(None);
+            game.pl.inventory[2] = Some(ItemStack::new(ITEM, 2));
+            game.pl.inventory[7] = Some(ItemStack::new(ITEM, 7));
+            game.pl.offhand = Some(ItemStack::new(ITEM, 10));
             let mut hotbar = HudBatch::scratch([320, 240]);
             let (inputs, source) = game
                 .camera_hotbar(crate::game::remote_camera::CameraPlayer::Own)

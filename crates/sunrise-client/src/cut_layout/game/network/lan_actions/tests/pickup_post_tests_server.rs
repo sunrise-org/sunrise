@@ -69,10 +69,10 @@ fn host_pickup_tells_whole_and_partial_pickups_and_keeps_listener_changes() {
                 &mut game.lv.world,
                 (0, 0),
             );
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5)));
             game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(7));
-            game.server.lan_acting_uuid = Some(7);
-            game.server.lan_acting_name = Some("pickup_post".into());
+            game.server.pl.lan_acting_uuid = Some(7);
+            game.server.pl.lan_acting_name = Some("pickup_post".into());
 
             // The whole stack goes in: one post notice, original 8, remainder empty.
             let stat = host_stat(game);
@@ -172,7 +172,7 @@ fn host_pickup_tells_whole_and_partial_pickups_and_keeps_listener_changes() {
             assert_eq!(host_stat(game), stat + 5);
 
             // Creative takes the whole ground stack even with no inventory room.
-            game.creative = true;
+            game.pl.creative = true;
             let full = Case { room: 0, ..CASE };
             let stat = host_stat(game);
             assert_eq!(
@@ -180,7 +180,7 @@ fn host_pickup_tells_whole_and_partial_pickups_and_keeps_listener_changes() {
                 (vec![(7, 8, None)], None, 0)
             );
             assert_eq!(host_stat(game), stat + 8);
-            game.creative = false;
+            game.pl.creative = false;
 
             // The listener puts 3 back, then kills the item: it stays gone, with no panic.
             let killed = Case {

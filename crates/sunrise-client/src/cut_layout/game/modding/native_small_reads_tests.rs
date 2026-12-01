@@ -376,8 +376,8 @@ fn a_client_reads_only_its_own_menu() {
             );
             assert_eq!(game.player_container_menu(other), None);
             let stack = sunrise_items::items::ItemStack::new("minecraft:stone", 7);
-            game.inventory[0] = Some(stack.clone());
-            game.carried = Some(stack.clone());
+            game.pl.inventory[0] = Some(stack.clone());
+            game.pl.carried = Some(stack.clone());
             let inventory = game.player_container_menu(player).unwrap();
             assert_eq!(game.menu_slot_count(inventory), Some(46));
             assert_eq!(game.menu_slot(inventory, 36), Some(Some(stack.clone())));
@@ -553,7 +553,7 @@ fn client_player_state_reads_its_own_copy_only() {
             game.client
                 .streaming
                 .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
-            game.common.player = Some(PlayerMotion::new(
+            game.common.pl.player = Some(PlayerMotion::new(
                 game.common.motion,
                 Vec3::new(8.5, 64.0, 8.5),
             ));
@@ -570,7 +570,7 @@ fn client_player_state_reads_its_own_copy_only() {
                 .registry
                 .default_state("minecraft:lava")
                 .unwrap();
-            game.common.inventory[5] = Some(ItemStack::new("minecraft:stone", 3));
+            game.common.pl.inventory[5] = Some(ItemStack::new("minecraft:stone", 3));
             for flag in [true, false] {
                 game.common
                     .lv
@@ -578,7 +578,7 @@ fn client_player_state_reads_its_own_copy_only() {
                     .set(8, 64, 8, if flag { lava } else { air })
                     .unwrap();
                 {
-                    let body = game.common.player.as_mut().unwrap();
+                    let body = game.common.pl.player.as_mut().unwrap();
                     body.fluids.first_tick = false;
                 }
                 {
@@ -593,7 +593,7 @@ fn client_player_state_reads_its_own_copy_only() {
                     let mut world = MotionWorld {
                         side: &side,
                         entities: &[],
-                        player: game.common.player.as_mut().unwrap(),
+                        player: game.common.pl.player.as_mut().unwrap(),
                         scene: &mut game.common.lv.world,
                         assets: &game.common.pack.assets,
                         collision_binding: game.common.collision,
@@ -606,7 +606,7 @@ fn client_player_state_reads_its_own_copy_only() {
                     };
                     world.fluid_base_tick().unwrap();
                 }
-                let body = game.common.player.as_mut().unwrap();
+                let body = game.common.pl.player.as_mut().unwrap();
                 body.ground.on_ground = flag;
                 body.fluids.was_touching_water = flag;
                 body.swimming = flag;
@@ -654,13 +654,13 @@ fn client_player_state_reads_its_own_copy_only() {
                 assert_eq!(other_player.with_inventory(host, |_| ()), None);
                 assert_eq!(local.with_ender_chest(host, |_| ()), None);
             }
-            let body = game.common.player.as_mut().unwrap();
+            let body = game.common.pl.player.as_mut().unwrap();
             body.pose = Pose::Crouching;
             body.local_crouching = false;
             let host = &*game as &dyn mod_api::ClientHost;
             assert_eq!(entity.pose(host), Some("crouching"));
             assert_eq!(entity.is_crouching(host), Some(false));
-            let body = game.common.player.as_mut().unwrap();
+            let body = game.common.pl.player.as_mut().unwrap();
             body.pose = Pose::Standing;
             body.local_crouching = true;
             let host = &*game as &dyn mod_api::ClientHost;
@@ -717,7 +717,7 @@ fn tick_rate_reads_the_clients_tick_rate_manager() {
                 enforces_secure_chat: false,
             }))
             .unwrap();
-            game.player = None;
+            game.pl.player = None;
             let before = read(game).expect("Login makes the client level");
             assert_eq!(before.tick_rate, 20.0);
             game.handle_packet(C::TickingState(play::TickingState {
@@ -893,7 +893,7 @@ fn client_abilities_follow_predicted_flying_between_packets() {
     mod_platform::testing::with_mods(Default::default(), || {
         with_client_game(|game| {
             let _server = logged_client(game);
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             game.handle_packet(play::Clientbound::PlayerAbilities(play::PlayerAbilities {
                 flags: 4,
                 flying_speed: 0.1,
@@ -902,7 +902,7 @@ fn client_abilities_follow_predicted_flying_between_packets() {
             .unwrap();
             let local = game.local_player().unwrap();
             for flying in [true, false] {
-                game.player.as_mut().unwrap().flying = flying;
+                game.pl.player.as_mut().unwrap().flying = flying;
                 let abilities = local.abilities(&*game as &dyn mod_api::ClientHost).unwrap();
                 assert_eq!(abilities.flying, flying);
                 assert!(abilities.may_fly);

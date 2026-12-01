@@ -13,8 +13,8 @@ impl crate::game::ServerGame<'_> {
             mod_api::__private::has_part_hook(mod_api::HookId::IsNotReplaceableByPickAction)
                 .then(|| self.native_acting_id());
         let picked = sunrise_sim::pick_item::plan(
-            &self.common.inventory[..36],
-            self.common.selected,
+            &self.common.pl.inventory[..36],
+            self.common.pl.selected,
             stack,
             infinite,
             &mut |held, slot| self.pick_keeps(player, held, slot),
@@ -23,8 +23,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         sunrise_sim::pick_item::apply(
-            &mut self.common.inventory[..36],
-            &mut self.common.selected,
+            &mut self.common.pl.inventory[..36],
+            &mut self.common.pl.selected,
             stack,
             picked,
         );

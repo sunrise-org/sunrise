@@ -166,8 +166,8 @@ impl crate::game::ServerGame<'_> {
     /// `Player.attack`'s `causeFoodExhaustion(0.1F)`, charged to the attacker
     /// (the host, or a guest swapped in) only once the hit hurt the victim.
     pub(in crate::game::server_side) fn pvp_exhaustion(&mut self) {
-        if let Some(p) = self.common.player.as_mut()
-            && !self.common.creative
+        if let Some(p) = self.common.pl.player.as_mut()
+            && !self.common.pl.creative
         {
             p.cause_food_exhaustion(0.1);
         }
@@ -176,20 +176,20 @@ impl crate::game::ServerGame<'_> {
     /// The attacker's side of `Player.attack` (the host, or a guest swapped
     /// in): the damage, the charge reset and the swing.
     pub(in crate::game::server_side) fn pvp_strike(&mut self, victim: u32) -> Option<Strike> {
-        let p = self.common.player.as_ref()?;
+        let p = self.common.pl.player.as_ref()?;
         let from = [p.position.x, p.position.y, p.position.z];
         let (amount, scale, crit, magic) =
             self.melee_damage("minecraft:player", true, Some(victim));
         let sweep = self.sweep_attack_position(scale, crit, "minecraft:player");
         let strength = self.player_attack_knockback();
         let knockback_attack =
-            scale > 0.9 && self.common.player.as_ref().is_some_and(|p| p.sprinting);
+            scale > 0.9 && self.common.pl.player.as_ref().is_some_and(|p| p.sprinting);
         let (xd, zd) = self.extra_knockback_direction();
-        self.server.attack_ticks = 0;
+        self.server.pl.attack_ticks = 0;
         self.swing_arm();
         // LivingEntity.getSecondsToDisableBlocking: the held weapon's value,
         // none while another item is in use.
-        let disable_blocking = if self.common.using.is_some() {
+        let disable_blocking = if self.common.pl.using.is_some() {
             0.0
         } else {
             self.common
@@ -198,13 +198,14 @@ impl crate::game::ServerGame<'_> {
         };
         let weapon = self.held().cloned();
         let motion = self
+            .pl
             .player
             .as_ref()
             .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying));
         let damage_type = self.stack_melee_damage_type(weapon.as_ref(), motion, true);
         Some(Strike {
-            attacker: self.server.lan_acting,
-            creative: self.common.creative,
+            attacker: self.server.pl.lan_acting,
+            creative: self.common.pl.creative,
             amount,
             scale,
             crit,
@@ -335,10 +336,10 @@ impl crate::game::ServerGame<'_> {
         let Victim::Guest(conn) = victim;
         let mut landed_arrow = None;
         self.guest_hit_by(conn, |g| {
-            g.server.combat.0.refuse_player_hit = refused;
-            g.server.combat.0.projectile_attacker = shooter;
+            g.server.pl.combat.0.refuse_player_hit = refused;
+            g.server.pl.combat.0.projectile_attacker = shooter;
             let saved_effect_attacker = std::mem::replace(
-                &mut g.server.combat.0.enchantment_projectile_attacker,
+                &mut g.server.pl.combat.0.enchantment_projectile_attacker,
                 effect_attacker,
             );
             let displaced = effect_attacker.is_some_and(|id| {
@@ -352,9 +353,9 @@ impl crate::game::ServerGame<'_> {
                 on_player,
                 displaced.then_some(&mut landed_arrow),
             );
-            g.server.combat.0.refuse_player_hit = false;
-            g.server.combat.0.projectile_attacker = None;
-            g.server.combat.0.enchantment_projectile_attacker = saved_effect_attacker;
+            g.server.pl.combat.0.refuse_player_hit = false;
+            g.server.pl.combat.0.projectile_attacker = None;
+            g.server.pl.combat.0.enchantment_projectile_attacker = saved_effect_attacker;
             result
         })
         .unwrap_or(Ok(()))?;
@@ -370,7 +371,7 @@ impl crate::game::ServerGame<'_> {
         let (Some(host), Some(shooter)) = (self.server.lan.as_ref(), p.guest) else {
             return;
         };
-        if self.server.lan_acting == Some(shooter) || self.entity_silent(p.core.id) {
+        if self.server.pl.lan_acting == Some(shooter) || self.entity_silent(p.core.id) {
             return;
         }
         host.hub.send_to(
@@ -413,7 +414,7 @@ impl crate::game::ServerGame<'_> {
                 .guest(conn)
                 .map(|a| (a.entity_id, self.common.player_text(&a.name, a.uuid)))
         });
-        let attacker_id = self.common.player.as_ref().map_or(0, |p| p.entity_id);
+        let attacker_id = self.common.pl.player.as_ref().map_or(0, |p| p.entity_id);
         let attacker_id = attacker_note.as_ref().map_or(attacker_id, |(id, _)| *id);
         // The blow's attacker as `canHarmPlayer` asks it: the host with no attacking guest,
         // and a guest no longer here as entity -1 (with the blow's own team), as
@@ -435,12 +436,12 @@ impl crate::game::ServerGame<'_> {
         let attack = self.attack_of(attacker_id);
         let land = |g: &mut Self| {
             g.with_attack(attack.clone(), |g| {
-                g.server.combat.0.player_attacker = Some((s.from, s.disable_blocking));
+                g.server.pl.combat.0.player_attacker = Some((s.from, s.disable_blocking));
                 if let Some((id, name)) = attacker_note.clone() {
                     g.note_player_attacker(&s.damage_type, id as u32, name, s.item.clone());
                 }
                 let hurt = g.mob_hits_player_from(s.amount, s.from, &s.damage_type, s.creative);
-                g.server.combat.0.player_attacker = None;
+                g.server.pl.combat.0.player_attacker = None;
                 if !hurt {
                     return None;
                 }
@@ -526,9 +527,9 @@ impl crate::game::ServerGame<'_> {
             match s.attacker {
                 None => {
                     // The host is checked out here: collect the sweep for the players.
-                    self.server.combat.0.sweeps = Some(Vec::new());
+                    self.server.pl.combat.0.sweeps = Some(Vec::new());
                     self.sweep_attack(at, Some(s.from), target, s.scale);
-                    for sweep in self.server.combat.0.sweeps.take().unwrap_or_default() {
+                    for sweep in self.server.pl.combat.0.sweeps.take().unwrap_or_default() {
                         self.sweep_players(&sweep);
                     }
                 }
@@ -599,13 +600,14 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn player_sweep(&mut self, base: f32, scale: f32) -> Sweep {
         let from = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
         let enchanted_damage =
             self.common
                 .held()
-                .zip(self.common.player.as_ref())
+                .zip(self.common.pl.player.as_ref())
                 .map(|(held, player)| {
                     let weapon = self.common.item_combat_stack(held);
                     let motion = (player.fall_distance, player.fall_flying);
@@ -627,8 +629,8 @@ impl crate::game::ServerGame<'_> {
             base * scale
         };
         Sweep {
-            attacker: self.server.lan_acting,
-            creative: self.common.creative,
+            attacker: self.server.pl.lan_acting,
+            creative: self.common.pl.creative,
             from,
             damage,
             enchanted_damage,
@@ -643,9 +645,9 @@ impl crate::game::ServerGame<'_> {
     /// turn the host holds the other players (`as_guest`), so it waits for
     /// the turn to end.
     pub(in crate::game::server_side) fn sweep_other_players(&mut self, sweep: Sweep) {
-        if let Some(collect) = self.server.combat.0.sweeps.as_mut() {
+        if let Some(collect) = self.server.pl.combat.0.sweeps.as_mut() {
             collect.push(sweep);
-        } else if self.server.lan_acting.is_some() {
+        } else if self.server.pl.lan_acting.is_some() {
             self.server.sweeps.push(sweep);
         } else {
             self.sweep_players(&sweep);
@@ -689,15 +691,16 @@ impl crate::game::ServerGame<'_> {
             Some(conn) => self.player_attacker(Some(conn)),
             None => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| (p.entity_id as u32, self.target_name(Target::Player))),
         };
-        let attacker_id = self.common.player.as_ref().map_or(0, |p| p.entity_id);
+        let attacker_id = self.common.pl.player.as_ref().map_or(0, |p| p.entity_id);
         let attack = self.attack_of(attacker.as_ref().map_or(attacker_id, |(id, _)| *id as i32));
         let land = |g: &mut Self| {
             let damage = if let Some(damage) = &sweep.enchanted_damage {
-                let victim = g.player.as_ref().map(|player| player.entity_id as u32);
+                let victim = g.pl.player.as_ref().map(|player| player.entity_id as u32);
                 g.weapon_enchanted_damage(
                     &damage.weapon,
                     victim.map(|victim| (damage.attacker, victim)),

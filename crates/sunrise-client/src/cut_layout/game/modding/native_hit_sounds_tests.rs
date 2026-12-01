@@ -140,7 +140,7 @@ fn check(
                 },
             )
             .unwrap();
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             bind_local_player(game, 7, 7);
             game.set_game_mode(GameMode::Survival);
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
@@ -173,7 +173,7 @@ fn check(
             }
             // Independently seeded expectations.
             let mut attacker_random = if attacker == 7 {
-                (*game.player.as_ref().unwrap().random).clone()
+                (*game.pl.player.as_ref().unwrap().random).clone()
             } else {
                 game.lv
                     .entities
@@ -213,7 +213,7 @@ fn check(
             assert_eq!([sounds[0].seed, sounds[1].seed], expected_seeds);
             // Two draws in one loan: the attacker's stream continues where the copy does.
             let after = if attacker == 7 {
-                game.player.as_mut().unwrap().random.next_int()
+                game.pl.player.as_mut().unwrap().random.next_int()
             } else {
                 game.lv
                     .entities

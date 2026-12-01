@@ -203,14 +203,14 @@ pub(crate) fn setup_game<'a>(
     let mut player =
         sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 17.5));
     player.client_loaded = true;
-    game.player = Some(player);
+    game.pl.player = Some(player);
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
         game,
         1,
         (413u128 << 96) | 1,
     );
     game.level.health = 20.0;
-    game.creative = false;
+    game.pl.creative = false;
     game.build_registries();
     game.set_allow_commands(true);
     game.load_ticking_neighbourhood(0, 0);
@@ -270,7 +270,7 @@ pub(crate) fn setup_game<'a>(
 }
 
 pub(crate) fn clear_arena(game: &mut sunrise_gameplay::game::ServerGame<'_>, backstop_x: i32) {
-    if game.riding.is_some() {
+    if game.pl.riding.is_some() {
         game.stop_riding();
     }
     game.lv.entities.mobs.clear();
@@ -311,9 +311,9 @@ pub(crate) fn clear_arena(game: &mut sunrise_gameplay::game::ServerGame<'_>, bac
     game.lv.world.weather.rain_level = (0.0, 0.0);
     game.lv.world.weather.thunder_level = (0.0, 0.0);
     game.set_mode(sunrise_command::args::GameMode::Survival);
-    game.yaw = -90.0;
-    game.pitch = 0.0;
-    if let Some(p) = game.player.as_mut() {
+    game.pl.yaw = -90.0;
+    game.pl.pitch = 0.0;
+    if let Some(p) = game.pl.player.as_mut() {
         let _ = p.set_health(20.0, false);
         p.health.invulnerable_time = 0;
         p.health.hurt.cooldown = 0;
@@ -407,7 +407,7 @@ pub(crate) fn run_witness_spectator_player_120() {
             sunrise_command::args::GameMode::Survival
         };
         game.set_mode(mode);
-        if let Some(p) = game.player.as_mut() {
+        if let Some(p) = game.pl.player.as_mut() {
             let _ = p.set_health(20.0, false);
             p.health.invulnerable_time = 0;
             p.health.hurt.cooldown = 0;
@@ -449,7 +449,7 @@ pub(crate) fn run_witness_spectator_player_120() {
 
         for exp in &case.ticks {
             game.tick_server(false).unwrap();
-            let hp = game.player.as_ref().unwrap().health.health();
+            let hp = game.pl.player.as_ref().unwrap().health.health();
             if hp.to_bits() != exp.player_health.to_bits() {
                 failures.push(format!(
                     "{label} t={}: player_health expected {} got {hp}",
@@ -1978,7 +1978,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                 );
             }
             "r10_pierce_pig_then_player" => {
-                if let Some(p) = game.player.as_mut() {
+                if let Some(p) = game.pl.player.as_mut() {
                     p.position = Vec3::new(3.8, 64.0, 4.5);
                     p.velocity = Vec3::ZERO;
                 }
@@ -2008,7 +2008,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
                     assert!(game.run_command("team modify blue friendlyFire false"));
                     assert!(game.run_command("team join blue @s"));
                 }
-                if let Some(p) = game.player.as_mut() {
+                if let Some(p) = game.pl.player.as_mut() {
                     p.position = Vec3::new(3.5, 64.0, 4.5);
                     p.velocity = Vec3::ZERO;
                 }
@@ -2524,7 +2524,7 @@ pub(crate) fn run_witness_review_round1_regressions() {
 
         for exp in &case.ticks {
             let (events, sounds) = step_recording(game);
-            let pl_hp = game.player.as_ref().unwrap().health.health();
+            let pl_hp = game.pl.player.as_ref().unwrap().health.health();
             if case.case == "r20_large_fireball_thorns_stand" {
                 if (exp.player_health < 20.0) != (pl_hp < 20.0) {
                     failures.push(format!(

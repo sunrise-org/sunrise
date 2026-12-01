@@ -59,7 +59,7 @@ impl crate::game::ClientGame<'_> {
         let common = &self.common;
         let (ticks, immune, kind) = match target {
             Target::Player => {
-                let player = common.player.as_ref()?;
+                let player = common.pl.player.as_ref()?;
                 (player.fire_ticks, player.mod_fire_immune, None)
             }
             Target::Guest(_) => return None,
@@ -346,7 +346,7 @@ impl crate::game::ClientGame<'_> {
                     (&mut stand.mod_fire_immune, &mut stand.fire_ticks)
                 }
                 Target::Player => {
-                    let Some(player) = self.common.player.as_mut() else {
+                    let Some(player) = self.common.pl.player.as_mut() else {
                         return false;
                     };
                     (&mut player.mod_fire_immune, &mut player.fire_ticks)
@@ -384,7 +384,7 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn entity_is_crouching(&self, entity: EntityRef) -> Option<bool> {
         if self.native_entity_read_target(entity)? == Target::Player {
-            return Some(self.common.player.as_ref()?.local_crouching);
+            return Some(self.common.pl.player.as_ref()?.local_crouching);
         }
         Some(self.entity_pose(entity)? == "crouching")
     }
@@ -412,7 +412,7 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn entity_invulnerable_time(&self, entity: EntityRef) -> Option<i32> {
         match self.native_entity_read_target(entity)? {
-            Target::Player => Some(self.common.player.as_ref()?.health.invulnerable_time),
+            Target::Player => Some(self.common.pl.player.as_ref()?.health.invulnerable_time),
             Target::Mob(id) => Some(
                 self.common
                     .lv
@@ -428,7 +428,7 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn entity_damage_cooldown_time(&self, entity: EntityRef) -> Option<i32> {
         match self.native_entity_read_target(entity)? {
-            Target::Player => Some(self.common.player.as_ref()?.health.hurt.cooldown),
+            Target::Player => Some(self.common.pl.player.as_ref()?.health.hurt.cooldown),
             Target::Mob(id) => Some(
                 self.common
                     .lv

@@ -429,8 +429,8 @@ fn start_case(
     let mut player =
         sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(at(0), at(1), at(2)));
     player.health.dead = p["dead"].as_bool().unwrap();
-    game.player = Some(player);
-    game.mode = if p["spectator"].as_bool().unwrap() {
+    game.pl.player = Some(player);
+    game.pl.mode = if p["spectator"].as_bool().unwrap() {
         sunrise_command::args::GameMode::Spectator
     } else {
         sunrise_command::args::GameMode::Survival

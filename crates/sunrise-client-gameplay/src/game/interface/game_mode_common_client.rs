@@ -5,7 +5,7 @@ use sunrise_items::items::ItemStack;
 impl ClientGame<'_> {
     /// `MultiPlayerGameMode.canHurtPlayer()` and `hasExperience()` (`localPlayerMode.isSurvival()`).
     pub fn can_hurt_player(&self) -> bool {
-        matches!(self.mode, GameMode::Survival | GameMode::Adventure)
+        matches!(self.pl.mode, GameMode::Survival | GameMode::Adventure)
     }
     /// `ItemStack.canPlaceOnBlockInAdventureMode` of the stack a use names.
     pub(in crate::game::client_side) fn stack_can_place_on_in_adventure(

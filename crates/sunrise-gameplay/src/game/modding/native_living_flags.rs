@@ -27,7 +27,7 @@ impl crate::game::ServerGame<'_> {
         write: impl FnOnce(&mut Self) -> bool,
     ) -> bool {
         match target {
-            Target::Player => !self.server.lan_acting_fake && write(self),
+            Target::Player => !self.server.pl.lan_acting_fake && write(self),
             Target::Guest(conn) => {
                 let Some(gi) = self.guest_index(conn) else {
                     return false;
@@ -39,8 +39,10 @@ impl crate::game::ServerGame<'_> {
                 {
                     return false;
                 }
-                self.as_guest_at(gi, conn, |game| !game.server.lan_acting_fake && write(game))
-                    .unwrap_or(false)
+                self.as_guest_at(gi, conn, |game| {
+                    !game.server.pl.lan_acting_fake && write(game)
+                })
+                .unwrap_or(false)
             }
             _ => false,
         }
@@ -52,7 +54,7 @@ impl crate::game::ServerGame<'_> {
     pub fn living_start_gliding(&mut self, living: LivingRef) -> bool {
         match self.native_living_target(living) {
             Some(Target::Player) => {
-                let Some(p) = self.common.player.as_mut() else {
+                let Some(p) = self.common.pl.player.as_mut() else {
                     return false;
                 };
                 p.fall_flying = true;
@@ -90,7 +92,7 @@ impl crate::game::ServerGame<'_> {
     pub fn living_stop_gliding(&mut self, living: LivingRef) -> bool {
         match self.native_living_target(living) {
             Some(Target::Player) => {
-                let Some(p) = self.common.player.as_mut() else {
+                let Some(p) = self.common.pl.player.as_mut() else {
                     return false;
                 };
                 p.fall_flying = false;
@@ -188,7 +190,7 @@ impl crate::game::ServerGame<'_> {
         match self.native_living_target(living) {
             Some(target @ (Target::Player | Target::Guest(_))) => {
                 self.native_player_sleep_write(target, |game| {
-                    let slept = game.sleeping.is_some();
+                    let slept = game.pl.sleeping.is_some();
                     if slept {
                         game.wake_up(true, true);
                     }
@@ -241,8 +243,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.native_player_sleep_write(target, |game| {
-            game.sleeping = Some(pos);
-            if let Some(p) = game.player.as_mut() {
+            game.pl.sleeping = Some(pos);
+            if let Some(p) = game.pl.player.as_mut() {
                 let _ = p.set_sleeping(true);
             }
             true
@@ -259,8 +261,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.native_player_sleep_write(target, |game| {
-            game.sleeping = None;
-            if let Some(p) = game.player.as_mut() {
+            game.pl.sleeping = None;
+            if let Some(p) = game.pl.player.as_mut() {
                 let _ = p.set_sleeping(false);
             }
             true
@@ -273,7 +275,7 @@ impl crate::game::ServerGame<'_> {
     pub fn living_set_is_jumping(&mut self, living: LivingRef, jumping: bool) -> bool {
         match self.native_living_target(living) {
             Some(Target::Player) => {
-                let Some(p) = self.common.player.as_mut() else {
+                let Some(p) = self.common.pl.player.as_mut() else {
                     return false;
                 };
                 p.jumping = jumping;

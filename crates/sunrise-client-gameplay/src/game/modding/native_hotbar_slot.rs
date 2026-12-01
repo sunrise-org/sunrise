@@ -16,13 +16,13 @@ impl ClientGame<'_> {
         if slot > 8 {
             return Err(HotbarSlotError::OutOfRange { slot });
         }
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return Err(HotbarSlotError::NoWorld);
         }
         if self.common.spectator() {
             return Err(HotbarSlotError::Refused);
         }
-        self.common.selected = usize::from(slot);
+        self.common.pl.selected = usize::from(slot);
         Ok(())
     }
 }

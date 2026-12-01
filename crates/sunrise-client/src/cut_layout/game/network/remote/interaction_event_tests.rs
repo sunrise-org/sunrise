@@ -339,13 +339,13 @@ pub(crate) fn with_interaction_client_game_at(
             let (client, _server) = Pipe::pair();
             game.connect_local(client, "InteractionTest").unwrap();
             game.client.remote.as_mut().unwrap().logged_in = true;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
             game.set_local_mode(sunrise_command::args::GameMode::Creative);
             game.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:stick", 1));
             test(game);
         },
@@ -365,7 +365,7 @@ pub(crate) fn with_interaction_server_game_at(
 ) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game_at(root, |game| {
         game.options.dedicated = Some(Vec::new());
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
         game.set_mode_id(1);
         game.lv
             .world
@@ -373,7 +373,7 @@ pub(crate) fn with_interaction_server_game_at(
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let _receiver = setup_interaction_guest(game);
         game.as_guest(12, |game| {
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:stick", 1));
             test(game);
         })
@@ -516,16 +516,16 @@ fn a_server_client_fires_use_item_finish_when_the_server_completes_the_use() {
             ];
             let owned = |s: Option<(&str, u32)>| s.map(|(item, count)| (item.to_owned(), count));
             for (slot, creative, (item, count), replacement, seen, after) in cases {
-                game.creative = creative;
-                game.common.inventory[game.common.selected] = None;
-                game.offhand = None;
+                game.pl.creative = creative;
+                game.common.pl.inventory[game.common.pl.selected] = None;
+                game.pl.offhand = None;
                 let slot = if slot == offhand {
                     offhand
                 } else {
-                    game.selected
+                    game.pl.selected
                 };
                 *game.stack_in_mut(slot) = Some(ItemStack::new(item, count));
-                game.using = Some((slot, 5));
+                game.pl.using = Some((slot, 5));
                 *observer.0.lock().unwrap() = Controls {
                     finish_replacement: replacement,
                     ..Controls::default()
@@ -549,7 +549,7 @@ fn a_server_client_fires_use_item_finish_when_the_server_completes_the_use() {
                 );
             }
             // The stack's use cooldown starts with the finish.
-            game.creative = false;
+            game.pl.creative = false;
             let mut cooling = ItemStack::new("minecraft:apple", 2);
             cooling.data_mut().set_other(
                 "minecraft:use_cooldown",
@@ -561,16 +561,16 @@ fn a_server_client_fires_use_item_finish_when_the_server_completes_the_use() {
                     .into(),
                 )),
             );
-            game.cooldowns.remove("test:finish");
-            game.common.inventory[game.common.selected] = Some(cooling);
-            game.using = Some((game.selected, 5));
+            game.pl.cooldowns.remove("test:finish");
+            game.common.pl.inventory[game.common.pl.selected] = Some(cooling);
+            game.pl.using = Some((game.pl.selected, 5));
             *observer.0.lock().unwrap() = Controls::default();
             game.remote_complete_using();
-            assert!(game.cooldowns.is_on_cooldown("test:finish"));
+            assert!(game.pl.cooldowns.is_on_cooldown("test:finish"));
             // The server's inventory update replaces a mod's replacement.
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:apple", 3));
-            game.using = Some((game.selected, 5));
+            game.pl.using = Some((game.pl.selected, 5));
             *observer.0.lock().unwrap() = Controls {
                 finish_replacement: Some(Some(7)),
                 ..Controls::default()
@@ -581,7 +581,7 @@ fn a_server_client_fires_use_item_finish_when_the_server_completes_the_use() {
             game.handle_packet(
                 sunrise_protocol::packets::play::Clientbound::SetPlayerInventory(
                     sunrise_protocol::packets::play::SetPlayerInventory {
-                        slot: game.selected as i32,
+                        slot: game.pl.selected as i32,
                         item: server,
                     },
                 ),
@@ -617,7 +617,7 @@ fn a_creative_hand_replaced_by_a_finish_listener_is_not_sent_as_a_creative_slot(
                           slot: usize,
                           count: u32| {
                 observer.0.lock().unwrap().finish_replacement = Some(Some(count));
-                game.using = Some((slot, 5));
+                game.pl.using = Some((slot, 5));
                 game.remote_complete_using();
             };
             // Both senders: the per-tick scan and the one a creative click ends with.
@@ -625,40 +625,40 @@ fn a_creative_hand_replaced_by_a_finish_listener_is_not_sent_as_a_creative_slot(
                 game.remote_send_state(0);
                 game.send_creative_slots();
             };
-            game.creative = true;
-            game.selected = 2;
-            game.inventory[2] = Some(ItemStack::new("minecraft:apple", 3));
-            game.offhand = Some(ItemStack::new("minecraft:apple", 2));
+            game.pl.creative = true;
+            game.pl.selected = 2;
+            game.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 3));
+            game.pl.offhand = Some(ItemStack::new("minecraft:apple", 2));
             game.remote_synced();
             // The main hand.
             finish(game, 2, 7);
-            assert_eq!(game.inventory[2].as_ref().map(|s| s.count), Some(7));
+            assert_eq!(game.pl.inventory[2].as_ref().map(|s| s.count), Some(7));
             sync(game);
             assert_eq!(packets(&observer), 0);
             // The off hand.
             finish(game, offhand, 9);
-            assert_eq!(game.offhand.as_ref().map(|s| s.count), Some(9));
+            assert_eq!(game.pl.offhand.as_ref().map(|s| s.count), Some(9));
             sync(game);
             assert_eq!(packets(&observer), 0);
             // The selection moves on before the sync: the slot the use had is still synced.
             finish(game, 2, 4);
-            game.selected = 5;
+            game.pl.selected = 5;
             sync(game);
-            assert_eq!(game.inventory[2].as_ref().map(|s| s.count), Some(4));
+            assert_eq!(game.pl.inventory[2].as_ref().map(|s| s.count), Some(4));
             assert_eq!(packets(&observer), 0);
             // Two finishes before a sync.
-            game.selected = 2;
+            game.pl.selected = 2;
             finish(game, 2, 6);
             finish(game, 2, 8);
             sync(game);
             assert_eq!(packets(&observer), 0);
             // An edit away and back to the synced value before a sync is no change.
-            game.inventory[2] = Some(ItemStack::new("minecraft:apple", 5));
-            game.inventory[2] = Some(ItemStack::new("minecraft:apple", 8));
+            game.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 5));
+            game.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 8));
             sync(game);
             assert_eq!(packets(&observer), 0);
             // A creative edit of the hand afterwards is still sent: one packet.
-            game.inventory[2] = Some(ItemStack::new("minecraft:apple", 5));
+            game.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 5));
             sync(game);
             assert_eq!(packets(&observer), 1);
         });
@@ -684,19 +684,19 @@ fn a_server_client_keeps_a_bundle_use_until_the_server_completes_it() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:bundle", 1));
             assert!(game.start_using_item());
             // 200 client ticks: the use is still on, waiting for the server.
             for _ in 0..200 {
                 game.remote_tick_using();
             }
-            assert_eq!(game.using, Some((game.selected, 200)));
+            assert_eq!(game.pl.using, Some((game.pl.selected, 200)));
             game.remote_tick_using();
-            assert_eq!(game.using, Some((game.selected, 201)));
+            assert_eq!(game.pl.using, Some((game.pl.selected, 201)));
             // Entity event 9 arrives late: the client-side finish fires once.
             game.remote_complete_using();
-            assert_eq!(game.using, None);
+            assert_eq!(game.pl.using, None);
             assert_eq!(
                 observer.0.lock().unwrap().finishes,
                 [(

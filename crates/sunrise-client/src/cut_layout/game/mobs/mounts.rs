@@ -30,13 +30,13 @@ pub(crate) mod tests {
         use sunrise_sim::mobs::Mob;
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             game.lv
                 .entities
                 .mobs
                 .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
-            game.riding = Some(21);
+            game.pl.riding = Some(21);
             let mut stick = ItemStack::new("minecraft:carrot_on_a_stick", 1);
             let max = game.items().get(&stick.item).unwrap().max_damage;
             stick.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("Old Nag".into()));
@@ -57,10 +57,10 @@ pub(crate) mod tests {
                     .1
                     .is_none()
             );
-            let selected = game.selected;
-            game.inventory[selected] = Some(stick);
+            let selected = game.pl.selected;
+            game.pl.inventory[selected] = Some(stick);
             assert!(game.use_steering_stick("minecraft:carrot_on_a_stick"));
-            let rod = game.inventory[game.selected].as_ref().unwrap();
+            let rod = game.pl.inventory[game.pl.selected].as_ref().unwrap();
             assert_eq!(&*rod.item, "minecraft:fishing_rod");
             assert_eq!(rod.count, 1);
             assert_eq!(rod.damage, 0, "the rod starts whole");
@@ -117,7 +117,7 @@ pub(crate) mod tests {
         game.reset_entity_residency();
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));
-        game.creative = false;
+        game.pl.creative = false;
         game.options.dedicated = Some(Vec::new());
         game.lv.world.chunks.insert(
             (0, 0),
@@ -143,8 +143,8 @@ pub(crate) mod tests {
             ("minecraft:mule", "minecraft:entity.mule.chest"),
         ] {
             mount(&mut game, kind, 5, [2.5, 64.0, 2.5], 7);
-            let selected = game.selected;
-            game.inventory[selected] = Some(ItemStack::new("minecraft:chest", 1));
+            let selected = game.pl.selected;
+            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:chest", 1));
             game.start_audio_capture();
             sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
                 .with(|events| *events.borrow_mut() = Some(Vec::new()));
@@ -390,7 +390,7 @@ pub(crate) mod tests {
             !sunrise_sim::mobs::ai::requires_custom_persistence(&game.lv.entities.mobs[0]),
             "nothing else keeps it: the click must"
         );
-        game.inventory[0] = Some(ItemStack::new("minecraft:saddle", 1));
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:saddle", 1));
         let target = Some(sunrise_gameplay_common::game::InteractTarget {
             id: 7,
             location: [0.0; 3],

@@ -28,7 +28,7 @@ impl crate::game::ClientGame<'_> {
     /// A sound a menu click made the player play (a bundle's insert or
     /// remove): `Entity.playSound` at the player.
     pub(in crate::game) fn player_menu_sound(&mut self, sound: &str) {
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return;
         }
         let (volume, pitch) = if sound == sunrise_items::bundle::INSERT_FAIL {
@@ -80,6 +80,7 @@ impl crate::game::ClientGame<'_> {
         use sunrise_sim::menu::{Env, Kind, Menu};
         if !self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == stations::Kind::Anvil)
@@ -106,10 +107,10 @@ impl crate::game::ClientGame<'_> {
             .iter()
             .map(|g| g.and_then(|g| self.slot_mut(g).clone()))
             .collect();
-        menu.creative = self.common.creative;
+        menu.creative = self.common.pl.creative;
         menu.on_client = true;
-        menu.selected = self.common.selected;
-        menu.levels = self.common.experience.level;
+        menu.selected = self.common.pl.selected;
+        menu.levels = self.common.pl.experience.level;
         menu.anvil.name = self
             .station_and_ui()
             .and_then(|(_, ui)| ui.anvil_sent.clone());
@@ -121,18 +122,18 @@ impl crate::game::ClientGame<'_> {
             for (i, stack) in before.iter().enumerate() {
                 menu.set_slot(&env, i, stack.clone());
             }
-            for (i, stack) in self.common.armor.iter().enumerate() {
+            for (i, stack) in self.common.pl.armor.iter().enumerate() {
                 menu.set_player_item(39 - i, stack.clone());
             }
-            menu.set_player_item(40, self.common.offhand.clone());
+            menu.set_player_item(40, self.common.pl.offhand.clone());
             menu.settle(&env);
         }
-        if let Some(s) = self.common.station.as_ref() {
+        if let Some(s) = self.common.pl.station.as_ref() {
             menu.data[0] = s.anvil.cost;
             menu.anvil.repair_count = s.anvil.repair_item_count_cost;
             menu.anvil.only_renaming = s.anvil.only_renaming;
         }
-        menu.carried = self.common.carried.clone();
+        menu.carried = self.common.pl.carried.clone();
         menu.drops.clear();
         // The AnvilScreen listens while the click is predicted (its slotChanged).
         menu.anvil.seen_input = before[0].clone();
@@ -160,8 +161,8 @@ impl crate::game::ClientGame<'_> {
                 *self.slot_mut(g) = stack;
             }
         }
-        self.common.carried = carried;
-        self.common.offhand = menu.player_item(40).cloned();
+        self.common.pl.carried = carried;
+        self.common.pl.offhand = menu.player_item(40).cloned();
         // The names AnvilScreen.onNameChanged sent while the click ran go out before it.
         for name in std::mem::take(&mut menu.anvil.renamed) {
             if let Some((_, ui)) = self.station_and_ui_mut() {
@@ -209,7 +210,7 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(slot) = slot
             && input == sunrise_sim::menu::Input::Throw
-            && self.common.carried.is_some()
+            && self.common.pl.carried.is_some()
             && self.client.remote.is_some()
             && ((slot < 9 && self.creative_tab_open()) || self.creative_inventory_open())
         {
@@ -247,16 +248,16 @@ impl crate::game::ClientGame<'_> {
             .unwrap_or_else(|| self.common.res.items());
         let max = |s: &ItemStack| catalog.get(&s.item).map_or(64, |i| i.max_stack);
         match sunrise_sim::menu::click_display(
-            &mut self.common.carried,
+            &mut self.common.pl.carried,
             shown.as_ref(),
             max,
             button,
             input,
         ) {
-            DisplayClick::Hotbar(i, stack) if i < self.common.inventory.len() => {
-                self.common.inventory[i] = Some(stack);
+            DisplayClick::Hotbar(i, stack) if i < self.common.pl.inventory.len() => {
+                self.common.pl.inventory[i] = Some(stack);
             }
-            DisplayClick::Offhand(stack) => self.common.offhand = Some(stack),
+            DisplayClick::Offhand(stack) => self.common.pl.offhand = Some(stack),
             // handleCreativeModeItemDrop: on a server the stack goes to it (SetCreativeModeSlot
             // to slot -1), which drops it; a disconnected client has no world to drop into.
             DisplayClick::Drop(stack) if self.client.remote.is_some() => {
@@ -283,7 +284,7 @@ impl crate::game::ClientGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::AnvilUpdate) {
             return false;
         }
-        let Some(pos) = self.common.station.as_ref().map(|s| s.pos) else {
+        let Some(pos) = self.common.pl.station.as_ref().map(|s| s.pos) else {
             return false;
         };
         let Some((inputs, mut result)) = menu.anvil_update() else {
@@ -385,20 +386,23 @@ impl crate::game::ClientGame<'_> {
         let crafter_open = matches!(self.container_kind(), Some(BlockEntity::Crafter(_)));
         let loom_open = self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == stations::Kind::Loom);
         let merchant_open = self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == stations::Kind::Merchant);
         let stonecutter_open = self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == stations::Kind::Stonecutter);
-        let station_kind = self.common.station.as_ref().map(|s| s.kind);
+        let station_kind = self.common.pl.station.as_ref().map(|s| s.kind);
         let grindstone_open = station_kind == Some(stations::Kind::Grindstone);
         let cartography_open = station_kind == Some(stations::Kind::Cartography);
         let anvil_open = station_kind == Some(stations::Kind::Anvil);
@@ -493,14 +497,14 @@ impl crate::game::ClientGame<'_> {
                 v,
             )
         } else {
-            let (kind, map) = if self.common.container.is_some() {
+            let (kind, map) = if self.common.pl.container.is_some() {
                 let size = self.common.open_container_size();
                 let (kind, count) = match self.common.container_kind() {
                     Some(BlockEntity::Chest(_)) => {
                         // ShulkerBoxMenu's slots refuse shulker boxes whichever block opened
                         // it: the opened menu type says so too when no clicked block is tracked.
                         let shulker = self.remote_menu_type() == Some("minecraft:shulker_box")
-                            || self.common.container.is_some_and(|k| {
+                            || self.common.pl.container.is_some_and(|k| {
                                 let id = self.common.lv.world.block(k.0, k.1, k.2);
                                 storage::is_shulker_box(&self.common.res.facts().get(id).name)
                             });
@@ -544,13 +548,13 @@ impl crate::game::ClientGame<'_> {
                     equipment: matches!(kind, Kind::Mod(t) if t.player_equipment),
                 };
                 (kind, map)
-            } else if self.common.station.is_none() && !self.mount_active() {
-                let table = self.common.craft_size == 3;
+            } else if self.common.pl.station.is_none() && !self.mount_active() {
+                let table = self.common.pl.craft_size == 3;
                 let map = MenuSlotMap {
                     container: 0,
                     base: 300,
                     table,
-                    cells: self.common.craft_size * self.common.craft_size,
+                    cells: self.common.pl.craft_size * self.common.pl.craft_size,
                     plain: true,
                     equipment: false,
                 };
@@ -583,7 +587,7 @@ impl crate::game::ClientGame<'_> {
             self.remote_menu_type()
         };
         menu.set_registry_id(menu_id);
-        menu.set_block_pos(self.common.container.map(|(x, y, z)| [x, y, z]));
+        menu.set_block_pos(self.common.pl.container.map(|(x, y, z)| [x, y, z]));
         menu.brewed_potion_hook = !mod_api::__private::mods().is_empty();
         menu.item_smelted_hook = mod_api::__private::listened(mod_api::HookId::ItemSmelted);
         if matches!(kind, Kind::Mount(_)) {
@@ -593,11 +597,11 @@ impl crate::game::ClientGame<'_> {
             .iter()
             .map(|g| g.and_then(|g| self.slot_view(g)))
             .collect();
-        let carried = self.common.carried.clone();
-        let creative = self.common.creative;
+        let carried = self.common.pl.carried.clone();
+        let creative = self.common.pl.creative;
         // CreativeModeInventoryScreen clicks the menu itself and sends every
         // changed slot, which the server sets by player.
-        let station_menu = self.common.station.as_ref().map(|_| {
+        let station_menu = self.common.pl.station.as_ref().map(|_| {
             (
                 self.client.station_loom.selected.map_or(-1, |i| i as i32),
                 self.client.station_loom.patterns.clone(),
@@ -605,6 +609,7 @@ impl crate::game::ClientGame<'_> {
         });
         let stone = self
             .common
+            .pl
             .station
             .as_ref()
             .map(|s| (s.selected.map_or(-1, |i| i as i32), s.stone.clone()));
@@ -615,6 +620,7 @@ impl crate::game::ClientGame<'_> {
         // The merchant's session, lent to the menu for this click.
         let session = self
             .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
@@ -630,8 +636,8 @@ impl crate::game::ClientGame<'_> {
         menu.creative = creative;
         // A client predicts with the server's crafting result, never its own.
         menu.on_client = true;
-        menu.selected = self.common.selected;
-        menu.levels = self.common.experience.level;
+        menu.selected = self.common.pl.selected;
+        menu.levels = self.common.pl.experience.level;
         if anvil_open {
             // The rename box as AnvilScreen.onNameChanged gives it to the menu.
             menu.anvil.name = self
@@ -645,19 +651,19 @@ impl crate::game::ClientGame<'_> {
         // Keep all 36 slots available, including room for a swap's overflow.
         let inventory_omitted = matches!(kind, Kind::Mod(layout) if !layout.player_inventory);
         if inventory_omitted {
-            for (slot, stack) in self.common.inventory.iter().take(36).enumerate() {
+            for (slot, stack) in self.common.pl.inventory.iter().take(36).enumerate() {
                 menu.set_player_item(slot, stack.clone());
             }
         }
         // Armor and off hand are part of the inventory even when the menu has no slots for them.
         if !game_of.contains(&Some(500)) {
-            for (i, stack) in self.common.armor.iter().enumerate() {
+            for (i, stack) in self.common.pl.armor.iter().enumerate() {
                 menu.set_player_item(39 - i, stack.clone());
             }
         }
         let offhand_mapped = game_of.contains(&Some(504));
         if !offhand_mapped {
-            menu.set_player_item(40, self.common.offhand.clone());
+            menu.set_player_item(40, self.common.pl.offhand.clone());
         }
         menu.settle(&env);
         // A server's client menu never works out its crafting result (`on_client`): the crafting
@@ -682,7 +688,7 @@ impl crate::game::ClientGame<'_> {
             menu.stone = state;
             menu.set_slot(&env, 1, before[1].clone());
         }
-        if anvil_open && let Some(s) = self.common.station.as_ref() {
+        if anvil_open && let Some(s) = self.common.pl.station.as_ref() {
             // The same: the cost, material cost and rename flag between clicks, as
             // the station's createResult and the mods' anvil_update left them (the
             // result came with the slots), so a take is predicted as the server makes it.
@@ -691,7 +697,7 @@ impl crate::game::ClientGame<'_> {
             menu.anvil.only_renaming = s.anvil.only_renaming;
         }
         if kind == Kind::Enchanting
-            && let Some(s) = self.common.station.as_ref()
+            && let Some(s) = self.common.pl.station.as_ref()
         {
             // The offers between clicks (what copying the slots in flagged is not a change).
             menu.enchant_changed = false;
@@ -786,6 +792,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(s) = menu.merchant.take()
             && let Some(m) = self
                 .common
+                .pl
                 .station
                 .as_mut()
                 .and_then(|s| s.merchant.as_mut())
@@ -811,13 +818,13 @@ impl crate::game::ClientGame<'_> {
             }
         }
         if inventory_omitted {
-            for (slot, stack) in self.common.inventory.iter_mut().take(36).enumerate() {
+            for (slot, stack) in self.common.pl.inventory.iter_mut().take(36).enumerate() {
                 *stack = menu.player_item(slot).cloned();
             }
         }
-        self.common.carried = carried;
+        self.common.pl.carried = carried;
         if !offhand_mapped {
-            self.common.offhand = menu.player_item(40).cloned();
+            self.common.pl.offhand = menu.player_item(40).cloned();
         }
         if self.client.screen == Screen::Creative {
             // `Player.drop` swings even when the creative packet is suppressed. Creative-screen
@@ -828,7 +835,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         if kind == Kind::Loom {
-            if self.common.station.is_some() {
+            if self.common.pl.station.is_some() {
                 self.client.station_loom.selected = usize::try_from(menu.data[0]).ok();
                 self.client.station_loom.patterns = std::mem::take(&mut menu.loom_patterns);
             }

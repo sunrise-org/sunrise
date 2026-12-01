@@ -37,7 +37,7 @@ impl ClientGame<'_> {
         // A reconfiguration's ServerReconfigScreen is a plain Screen, not a
         // LevelLoadingScreen: its menu music starts as on any other screen.
         let loading = self.client.title.0.is_none()
-            && self.common.player.is_none()
+            && self.common.pl.player.is_none()
             && self.client.win.is_none()
             && !self
                 .client
@@ -192,6 +192,7 @@ impl ClientGame<'_> {
         let ridden = self.start_riding_sound();
         let (player_position, player_speed_sqr, player_fall_flying) = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or(([0.0; 3], 0.0, false), |p| {
@@ -211,7 +212,7 @@ impl ClientGame<'_> {
         self.client.was_fall_flying = player_fall_flying;
         let ctx = TickContext {
             player_underwater: self.client.ambience.was_underwater(),
-            player_removed: self.common.player.is_none(),
+            player_removed: self.common.pl.player.is_none(),
             vehicle,
             carts,
             mobs,
@@ -253,7 +254,7 @@ impl ClientGame<'_> {
         // reconfiguration clears it again. Use the render camera's probe
         // while the level is present, not the local player's eyes.
         let in_world = self.client.title.0.is_none()
-            && (self.common.player.is_some()
+            && (self.common.pl.player.is_some()
                 || self.client.remote.as_ref().is_some_and(|r| r.has_level()));
         let (background, probe_volume) = if in_world {
             let biome = self.biome_at(self.client.view.position);
@@ -277,7 +278,7 @@ impl ClientGame<'_> {
             boss_music: self.boss_music(),
             background: &background,
             probe_volume,
-            creative: self.common.creative,
+            creative: self.common.pl.creative,
             underwater: self.client.ambience.was_underwater(),
         };
         (situation.music(), situation.volume())
@@ -326,7 +327,7 @@ impl ClientGame<'_> {
 impl ClientGame<'_> {
     /// The local player's ambient sound handlers (LocalPlayer.tick).
     pub(in crate::game::client_side) fn tick_ambience(&mut self) {
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         let feet = [p.position.x, p.position.y, p.position.z];

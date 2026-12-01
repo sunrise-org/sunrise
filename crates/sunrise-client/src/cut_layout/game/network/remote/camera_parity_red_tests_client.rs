@@ -128,7 +128,7 @@ pub(in crate::game) fn run_camera_consumers_bob_fog_dark_disc_and_vignette_26_3(
 
         // Give the local player hurt + walk bob, Spectator mode, and fog-altering potions.
         {
-            let p = game.player.as_mut().unwrap();
+            let p = game.pl.player.as_mut().unwrap();
             p.health.hurt_animation_time = 6;
             p.health.hurt.hurt_duration = 10;
             p.health.hurt_dir = 45.0;
@@ -274,7 +274,7 @@ pub(in crate::game) fn run_camera_consumers_bob_fog_dark_disc_and_vignette_26_3(
         );
 
         // 3. Dark disc reads local player eye Y, NOT camera Y.
-        game.player.as_mut().unwrap().position = Vec3::new(0.5, 50.0, 0.5);
+        game.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 50.0, 0.5);
         assert_eq!(
             game.dark_disc(cam),
             consumers["dark_disc"]["player_below_horizon_dry"]
@@ -282,7 +282,7 @@ pub(in crate::game) fn run_camera_consumers_bob_fog_dark_disc_and_vignette_26_3(
                 .unwrap(),
             "player below horizon with camera at y=301.62 must still render dark disc"
         );
-        game.player.as_mut().unwrap().position = Vec3::new(0.5, 100.0, 0.5);
+        game.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 100.0, 0.5);
         assert_eq!(
             game.dark_disc(glam::DVec3::new(0.5, 50.0, 0.5)),
             consumers["dark_disc"]["player_above_horizon_dry"]
@@ -292,7 +292,7 @@ pub(in crate::game) fn run_camera_consumers_bob_fog_dark_disc_and_vignette_26_3(
         );
 
         // 4. Vignette brightness & border warning follow camera entity, and F1 hides GUI overlays.
-        game.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 0.5);
+        game.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 0.5);
         game.lv.world.day_time = 6000;
         game.lv
             .world
@@ -503,8 +503,8 @@ pub(in crate::game) fn run_camera_consumers_streaming_particles_debug_and_specta
         // 5. Spectator crosshair: a nearer Interaction blocks a chest minecart behind it.
         game.handle_packet(C::SetCamera(play::SetCamera { camera_id: 1 }))
             .unwrap();
-        game.yaw = 0.0;
-        game.pitch = 0.0;
+        game.pl.yaw = 0.0;
+        game.pl.pitch = 0.0;
         add_entity(
             game,
             40,
@@ -572,7 +572,7 @@ pub(in crate::game) fn run_camera_entity_hidden_in_first_person_for_all_kinds_an
             game.client.settings.entity_shadows = false;
             game.client.settings.extras.own_name_tag = false;
             game.tick_player_model();
-            game.sleeping = local_sleeping.then_some([0, 64, 0]);
+            game.pl.sleeping = local_sleeping.then_some([0, 64, 0]);
 
             let cam_id = if camera_on_self {
                 1
@@ -1074,12 +1074,12 @@ pub(in crate::game) fn run_camera_player_fov_modifier_and_death_isolation_26_3()
                 .settings
                 .file
                 .set("fovEffectScale", OptV::Double(1.0));
-            let local = game.player.as_mut().unwrap();
+            let local = game.pl.player.as_mut().unwrap();
             local.set_health(0.0, false).unwrap();
             local.speed = 0.3;
             game.client.chat_ui.death_time = 10;
-            game.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
-            game.selected = 0;
+            game.pl.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
+            game.pl.selected = 0;
             assert!(game.start_using_item());
 
             add_entity_with_data(game, id, kind, [5.5, 64.0, 5.5], 0.0, 0.0, 0);
@@ -2250,7 +2250,7 @@ pub(in crate::game) fn setup_remote_overworld(
     remote.entity_id = player_id;
     remote.view_distance = 8;
     remote.level_load.finish();
-    game.player = Some(PlayerMotion::new(
+    game.pl.player = Some(PlayerMotion::new(
         game.motion,
         Vec3::new(player_pos[0], player_pos[1], player_pos[2]),
     ));

@@ -456,7 +456,7 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         if !self.common.clock.runs_normally()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || !self
                 .common
                 .lv
@@ -1719,7 +1719,7 @@ pub(in crate::game) mod nested_spawn_tests {
             let (client, _server) = sunrise_protocol::connection::Pipe::pair();
             game.connect_local(client, "NestedRocket").unwrap();
             game.client.remote.as_mut().unwrap().entity_id = 99;
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(20.0, 80.0, 20.0),
             ));

@@ -56,13 +56,13 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn each_solid(&self, mover: Mover<'_>, mut each: impl FnMut(&Candidate, Option<usize>)) {
         let (rule, area) = match mover {
             Mover::Player => {
-                let Some(p) = &self.player else {
+                let Some(p) = &self.pl.player else {
                     return;
                 };
                 (
                     Rule::Player {
                         feet_y: p.position.y,
-                        riding: self.riding,
+                        riding: self.pl.riding,
                         side: if self.side_has_remote() {
                             Side::Client
                         } else {

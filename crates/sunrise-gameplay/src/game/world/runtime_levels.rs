@@ -907,7 +907,7 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|host| host.hub.guests.as_slice().iter().any(|g| g.dimension == id))
             || !self.arrival_chunks(dim).is_empty()
             || (self.common.options.dedicated.is_none()
-                && self.common.player.is_some()
+                && self.common.pl.player.is_some()
                 && self.common.lv.dim == dim)
     }
 

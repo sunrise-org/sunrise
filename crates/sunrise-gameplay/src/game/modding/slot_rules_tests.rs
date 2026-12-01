@@ -868,7 +868,7 @@ fn live_slot_queries_read_live_siblings_limits_acting_armor_and_stale_handles() 
                         .unwrap();
                     assert_eq!(inv.slot_holds(game, 5, &helmet), Some(0));
                     assert_eq!(inv.slot_holds(game, 8, &helmet), Some(1));
-                    game.armor[0] = Some(bound_helmet);
+                    game.pl.armor[0] = Some(bound_helmet);
                     assert_eq!(inv.slot_gives(game, 5), Some(false));
                     assert_eq!(inv.slot_gives(game, 6), Some(true));
                     game.set_mode(GameMode::Creative);

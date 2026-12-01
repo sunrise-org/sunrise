@@ -145,7 +145,7 @@ impl crate::game::ClientGame<'_> {
     /// Reads live `Remote::abilities` with predicted `flying` and `flying_speed` from the body.
     pub(in crate::game) fn client_abilities(&self) -> Option<PlayerAbilities> {
         let mut a = *self.remote_abilities()?;
-        if let Some(body) = self.common.player.as_ref() {
+        if let Some(body) = self.common.pl.player.as_ref() {
             a.flying = body.flying;
             a.flying_speed = body.flying_speed;
         }
@@ -173,7 +173,7 @@ impl crate::game::ClientGame<'_> {
             mode: self
                 .player_info_game_mode()
                 .map(sunrise_command::args::GameMode::id),
-            body: self.common.player.as_ref(),
+            body: self.common.pl.player.as_ref(),
             abilities: self.client_abilities(),
             last_death: self.common.level.last_death.as_ref(),
         })
@@ -372,7 +372,8 @@ impl crate::game::ClientGame<'_> {
         player: PlayerRef,
         group: &str,
     ) -> Option<bool> {
-        (self.local_player() == Some(player)).then(|| self.common.cooldowns.is_on_cooldown(group))
+        (self.local_player() == Some(player))
+            .then(|| self.common.pl.cooldowns.is_on_cooldown(group))
     }
 
     /// `Player.mayUseItemAt(pos, face, stack)`: on a client, answers for the local player alone
@@ -541,9 +542,9 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn client_command_position(&self) -> [f64; 3] {
-        match &self.common.player {
+        match &self.common.pl.player {
             Some(p) => [p.position.x, p.position.y, p.position.z],
-            None => self.common.spawn.map_or([0.0, 64.0, 0.0], |s| {
+            None => self.common.pl.spawn.map_or([0.0, 64.0, 0.0], |s| {
                 [s.x.floor(), s.y.floor(), s.z.floor()]
             }),
         }
@@ -555,7 +556,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Result<mod_api::CommandInvocation, sunrise_command::CommandError> {
         use mod_api::CommandArgument;
         let position = self.client_command_position();
-        let rotation = [self.common.yaw, self.common.pitch];
+        let rotation = [self.common.pl.yaw, self.common.pl.pitch];
         let mut arguments = Vec::with_capacity(context.args.len());
         for argument in context.args {
             let ty = parsed_type(

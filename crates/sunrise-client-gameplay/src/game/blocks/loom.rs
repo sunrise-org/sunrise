@@ -51,6 +51,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn loom_screen_changed(&mut self) {
         let Some(s) = self
             .common
+            .pl
             .station
             .as_mut()
             .filter(|s| s.kind == Kind::Loom)
@@ -93,6 +94,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn loom_click(&mut self, local: (f32, f32)) -> bool {
         let Some(start_row) = self
             .common
+            .pl
             .station
             .as_ref()
             .filter(|_| self.client.station_loom.display)
@@ -109,7 +111,7 @@ impl crate::game::ClientGame<'_> {
                 }
             }
         }
-        if inside(local, 119.0, 9.0, 12.0, 56.0) && self.common.station.is_some() {
+        if inside(local, 119.0, 9.0, 12.0, 56.0) && self.common.pl.station.is_some() {
             self.client.station_loom.scrolling = true;
             return true;
         }
@@ -119,6 +121,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn loom_targets(&self) -> Vec<[f32; 4]> {
         let Some(loom) = self
             .common
+            .pl
             .station
             .as_ref()
             .map(|_| &self.client.station_loom)
@@ -155,7 +158,7 @@ impl crate::game::ClientGame<'_> {
             self.client.settings.gui_scale_inputs(),
         ));
         let cursor_y = self.client.cursor.1;
-        if self.common.station.is_none() {
+        if self.common.pl.station.is_none() {
             return false;
         }
         let l = &mut self.client.station_loom;
@@ -168,11 +171,11 @@ impl crate::game::ClientGame<'_> {
         false
     }
     pub(in crate::game::client_side) fn loom_release(&mut self) -> bool {
-        self.common.station.is_some() && std::mem::take(&mut self.client.station_loom.scrolling)
+        self.common.pl.station.is_some() && std::mem::take(&mut self.client.station_loom.scrolling)
     }
     /// `LoomScreen.mouseScrolled`.
     pub(in crate::game::client_side) fn loom_scroll(&mut self, d: f32) -> bool {
-        if self.common.station.is_none() {
+        if self.common.pl.station.is_none() {
             return false;
         }
         let l = &mut self.client.station_loom;
@@ -317,7 +320,7 @@ impl crate::game::ClientGame<'_> {
         oy: f32,
         local: (f32, f32),
     ) -> Option<Vec<(sunrise_game_data::text::Text, u32)>> {
-        let s = self.common.station.as_ref()?;
+        let s = self.common.pl.station.as_ref()?;
         let l = &self.client.station_loom;
         let dye = s.inputs[1]
             .as_ref()

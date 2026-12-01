@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
                 // stack counts; it is in place only to read that stack.
                 let guest = match self.server.command_source.as_ref().map(|s| s.entity) {
                     Some(Some(Target::Guest(conn))) => self.for_player(Target::Guest(conn), |g| {
-                        g.slot_get(&super::items::Slot::Inv(g.selected))
+                        g.slot_get(&super::items::Slot::Inv(g.pl.selected))
                     }),
                     _ => None,
                 };
@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
                             self.server.command_source.as_ref().map(|s| s.entity),
                             None | Some(Some(Target::Player))
                         ),
-                        self.slot_get(&super::items::Slot::Inv(self.common.selected)),
+                        self.slot_get(&super::items::Slot::Inv(self.common.pl.selected)),
                     ),
                 };
                 let drops = self.roll_kill_loot(crate::game::loot_rolls::KillRoll {
@@ -195,7 +195,7 @@ impl crate::game::ServerGame<'_> {
                     // LootCommand.playerGive gives to every target player: a
                     // guest gets it with their state in place, as with /give.
                     let added = self.for_player(t, |g| {
-                        let complete = g.creative;
+                        let complete = g.pl.creative;
                         if let Some(rest) = g.add_stack_to_inventory(d.clone()) {
                             let p = g.source_position();
                             g.spawn_item(rest, [p[0], p[1] + 1.32, p[2]], [0.0; 3], 0);

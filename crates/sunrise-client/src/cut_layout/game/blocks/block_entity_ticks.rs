@@ -897,7 +897,7 @@ pub(crate) mod slot_mutation_tests {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
         let game = fixture.game_mut();
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(8.5, 65.0, 8.5),
         ));

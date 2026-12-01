@@ -66,7 +66,7 @@ impl crate::game::ClientGame<'_> {
             10 => {
                 self.client.particles.0.elder_guardian();
                 if p.rounded_param() == 1
-                    && let Some(at) = self.common.player.as_ref().map(|m| m.position)
+                    && let Some(at) = self.common.pl.player.as_ref().map(|m| m.position)
                 {
                     self.play_client_local_sound(
                         LevelSound::new(
@@ -114,7 +114,7 @@ impl crate::game::ClientGame<'_> {
             // PUFFER_FISH_STING: ClientPacketListener.handleGameEvent
             // plays PUFFER_FISH_STING at player position.
             9 => {
-                if let Some(at) = self.common.player.as_ref().map(|m| m.position) {
+                if let Some(at) = self.common.pl.player.as_ref().map(|m| m.position) {
                     self.play_client_local_sound(
                         LevelSound::new(
                             "minecraft:entity.puffer_fish.sting",
@@ -201,7 +201,7 @@ impl crate::game::ClientGame<'_> {
                 remote.sea_level.wrapping_add(1)
             };
         }
-        self.common.spawn = Some(Vec3::new(
+        self.common.pl.spawn = Some(Vec3::new(
             f64::from(x) + 0.5,
             f64::from(y),
             f64::from(z) + 0.5,

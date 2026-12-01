@@ -89,7 +89,7 @@ mod tests {
                 let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
                 let mut body = sunrise_sim::motion::PlayerMotion::new(game.motion, at);
                 body.entity_id = 7;
-                game.player = Some(body);
+                game.pl.player = Some(body);
                 game.bind_local_player_residency();
                 test(game, asked)
             });
@@ -115,7 +115,7 @@ mod tests {
     fn warmed_can_equip_questions_allocate_nothing() {
         with_cobbler(|game, asked| {
             let (helmet, other) = (rich_helmet(), ItemStack::new("minecraft:diamond_helmet", 1));
-            game.armor[0] = Some(rich_helmet());
+            game.pl.armor[0] = Some(rich_helmet());
             let (player, kind) = (game.own_entity_id() as u32, "minecraft:player");
             let slots = ["head", "chest", "legs", "feet"];
             let feet_only = [false, false, false, true];

@@ -294,7 +294,7 @@ pub(crate) mod tests {
                 game.client.title.0 = None;
                 game.client.screen = sunrise_gameplay_common::game::Screen::Playing;
                 game.client.remote.as_mut().unwrap().loaded_sent = true;
-                game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::new(4.5, 65.0, 4.5),
                 ));
@@ -318,7 +318,7 @@ pub(crate) mod tests {
                     "expiry drops the stored extras too"
                 );
                 game.client.remote.as_mut().unwrap().loaded_sent = false;
-                game.player.as_mut().unwrap().position =
+                game.pl.player.as_mut().unwrap().position =
                     sunrise_core::geometry::Vec3::new(4.5, 65.0, 4.5);
                 for x in 0..=8 {
                     for z in 0..=8 {
@@ -341,7 +341,7 @@ pub(crate) mod tests {
                 game.set_client_mining(mining(0.25));
                 game.reset_client_world(0);
                 assert!(game.client.destroying.is_empty());
-                assert!(game.mining.is_none());
+                assert!(game.pl.mining.is_none());
                 assert!(game.client.mining_crack.is_none());
                 assert!(game.crack_stages().is_empty());
             })

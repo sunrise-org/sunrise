@@ -7,7 +7,7 @@ impl crate::game::ServerGame<'_> {
         match self.native_entity_target(entity) {
             Some(target @ (Target::Player | Target::Guest(_))) => self
                 .for_player(target, |game| {
-                    let Some(player) = game.player.as_ref() else {
+                    let Some(player) = game.pl.player.as_ref() else {
                         return false;
                     };
                     let ticks = player.fire_ticks;
@@ -22,7 +22,7 @@ impl crate::game::ServerGame<'_> {
                             pitch,
                         );
                     }
-                    if let Some(player) = game.player.as_mut() {
+                    if let Some(player) = game.pl.player.as_mut() {
                         player.set_remaining_fire_ticks(ticks.min(0));
                     }
                     true

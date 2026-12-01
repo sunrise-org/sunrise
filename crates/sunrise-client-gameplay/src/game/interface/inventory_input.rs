@@ -104,7 +104,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn close_inventory_key(&mut self) {
         if self.client.screen == Screen::Creative {
             self.clear_screen_focus();
-            if let Some(c) = self.common.carried.take() {
+            if let Some(c) = self.common.pl.carried.take() {
                 let _ = self.add_stack_to_inventory(c);
             }
             self.set_screen_with(Screen::Playing, |g| g.close_creative_menu());
@@ -143,7 +143,7 @@ impl crate::game::ClientGame<'_> {
             },
             Some(_) => Hover::Slot,
         };
-        search_key_swaps(numeric, true, hover, self.common.carried.is_some())
+        search_key_swaps(numeric, true, hover, self.common.pl.carried.is_some())
             && self.inventory_hotkey(key)
     }
     /// Number keys, F and Q over a slot of the open menu: SWAP with a hotbar
@@ -172,7 +172,7 @@ impl crate::game::ClientGame<'_> {
         // checkHotbarKeyPressed refuses the swap while the cursor carries a
         // stack; the drop below is the next arm of keyPressed, which the menu
         // itself leaves to an empty hand.
-        if let Some(button) = hotbar_swap(hotbar, self.common.carried.is_none()) {
+        if let Some(button) = hotbar_swap(hotbar, self.common.pl.carried.is_none()) {
             self.click_open_inventory(Some(slot), button, Input::Swap)
         } else if key == KeyCode::KeyQ {
             let all = drop_whole_stack(self.client.modifiers);
@@ -246,7 +246,7 @@ impl crate::game::ClientGame<'_> {
         let input = self.client.inv_clicks.press(
             &target,
             Self::screen_button(right),
-            self.common.carried.is_none(),
+            self.common.pl.carried.is_none(),
             shift,
             false,
         );
@@ -269,7 +269,7 @@ impl crate::game::ClientGame<'_> {
             // mouseClicked's QUICK_MOVE (and Sunrise's at-press QUICK_MOVE
             // of a carried stack, mouseReleased's in vanilla) remember the
             // stack it moves.
-            if input == Some(Input::QuickMove) || (self.common.carried.is_some() && !double) {
+            if input == Some(Input::QuickMove) || (self.common.pl.carried.is_some() && !double) {
                 self.client.last_quick_moved = self.slot_view(slot);
             }
             if double && !right {
@@ -309,7 +309,7 @@ impl crate::game::ClientGame<'_> {
                 && !shift
                 && !right
                 && !display
-                && self.common.carried.is_some()
+                && self.common.pl.carried.is_some()
                 && self.pick_all_allowed(slot);
             if double && self.click_open_inventory(Some(slot), 0, Input::PickupAll) {
                 self.client.last_inv_click = None;
@@ -317,7 +317,7 @@ impl crate::game::ClientGame<'_> {
                 self.client.inv_clicks.skip_release();
                 return true;
             }
-            if self.common.carried.is_some() {
+            if self.common.pl.carried.is_some() {
                 let ty = i32::from(right);
                 // `mouseClicked` starts a quick craft drag whenever the hand holds a stack,
                 // Shift or not: `mouseDragged` fills the slots the cursor crosses, so a
@@ -352,7 +352,7 @@ impl crate::game::ClientGame<'_> {
     /// Mouse movement while a quick craft drag is running.
     pub(in crate::game::client_side) fn inventory_drag_move(&mut self) -> bool {
         let Some((ty, slots)) = self.client.inv_drag.clone() else {
-            return self.common.carried.is_some() || self.inventory_target().0.is_some();
+            return self.common.pl.carried.is_some() || self.inventory_target().0.is_some();
         };
         let Some(r) = self.client.renderer.0.as_ref() else {
             return true;
@@ -469,7 +469,7 @@ impl crate::game::ClientGame<'_> {
         let (shift, width, height) = if self.client.screen == Screen::Creative {
             (0.0, Creative::WIDTH, Creative::HEIGHT)
         } else {
-            let (shift, width) = match self.common.station.as_ref().map(|s| s.kind) {
+            let (shift, width) = match self.common.pl.station.as_ref().map(|s| s.kind) {
                 Some(stations::Kind::Merchant) => (-50.0, 276.0),
                 Some(stations::Kind::Beacon) => (beacon::SHIFT, 230.0),
                 _ => (0.0, self.native_screen_width().unwrap_or(176.0)),
@@ -501,9 +501,9 @@ impl crate::game::ClientGame<'_> {
             }
             return;
         }
-        let before = self.common.carried.clone();
+        let before = self.common.pl.carried.clone();
         let _ = self.click_open_inventory(None, button, input);
-        if self.common.carried != before {
+        if self.common.pl.carried != before {
             self.swing_arm();
         }
     }
@@ -521,7 +521,7 @@ impl crate::game::ClientGame<'_> {
         let release = self.client.inv_clicks.release(
             &Target::of(slot, outside),
             Self::screen_button(right),
-            self.common.carried.is_none(),
+            self.common.pl.carried.is_none(),
             dragged,
             self.has_shift_down(),
             false,
@@ -560,9 +560,9 @@ impl crate::game::ClientGame<'_> {
         let input = self.client.inv_clicks.press(
             &Target::of(slot, outside),
             Button::Middle,
-            self.common.carried.is_none(),
+            self.common.pl.carried.is_none(),
             self.has_shift_down(),
-            self.common.creative,
+            self.common.pl.creative,
         );
         match (input, slot) {
             // Slot -999 (outside the window) clones nothing.
@@ -594,7 +594,7 @@ impl crate::game::ClientGame<'_> {
         let release = self.client.inv_clicks.release(
             &Target::of(slot, outside),
             Button::Middle,
-            self.common.carried.is_none(),
+            self.common.pl.carried.is_none(),
             dragged,
             self.has_shift_down(),
             true,

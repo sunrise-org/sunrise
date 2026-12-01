@@ -200,10 +200,10 @@ mod tests {
 
         with_client_game(|game| {
             let _server = logged_client(game);
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let player = game.local_player().unwrap();
             let me = player.entity();
-            let eye_height = f64::from(game.player.as_ref().unwrap().dimensions.eye_height);
+            let eye_height = f64::from(game.pl.player.as_ref().unwrap().dimensions.eye_height);
             let host = &*game as &dyn mod_api::ClientHost;
             assert_eq!(me.eye_height(host), Some(eye_height));
             assert_eq!(me.eye_position(host), Some([0.0, eye_height, 0.0]));
@@ -212,12 +212,12 @@ mod tests {
                 Some(3.0)
             );
             // The next read sees a predicted pose's new eye height, with no server update.
-            game.player.as_mut().unwrap().dimensions.eye_height = 0.4;
+            game.pl.player.as_mut().unwrap().dimensions.eye_height = 0.4;
             assert_eq!(
                 me.eye_position(&*game as &dyn mod_api::ClientHost),
                 Some([0.0, f64::from(0.4_f32), 0.0])
             );
-            game.player.as_mut().unwrap().dimensions.eye_height = eye_height as f32;
+            game.pl.player.as_mut().unwrap().dimensions.eye_height = eye_height as f32;
 
             // Survival's synced range is 3; strict interact/container limits are 6 and 7,
             // and attack includes 6. Pig half-width is 0.9f32 / 2 widened to f64.
@@ -264,8 +264,8 @@ mod tests {
                     .collect(),
                 )),
             );
-            game.selected = 0;
-            game.inventory[0] = Some(weapon);
+            game.pl.selected = 0;
+            game.pl.inventory[0] = Some(weapon);
             game.spawn_entity(
                 25,
                 "minecraft:pig",

@@ -168,8 +168,13 @@ impl crate::game::ServerGame<'_> {
         let v = Vec3::new(pos[0], pos[1], pos[2]);
         match t {
             Target::Player => {
-                let conn = self.server.lan_acting.ok_or(MoveWriteError::Unavailable)?;
+                let conn = self
+                    .server
+                    .pl
+                    .lan_acting
+                    .ok_or(MoveWriteError::Unavailable)?;
                 self.common
+                    .pl
                     .player
                     .as_mut()
                     .ok_or(MoveWriteError::Unavailable)?
@@ -352,7 +357,11 @@ impl crate::game::ServerGame<'_> {
         }
         if matches!(t, Target::Player | Target::Guest(_)) {
             let conn = match t {
-                Target::Player => self.server.lan_acting.ok_or(MoveWriteError::Unavailable)?,
+                Target::Player => self
+                    .server
+                    .pl
+                    .lan_acting
+                    .ok_or(MoveWriteError::Unavailable)?,
                 Target::Guest(conn) => conn,
                 _ => return Err(MoveWriteError::Unavailable),
             };
@@ -392,11 +401,11 @@ impl crate::game::ServerGame<'_> {
         match t {
             Target::Player | Target::Guest(_) => {
                 self.for_player(t, |g| {
-                    if g.player.is_none() {
+                    if g.pl.player.is_none() {
                         return false;
                     }
-                    g.yaw = yaw;
-                    g.pitch = pitch;
+                    g.pl.yaw = yaw;
+                    g.pl.pitch = pitch;
                     true
                 }) == Some(true)
             }
@@ -575,7 +584,7 @@ impl crate::game::ServerGame<'_> {
             }
             Some(t @ (Target::Player | Target::Guest(_))) => {
                 let conn = match t {
-                    Target::Player => self.server.lan_acting,
+                    Target::Player => self.server.pl.lan_acting,
                     Target::Guest(conn) => Some(conn),
                     _ => None,
                 };
@@ -718,13 +727,13 @@ impl crate::game::ServerGame<'_> {
         target: Target,
     ) -> Option<(u32, &mut sunrise_sim::motion::PlayerMotion)> {
         let conn = match target {
-            Target::Player => self.server.lan_acting,
+            Target::Player => self.server.pl.lan_acting,
             Target::Guest(conn) => Some(conn),
             _ => None,
         }?;
         let host = self.server.lan.as_mut()?;
         let motion = if target == Target::Player {
-            host.hub.guest(conn).and(self.common.player.as_mut())
+            host.hub.guest(conn).and(self.common.pl.player.as_mut())
         } else {
             host.hub.guests.motion_mut(conn)
         }?;
@@ -765,6 +774,7 @@ impl crate::game::ServerGame<'_> {
             let guest = host.hub.guest(conn).ok_or(MoveWriteError::Stale)?;
             let from = if acting {
                 self.common
+                    .pl
                     .player
                     .as_ref()
                     .ok_or(MoveWriteError::Unavailable)?
@@ -822,6 +832,7 @@ impl crate::game::ServerGame<'_> {
         let target = Vec3::new(reached[0], reached[1], reached[2]);
         if acting {
             self.common
+                .pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?

@@ -39,7 +39,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_acting_sneak called on Client role"
         );
-        self.server.acting_input.sneak
+        self.server.pl.acting_input.sneak
     }
 
     #[inline(always)]
@@ -48,7 +48,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_acting_attack called on Client role"
         );
-        self.server.acting_input.attack
+        self.server.pl.acting_input.attack
     }
 
     #[inline(always)]
@@ -57,7 +57,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_acting_use called on Client role"
         );
-        self.server.acting_input.use_item
+        self.server.pl.acting_input.use_item
     }
 
     #[inline(always)]
@@ -66,7 +66,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_acting_sprint called on Client role"
         );
-        self.server.acting_input.sprint
+        self.server.pl.acting_input.sprint
     }
 
     #[inline(always)]
@@ -78,7 +78,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_input called on Client role"
         );
-        self.server.acting_input = input;
+        self.server.pl.acting_input = input;
     }
 
     #[inline(always)]
@@ -87,7 +87,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_sneak called on Client role"
         );
-        self.server.acting_input.sneak = held;
+        self.server.pl.acting_input.sneak = held;
     }
 
     #[inline(always)]
@@ -96,7 +96,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_attack called on Client role"
         );
-        self.server.acting_input.attack = held;
+        self.server.pl.acting_input.attack = held;
     }
 
     #[inline(always)]
@@ -105,7 +105,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_use called on Client role"
         );
-        self.server.acting_input.use_item = held;
+        self.server.pl.acting_input.use_item = held;
     }
 
     #[allow(dead_code)]
@@ -115,7 +115,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_sprint called on Client role"
         );
-        self.server.acting_input.sprint = held;
+        self.server.pl.acting_input.sprint = held;
     }
 
     #[inline(always)]
@@ -124,7 +124,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_clear_acting_input called on Client role"
         );
-        self.server.acting_input = ServerActingInput::default();
+        self.server.pl.acting_input = ServerActingInput::default();
     }
 
     #[inline(always)]
@@ -136,7 +136,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_replace_acting_input called on Client role"
         );
-        std::mem::replace(&mut self.server.acting_input, next)
+        std::mem::replace(&mut self.server.pl.acting_input, next)
     }
 
     #[allow(dead_code)]
@@ -146,7 +146,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_take_pending_guest_ui called on Client role"
         );
-        std::mem::take(&mut self.server.pending_guest_ui)
+        std::mem::take(&mut self.server.pl.pending_guest_ui)
     }
 
     #[inline(always)]
@@ -158,7 +158,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_replace_pending_guest_ui called on Client role"
         );
-        std::mem::replace(&mut self.server.pending_guest_ui, next)
+        std::mem::replace(&mut self.server.pl.pending_guest_ui, next)
     }
 
     /// `SignBlock.openTextEdit` on a server-role game: checks fake-player admission,
@@ -177,8 +177,8 @@ impl ServerGame<'_> {
         if self.fake_blocks(mod_api::FakeEffect::Menu) {
             return;
         }
-        self.server.pending_guest_ui.sign_editor = Some(PendingSignEditor { pos, front });
-        self.server.acting_input = ServerActingInput::default();
+        self.server.pl.pending_guest_ui.sign_editor = Some(PendingSignEditor { pos, front });
+        self.server.pl.acting_input = ServerActingInput::default();
         self.open_sign_editor_server(pos, front);
     }
 
@@ -198,8 +198,8 @@ impl ServerGame<'_> {
             return false;
         }
         self.award_custom_stat("interact_with_lectern", 1);
-        self.server.pending_guest_ui.lectern = Some(key);
-        self.server.acting_input = ServerActingInput::default();
+        self.server.pl.pending_guest_ui.lectern = Some(key);
+        self.server.pl.acting_input = ServerActingInput::default();
         true
     }
 
@@ -218,8 +218,8 @@ impl ServerGame<'_> {
         if self.common.pack.assets.registry.state(state).is_none() {
             return;
         }
-        self.server.pending_guest_ui.command_block = Some(pos);
-        self.server.acting_input = ServerActingInput::default();
+        self.server.pl.pending_guest_ui.command_block = Some(pos);
+        self.server.pl.acting_input = ServerActingInput::default();
     }
 
     /// `AbstractHorse.openCustomInventoryScreen` on a server-role game.
@@ -235,11 +235,11 @@ impl ServerGame<'_> {
             return;
         }
         let mob_id = m.core.id;
-        self.common.station = None;
-        self.common.container = None;
-        self.common.craft_size = 2;
-        self.server.acting_input.use_item = false;
-        self.server.pending_guest_ui.mount = Some(mob_id);
+        self.common.pl.station = None;
+        self.common.pl.container = None;
+        self.common.pl.craft_size = 2;
+        self.server.pl.acting_input.use_item = false;
+        self.server.pl.pending_guest_ui.mount = Some(mob_id);
     }
 
     /// `ServerboundPlayerCommandPacket::OPEN_INVENTORY` while riding a mount.
@@ -250,7 +250,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_open_ridden_mount_menu called on Client role"
         );
-        let Some(id) = self.common.riding else {
+        let Some(id) = self.common.pl.riding else {
             return false;
         };
         let Some(index) = self

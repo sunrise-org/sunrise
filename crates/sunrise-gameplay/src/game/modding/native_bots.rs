@@ -118,22 +118,23 @@ impl crate::game::ServerGame<'_> {
     /// A copy of server player `uuid`'s body in the level in place, and the connection to lend
     /// equipment from if the guest's state has not been swapped into Game.
     fn native_bot_body(&self, uuid: u128) -> Option<(PlayerMotion, Option<u32>)> {
-        if self.server.lan_acting_uuid == Some(uuid) {
-            self.server.lan_acting?;
-            let p = self.common.player.as_ref()?;
+        if self.server.pl.lan_acting_uuid == Some(uuid) {
+            self.server.pl.lan_acting?;
+            let p = self.common.pl.player.as_ref()?;
             let mut body =
-                (p.health.health() > 0.0 && !p.spectator && self.common.riding.is_none())
+                (p.health.health() > 0.0 && !p.spectator && self.common.pl.riding.is_none())
                     .then(|| p.clone())?;
             body.glider = self.common.glider_worn();
-            body.leather_boots = worn_boots::leather_boots(&self.common.armor);
+            body.leather_boots = worn_boots::leather_boots(&self.common.pl.armor);
             let using = self
                 .common
+                .pl
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(slot));
             self.set_bot_item_use(&mut body, using);
             return Some((body, None));
         }
-        if self.server.lan_acting.is_some() {
+        if self.server.pl.lan_acting.is_some() {
             return None;
         }
         let host = self.server.lan.as_ref()?;
@@ -295,13 +296,13 @@ mod tests {
                 game.player_simulate_move(player, forward).unwrap()
             };
             let free = run(game);
-            game.as_guest(1, |game| game.using = Some((shield::OFFHAND_SLOT, 0)))
+            game.as_guest(1, |game| game.pl.using = Some((shield::OFFHAND_SLOT, 0)))
                 .unwrap();
             let using = run(game);
             assert!(free.sprinting && !using.sprinting);
             assert!(using.position[2] > 1.5 && using.position[2] < free.position[2]);
 
-            game.as_guest(1, |game| game.using = None).unwrap();
+            game.as_guest(1, |game| game.pl.using = None).unwrap();
             game.server
                 .lan
                 .as_mut()
@@ -408,7 +409,7 @@ mod tests {
                         .hub
                         .update_guest(1, |guest| guest.armor[3] = Some(boots))
                         .unwrap();
-                    assert_eq!(game.server.lan_acting, None);
+                    assert_eq!(game.server.pl.lan_acting, None);
                     assert_eq!(
                         preview(game),
                         0,

@@ -3,7 +3,7 @@
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn frame_partial_ticks(&self) -> (f32, f32) {
         let partial_tick = self.common.clock.window_fraction();
-        let world_partial_tick = if !self.shows_panorama() && self.common.player.is_some() {
+        let world_partial_tick = if !self.shows_panorama() && self.common.pl.player.is_some() {
             self.common.clock.fraction() as f32
         } else {
             partial_tick

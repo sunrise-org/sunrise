@@ -119,8 +119,8 @@ fn game<'a>(
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-    game.selected = 0;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.selected = 0;
     game.set_mode_id(0);
     game
 }
@@ -172,9 +172,9 @@ fn client_game<'a>(
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
     game.client.screen = Screen::Playing;
-    game.selected = 0;
+    game.pl.selected = 0;
     game
 }
 
@@ -226,7 +226,7 @@ fn naming_posts_entity_interact_at_the_named_entity() {
     TEST_POSTED_EVENTS.with(|events| *events.borrow_mut() = Some(Vec::new()));
     // A mob names itself in `Mob.interact`: the event goes out at the mob,
     // from the player who used the tag.
-    game.inventory[0] = Some(named_tag("Bessie"));
+    game.pl.inventory[0] = Some(named_tag("Bessie"));
     let cow = spawn(&mut game, "minecraft:cow", 7, [2.5, 64.0, 2.5]);
     assert!(
         game.interact_mob(target(7)).unwrap(),
@@ -246,7 +246,7 @@ fn naming_posts_entity_interact_at_the_named_entity() {
     );
     // An armour stand is no mob: `Player.interactOn` posts the same event for
     // any item that named a living entity.
-    game.inventory[0] = Some(named_tag("Holo"));
+    game.pl.inventory[0] = Some(named_tag("Holo"));
     game.lv
         .entities
         .armor_stands
@@ -363,7 +363,7 @@ fn a_creative_player_keeps_the_tag_it_names_a_stand_with() {
         .push(ArmorStand::new(9, Vec3::new(0.5, 64.0, 0.5), 0.0));
     let mut tag = ItemStack::new("minecraft:name_tag", 2);
     tag.data_mut().custom_name = Some(Tag::compound([("text", Tag::String("Bob".into()))]));
-    game.inventory[0] = Some(tag);
+    game.pl.inventory[0] = Some(tag);
     let target = || {
         Some(InteractTarget {
             id: 9,
@@ -373,7 +373,7 @@ fn a_creative_player_keeps_the_tag_it_names_a_stand_with() {
     game.set_mode_id(1);
     assert!(game.interact_armor_stand(target()));
     assert_eq!(
-        game.inventory[0].as_ref().map(|s| s.count),
+        game.pl.inventory[0].as_ref().map(|s| s.count),
         Some(2),
         "a creative player keeps the tag"
     );
@@ -386,7 +386,7 @@ fn a_creative_player_keeps_the_tag_it_names_a_stand_with() {
     game.set_mode_id(0);
     assert!(game.interact_armor_stand(target()));
     assert_eq!(
-        game.inventory[0].as_ref().map(|s| s.count),
+        game.pl.inventory[0].as_ref().map(|s| s.count),
         Some(1),
         "a survival player spends the tag"
     );

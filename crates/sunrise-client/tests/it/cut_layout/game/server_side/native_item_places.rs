@@ -96,7 +96,7 @@ pub(crate) mod tests {
             let mut player = guest(1);
             player.inventory[3] = Some(ItemStack::new("minecraft:paper", 16));
             game.server.lan.as_mut().unwrap().hub.guests.push(player);
-            let host_before = game.inventory.clone();
+            let host_before = game.pl.inventory.clone();
             let dropped_before = game.lv.entities.dropped.len();
             let inventory = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 game.server.lan.as_ref().unwrap().hub.guests[0]
@@ -124,7 +124,7 @@ pub(crate) mod tests {
                 expected,
                 "all 16 named paper stay in slot 3"
             );
-            assert_eq!(game.inventory, host_before);
+            assert_eq!(game.pl.inventory, host_before);
 
             let invalid_consume = Tag::compound([(
                 "on_consume_effects",
@@ -166,7 +166,7 @@ pub(crate) mod tests {
                     Ok(Err(ItemPlaceEditError::Stack(refusal)))
                 );
                 assert_eq!(inventory(game), expected);
-                assert_eq!(game.inventory, host_before);
+                assert_eq!(game.pl.inventory, host_before);
             }
 
             let empty = ItemPlace::PlayerSlot {
@@ -246,7 +246,7 @@ pub(crate) mod tests {
                     .is_some()
             };
             game.as_guest(2, |game| {
-                let acting_before = game.inventory.clone();
+                let acting_before = game.pl.inventory.clone();
                 assert!(!has_body(game));
                 assert_eq!(
                     game.storage_transaction(|game, _| {
@@ -256,7 +256,7 @@ pub(crate) mod tests {
                             })
                             .unwrap();
                             assert_eq!(inventory(game), expected);
-                            assert_eq!(game.inventory, acting_before);
+                            assert_eq!(game.pl.inventory, acting_before);
                             assert!(!has_body(game));
                             Err::<(), ()>(())
                         });
@@ -266,7 +266,7 @@ pub(crate) mod tests {
                             Some(original_stack)
                         );
                         assert_eq!(inventory(game), before);
-                        assert_eq!(game.inventory, acting_before);
+                        assert_eq!(game.pl.inventory, acting_before);
                         assert!(!has_body(game));
                         Ok::<(), ()>(())
                     }),
@@ -377,7 +377,7 @@ pub(crate) mod tests {
             let mut guest = guest(1);
             guest.inventory[0] = Some(ItemStack::new("minecraft:bucket", 3));
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            let host_before = game.inventory.clone();
+            let host_before = game.pl.inventory.clone();
             let guest_inventory = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 game.server.lan.as_ref().unwrap().hub.guests[0]
                     .inventory
@@ -402,7 +402,7 @@ pub(crate) mod tests {
                 Err::<(), ()>(())
             });
             assert_eq!(guest_inventory(game), before);
-            assert_eq!(game.inventory, host_before);
+            assert_eq!(game.pl.inventory, host_before);
 
             // Committed, the guest keeps two buckets and gets the filled one.
             let host: &mut dyn ServerHost = game;
@@ -416,7 +416,7 @@ pub(crate) mod tests {
                     .count(),
                 1
             );
-            assert_eq!(game.inventory, host_before);
+            assert_eq!(game.pl.inventory, host_before);
         });
     }
     #[test]
@@ -785,7 +785,7 @@ pub(crate) mod tests {
                     }),
                     Err(())
                 );
-                assert_eq!(game.carried.as_ref(), Some(&expected));
+                assert_eq!(game.pl.carried.as_ref(), Some(&expected));
 
                 assert_eq!(
                     game.storage_transaction(|host, tx| {
@@ -799,7 +799,7 @@ pub(crate) mod tests {
                     }),
                     Ok(())
                 );
-                assert_eq!(game.carried.as_ref(), Some(&acting_expected));
+                assert_eq!(game.pl.carried.as_ref(), Some(&acting_expected));
             })
             .unwrap();
             assert_eq!(

@@ -139,7 +139,7 @@ impl crate::game::ClientGame<'_> {
                 ) {
                     return false;
                 }
-                (hit.point, self.common.block_reach)
+                (hit.point, self.common.pl.block_reach)
             }
             CrosshairTarget::Entity { point, .. } => (point, self.client.client_pick.entity_reach),
             _ => return false,
@@ -296,6 +296,7 @@ impl crate::game::ClientGame<'_> {
         match target {
             Target::Player => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]),
@@ -540,7 +541,7 @@ impl crate::game::ClientGame<'_> {
                 .map_or([0.0; 2], |t| [t.yaw, t.pitch])
         };
         match target {
-            Target::Player => [self.common.yaw, self.common.pitch],
+            Target::Player => [self.common.pl.yaw, self.common.pl.pitch],
             Target::Guest(_) => [0.0; 2],
             Target::Mob(id) => self
                 .common
@@ -832,7 +833,7 @@ impl crate::game::ClientGame<'_> {
     pub fn refresh_client_pick(&mut self, partial_tick: f32) {
         if !self.common.native_window()
             || self.client.title.0.is_some()
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || self.common.native_lifecycle.epoch().is_none()
         {
             return;
@@ -861,7 +862,7 @@ impl crate::game::ClientGame<'_> {
         self.client.client_pick.epoch = self.common.native_lifecycle.epoch();
         self.client.client_pick.dimension = Some(self.common.lv.dim);
         let from = sunrise_core::geometry::Vec3::new(origin[0], origin[1], origin[2]);
-        let max_distance = self.common.block_reach.max(self.common.entity_reach);
+        let max_distance = self.common.pl.block_reach.max(self.common.pl.entity_reach);
         let block_hit = self.pick_unfiltered();
         // LocalPlayer.pick: on a block hit, blockDistanceSq shortens both the ray and search bound;
         // on a block miss, search uses nominal maxDistance^2 while final comparison uses to.distanceToSqr(from).
@@ -893,7 +894,7 @@ impl crate::game::ClientGame<'_> {
                     hit.point[0],
                     hit.point[1],
                     hit.point[2],
-                )) < self.common.block_reach * self.common.block_reach
+                )) < self.common.pl.block_reach * self.common.pl.block_reach
             })
             .and_then(|hit| self.crosshair_block_target(hit));
         let camera_id = self.pick_camera_id();
@@ -939,7 +940,7 @@ impl crate::game::ClientGame<'_> {
                     CrosshairTarget::Entity { point, .. } => {
                         from.distance_squared(sunrise_core::geometry::Vec3::new(
                             point[0], point[1], point[2],
-                        )) < self.common.entity_reach * self.common.entity_reach
+                        )) < self.common.pl.entity_reach * self.common.pl.entity_reach
                     }
                     _ => false,
                 });
@@ -982,8 +983,8 @@ impl crate::game::ClientGame<'_> {
             )
         {
             let independent = self.pick_entity_candidate_within(
-                self.common.entity_reach,
-                self.common.entity_reach * self.common.entity_reach,
+                self.common.pl.entity_reach,
+                self.common.pl.entity_reach * self.common.pl.entity_reach,
             );
             if camera_id != self.pick_camera_id()
                 || self.client.client_pick.epoch != self.common.native_lifecycle.epoch()
@@ -997,7 +998,7 @@ impl crate::game::ClientGame<'_> {
                 CrosshairTarget::Entity { point, .. } => {
                     from.distance_squared(sunrise_core::geometry::Vec3::new(
                         point[0], point[1], point[2],
-                    )) < self.common.entity_reach * self.common.entity_reach
+                    )) < self.common.pl.entity_reach * self.common.pl.entity_reach
                 }
                 _ => false,
             })

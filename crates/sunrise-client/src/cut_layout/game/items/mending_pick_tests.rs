@@ -68,19 +68,19 @@ fn repair_orb(id: &str, chest: bool, table: &Enchantments, orb: i32) -> (u32, i3
             );
             stack.damage = 20;
             stack.set_crafting_enchantments(vec![(id.into(), 1)]);
-            game.inventory.fill(None);
-            game.armor.fill(None);
-            game.offhand = None;
+            game.pl.inventory.fill(None);
+            game.pl.armor.fill(None);
+            game.pl.offhand = None;
             if chest {
-                game.armor[1] = Some(stack);
+                game.pl.armor[1] = Some(stack);
             } else {
-                game.common.inventory[game.common.selected] = Some(stack);
+                game.common.pl.inventory[game.common.pl.selected] = Some(stack);
             }
             let remaining = game.mending(orb);
             let damage = if chest {
-                game.armor[1].as_ref()
+                game.pl.armor[1].as_ref()
             } else {
-                game.inventory[game.selected].as_ref()
+                game.pl.inventory[game.pl.selected].as_ref()
             }
             .unwrap()
             .damage;
@@ -167,15 +167,15 @@ fn mending_pick_uses_hook_granted_enchantment() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.inventory.fill(None);
-            game.armor.fill(None);
-            game.offhand = None;
+            game.pl.inventory.fill(None);
+            game.pl.armor.fill(None);
+            game.pl.offhand = None;
             let mut stack = ItemStack::new("minecraft:diamond_pickaxe", 1);
             stack.damage = 20;
             assert!(stack.enchantments().is_empty());
-            game.common.inventory[game.common.selected] = Some(stack);
+            game.common.pl.inventory[game.common.pl.selected] = Some(stack);
             assert_eq!(game.mending(7), 0);
-            let current = game.inventory[game.selected].as_ref().unwrap();
+            let current = game.pl.inventory[game.pl.selected].as_ref().unwrap();
             assert_eq!(current.damage, 6);
             assert!(current.enchantments().is_empty());
         });

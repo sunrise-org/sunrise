@@ -162,7 +162,7 @@ impl Hooks for Deathwatch {
 fn credit_arena(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     floor(game);
     assert!(game.run_command("difficulty normal"));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(14.5, 80.0, 14.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(14.5, 80.0, 14.5)));
     bind_local_player(game, 11, 123);
     game.set_mode_id(0);
     game.server.next_entity = 100;
@@ -199,7 +199,7 @@ fn kill(
                     settings: ExplosionSettings::default(),
                 };
                 let mob_kills = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                    game.stats.get("custom", "minecraft:mob_kills")
+                    game.pl.stats.get("custom", "minecraft:mob_kills")
                 };
                 let expected_kills = mob_kills(game) + if credited { 1 } else { 0 };
                 let expected_credit = credited.then(|| game.entity(11).unwrap());
@@ -1066,7 +1066,7 @@ fn unhurt() -> Option<ExplosionCalculator> {
 fn pushes(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (Vec3, Vec3) {
     let still = Vec3::new(0.0, 0.0, 0.0);
     let zombie = std::mem::replace(&mut game.lv.entities.mobs[0].core.velocity, still);
-    let player = &mut game.player.as_mut().unwrap().velocity;
+    let player = &mut game.pl.player.as_mut().unwrap().velocity;
     (zombie, std::mem::replace(player, still))
 }
 
@@ -1077,7 +1077,7 @@ fn a_wind_charge_source_damages_neither_a_mob_nor_a_player() {
         heard_with_targets(false, move |game, heard| {
             let source = wind_charge(game, kind.clone());
             explode(game, wind_blast(source, None), Ok(()));
-            let player = game.player.as_ref().unwrap().health.health();
+            let player = game.pl.player.as_ref().unwrap().health.health();
             assert_eq!(
                 (game.lv.entities.mobs[0].health, player),
                 (20.0, 20.0),
@@ -1145,12 +1145,12 @@ fn a_passed_calculator_replaces_a_wind_charges_entity_rules() {
         assert!(plain_zombie.x > 0.0, "{plain_zombie:?}");
         assert!(plain_player.x < 0.0, "{plain_player:?}");
         assert_eq!(game.lv.entities.mobs[0].health, 20.0);
-        assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
+        assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 20.0);
         let source = wind_charge(game, ProjectileKind::WindCharge);
         let calculator = Some(ExplosionCalculator::default());
         explode(game, wind_blast(source, calculator), Ok(()));
         // The explicit calculator damages both targets and uses the ordinary push multiplier.
-        let player_health = game.player.as_ref().unwrap().health.health();
+        let player_health = game.pl.player.as_ref().unwrap().health.health();
         assert!(game.lv.entities.mobs[0].health < 20.0);
         assert!(player_health < 20.0, "{player_health}");
         let (zombie, player) = pushes(game);

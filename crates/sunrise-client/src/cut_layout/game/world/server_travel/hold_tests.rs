@@ -317,7 +317,7 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
     game.tick_guests();
     assert!(game.on_server_trip(CONN));
     assert_eq!(
-        game.as_guest(CONN, |g| g.mining.as_ref().map(|m| m.ticks)),
+        game.as_guest(CONN, |g| g.pl.mining.as_ref().map(|m| m.ticks)),
         Some(Some(1)),
         "the held tick did not advance active mining"
     );

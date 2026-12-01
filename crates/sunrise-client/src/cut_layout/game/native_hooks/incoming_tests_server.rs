@@ -40,39 +40,42 @@ fn held_durability_retains_the_stack_hand_and_explicit_break_slot() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.0, 70.0, 0.0)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.0, 70.0, 0.0)));
     game.set_mode_id(0);
     // Stage an acting guest: break events are queued instead of rendering local crumbs.
-    game.server.lan_acting = Some(1);
+    game.server.pl.lan_acting = Some(1);
     game.hand = Hand::Off;
     let main = ItemStack::new("minecraft:stick", 3);
-    game.common.inventory[game.common.selected] = Some(main.clone());
+    game.common.pl.inventory[game.common.pl.selected] = Some(main.clone());
     let max = game
         .items()
         .get("minecraft:flint_and_steel")
         .unwrap()
         .max_damage;
-    game.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));
+    game.pl.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));
     game.damage_held_in_slot(1, EquipmentSlot::OffHand);
-    assert_eq!(game.offhand.as_ref().unwrap().damage, 1);
-    assert!(game.server.guest_equipment_breaks.is_empty());
+    assert_eq!(game.pl.offhand.as_ref().unwrap().damage, 1);
+    assert!(game.server.pl.guest_equipment_breaks.is_empty());
     for (explicit, event) in [(true, 48), (false, 47)] {
         let mut tool = ItemStack::new("minecraft:flint_and_steel", 1);
         tool.damage = max - 1;
-        game.offhand = Some(tool);
+        game.pl.offhand = Some(tool);
         if explicit {
             game.damage_held_in_slot(1, EquipmentSlot::OffHand);
         } else {
             game.damage_held(1);
         }
-        assert!(game.offhand.is_none());
-        assert_eq!(game.inventory[game.selected], Some(main.clone()));
-        assert_eq!(game.server.guest_equipment_breaks.last().unwrap(), &event);
+        assert!(game.pl.offhand.is_none());
+        assert_eq!(game.pl.inventory[game.pl.selected], Some(main.clone()));
+        assert_eq!(
+            game.server.pl.guest_equipment_breaks.last().unwrap(),
+            &event
+        );
     }
     game.set_mode_id(1);
-    game.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));
+    game.pl.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));
     game.damage_held_in_slot(1, EquipmentSlot::OffHand);
-    assert_eq!(game.offhand.as_ref().unwrap().damage, 0);
+    assert_eq!(game.pl.offhand.as_ref().unwrap().damage, 0);
 }
 #[cfg(test)]
 use sunrise_gameplay_common::game::tables::GameItems as _;

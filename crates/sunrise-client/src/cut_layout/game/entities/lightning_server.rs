@@ -183,7 +183,7 @@ pub(crate) mod tests {
                     0.0,
                 ));
                 if player {
-                    game.common.inventory[game.common.selected] =
+                    game.common.pl.inventory[game.common.pl.selected] =
                         Some(sunrise_items::items::ItemStack::new("minecraft:shears", 1));
                     assert!(
                         game.interact_mob(Some(sunrise_gameplay_common::game::InteractTarget {

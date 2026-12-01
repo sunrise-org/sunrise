@@ -84,7 +84,7 @@ pub(super) fn with_integrated_pair_at(
                 .remote
                 .as_ref()
                 .is_some_and(|remote| remote.logged_in)
-                || pair.client.player.is_none()
+                || pair.client.pl.player.is_none()
             {
                 assert!(
                     Instant::now() < deadline,

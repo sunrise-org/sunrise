@@ -93,7 +93,7 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
                 .world
                 .block_entities
                 .insert(key, BlockEntity::Chest(slots.clone()));
-            game.container = Some(key);
+            game.pl.container = Some(key);
         }
         let old_len = game.lv.entities.dropped.len();
         let actor = format!("00000033-0000-0000-0000-{:012x}", index + 1);
@@ -104,7 +104,7 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
         assert!(!game.lv.entities.boats.iter().any(|b| b.core.id == id));
         assert!(!game.lv.entities.carts.iter().any(|c| c.core.id == id));
         assert!(!game.lv.world.block_entities.contains_key(&key));
-        assert_ne!(game.container, Some(key));
+        assert_ne!(game.pl.container, Some(key));
         let dropped = &game.lv.entities.dropped[old_len..];
         let expected: Vec<_> = slots.into_iter().flatten().collect();
         if dropped.len() != expected.len()

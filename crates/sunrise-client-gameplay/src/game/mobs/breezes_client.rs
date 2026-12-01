@@ -5,7 +5,7 @@ use sunrise_sim::mobs::{Species, breeze};
 
 impl ClientGame<'_> {
     pub fn tick_breeze_effects(&mut self) {
-        let Some(camera) = self.common.player.as_ref().map(|p| p.position) else {
+        let Some(camera) = self.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
         for i in 0..self.common.lv.entities.mobs.len() {

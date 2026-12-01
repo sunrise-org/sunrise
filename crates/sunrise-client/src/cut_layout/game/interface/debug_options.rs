@@ -74,7 +74,7 @@ pub(crate) mod tests {
         let mut resources = None;
         let mut game = title_game(&mut resources);
         assert!(
-            game.player.is_none()
+            game.pl.player.is_none()
                 && game.client.renderer.0.is_none()
                 && game.client.integrated.is_none()
         );
@@ -146,7 +146,7 @@ pub(crate) mod tests {
             "the level-less options retain the panorama"
         );
         assert!(
-            game.player.is_none()
+            game.pl.player.is_none()
                 && game.client.renderer.0.is_none()
                 && game.client.integrated.is_none()
         );

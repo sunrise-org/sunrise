@@ -916,6 +916,7 @@ impl crate::game::ServerGame<'_> {
                     .and_then(|conn| self.lan_trade_session(conn))
                     .or_else(|| {
                         self.common
+                            .pl
                             .station
                             .as_ref()
                             .and_then(|s| s.merchant.as_ref())
@@ -1439,6 +1440,7 @@ impl crate::game::ServerGame<'_> {
     /// the server thread) keeps the world owner's in `level`.
     pub(in crate::game::server_side) fn saved_player_uuid(&self) -> Option<[i32; 4]> {
         self.server
+            .pl
             .lan_acting_uuid
             .map(sunrise_sim::lan::playerdata::uuid_ints)
             .or(self.common.level.player_uuid)

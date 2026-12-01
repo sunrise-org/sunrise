@@ -153,13 +153,13 @@ impl crate::game::ServerGame<'_> {
             &[Text::literal(name), coords],
         ));
         // `player.connection.send(new ClientboundGameTestHighlightPosPacket(..))`.
-        if self.server.lan_acting.is_some() {
-            self.server
-                .guest_packets
-                .push(C::GameTestHighlightPos(play::GameTestHighlightPos {
+        if self.server.pl.lan_acting.is_some() {
+            self.server.pl.guest_packets.push(C::GameTestHighlightPos(
+                play::GameTestHighlightPos {
                     absolute: [target.0, target.1, target.2],
                     relative,
-                }));
+                },
+            ));
         }
         Ok(1)
     }

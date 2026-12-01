@@ -22,8 +22,8 @@ impl crate::game::ClientGame<'_> {
         // Server priming sends TNT_PRIMED and can refuse priming; leave ignition
         // effects and item consumption to the server.
         let sneaking = self.remote_shift_down();
-        let hands_full =
-            self.common.stack_in(self.common.selected).is_some() || self.common.offhand.is_some();
+        let hands_full = self.common.stack_in(self.common.pl.selected).is_some()
+            || self.common.pl.offhand.is_some();
         let starter = sunrise_gameplay_common::game::item_abilities::ability::FIRESTARTER_LIGHT;
         if !(sneaking && hands_full)
             && &*name == "minecraft:tnt"
@@ -50,7 +50,7 @@ impl crate::game::ClientGame<'_> {
                 &mut self.common.lv.world.random,
             );
             self.play_audio(sound, Some(at), 1.0, pitch);
-            if is_fire_charge && !self.common.creative {
+            if is_fire_charge && !self.common.pl.creative {
                 self.with_hand(hand, ItemUseStacksGameExt1::consume_held);
             }
             return true;
@@ -75,7 +75,7 @@ impl crate::game::ClientGame<'_> {
                 f64::from(target[2]) + 0.5,
             ];
             self.play_audio(sound, Some(target_at), 1.0, pitch);
-            if is_fire_charge && !self.common.creative {
+            if is_fire_charge && !self.common.pl.creative {
                 self.with_hand(hand, ItemUseStacksGameExt1::consume_held);
             }
             return true;

@@ -442,16 +442,16 @@ impl crate::game::ServerGame<'_> {
             100.0,
             f64::from(s.origin[1]) + 0.5,
         ]);
-        self.common.mode = match s.mode.as_str() {
+        self.common.pl.mode = match s.mode.as_str() {
             "creative" => GameMode::Creative,
             "spectator" => GameMode::Spectator,
             "adventure" => GameMode::Adventure,
             _ => GameMode::Survival,
         };
-        self.common.creative = self.common.mode == GameMode::Creative;
+        self.common.pl.creative = self.common.pl.mode == GameMode::Creative;
         let mut player = PlayerMotion::new(self.common.motion, Vec3::new(at[0], at[1], at[2]));
-        player.spectator = self.common.mode == GameMode::Spectator;
-        self.common.player = Some(player);
+        player.spectator = self.common.pl.mode == GameMode::Spectator;
+        self.common.pl.player = Some(player);
         if s.trace_events {
             self.common.previous_position = Vec3::new(at[0], at[1], at[2]);
         }
@@ -799,6 +799,7 @@ impl crate::game::ServerGame<'_> {
                         .unwrap_or(1000.0);
                     let at = self
                         .common
+                        .pl
                         .player
                         .as_ref()
                         .map(|p| [p.position.x, p.position.y, p.position.z])

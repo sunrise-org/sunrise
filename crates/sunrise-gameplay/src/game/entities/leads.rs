@@ -312,13 +312,17 @@ impl crate::game::ServerGame<'_> {
         any | self.tie_player_boats(center, to)
     }
     pub(in crate::game) fn player_center(&self) -> glam::DVec3 {
-        self.common.player.as_ref().map_or(glam::DVec3::ZERO, |p| {
-            glam::DVec3::new(
-                p.position.x,
-                p.position.y + f64::from(p.dimensions.height) / 2.0,
-                p.position.z,
-            )
-        })
+        self.common
+            .pl
+            .player
+            .as_ref()
+            .map_or(glam::DVec3::ZERO, |p| {
+                glam::DVec3::new(
+                    p.position.x,
+                    p.position.y + f64::from(p.dimensions.height) / 2.0,
+                    p.position.z,
+                )
+            })
     }
     /// The mobs on the acting player's lead within 32 blocks of a point
     /// (`Leashable.leashableInArea` with `getLeashHolder() == player`).
@@ -390,6 +394,7 @@ impl crate::game::ServerGame<'_> {
         self.drop_boat_leashes(&boats);
         let at = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or([center.x, center.y, center.z], |p| {
@@ -530,8 +535,8 @@ impl crate::game::ServerGame<'_> {
         self.native_entity_unleash(id, &kind);
         if used
             && let (Some(player), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             )
         {
             self.native_player_unleash_entity(player, &name, id);
@@ -851,7 +856,7 @@ impl crate::game::ServerGame<'_> {
             self.common.lv.entities.mobs[index].extra.leash_player,
             acting,
         ) {
-            let creative = self.common.creative;
+            let creative = self.common.pl.creative;
             self.break_leash_used(id, !creative);
             self.lead_game_event("minecraft:entity_interact", at);
             self.lead_sound("untied", at);

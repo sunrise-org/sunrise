@@ -350,21 +350,23 @@ pub(crate) mod tests {
                 ));
                 super::super::native_entity_refs::tests::with_game(|game| {
                     game.options.dedicated = Some(Vec::new());
-                    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-                    game.player
+                    game.pl.player =
+                        Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+                    game.pl
+                        .player
                         .as_mut()
                         .unwrap()
                         .set_health(10.0, false)
                         .unwrap();
-                    game.player.as_mut().unwrap().health.food.saturation = 0.0;
+                    game.pl.player.as_mut().unwrap().health.food.saturation = 0.0;
                     game.potions
                         .effects
                         .add(EffectInstance::new("test:comfort", 80, 0));
                     game.tick_mob_effects();
-                    assert_eq!(game.player.as_ref().unwrap().health.health(), 11.0);
+                    assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 11.0);
                     game.tick_mob_effects();
                     assert_eq!(
-                        game.player.as_ref().unwrap().health.health(),
+                        game.pl.player.as_ref().unwrap().health.health(),
                         11.0,
                         "only each 80 ticks"
                     );
@@ -377,7 +379,7 @@ pub(crate) mod tests {
                         .add(EffectInstance::new("test:comfort", 80, 0));
                     game.tick_mob_effects();
                     assert_eq!(
-                        game.player.as_ref().unwrap().health.health(),
+                        game.pl.player.as_ref().unwrap().health.health(),
                         12.0,
                         "regeneration alone healed"
                     );
@@ -390,18 +392,18 @@ pub(crate) mod tests {
                         .add(EffectInstance::new("test:comfort", 80, 0));
                     game.tick_mob_effects();
                     assert_eq!(
-                        game.player.as_ref().unwrap().health.health(),
+                        game.pl.player.as_ref().unwrap().health.health(),
                         13.0,
                         "an earlier expired regeneration is no longer present"
                     );
                     game.potions.effects = PlayerEffects::default();
-                    game.player.as_mut().unwrap().health.food.saturation = 1.0;
+                    game.pl.player.as_mut().unwrap().health.food.saturation = 1.0;
                     game.potions
                         .effects
                         .add(EffectInstance::new("test:comfort", 80, 0));
                     game.tick_mob_effects();
                     assert_eq!(
-                        game.player.as_ref().unwrap().health.health(),
+                        game.pl.player.as_ref().unwrap().health.health(),
                         13.0,
                         "saturated players skip comfort"
                     );
@@ -410,12 +412,12 @@ pub(crate) mod tests {
                     game.potions
                         .effects
                         .add(EffectInstance::new("test:nourishment", 20, 0));
-                    let food = &mut game.player.as_mut().unwrap().health.food;
+                    let food = &mut game.pl.player.as_mut().unwrap().health.food;
                     food.food = 18;
                     food.exhaustion = 6.0;
                     game.tick_mob_effects();
                     assert_eq!(
-                        game.player.as_ref().unwrap().health.food.exhaustion,
+                        game.pl.player.as_ref().unwrap().health.food.exhaustion,
                         6.0,
                         "natural regeneration keeps its exhaustion"
                     );
@@ -424,10 +426,10 @@ pub(crate) mod tests {
                         sunrise_game_data::gamerules::Value::Bool(false)
                     ));
                     game.tick_mob_effects();
-                    assert_eq!(game.player.as_ref().unwrap().health.food.exhaustion, 2.0);
+                    assert_eq!(game.pl.player.as_ref().unwrap().health.food.exhaustion, 2.0);
                     game.tick_mob_effects();
                     assert_eq!(
-                        game.player.as_ref().unwrap().health.food.exhaustion,
+                        game.pl.player.as_ref().unwrap().health.food.exhaustion,
                         0.0,
                         "subtract up to four"
                     );
@@ -435,10 +437,10 @@ pub(crate) mod tests {
                     game.potions
                         .effects
                         .add(EffectInstance::new("test:nourishment", 20, 1));
-                    game.player.as_mut().unwrap().health.food.exhaustion = 1.0;
+                    game.pl.player.as_mut().unwrap().health.food.exhaustion = 1.0;
                     game.tick_mob_effects();
                     assert_eq!(
-                        game.player.as_ref().unwrap().health.food.exhaustion,
+                        game.pl.player.as_ref().unwrap().health.food.exhaustion,
                         -4.0,
                         "no exhaustion floor"
                     );
@@ -528,15 +530,15 @@ pub(crate) mod tests {
         }
         effect_test_mod([]);
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-            let player = game.player.as_mut().unwrap();
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            let player = game.pl.player.as_mut().unwrap();
             player.set_health(18.0, false).unwrap();
             player.health.food.food = 14;
             player.health.food.saturation = 2.0;
             let id = brewing::effect("test:effect").unwrap().id;
             game.potions.effects.add(EffectInstance::new(id, 10, 0));
             game.tick_mob_effects();
-            let player = game.player.as_ref().unwrap();
+            let player = game.pl.player.as_ref().unwrap();
             assert_eq!(player.health.health(), 20.0);
             assert_eq!(player.health.food.food, 18);
             assert_eq!(player.health.food.saturation, 6.0);
@@ -557,13 +559,13 @@ pub(crate) mod tests {
         }
         effect_test_mod([]);
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let id = brewing::effect("test:effect").unwrap().id;
             game.potions.effects.add(EffectInstance::new(id, 10, 1));
             game.tick_mob_effects();
-            assert_eq!(game.player.as_ref().unwrap().health.health(), 17.0);
+            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 17.0);
             game.tick_mob_effects();
-            assert_eq!(game.player.as_ref().unwrap().health.health(), 17.0);
+            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 17.0);
         });
     }
 
@@ -629,8 +631,9 @@ pub(crate) mod tests {
         }
         effect_test_mod([]);
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-            game.player
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl
+                .player
                 .as_mut()
                 .unwrap()
                 .set_health(1.0, false)
@@ -641,7 +644,7 @@ pub(crate) mod tests {
             let id = brewing::effect("test:effect").unwrap().id;
             game.potions.effects.add(EffectInstance::new(id, 10, 3));
             game.tick_mob_effects();
-            assert_eq!(game.player.as_ref().unwrap().health.health(), 1.0);
+            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 1.0);
         });
     }
 
@@ -751,8 +754,8 @@ pub(crate) mod tests {
                     "effect-owner",
                 )]));
                 super::super::native_entity_refs::tests::with_game(|game| {
-                    game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-                    game.player.as_mut().unwrap().entity_id = 20;
+                    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+                    game.pl.player.as_mut().unwrap().entity_id = 20;
                     super::super::native_entity_refs::tests::bind_local_player(game, 20, 123);
                     let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                     let spider = game
@@ -910,7 +913,7 @@ pub(crate) mod sound_on_added_tests {
     #[ignore = "daily"]
     fn a_new_omen_sounds_once_at_the_feet() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(10.5, 64.0, -3.25),
             ));
@@ -1049,8 +1052,8 @@ pub(crate) mod mob_absorption_max_tests {
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
-        game.creative = true;
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
+        game.pl.creative = true;
         assert!(game.run_command("scoreboard objectives add h203 dummy"));
         game.load_ticking_neighbourhood(0, 0);
         test(&mut game);
@@ -1231,8 +1234,8 @@ pub(crate) mod mob_health_boost_tests {
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
-        game.creative = true;
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
+        game.pl.creative = true;
         game.load_ticking_neighbourhood(0, 0);
         test(&mut game);
     }
@@ -1498,8 +1501,8 @@ pub(crate) mod depleted_absorption_tests {
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command("forceload add 0 0"));
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
-        game.creative = true;
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
+        game.pl.creative = true;
         game.load_ticking_neighbourhood(0, 0);
         test(&mut game);
     }
@@ -1940,7 +1943,7 @@ pub(crate) mod tick_effects_tests {
                 villager.no_ai = true;
                 villager.extra.bed = Some([2, 64, 1]);
                 game.lv.entities.mobs.push(villager);
-                game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     Vec3::new(2.5, 64.0, 2.5),
                 ));
@@ -2068,9 +2071,10 @@ pub(crate) mod declared_modifier_player_tests {
         lucky_mod();
         super::super::native_entity_refs::tests::with_game(|game| {
             let lucky = brewing::effect("testfx:lucky").unwrap();
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let luck = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                game.player
+                game.pl
+                    .player
                     .as_mut()
                     .unwrap()
                     .attribute("minecraft:luck")

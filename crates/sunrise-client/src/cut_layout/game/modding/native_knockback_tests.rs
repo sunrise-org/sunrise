@@ -256,10 +256,10 @@ fn thorns_name_the_wearer_not_the_incoming_attacker() {
     let heard = heard(|game, _| {
         let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
         player.entity_id = 7;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
         chest.data_mut().enchantments = vec![("minecraft:thorns".into(), 255)];
-        game.armor[1] = Some(chest);
+        game.pl.armor[1] = Some(chest);
         let kind = game
             .res
             .mob_types()
@@ -285,8 +285,9 @@ fn player_with_sword(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     use sunrise_sim::motion::PlayerMotion;
     let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
     player.entity_id = 7;
-    game.player = Some(player);
-    game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:iron_sword", 1));
+    game.pl.player = Some(player);
+    game.common.pl.inventory[game.common.pl.selected] =
+        Some(ItemStack::new("minecraft:iron_sword", 1));
 }
 
 fn zombie_at(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, at: Vec3) {
@@ -624,8 +625,8 @@ fn a_sweep_launches_a_loaded_sulfur_cube_with_off_center_aim_without_the_living_
     let heard = heard(|game, log| {
         log.lock().unwrap().cancel = true;
         player_with_sword(game);
-        game.yaw = -30.0;
-        game.pitch = 10.0;
+        game.pl.yaw = -30.0;
+        game.pl.pitch = 10.0;
         let kind = game
             .res
             .mob_types()
@@ -972,11 +973,11 @@ fn queued_player_hurts_select_the_current_source_not_an_older_hit_of_the_same_ty
         assert!(game.mob_hits_player_from(1.0, [1.0, 0.0, 0.0], "minecraft:mob_attack", false));
         // A stronger cooldown hit commits memory without another default push.
         assert!(game.mob_hits_player_from(2.0, [-1.0, 0.0, 0.0], "minecraft:mob_attack", false));
-        game.player.as_mut().unwrap().velocity = Vec3::ZERO;
-        game.player.as_mut().unwrap().ground.on_ground = false;
+        game.pl.player.as_mut().unwrap().velocity = Vec3::ZERO;
+        game.pl.player.as_mut().unwrap().ground.on_ground = false;
         game.knock_back_player(0.4, 1.0, 0.0, source(0), &NO_ATTACK, 0.0);
         assert_eq!(
-            game.player.as_ref().unwrap().velocity,
+            game.pl.player.as_ref().unwrap().velocity,
             Vec3::new(f64::from(0.8_f32), 0.0, 0.0)
         );
     });

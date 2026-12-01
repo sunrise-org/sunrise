@@ -182,7 +182,7 @@ impl crate::game::ServerGame<'_> {
         // we cannot trace here, so only the local aim runs the entity test.
         if self.server.forced_hit.is_none()
             && let Some((eye, _)) = self.aim()
-            && let Some((_, mob, _)) = self.mob_hit_within(self.common.block_reach)
+            && let Some((_, mob, _)) = self.mob_hit_within(self.common.pl.block_reach)
         {
             let block = (
                 hit.point[0] - eye[0],
@@ -196,7 +196,7 @@ impl crate::game::ServerGame<'_> {
         }
         let elapsed = (USE_DURATION as i32)
             .wrapping_sub(sunrise_gameplay_common::game::item_use_common::ticks_left(
-                self.common.use_duration,
+                self.common.pl.use_duration,
                 ticks,
             ))
             .wrapping_add(1);
@@ -206,7 +206,7 @@ impl crate::game::ServerGame<'_> {
         }
         // updateUsingItem owns the countdown and completion, including a
         // replacement remaining counter from the Tick event.
-        self.common.using = Some((slot, ticks + 1));
+        self.common.pl.using = Some((slot, ticks + 1));
     }
     /// `BrushableBlockEntity.unpackLootTable`: the table's roll becomes the
     /// block entity's item. `LootContextParamSets.ARCHAEOLOGY`: the brusher is

@@ -22,12 +22,12 @@ fn a_boat_clamps_the_riders_yaw_without_changing_the_previous_yaw() {
             .entities
             .boats
             .push(Boat::new(71, "oak".into(), Vec3::new(2.5, 64.0, 2.5), 0.0));
-        game.riding = Some(71);
-        game.yaw = 200.0;
+        game.pl.riding = Some(71);
+        game.pl.yaw = 200.0;
         game.client.rope_rot_old.0 = 180.0;
 
         assert!(game.remote_ride(Keys::default()));
-        assert_eq!(game.yaw, 255.0);
+        assert_eq!(game.pl.yaw, 255.0);
         assert_eq!(game.client.rope_rot_old.0, 180.0);
         server.shutdown();
     });
@@ -71,7 +71,7 @@ fn a_riders_move_takes_the_look_of_the_tick_and_leaves_it_off_the_ground() {
                 .entities
                 .boats
                 .push(Boat::new(71, "oak".into(), Vec3::new(2.5, 5.0, 2.5), 0.0));
-            game.riding = Some(71);
+            game.pl.riding = Some(71);
 
             let mut collided = Vec::new();
             for yaw in [0.0, 180.0] {
@@ -80,12 +80,12 @@ fn a_riders_move_takes_the_look_of_the_tick_and_leaves_it_off_the_ground() {
                 // The player's own copy of the look is the opposite one: only this tick's look,
                 // synced before the rider moves, turns it to the wall or away from it.
                 player.yaw = 180.0 - yaw;
-                game.player = Some(player);
-                game.yaw = yaw;
+                game.pl.player = Some(player);
+                game.pl.yaw = yaw;
                 game.clear_device_keys();
                 game.insert_device_key(KeyCode::KeyW);
                 game.tick_local_player(Vec::new(), 7, None).unwrap();
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 collided.push(player.collision.horizontal);
                 // `Entity.rideTick` zeroes the rider's motion and `LivingEntity.travelInAir` adds
                 // gravity only after the move, so a move over a floor has no downward step to
@@ -132,11 +132,11 @@ fn mounted_local_spectator_forces_flight_and_sends_abilities() {
                 Vec3::new(2.5, 64.0, 2.5),
                 0.0,
             ));
-            game.riding = Some(71);
+            game.pl.riding = Some(71);
 
             let mut player = PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5));
             player.client_side = true;
-            game.player = Some(player);
+            game.pl.player = Some(player);
 
             game.handle_packet(C::PlayerInfoUpdate(play::PlayerInfoUpdate {
                 actions: 0x01 | 0x04 | 0x08,
@@ -162,11 +162,11 @@ fn mounted_local_spectator_forces_flight_and_sends_abilities() {
             .unwrap();
             assert!(game.spectator());
             assert!(!game.own_player_is_spectator());
-            assert!(!game.player.as_ref().unwrap().flying);
+            assert!(!game.pl.player.as_ref().unwrap().flying);
 
             game.tick_local_player(Vec::new(), 7, None).unwrap();
 
-            assert!(game.player.as_ref().unwrap().flying);
+            assert!(game.pl.player.as_ref().unwrap().flying);
             assert!(game.remote_abilities().unwrap().flying);
             assert!(!game.client.remote.as_ref().unwrap().first_passenger);
 

@@ -58,9 +58,9 @@ impl ServerGame<'_> {
         // Animal.setInLove: entity event 18.
         if loved {
             let id = self.common.lv.entities.mobs[index].core.id;
-            self.server.love_cause.insert(id, self.server.lan_acting);
+            self.server.love_cause.insert(id, self.server.pl.lan_acting);
             let kind = self.common.lv.entities.mobs[index].kind.id.clone();
-            self.native_entity_enter_love_mode(id, &kind, self.server.lan_acting_uuid);
+            self.native_entity_enter_love_mode(id, &kind, self.server.pl.lan_acting_uuid);
             self.mob_event_particles(id, 18);
         }
         self.llama_sound(index, "entity.llama.eat", 1.0);
@@ -84,7 +84,7 @@ impl ServerGame<'_> {
     /// llamas and trader llamas. Returns whether the click was used.
     pub fn interact_llama(&mut self, index: usize, item: &str) -> bool {
         let m = &self.common.lv.entities.mobs[index];
-        if !m.alive() || Some(m.core.id) == self.common.riding {
+        if !m.alive() || Some(m.core.id) == self.common.pl.riding {
             return false;
         }
         let sneaking = self.server_acting_sneak();
@@ -141,7 +141,7 @@ impl ServerGame<'_> {
                 return true;
             }
             if carpet(item) && m.extra.body_id().is_none() {
-                let held = self.common.inventory[self.common.selected]
+                let held = self.common.pl.inventory[self.common.pl.selected]
                     .clone()
                     .map(|mut stack| {
                         stack.count = 1;
@@ -171,8 +171,8 @@ impl ServerGame<'_> {
         let m = &mut self.common.lv.entities.mobs[index];
         m.extra.flag = false;
         m.extra.counter = 0;
-        self.common.yaw = m.yaw;
-        self.common.mount.reset_jump();
+        self.common.pl.yaw = m.yaw;
+        self.common.pl.mount.reset_jump();
         self.start_riding(id);
         true
     }

@@ -72,7 +72,7 @@ impl ServerGame<'_> {
             self.try_initialize_world_spawn(true)?;
         }
         if dedicated {
-            self.common.spawn =
+            self.common.pl.spawn =
                 self.common.level.world_spawn.map(|[x, y, z]| {
                     Vec3::new(f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5)
                 });
@@ -87,7 +87,7 @@ impl ServerGame<'_> {
         let Some([x, y, z]) = self.find_world_spawn(wait)? else {
             return Ok(false);
         };
-        self.common.spawn = Some(Vec3::new(
+        self.common.pl.spawn = Some(Vec3::new(
             f64::from(x) + 0.5,
             f64::from(y),
             f64::from(z) + 0.5,
@@ -436,7 +436,7 @@ mod tests {
 
                     assert_eq!(game.common.level.world_spawn, Some([0, -60, 0]));
                     assert!(
-                        game.common.player.is_none(),
+                        game.common.pl.player.is_none(),
                         "the owner's player is prepared separately"
                     );
                 })

@@ -18,7 +18,8 @@ fn ordinary_entity_attacks_check_both_range_edges_and_set_only_instabuild_delay(
         || {
             with_client_game(|game| {
                 let mut reader = logged_in(game);
-                game.common.inventory[game.common.selected] = Some(ranged_stick(1.5, 2.5, 0.125));
+                game.common.pl.inventory[game.common.pl.selected] =
+                    Some(ranged_stick(1.5, 2.5, 0.125));
                 let min = 1.375_f64;
                 let max = 2.625_f64;
                 for (id, kind) in [
@@ -96,11 +97,12 @@ fn out_of_range_entity_click_still_swings_without_attacking_or_resetting() {
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 add_entity(game, 101, "minecraft:armor_stand", [0.5, 65.0, 2.0]);
-                game.common.inventory[game.common.selected] = Some(ranged_stick(2.0, 3.0, 0.0));
+                game.common.pl.inventory[game.common.pl.selected] =
+                    Some(ranged_stick(2.0, 3.0, 0.0));
                 game.refresh_client_pick(1.0);
                 assert_eq!(game.crosshair_entity_id(), Some(101));
                 game.client.hand_strength.ticker = 100;
-                let swings = game.swings_started;
+                let swings = game.pl.swings_started;
                 game.remote_start_attack();
                 let packets = outgoing(game, &mut reader);
                 assert_eq!(
@@ -108,14 +110,14 @@ fn out_of_range_entity_click_still_swings_without_attacking_or_resetting() {
                     1
                 );
                 assert!(!packets.iter().any(|p| matches!(p, S::Attack(_))));
-                assert_eq!(game.swings_started, swings + 1);
+                assert_eq!(game.pl.swings_started, swings + 1);
                 assert_eq!(game.client.hand_strength.ticker, 100);
                 assert_eq!(game.clicks.miss_time, 0);
                 assert_eq!(game.client.remote.as_ref().unwrap().destroy_delay, 0);
 
                 // The stored hit point has not moved, but the player is now far enough away.
                 // The original pick-ray distance must not be used for the attack check.
-                game.player.as_mut().unwrap().position.z = -0.5;
+                game.pl.player.as_mut().unwrap().position.z = -0.5;
                 game.remote_start_attack();
                 assert!(
                     outgoing(game, &mut reader)
@@ -144,8 +146,8 @@ fn spectator_entity_use_sends_both_hands_without_feeding_or_swinging() {
                 add_entity(game, 101, "minecraft:horse", [0.5, 66.1, 2.5]);
                 game.lv.entities.mobs[0].extra.age = -24000;
                 let wheat = Some(ItemStack::new("minecraft:wheat", 3));
-                game.common.inventory[game.common.selected] = wheat.clone();
-                game.offhand = wheat.clone();
+                game.common.pl.inventory[game.common.pl.selected] = wheat.clone();
+                game.pl.offhand = wheat.clone();
                 game.client.particles.0.requested = Some(Vec::new());
                 game.refresh_client_pick(1.0);
                 assert_eq!(game.crosshair_entity_id(), Some(101));
@@ -206,7 +208,7 @@ fn spectator_entity_use_sends_both_hands_without_feeding_or_swinging() {
                     } else {
                         None
                     };
-                    let swings = game.swings_started;
+                    let swings = game.pl.swings_started;
                     game.remote_use(InteractionAttempt::Press);
                     let packets = outgoing(game, &mut reader);
                     let interactions: Vec<_> = packets
@@ -244,10 +246,10 @@ fn spectator_entity_use_sends_both_hands_without_feeding_or_swinging() {
                             .unwrap()
                             .is_empty()
                     );
-                    assert_eq!(game.swings_started, swings);
-                    assert_eq!(game.common.inventory[game.common.selected], wheat);
-                    assert_eq!(game.offhand, wheat);
-                    assert!(game.using.is_none());
+                    assert_eq!(game.pl.swings_started, swings);
+                    assert_eq!(game.common.pl.inventory[game.common.pl.selected], wheat);
+                    assert_eq!(game.pl.offhand, wheat);
+                    assert!(game.pl.using.is_none());
                     if let Some(expected) = expected_loc {
                         // Ordinary survival clicks on a remote knot spawned at fence block
                         // coordinates must also subtract the canonical knot origin, not the
@@ -288,8 +290,8 @@ fn spectator_entity_use_sends_both_hands_without_feeding_or_swinging() {
                     .unwrap();
                 // Border spans [-1.0, 1.0); entity 103's blockPosition is (0, 66, 1) -> outside.
                 let snowball = Some(ItemStack::new("minecraft:snowball", 2));
-                game.common.inventory[game.common.selected] = snowball.clone();
-                game.offhand = snowball;
+                game.common.pl.inventory[game.common.pl.selected] = snowball.clone();
+                game.pl.offhand = snowball;
                 for mode in [3.0_f32, 0.0_f32] {
                     game.handle_packet(C::GameEvent(play::GameEvent {
                         event: 3,
@@ -298,7 +300,7 @@ fn spectator_entity_use_sends_both_hands_without_feeding_or_swinging() {
                     .unwrap();
                     game.refresh_client_pick(1.0);
                     assert_eq!(game.crosshair_entity_id(), Some(103));
-                    let swings = game.swings_started;
+                    let swings = game.pl.swings_started;
                     game.remote_use(InteractionAttempt::Press);
                     let packets = outgoing(game, &mut reader);
                     assert!(
@@ -308,7 +310,7 @@ fn spectator_entity_use_sends_both_hands_without_feeding_or_swinging() {
                         )),
                         "mode {mode}: expected click abort outside world border, got {packets:?}"
                     );
-                    assert_eq!(game.swings_started, swings);
+                    assert_eq!(game.pl.swings_started, swings);
                 }
             });
         },
@@ -330,7 +332,8 @@ fn mining_destroy_delay_reads_five_after_a_creative_attack_then_counts_down() {
                 };
                 assert_eq!(read(game), 0);
                 let _reader = logged_in(game);
-                game.common.inventory[game.common.selected] = Some(ranged_stick(1.5, 2.5, 0.125));
+                game.common.pl.inventory[game.common.pl.selected] =
+                    Some(ranged_stick(1.5, 2.5, 0.125));
                 add_entity(game, 101, "minecraft:armor_stand", [0.5, 65.0, 2.5]);
                 game.handle_packet(C::PlayerAbilities(play::PlayerAbilities {
                     flags: 8,

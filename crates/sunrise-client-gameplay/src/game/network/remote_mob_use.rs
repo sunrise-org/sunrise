@@ -40,8 +40,8 @@ impl ClientGame<'_> {
             return false;
         };
         let stack = match hand {
-            Hand::Main => self.common.stack_in(self.common.selected),
-            Hand::Off => self.common.offhand.as_ref(),
+            Hand::Main => self.common.stack_in(self.common.pl.selected),
+            Hand::Off => self.common.pl.offhand.as_ref(),
         };
         let item = stack.map_or("", |s| &*s.item);
         let shears = stack.is_some_and(|s| self.stack_shears(s, ability::SHEARS_HARVEST));
@@ -103,7 +103,7 @@ impl ClientGame<'_> {
             Species::Pig | Species::Strider => {
                 m.extra.saddled()
                     && !sneaking
-                    && self.common.riding != Some(m.core.id)
+                    && self.common.pl.riding != Some(m.core.id)
                     && !self
                         .common
                         .lv
@@ -220,8 +220,8 @@ impl ClientGame<'_> {
             return false;
         };
         let stack = match hand {
-            Hand::Main => self.common.stack_in(self.common.selected),
-            Hand::Off => self.common.offhand.as_ref(),
+            Hand::Main => self.common.stack_in(self.common.pl.selected),
+            Hand::Off => self.common.pl.offhand.as_ref(),
         };
         let item = stack.map_or("", |s| &*s.item);
         // NameTagItem.interactLivingEntity: only a named tag answers (SUCCESS);
@@ -256,8 +256,8 @@ impl ClientGame<'_> {
             return;
         };
         let stack = match hand {
-            Hand::Main => self.common.stack_in(self.common.selected),
-            Hand::Off => self.common.offhand.as_ref(),
+            Hand::Main => self.common.stack_in(self.common.pl.selected),
+            Hand::Off => self.common.pl.offhand.as_ref(),
         };
         let item = stack.map_or("", |s| &*s.item);
         if !ages_on_food(m, item) {

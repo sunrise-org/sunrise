@@ -56,7 +56,7 @@ fn a_changed_inventory_is_heard_once_with_its_41_slots_isolated() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                 let me = game.native_acting_id();
                 let heard = || std::mem::take(&mut *heard_values.lock().unwrap());
 
@@ -73,7 +73,7 @@ fn a_changed_inventory_is_heard_once_with_its_41_slots_isolated() {
                 assert!(heard().is_empty());
 
                 // An item picked up is heard once, in its slot.
-                game.inventory[4] = Some(ItemStack::new("minecraft:diamond", 3));
+                game.pl.inventory[4] = Some(ItemStack::new("minecraft:diamond", 3));
                 game.check_inventory_trigger();
                 game.check_inventory_trigger();
                 let added = heard();
@@ -81,9 +81,9 @@ fn a_changed_inventory_is_heard_once_with_its_41_slots_isolated() {
                 assert_eq!(added[0].1[4], Some(("minecraft:diamond".into(), 3)));
 
                 // Armour feet to head (36..40), the off hand at 40.
-                game.armor[3] = Some(ItemStack::new("minecraft:iron_boots", 1));
-                game.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
-                game.offhand = Some(ItemStack::new("minecraft:shield", 1));
+                game.pl.armor[3] = Some(ItemStack::new("minecraft:iron_boots", 1));
+                game.pl.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
+                game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
                 game.check_inventory_trigger();
                 let worn = heard();
                 assert_eq!(worn.len(), 1);
@@ -94,7 +94,7 @@ fn a_changed_inventory_is_heard_once_with_its_41_slots_isolated() {
                 assert_eq!(slots[4], Some(("minecraft:diamond".into(), 3)));
 
                 // A count change is a change.
-                game.inventory[4].as_mut().unwrap().count = 1;
+                game.pl.inventory[4].as_mut().unwrap().count = 1;
                 game.check_inventory_trigger();
                 assert_eq!(heard()[0].1[4], Some(("minecraft:diamond".into(), 1)));
             },

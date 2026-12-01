@@ -753,7 +753,7 @@ fn a_subscriber_enabled_by_a_section_callback_hears_the_flights_after_it() {
             game.set_allow_commands(true);
             assert!(game.run_command("forceload add 0 0"));
             assert!(game.run_command("forceload add 16 0"));
-            game.player = Some(sunrise_client::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_client::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.5, 64.0, 8.5),
             ));

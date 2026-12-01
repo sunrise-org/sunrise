@@ -102,7 +102,7 @@ fn a_test_instance_from_an_enabled_world_pack_is_found_and_runs() {
                 .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
         }
     }
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(24.5, 100.0, 8.5),
     ));
@@ -266,7 +266,7 @@ fn a_pack_test_instance_runs_and_applies_its_pack_test_environment() {
                 .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
         }
     }
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         Vec3::new(24.5, 100.0, 8.5),
     ));

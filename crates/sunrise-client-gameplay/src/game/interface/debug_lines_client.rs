@@ -123,7 +123,7 @@ impl ClientGame<'_> {
         d: &mut Displayer,
         server: Option<&FormattedServerDebug>,
     ) {
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return;
         }
         let range = self
@@ -146,7 +146,7 @@ impl ClientGame<'_> {
     /// `LevelExtractor.entityStatistics`: the mobs drawn last frame of the
     /// level's entities, and the server's simulation distance.
     pub(in crate::game::client_side) fn debug_entity_render_line(&self, d: &mut Displayer) {
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return;
         }
         let simulation = self
@@ -185,7 +185,7 @@ impl ClientGame<'_> {
                 "chunk_render_stats" => self.debug_chunk_render_line(d),
                 "chunk_source_stats" => self.debug_chunk_source_lines(d, server.as_ref()),
                 "day_count" => {
-                    if self.common.player.is_some() {
+                    if self.common.pl.player.is_some() {
                         d.line(format!("Day #{}", self.lv.world.day_time.div_euclid(24000)));
                     }
                 }
@@ -258,7 +258,7 @@ impl ClientGame<'_> {
                     }
                 }
                 "player_speed" => {
-                    if self.common.player.is_some() {
+                    if self.common.pl.player.is_some() {
                         let speed = self.known_player_movement();
                         d.group(
                             "position",
@@ -281,7 +281,7 @@ impl ClientGame<'_> {
                     d.line(overlay::sound_cache_line(buffers, bytes));
                 }
                 "sound_mood" => {
-                    if self.common.player.is_some() {
+                    if self.common.pl.player.is_some() {
                         d.line(overlay::sound_mood_line(
                             self.client.audio.0.engine.used_channels(),
                             [

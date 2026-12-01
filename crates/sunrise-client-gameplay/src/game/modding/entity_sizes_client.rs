@@ -137,13 +137,14 @@ impl ClientGame<'_> {
         };
         let Some(answers) = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|body| self.body_fit_sizes(id, body, body.size_answer))
         else {
             return;
         };
-        if let Some(body) = self.common.player.as_mut() {
+        if let Some(body) = self.common.pl.player.as_mut() {
             body.pose_fit_sizes = answers;
         }
     }
@@ -163,13 +164,14 @@ impl ClientGame<'_> {
         };
         let Some(answer) = self
             .common
+            .pl
             .player
             .as_ref()
             .and_then(|body| self.ask_body_size(id, body))
         else {
             return;
         };
-        if let Some(body) = self.common.player.as_mut() {
+        if let Some(body) = self.common.pl.player.as_mut() {
             sunrise_gameplay_common::game::CommonGame::apply_body_size(body, answer);
         }
     }

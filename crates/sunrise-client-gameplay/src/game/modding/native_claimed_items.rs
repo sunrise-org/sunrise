@@ -43,9 +43,10 @@ impl crate::game::ClientGame<'_> {
             entity_obstruction::EntityIdentity,
             world_ray::{RayBlockMode, RayWorld, clip_with_interaction},
         };
-        let player = self.common.player.as_ref()?;
+        let player = self.common.pl.player.as_ref()?;
         let eye = self.eye_position()?;
-        let dir = sunrise_gameplay_common::game::view_vector(self.common.yaw, self.common.pitch);
+        let dir =
+            sunrise_gameplay_common::game::view_vector(self.common.pl.yaw, self.common.pl.pitch);
         let (t_start, t_end) = loaded_ray_segment(
             self.common.lv.world.chunks.keys().copied(),
             self.common.lv.world.bottom_y(),
@@ -163,11 +164,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn can_capture_item_use(&self) -> bool {
-        self.common.using.is_none()
+        self.common.pl.using.is_none()
             && !self.common.spectator()
             && self.client.screen != Screen::Dead
             && self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.health.health() > 0.0)
@@ -180,7 +182,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Can the current client still hold this capture? Do not read the stack's components.
     fn client_item_use_valid(&self, active: &ActiveClientItemUse) -> bool {
-        active.slot == self.common.selected
+        active.slot == self.common.pl.selected
             && self.can_capture_item_use()
             && self
                 .common
@@ -199,7 +201,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Give the registered main-hand behavior this click instead of using a target or item.
     pub(in crate::game::client_side) fn start_client_item_use(&mut self) -> bool {
-        let slot = self.common.selected;
+        let slot = self.common.pl.selected;
         let Some(stack) = self.common.stack_in(slot) else {
             return false;
         };

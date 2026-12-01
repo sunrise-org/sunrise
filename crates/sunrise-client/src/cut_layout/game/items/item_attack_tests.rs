@@ -239,32 +239,32 @@ fn a_part_keeps_the_swing_from_starting() {
         with_game(|game| {
             let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
             player.entity_id = 7;
-            game.player = Some(player);
-            game.common.inventory[game.common.selected] =
+            game.pl.player = Some(player);
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:stick", 1));
-            game.offhand = Some(ItemStack::new("minecraft:stone", 1));
+            game.pl.offhand = Some(ItemStack::new("minecraft:stone", 1));
 
             // Not canceled: the swing starts as before.
             game.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
-            assert_eq!(game.swings_started, 1);
-            assert!(game.swing.current.is_some());
+            assert_eq!(game.pl.swings_started, 1);
+            assert!(game.pl.swing.current.is_some());
             assert_eq!(
                 probe.0.lock().unwrap().swings,
                 [(Some(7), Hand::Main, "minecraft:stick".to_owned())]
             );
 
             // Canceled: no swing starts.
-            game.swing = Default::default();
-            game.swings_started = 0;
+            game.pl.swing = Default::default();
+            game.pl.swings_started = 0;
             probe.0.lock().unwrap().cancel_swing = true;
             game.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
-            assert_eq!(game.swings_started, 0);
-            assert!(game.swing.current.is_none());
+            assert_eq!(game.pl.swings_started, 0);
+            assert!(game.pl.swing.current.is_none());
             assert_eq!(probe.0.lock().unwrap().swings.len(), 2);
 
             // The off hand holds an item without the Part: it swings, unasked.
             game.swing_hand(Hand::Off, SwingAnimation::DEFAULT);
-            assert_eq!(game.swings_started, 1);
+            assert_eq!(game.pl.swings_started, 1);
             assert_eq!(probe.0.lock().unwrap().swings.len(), 2);
         });
     });

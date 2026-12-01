@@ -11,7 +11,7 @@ use sunrise_sim::{
 /// The host body, id 1 and UUID `[0, 0, 0, 7]`, six blocks above a blast at
 /// `[8.5, 64, 8.5]`: near enough for no player, far enough for no hurt.
 fn host_above_the_blast(game: &mut crate::game::ServerGame<'_>) {
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 70.0, 8.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 70.0, 8.5)));
     crate::game::native_entity_refs::tests::bind_local_player(game, 1, 7);
 }
 
@@ -53,9 +53,9 @@ fn a_blast_gives_its_causing_entity_to_the_redirectable_projectiles_in_reach() {
     );
     let ghast_uuid = game.lv.entities.projectiles[large].owner_uuid;
     // A player-lit TNT names the player as the blast's indirect source.
-    game.server.combat.0.blast_owner = Some((1, Text::literal("Host")));
-    game.server.combat.0.blast_owner_player = true;
-    game.server.combat.0.blast_guest = None;
+    game.server.pl.combat.0.blast_owner = Some((1, Text::literal("Host")));
+    game.server.pl.combat.0.blast_owner_player = true;
+    game.server.pl.combat.0.blast_guest = None;
     game.server_explode([8.5, 64.0, 8.5], 2.0, BlockInteraction::Keep, false)
         .unwrap();
     let taken = &game.lv.entities.projectiles[large];
@@ -79,8 +79,8 @@ fn a_blast_gives_its_causing_entity_to_the_redirectable_projectiles_in_reach() {
     assert_eq!(kept.owner_uuid, ghast_uuid);
     assert_eq!(kept.guest, None);
     // A blast whose source has no causing entity leaves the projectile unowned.
-    game.server.combat.0.blast_owner = None;
-    game.server.combat.0.blast_owner_player = false;
+    game.server.pl.combat.0.blast_owner = None;
+    game.server.pl.combat.0.blast_owner_player = false;
     game.server_explode([8.5, 64.0, 8.5], 2.0, BlockInteraction::Keep, false)
         .unwrap();
     let cleared = &game.lv.entities.projectiles[large];
@@ -99,10 +99,10 @@ fn an_acting_guests_blast_gives_the_projectile_the_guest() {
     host_above_the_blast(game);
     // The guest's turn lends them the player body: the blast's cause is that
     // body's entity id, and the guest's connection is the one acting.
-    game.server.lan_acting = Some(9);
-    game.server.lan_acting_name = Some("Guest".into());
-    game.server.lan_acting_uuid = Some(9);
-    game.server.lan_acting_entity = Some(1);
+    game.server.pl.lan_acting = Some(9);
+    game.server.pl.lan_acting_name = Some("Guest".into());
+    game.server.pl.lan_acting_uuid = Some(9);
+    game.server.pl.lan_acting_entity = Some(1);
     let ghast = 91;
     let fireball = ghast_fireball(
         game,
@@ -110,9 +110,9 @@ fn an_acting_guests_blast_gives_the_projectile_the_guest() {
         ghast,
         Vec3::new(9.5, 64.5, 8.5),
     );
-    game.server.combat.0.blast_owner = Some((1, Text::literal("Guest")));
-    game.server.combat.0.blast_owner_player = true;
-    game.server.combat.0.blast_guest = Some(9);
+    game.server.pl.combat.0.blast_owner = Some((1, Text::literal("Guest")));
+    game.server.pl.combat.0.blast_owner_player = true;
+    game.server.pl.combat.0.blast_guest = Some(9);
     game.server_explode([8.5, 64.0, 8.5], 2.0, BlockInteraction::Keep, false)
         .unwrap();
     let taken = &game.lv.entities.projectiles[fireball];

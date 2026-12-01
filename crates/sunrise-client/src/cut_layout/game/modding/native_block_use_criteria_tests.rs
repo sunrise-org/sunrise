@@ -372,16 +372,16 @@ fn an_already_acting_guest_is_reached_in_their_own_level_and_the_outer_level_ret
                 .update_guest(12, |guest| guest.dimension = Dim::Nether.id().to_owned())
                 .unwrap();
             // A nested call: the guest's body is in place while the level is the outer one.
-            g.server.lan_acting = Some(12);
+            g.server.pl.lan_acting = Some(12);
             let seen = g.for_player(Target::Guest(12), |g| g.lv.dim);
             assert_eq!(seen, Some(Dim::Nether));
             assert_eq!(g.lv.dim, outer, "the outer level is restored");
             assert_eq!(
-                g.server.lan_acting,
+                g.server.pl.lan_acting,
                 Some(12),
                 "no second body swap came and went"
             );
-            g.server.lan_acting = None;
+            g.server.pl.lan_acting = None;
         },
     );
 }
@@ -415,7 +415,7 @@ fn an_unreachable_guest_level_cannot_award_criteria_in_the_current_level() {
             );
             assert!(!has(g, "default_unconditional"));
             assert_eq!(g.lv.dim, here);
-            assert!(g.server.lan_acting.is_none());
+            assert!(g.server.pl.lan_acting.is_none());
         },
     );
 }

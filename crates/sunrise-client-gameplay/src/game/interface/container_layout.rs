@@ -94,8 +94,8 @@ impl crate::game::ClientGame<'_> {
             && match self.client.screen {
                 Screen::Creative => true,
                 Screen::Inventory => {
-                    self.common.container.is_none()
-                        && self.common.craft_size == 2
+                    self.common.pl.container.is_none()
+                        && self.common.pl.craft_size == 2
                         && !self.mount_active()
                 }
                 _ => false,
@@ -125,11 +125,12 @@ impl crate::game::ClientGame<'_> {
         ContainerLayout {
             slot_inputs: SlotInputs {
                 count: self.slot_count(),
-                craft_size: self.common.craft_size,
+                craft_size: self.common.pl.craft_size,
                 creative_inventory: self.creative_inventory_open(),
                 creative_tab: self.creative_tab_open(),
                 station: self
                     .common
+                    .pl
                     .station
                     .as_ref()
                     .map(|s| (std::mem::discriminant(&s.kind), s.inputs.len())),

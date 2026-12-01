@@ -37,7 +37,7 @@ impl ServerGame<'_> {
     /// The pickable projectile under the crosshair within entity reach.
     pub(in crate::game::server_side) fn redirectable_hit(&self) -> Option<(usize, f64)> {
         let (eye, dir) = self.aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = super::pick_ray::pick_ray_segment(eye, dir, reach);
         let mut pick = super::pick_ray::PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -145,7 +145,7 @@ impl ServerGame<'_> {
         let d2: f64 = (0..3)
             .map(|a| (eye[a] - eye[a].clamp(lo[a], hi[a])).powi(2))
             .sum();
-        let range = self.common.entity_reach + 3.0;
+        let range = self.common.pl.entity_reach + 3.0;
         d2 < range * range
     }
 
@@ -163,8 +163,8 @@ impl ServerGame<'_> {
                 (g.pitch, g.yaw)
             }
             (Who::Player, None) => {
-                self.common.player.as_ref()?;
-                (self.common.pitch, self.common.yaw)
+                self.common.pl.player.as_ref()?;
+                (self.common.pl.pitch, self.common.pl.yaw)
             }
             (Who::Mob(id), _) => {
                 let m = self
@@ -183,8 +183,8 @@ impl ServerGame<'_> {
     /// The deflection itself: the view as the new movement, the player as
     /// owner. False, and nothing changes, when the projectile refuses.
     pub(in crate::game::server_side) fn turn_projectile(&mut self, i: usize) -> bool {
-        let (pitch, yaw) = (self.common.pitch, self.common.yaw);
-        let (guest, owner_uuid) = (self.server.lan_acting, Some(self.acting_player_uuid()));
+        let (pitch, yaw) = (self.common.pl.pitch, self.common.pl.yaw);
+        let (guest, owner_uuid) = (self.server.pl.lan_acting, Some(self.acting_player_uuid()));
         self.common
             .lv
             .entities
@@ -228,6 +228,7 @@ impl ServerGame<'_> {
         self.swing_arm();
         let from = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);

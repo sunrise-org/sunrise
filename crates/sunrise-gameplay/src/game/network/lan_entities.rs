@@ -1827,8 +1827,8 @@ mod tests {
                             .unwrap();
                     }
                 }
-                game.server.lan_acting_uuid = Some(17);
-                game.server.lan_acting_name = Some("guest".into());
+                game.server.pl.lan_acting_uuid = Some(17);
+                game.server.pl.lan_acting_name = Some("guest".into());
                 let hit = sunrise_gameplay_common::hit::Hit {
                     pos: [7, 70, 5],
                     face: [0, 0, 1],
@@ -1968,7 +1968,7 @@ mod tests {
                 .data_mut()
                 .set_other("minecraft:entity_data", Some(entity_data));
             stack.data_mut().custom_name = Some(Tag::String("Configured stand".into()));
-            game.common.creative = true;
+            game.common.pl.creative = true;
             game.set_state_named([5, 69, 5], "minecraft:stone", &[])
                 .unwrap();
             let next = game.server.next_entity;

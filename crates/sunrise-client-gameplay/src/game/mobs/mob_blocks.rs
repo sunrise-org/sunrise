@@ -158,7 +158,10 @@ impl ClientGame<'_> {
         let t = age / ELDER_GUARDIAN_LIFETIME as f32;
         let fade = 0.05 + 0.5 * (t * std::f32::consts::PI).sin();
         let color = (((fade * 255.0) as u32) << 24) | 0x00FF_FFFF;
-        let (yaw, pitch) = (self.common.yaw.to_radians(), self.common.pitch.to_radians());
+        let (yaw, pitch) = (
+            self.common.pl.yaw.to_radians(),
+            self.common.pl.pitch.to_radians(),
+        );
         let forward = glam::Vec3::new(
             -yaw.sin() * pitch.cos(),
             -pitch.sin(),
@@ -622,7 +625,7 @@ impl ClientGame<'_> {
                 let Some(stack) = self.common.stack_in(if off_hand {
                     sunrise_gameplay_common::game::held_items::OFFHAND_SLOT
                 } else {
-                    self.common.selected
+                    self.common.pl.selected
                 }) else {
                     continue;
                 };
@@ -757,7 +760,7 @@ impl ClientGame<'_> {
             .as_ref()
             .is_some_and(|p| p.core.id == mob.core.id && p.kind.id == mob.kind.id);
         let mut stack = if local_player {
-            let Some(stack) = &self.common.armor[0] else {
+            let Some(stack) = &self.common.pl.armor[0] else {
                 return;
             };
             stack.clone()
@@ -847,7 +850,7 @@ impl ClientGame<'_> {
                             mob,
                             // The local player's synthetic mob carries no `mount`.
                             mob.extra.mount.or(if local_player {
-                                self.common.riding
+                                self.common.pl.riding
                             } else {
                                 None
                             }),

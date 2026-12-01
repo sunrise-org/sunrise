@@ -12,7 +12,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<()> {
         let target = self.native_living_target(living)?;
         let motion = match target {
-            Target::Player => self.common.player.as_ref(),
+            Target::Player => self.common.pl.player.as_ref(),
             Target::Guest(conn) => self.command_guest(conn)?.motion.as_deref(),
             _ => None,
         };

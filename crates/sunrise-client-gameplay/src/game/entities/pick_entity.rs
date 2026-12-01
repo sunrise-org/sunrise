@@ -128,7 +128,7 @@ impl ClientGame<'_> {
         if !self.common.native_window() || self.client.title.0.is_some() {
             return None;
         }
-        self.common.player.as_ref()?;
+        self.common.pl.player.as_ref()?;
         if self.uses_stored_pick() {
             return self.stored_client_pick();
         }
@@ -193,7 +193,7 @@ impl ClientGame<'_> {
             return CrosshairDecision::Miss;
         };
         let from = Vec3::new(eye[0], eye[1], eye[2]);
-        let max_distance = self.common.block_reach.max(self.common.entity_reach);
+        let max_distance = self.common.pl.block_reach.max(self.common.pl.entity_reach);
         let block_hit = if self.client.client_pick.ray.is_some() {
             None
         } else {
@@ -221,7 +221,7 @@ impl ClientGame<'_> {
         if let Some(hit) = pick.hovered
             && hit.distance_sq < block_distance_sq
         {
-            return if hit.distance_sq < self.common.entity_reach * self.common.entity_reach {
+            return if hit.distance_sq < self.common.pl.entity_reach * self.common.pl.entity_reach {
                 CrosshairDecision::Entity(hit)
             } else {
                 CrosshairDecision::Miss
@@ -229,7 +229,7 @@ impl ClientGame<'_> {
         }
         if let Some(block) = block_hit
             && from.distance_squared(Vec3::new(block.point[0], block.point[1], block.point[2]))
-                < self.common.block_reach * self.common.block_reach
+                < self.common.pl.block_reach * self.common.pl.block_reach
         {
             CrosshairDecision::Block(block)
         } else {

@@ -253,13 +253,19 @@ impl ServerGame<'_> {
             )
         };
         let spectator = self.common.spectator();
-        let player = self.common.player.as_ref().filter(|_| !spectator).map(|p| {
-            point_box(
-                [p.position.x, p.position.y, p.position.z],
-                f64::from(p.dimensions.width),
-                f64::from(p.dimensions.height),
-            )
-        });
+        let player = self
+            .common
+            .pl
+            .player
+            .as_ref()
+            .filter(|_| !spectator)
+            .map(|p| {
+                point_box(
+                    [p.position.x, p.position.y, p.position.z],
+                    f64::from(p.dimensions.width),
+                    f64::from(p.dimensions.height),
+                )
+            });
         let lists = EntityLists {
             mobs: &[],
             ..entity_lists_of!(self)
@@ -297,6 +303,7 @@ impl ServerGame<'_> {
             )
             .chain(
                 self.common
+                    .pl
                     .hook
                     .iter()
                     .map(sunrise_gameplay_common::game::fishing_common::Hook::bounds),

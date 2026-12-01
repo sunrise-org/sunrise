@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
         contents.store(items, &mut bundle);
         let item = Arc::clone(&bundle.item);
         *self.common.stack_in_mut(slot) = Some(bundle);
-        let Some(position) = self.common.player.as_ref().map(|p| p.position) else {
+        let Some(position) = self.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
         let at = [position.x, position.y, position.z];
@@ -61,7 +61,7 @@ impl crate::game::ServerGame<'_> {
     /// and loses its `damage_per_block` on a block that doesn't break
     /// instantly (`ShearsItem`: on any block but fire).
     pub fn mine_block_with_held(&mut self, name: &str, hardness: f32) -> Option<ItemStack> {
-        let stack = self.common.inventory[self.common.selected].clone()?;
+        let stack = self.common.pl.inventory[self.common.pl.selected].clone()?;
         let per_block = self.items().mining_damage(&stack)?;
         let max = self.items().mining_damage_capacity(&stack);
         let wears = if self.stack_shears(&stack, super::item_abilities::ability::SHEARS_DIG) {

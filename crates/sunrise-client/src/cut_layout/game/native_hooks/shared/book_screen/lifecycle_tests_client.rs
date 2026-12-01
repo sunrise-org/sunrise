@@ -311,7 +311,7 @@ fn a_hidden_slot_leaves_the_screen_and_comes_back_where_put() {
             game.client.recipe_ui.0.test_viewport = Some([1280, 720]);
             game.client.screen = Screen::Inventory;
             game.client.title.0 = None;
-            game.container = Some((i32::MIN, 0, 0));
+            game.pl.container = Some((i32::MIN, 0, 0));
             game.client.mod_screen.0 = Some(OpenNativeScreen {
                 menu: OpenNativeMenu {
                     key: (i32::MIN, 0, 0),
@@ -429,7 +429,7 @@ fn hidden_player_slots_are_no_target_and_come_back_on_reopen() {
             game.client.recipe_ui.0.test_viewport = Some([1280, 720]);
             game.client.screen = Screen::Inventory;
             game.client.title.0 = None;
-            game.container = Some((i32::MIN, 0, 0));
+            game.pl.container = Some((i32::MIN, 0, 0));
             let open = || OpenNativeScreen {
                 menu: OpenNativeMenu {
                     key: (i32::MIN, 0, 0),
@@ -582,7 +582,7 @@ fn a_missing_recipe_book_factory_keeps_the_current_window() {
                 };
                 open(game, 4, 0, "Chest");
                 game.remote_menu_state(4, 15);
-                let key = game.container.expect("chest backing");
+                let key = game.pl.container.expect("chest backing");
                 let generation = game.client.remote.as_ref().unwrap().menu.generation;
                 let title = game.remote_menu_title().expect("chest title");
 
@@ -591,7 +591,7 @@ fn a_missing_recipe_book_factory_keeps_the_current_window() {
                 assert_eq!(game.remote_menu(), (4, CHEST.to_owned()));
                 assert_eq!(game.remote_menu_title(), Some(title));
                 assert_eq!(game.client.screen, Screen::Inventory);
-                assert_eq!(game.container, Some(key));
+                assert_eq!(game.pl.container, Some(key));
                 assert_eq!(
                     game.lv
                         .world
@@ -621,7 +621,7 @@ fn a_moved_slot_takes_its_place_for_drawing_and_input_from_the_next_frame() {
             game.client.recipe_ui.0.test_viewport = Some([1280, 720]);
             game.client.screen = Screen::Inventory;
             game.client.title.0 = None;
-            game.container = Some((i32::MIN, 0, 0));
+            game.pl.container = Some((i32::MIN, 0, 0));
             game.client.mod_screen.0 = Some(OpenNativeScreen {
                 menu: OpenNativeMenu {
                     key: (i32::MIN, 0, 0),
@@ -928,7 +928,7 @@ fn authoritative_custom_book_rebuilds_cached_geometry_without_observe_screen() {
             game.client.recipe_ui.0.test_viewport = Some([1280, 720]);
             game.client.screen = Screen::Inventory;
             game.client.title.0 = None;
-            game.container = Some((i32::MIN, 0, 0));
+            game.pl.container = Some((i32::MIN, 0, 0));
             game.client.mod_screen.0 = Some(OpenNativeScreen {
                 menu: OpenNativeMenu {
                     key: (i32::MIN, 0, 0),
@@ -1159,7 +1159,7 @@ fn entering_inventory_requests_catalogue_for_preinstalled_bound_screen() {
                 seed_native_menu(game, 1, "bound:menu");
                 let key = (i32::MIN, 0, 0);
                 game.client.screen = Screen::Playing;
-                game.container = Some(key);
+                game.pl.container = Some(key);
                 assert!(game.open_native_screen(key, None, 3, None));
                 let staged = game
                     .client

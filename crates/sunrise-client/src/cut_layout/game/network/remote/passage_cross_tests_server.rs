@@ -17,16 +17,16 @@ use sunrise_protocol::passage_sync::{Cross, decode_cross};
 fn a_window_crosses_and_keeps_its_velocity_through_the_acceptance() {
     with_client_game(|game| {
         let (mut reader, _server) = scene(game, [0.5, 65.0, 8.25]);
-        let player = game.player.as_mut().unwrap();
+        let player = game.pl.player.as_mut().unwrap();
         player.velocity = Vec3::new(0.0, -0.0784, 0.25);
         game.previous_position = Vec3::new(0.5, 65.0, 8.0);
 
         assert_eq!(game.cross_passage(PassageId::from_raw(1)), Ok(()));
-        let player = game.player.as_ref().unwrap();
+        let player = game.pl.player.as_ref().unwrap();
         assert_eq!(player.position, Vec3::new(24.75, 65.0, 8.5));
         assert_eq!(player.velocity, Vec3::new(-0.25, -0.0784, 0.0));
         assert_eq!(game.previous_position, Vec3::new(25.0, 65.0, 8.5));
-        assert_eq!(game.yaw, 90.0);
+        assert_eq!(game.pl.yaw, 90.0);
         let crossed: Vec<_> = sent(&mut reader)
             .into_iter()
             .filter_map(|p| match p {
@@ -72,10 +72,10 @@ fn a_window_crosses_and_keeps_its_velocity_through_the_acceptance() {
             relatives: all,
         }))
         .unwrap();
-        let player = game.player.as_ref().unwrap();
+        let player = game.pl.player.as_ref().unwrap();
         assert_eq!(player.position, Vec3::new(24.75, 65.0, 8.5));
         assert_eq!(player.velocity, Vec3::new(-0.25, -0.0784, 0.0));
-        assert_eq!((game.yaw, game.pitch), (90.0, 0.0));
+        assert_eq!((game.pl.yaw, game.pl.pitch), (90.0, 0.0));
         let r = game.client.remote.as_ref().unwrap();
         assert!(!r.is_destroying);
         assert_eq!(r.destroying, Some(([3, 64, 3], 1, 0.0)));

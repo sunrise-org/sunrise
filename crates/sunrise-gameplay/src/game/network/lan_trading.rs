@@ -483,6 +483,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn close_opaque_merchant(&mut self, id: u32) {
         if self
             .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
@@ -791,7 +792,7 @@ impl crate::game::ServerGame<'_> {
         uuid: [i32; 4],
     ) -> bool {
         if self.common.level.player_uuid == Some(uuid)
-            && let Some(station) = &self.common.station
+            && let Some(station) = &self.common.pl.station
             && station
                 .merchant
                 .as_ref()

@@ -285,7 +285,7 @@ impl crate::game::ClientGame<'_> {
 
     /// The vanilla book the open screen has, if any.
     pub fn active_book(&self) -> Option<BookType> {
-        if self.client.screen != Screen::Inventory || self.common.station.is_some() {
+        if self.client.screen != Screen::Inventory || self.common.pl.station.is_some() {
             return None;
         }
         // Explicitly assigned mod panels use their own identity and flags.
@@ -295,7 +295,7 @@ impl crate::game::ClientGame<'_> {
         match self.common.container_kind() {
             // The inventory's grid, or a crafting table's (`CraftingScreen`); a server's
             // other menus have no crafting book.
-            None if self.common.container.is_none()
+            None if self.common.pl.container.is_none()
                 && self.client.remote.as_ref().is_none_or(|r| {
                     (r.menu.as_ref()).is_none_or(|(_, menu)| menu == "minecraft:crafting")
                 }) =>
@@ -461,7 +461,7 @@ impl crate::game::ClientGame<'_> {
 
     /// The grid size of the open crafting menu.
     pub(in crate::game) fn book_grid(&self) -> (usize, usize) {
-        (self.common.craft_size, self.common.craft_size)
+        (self.common.pl.craft_size, self.common.pl.craft_size)
     }
     /// The items the book counts (`RecipeBookComponent.updateStackedContents`):
     /// the inventory and the menu's crafting slots, as the menu engine counts them.
@@ -469,8 +469,8 @@ impl crate::game::ClientGame<'_> {
         if self.client.remote.is_some() {
             // A server's menu: the slots it last sent, counted the same way.
             use sunrise_sim::menu::{Env, Kind, Menu};
-            let table = self.common.craft_size == 3;
-            let grid: Vec<_> = (0..self.common.craft_size * self.common.craft_size)
+            let table = self.common.pl.craft_size == 3;
+            let grid: Vec<_> = (0..self.common.pl.craft_size * self.common.pl.craft_size)
                 .map(|k| self.slot_mut(100 + k).clone())
                 .collect();
             let mut menu = Menu::new(if table {
@@ -499,7 +499,7 @@ impl crate::game::ClientGame<'_> {
                 stacked: None,
             };
             for i in 0..36 {
-                menu.set_player_item(i, self.common.inventory[i].clone());
+                menu.set_player_item(i, self.common.pl.inventory[i].clone());
             }
             for (k, stack) in grid.into_iter().enumerate() {
                 menu.set_slot(&env, 1 + k, stack);
@@ -611,7 +611,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn refresh_book_view(&mut self, book_type: BookType) {
         self.ensure_book();
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        for s in self.common.inventory.iter().flatten() {
+        for s in self.common.pl.inventory.iter().flatten() {
             (&s.item, s.count, s.damage).hash(&mut h);
         }
         for slot in [
@@ -625,7 +625,7 @@ impl crate::game::ClientGame<'_> {
                 };
             stack.map(|s| (s.item, s.count)).hash(&mut h);
         }
-        self.common.craft_size.hash(&mut h);
+        self.common.pl.craft_size.hash(&mut h);
         self.client.recipe_ui.0.client_version.hash(&mut h);
         self.book_filtering(book_type).hash(&mut h);
         self.client
@@ -855,7 +855,7 @@ impl crate::game::ClientGame<'_> {
     ) -> (f32, f32) {
         let mid = (batch.height / 2.0).floor();
         match book {
-            BookType::Crafting if self.common.craft_size == 2 => (ox + 104.0, mid - 22.0),
+            BookType::Crafting if self.common.pl.craft_size == 2 => (ox + 104.0, mid - 22.0),
             BookType::Crafting => (ox + 5.0, mid - 49.0),
             _ => (ox + 20.0, mid - 49.0),
         }
@@ -1694,7 +1694,9 @@ impl crate::game::ClientGame<'_> {
     pub fn transfer_viewer_recipe(&mut self, display_id: i32) {
         self.client.panel.transfer_warning = None;
         if !self.mod_recipe_screen()
-            || (self.common.creative && self.common.craft_size != 3 && !self.mod_crafting_open())
+            || (self.common.pl.creative
+                && self.common.pl.craft_size != 3
+                && !self.mod_crafting_open())
         {
             self.show_transfer_result(RecipeTransferResult::NotIntoMenu);
             return;
@@ -1830,8 +1832,8 @@ impl crate::game::ClientGame<'_> {
         let seen = (
             self.remote_menu_id(),
             self.client.remote.as_ref().map_or(0, |r| r.state_id),
-            (self.common.inventory.iter().take(36))
-                .chain(&self.common.craft_grid)
+            (self.common.pl.inventory.iter().take(36))
+                .chain(&self.common.pl.craft_grid)
                 .cloned()
                 .collect::<Vec<_>>(),
         );
@@ -2001,7 +2003,7 @@ impl crate::game::ClientGame<'_> {
         if p.container != open {
             return;
         }
-        let grid = self.common.craft_size;
+        let grid = self.common.pl.craft_size;
         let fuel_empty = self.slot_mut(301).is_none();
         if let Some(slots) = self.with_packet_names(|names| {
             sunrise_sim::recipe_book::ghost_from_display(
@@ -2230,7 +2232,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let (ox, oy) = self.inventory_origin(batch);
-        let big_result = book_type != BookType::Crafting || self.common.craft_size == 3;
+        let big_result = book_type != BookType::Crafting || self.common.pl.craft_size == 3;
         let ghosts: Vec<GhostView> = self
             .client
             .recipe_ui
@@ -2863,7 +2865,7 @@ pub(in crate::game) mod tests {
                         game.client.settings.gui_scale = 1;
                         game.client.screen = Screen::Inventory;
                         game.client.title.0 = None;
-                        game.container = Some((i32::MIN, 0, 0));
+                        game.pl.container = Some((i32::MIN, 0, 0));
                         let recipes = sunrise_sim::crafting::Recipes::from_sources(
                             &game.options.resources,
                             game.items(),

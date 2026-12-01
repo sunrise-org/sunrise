@@ -56,7 +56,7 @@ fn filled_slot_tooltip_replaces_lines_but_keeps_item_image_and_visibility() {
                         || {
                             seed_native_menu(game, 1, MENU);
                             let key = (i32::MIN, 0, 0);
-                            game.container = Some(key);
+                            game.pl.container = Some(key);
                             game.lv
                                 .world
                                 .block_entities
@@ -71,7 +71,7 @@ fn filled_slot_tooltip_replaces_lines_but_keeps_item_image_and_visibility() {
                                     ("color", sunrise_core::nbt::Tag::String("gold".into())),
                                     ("italic", sunrise_core::nbt::Tag::Byte(1)),
                                 ]));
-                            game.inventory[9] = Some(stack.clone());
+                            game.pl.inventory[9] = Some(stack.clone());
                             let mut batch = HudBatch::scratch([512, 512]);
                             let (ox, oy) = game.inventory_origin(&batch);
                             let (x, y) = game.slot_position(9);
@@ -148,11 +148,11 @@ fn filled_slot_tooltip_replaces_lines_but_keeps_item_image_and_visibility() {
                                 );
                             }
                             let before = calls.load(Ordering::Relaxed);
-                            game.carried = Some(stack);
+                            game.pl.carried = Some(stack);
                             game.draw_slot_tooltip(&mut batch);
                             assert!(drawn.lock().unwrap().is_empty());
                             assert_eq!(calls.load(Ordering::Relaxed), before);
-                            game.carried = None;
+                            game.pl.carried = None;
                             if enabled {
                                 mode.store(4, Ordering::Relaxed);
                                 game.draw_slot_tooltip(&mut batch);

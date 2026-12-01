@@ -157,7 +157,12 @@ impl crate::game::ServerGame<'_> {
     /// rocket attached to the player.
     pub fn boost_firework(&mut self, stack: &ItemStack) -> bool {
         if &*stack.item != "minecraft:firework_rocket"
-            || !self.common.player.as_ref().is_some_and(|p| p.fall_flying)
+            || !self
+                .common
+                .pl
+                .player
+                .as_ref()
+                .is_some_and(|p| p.fall_flying)
         {
             return false;
         }
@@ -170,21 +175,22 @@ impl crate::game::ServerGame<'_> {
         }
         let at = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or(Vec3::ZERO, |p| p.position);
         let mut rocket = self.new_rocket(at, stack, true, &mut random_source::entity());
         rocket.owner = Some(Who::Player);
-        rocket.guest = self.server.lan_acting;
+        rocket.guest = self.server.pl.lan_acting;
         self.common.lv.entities.rockets.push(rocket);
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         self.award_stat("used", "minecraft:firework_rocket", 1);
         self.swing_arm();
         if let (Some(player), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) {
             self.native_player_elytra_boost(player, &name);
         }
@@ -231,6 +237,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let pos = self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .map_or(Vec3::ZERO, |pl| pl.position);
@@ -436,6 +443,7 @@ impl crate::game::ServerGame<'_> {
         rocket.owner = owner;
         rocket.guest = self
             .server
+            .pl
             .lan_acting
             .filter(|_| owner == Some(Who::Player));
         self.common.lv.entities.rockets.push(rocket);
@@ -443,7 +451,13 @@ impl crate::game::ServerGame<'_> {
     /// `FireworkRocketItem.useOn`: launch from the clicked point.
     pub fn launch_firework(&mut self, hit: &Hit, stack: &ItemStack) -> bool {
         if &*stack.item != "minecraft:firework_rocket"
-            || use_on_passes(self.common.player.as_ref().is_some_and(|p| p.fall_flying))
+            || use_on_passes(
+                self.common
+                    .pl
+                    .player
+                    .as_ref()
+                    .is_some_and(|p| p.fall_flying),
+            )
         {
             return false;
         }
@@ -454,9 +468,9 @@ impl crate::game::ServerGame<'_> {
         );
         let mut rocket = self.new_rocket(at, stack, false, &mut random_source::entity());
         rocket.owner = Some(Who::Player);
-        rocket.guest = self.server.lan_acting;
+        rocket.guest = self.server.pl.lan_acting;
         self.common.lv.entities.rockets.push(rocket);
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         // `ItemStack.useOn` awards ITEM_USED for `FireworkRocketItem.useOn`'s SUCCESS.
@@ -473,7 +487,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.spectator() {
             return;
         }
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         let feet = p.position;
@@ -501,7 +515,7 @@ impl crate::game::ServerGame<'_> {
         guest: Option<u32>,
         at: [f64; 3],
     ) {
-        if let Some(conn) = guest.filter(|conn| self.server.lan_acting != Some(*conn)) {
+        if let Some(conn) = guest.filter(|conn| self.server.pl.lan_acting != Some(*conn)) {
             let posted = self
                 .as_guest(conn, |g| {
                     let ctx = g.who_context(owner, None);
@@ -591,9 +605,9 @@ impl crate::game::ServerGame<'_> {
         // Ability, spectator and death refusals belong to hurtServer, after
         // its invulnerability observation (also for an attached target).
         // No mob ever owns a rocket.
-        self.server.combat.0.projectile_owner = None;
-        self.server.combat.0.rocket_hit = true;
-        self.server.combat.0.projectile_direct =
+        self.server.pl.combat.0.projectile_owner = None;
+        self.server.pl.combat.0.rocket_hit = true;
+        self.server.pl.combat.0.projectile_direct =
             Some(Text::translate("entity.minecraft.firework_rocket", &[]));
         let at = [from.x, from.y, from.z];
         self.hurt_player_from(

@@ -479,7 +479,7 @@ mod tests {
                 with_game(|game| {
                     add_real_and_fake(game);
                     game.lv.world.day_time = 18000;
-                    game.stats.set_phantom_tick(0);
+                    game.pl.stats.set_phantom_tick(0);
                     if !remove_phantom {
                         game.set_difficulty_forced(2);
                         set_spawn_rule(game, "spawn_mobs", false);

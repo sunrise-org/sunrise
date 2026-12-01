@@ -58,7 +58,7 @@ fn tracking_emitters_follow_the_packet_target() {
     let remote = game.client.remote.as_mut().unwrap();
     remote.entity_id = 7;
     remote.logged_in = true;
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0)));
     game.client.particles.0.seed_randoms(42, 43, 44);
 
     let check =
@@ -153,7 +153,7 @@ fn tracking_emitters_follow_the_packet_target() {
     .unwrap();
     check(&game, ParticleType::TotemOfUndying, [0.0, 64.0, 0.0], 1.8);
     game.client.particles.0.requested = Some(Vec::new());
-    let player = game.player.as_mut().unwrap();
+    let player = game.pl.player.as_mut().unwrap();
     player.position = Vec3::new(-4.0, 68.0, 8.0);
     player.set_pose(Pose::Swimming).unwrap();
     game.tick_particles();

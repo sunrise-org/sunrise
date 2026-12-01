@@ -22,6 +22,7 @@ impl crate::game::ServerGame<'_> {
         match player {
             Target::Player => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|_| self.own_entity_id() as u32)
@@ -105,6 +106,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn eject_player_riders(&mut self, vehicle: Option<u32>) {
         let own = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|_| self.own_entity_id() as u32);
@@ -253,7 +255,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn player_vehicle(&self, id: u32) -> Option<Target> {
         let entity = EntityRef::new(self.common.native_lifecycle.epoch()?, id);
         match self.native_entity_target(entity)? {
-            Target::Player => self.common.player.as_ref().map(|_| Target::Player),
+            Target::Player => self.common.pl.player.as_ref().map(|_| Target::Player),
             Target::Guest(conn) => self
                 .command_guest(conn)
                 .filter(|g| g.dimension == self.common.lv.dim.id())
@@ -273,7 +275,7 @@ impl crate::game::ServerGame<'_> {
 
     fn native_player_vehicle_id(&self, player: Target) -> Option<u32> {
         match player {
-            Target::Player => self.common.riding,
+            Target::Player => self.common.pl.riding,
             Target::Guest(conn) => self.command_guest(conn)?.vehicle,
             _ => None,
         }

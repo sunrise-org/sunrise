@@ -544,8 +544,9 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
     let dim_id = game.common.lv.dim.id();
     let acting = game
         .server
+        .pl
         .lan_acting
-        .filter(|_| game.common.player.is_some());
+        .filter(|_| game.common.pl.player.is_some());
     let mut acting_listed = false;
     if let Some(host) = game.server.lan.as_ref() {
         for g in host
@@ -556,7 +557,7 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
         {
             let rides = if acting == Some(g.conn) {
                 acting_listed = true;
-                game.common.riding
+                game.common.pl.riding
             } else {
                 g.vehicle
             };
@@ -565,11 +566,12 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
             }
         }
     }
-    if !acting_listed && game.common.player.is_some() && game.common.riding == Some(vehicle) {
-        let riding_player = match (game.server.lan_acting_entity, game.server.lan_acting) {
-            (Some(id), _) if game.server.lan_acting_uuid.is_some() => Some((id, i64::MIN)),
+    if !acting_listed && game.common.pl.player.is_some() && game.common.pl.riding == Some(vehicle) {
+        let riding_player = match (game.server.pl.lan_acting_entity, game.server.pl.lan_acting) {
+            (Some(id), _) if game.server.pl.lan_acting_uuid.is_some() => Some((id, i64::MIN)),
             (_, None) => game
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| (p.entity_id as u32, game.server.riding_order)),
@@ -607,6 +609,7 @@ fn passive_passengers(game: &ServerGame<'_>, vehicle: u32) -> Vec<u32> {
 
 fn passive_player_uuid(game: &ServerGame<'_>) -> Option<u128> {
     game.server
+        .pl
         .lan_acting_uuid
         .map(uuid_ints)
         .or(game.common.level.player_uuid)
@@ -724,6 +727,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
     let mut local_player_id = None;
     if let Some(p) = game
         .common
+        .pl
         .player
         .as_ref()
         .filter(|_| local_player_here(game))
@@ -736,7 +740,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             ty: "minecraft:player".to_owned(),
             pos: p.position,
             motion: Some(p.velocity),
-            rot: Some([game.common.yaw, game.common.pitch]),
+            rot: Some([game.common.pl.yaw, game.common.pl.pitch]),
             ground: Some(p.ground.on_ground),
             tick_count: Some(p.health.tick_count),
             fall_distance: Some(p.fall_distance),
@@ -744,7 +748,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             air: Some(p.air),
             invulnerable_time: Some(p.health.invulnerable_time),
             no_gravity: None,
-            vehicle: game.common.riding,
+            vehicle: game.common.pl.riding,
             passengers: passive_passengers(game, id),
             random: Some(random_pair(&p.random)),
             health: Health::Living(p.health.health()),
@@ -1428,7 +1432,12 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
     }
 
     // Direct hook walk matching fishing_hooks_here without calling a replaceable method.
-    let own_hook = game.common.hook.iter().filter(|_| local_player_here(game));
+    let own_hook = game
+        .common
+        .pl
+        .hook
+        .iter()
+        .filter(|_| local_player_here(game));
     let guest_hooks = game.server.lan.iter().flat_map(|host| {
         host.hub
             .guests
@@ -1436,7 +1445,7 @@ fn collect_members(game: &ServerGame<'_>) -> sunrise_game_data::Result<Vec<Membe
             .filter(|g| {
                 g.placed
                     && g.dimension == dim_id
-                    && game.server.lan_acting != Some(g.conn)
+                    && game.server.pl.lan_acting != Some(g.conn)
                     && !game.server.lan_guest_swaps.contains(&g.conn)
             })
             .filter_map(|g| host.play.get(&g.conn)?.hook.as_ref())

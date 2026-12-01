@@ -116,7 +116,7 @@ fn setup_remote_overworld(
     remote.level_load.finish();
     game.client.title.0 = None;
     let pos = Vec3::new(player_pos[0], player_pos[1], player_pos[2]);
-    game.player = Some(PlayerMotion::new(game.motion, pos));
+    game.pl.player = Some(PlayerMotion::new(game.motion, pos));
     game.previous_position = pos;
     game.client.camera_type = CameraType::FirstPerson;
     game.client.settings.fov = 70.0;
@@ -191,7 +191,7 @@ fn pin_entity_pose(
 ) {
     let pos = Vec3::new(pos_arr[0], pos_arr[1], pos_arr[2]);
     if id == player_id {
-        if let Some(p) = game.player.as_mut() {
+        if let Some(p) = game.pl.player.as_mut() {
             p.position = pos;
         }
         game.previous_position = pos;
@@ -410,8 +410,8 @@ fn replay_witness_case(
     }
 
     if let Some(item_id) = tc.get("main_hand_item").and_then(Value::as_str) {
-        game.inventory[0] = Some(ItemStack::new(item_id, 1));
-        game.selected = 0;
+        game.pl.inventory[0] = Some(ItemStack::new(item_id, 1));
+        game.pl.selected = 0;
     }
 
     let cam_pos = vec3_from_bits(&tc["camera_pos_bits"]);
@@ -438,15 +438,15 @@ fn replay_witness_case(
         }
     }
     if camera_id == player_id {
-        game.yaw = cam_yaw;
-        game.pitch = cam_pitch;
+        game.pl.yaw = cam_yaw;
+        game.pl.pitch = cam_pitch;
     }
 
     let partial_tick = tc
         .get("partial_tick_bits")
         .map_or(1.0_f32, |v| f32::from_bits(hex_f32(v)));
-    game.block_reach = f64::from_bits(hex_f64(&tc["block_reach_bits"]));
-    game.entity_reach = f64::from_bits(hex_f64(&tc["entity_reach_bits"]));
+    game.pl.block_reach = f64::from_bits(hex_f64(&tc["block_reach_bits"]));
+    game.pl.entity_reach = f64::from_bits(hex_f64(&tc["entity_reach_bits"]));
     game.refresh_client_pick(partial_tick);
     server
 }
@@ -645,9 +645,9 @@ pub(crate) fn run_primed_tnt_and_falling_blocks_match_26_3_witness() {
                                     "{name}: within_entity_range({hit_id}) was false for {hit_kind}"
                                 ));
                             }
-                            let swings_before = game.swings_started;
+                            let swings_before = game.pl.swings_started;
                             let consumed = game.remote_use_entity(Hand::Main);
-                            if consumed || game.swings_started != swings_before {
+                            if consumed || game.pl.swings_started != swings_before {
                                 failures.push(format!(
                                     "{name}: remote_use_entity must PASS without swinging for {hit_kind}"
                                 ));
@@ -791,10 +791,10 @@ pub(crate) fn run_middle_click_sends_pick_item_from_entity_for_tnt_and_falling_b
                         0
                     };
                     add_entity_with_data(game, id, kind, [0.5, 65.1, 2.5], 0.0, 0.0, data);
-                    game.yaw = 0.0;
-                    game.pitch = 0.0;
-                    game.block_reach = 4.5;
-                    game.entity_reach = 3.0;
+                    game.pl.yaw = 0.0;
+                    game.pl.pitch = 0.0;
+                    game.pl.block_reach = 4.5;
+                    game.pl.entity_reach = 3.0;
                     game.refresh_client_pick(1.0);
                     assert_eq!(game.crosshair_entity_id(), Some(id));
                     assert!(
@@ -838,10 +838,10 @@ pub(crate) fn run_dynamic_redirectable_tag_controls_arrow_pick_and_in_ground_sto
                 ensure_chunk(game, 0, 0);
                 // Place arrow 0.8 blocks off-axis so only 1.0 pick radius hits it.
                 add_entity_with_data(game, 40, "minecraft:arrow", [1.3, 65.5, 2.5], 0.0, 0.0, 0);
-                game.yaw = 0.0;
-                game.pitch = 0.0;
-                game.block_reach = 4.5;
-                game.entity_reach = 3.0;
+                game.pl.yaw = 0.0;
+                game.pl.pitch = 0.0;
+                game.pl.block_reach = 4.5;
+                game.pl.entity_reach = 3.0;
                 game.refresh_client_pick(1.0);
                 assert_eq!(
                     game.crosshair_entity_id(),
@@ -901,8 +901,8 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.block_reach = 4.5;
-                game.entity_reach = 3.0;
+                game.pl.block_reach = 4.5;
+                game.pl.entity_reach = 3.0;
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let sand = registry.default_state("minecraft:sand").unwrap();
@@ -915,10 +915,10 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     let v = Vec3::new(pos[0], pos[1], pos[2]);
                     let mut p = PlayerMotion::new(game.motion, v);
                     p.entity_id = 1;
-                    game.player = Some(p);
+                    game.pl.player = Some(p);
                     game.previous_position = v;
-                    game.yaw = yaw;
-                    game.pitch = pitch;
+                    game.pl.yaw = yaw;
+                    game.pl.pitch = pitch;
                 };
 
                 // A: server primed TNT occludes stone behind it and reports no getPickResult.
@@ -998,7 +998,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 game.lv.entities.falling.clear();
                 game.lv.world.set(0, 65, 4, air).unwrap();
                 game.lv.world.set(0, 68, 0, stone).unwrap();
-                game.riding = None;
+                game.pl.riding = None;
                 place_player(game, [0.5, 64.0, 0.5], 0.0, -90.0);
                 let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let mut pig = Mob::new(150, pig_type, Vec3::new(0.5, 66.2, 0.5), 0.0);
@@ -1046,7 +1046,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     used_portal: false,
                     block_state: None,
                 });
-                game.riding = Some(130);
+                game.pl.riding = Some(130);
                 place_player(game, [0.5, 64.17, 0.0], 0.0, 0.0);
                 assert_eq!(
                     game.server_crosshair_entity_hit().map(|h| h.id),
@@ -1089,7 +1089,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     damage: Default::default(),
                     saved: None,
                 });
-                game.riding = Some(110);
+                game.pl.riding = Some(110);
                 place_player(game, [0.5, 65.0, 0.5], 0.0, 0.0);
                 assert_eq!(
                     game.server_crosshair_entity_hit().map(|h| h.id),
@@ -1103,7 +1103,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 game.lv.entities.armor_stands.clear();
                 game.lv.entities.falling.clear();
                 game.lv.entities.tnts.clear();
-                game.riding = None;
+                game.pl.riding = None;
                 let chest = registry.default_state("minecraft:chest").unwrap();
                 place_player(game, [0.5, 64.0, 0.5], 0.0, 0.0);
                 game.lv.world.set(0, 65, 4, chest).unwrap();
@@ -1224,7 +1224,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 copassenger.extra.mount = Some(230);
                 copassenger.extra.passenger = true;
                 game.lv.entities.mobs.push(copassenger);
-                game.riding = Some(230);
+                game.pl.riding = Some(230);
                 assert_eq!(
                     game.mob_interaction_target(Some(InteractTarget {
                         id: 231,
@@ -1255,7 +1255,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 resident_rider.extra.mount = Some(304);
                 resident_rider.extra.passenger = true;
                 game.lv.entities.mobs.push(resident_rider);
-                game.riding = Some(300);
+                game.pl.riding = Some(300);
                 place_player(game, [0.5, 64.0, 0.5], 0.0, 0.0);
                 assert!(
                     game.side_pick_shares_vehicle(305),
@@ -1272,8 +1272,8 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 game.client.remote.as_mut().unwrap().entity_id = 1;
                 ensure_chunk(game, 0, 0);
                 game.client.title.0 = None;
-                game.block_reach = 4.5;
-                game.entity_reach = 3.0;
+                game.pl.block_reach = 4.5;
+                game.pl.entity_reach = 3.0;
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let sand = registry.default_state("minecraft:sand").unwrap();
@@ -1286,10 +1286,10 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     let v = Vec3::new(pos[0], pos[1], pos[2]);
                     let mut p = PlayerMotion::new(game.motion, v);
                     p.entity_id = 1;
-                    game.player = Some(p);
+                    game.pl.player = Some(p);
                     game.previous_position = v;
-                    game.yaw = yaw;
-                    game.pitch = pitch;
+                    game.pl.yaw = yaw;
+                    game.pl.pitch = pitch;
                 };
                 use sunrise_client_gameplay::game::client_side::remote_client::session_state::Tracked;
                 let track = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
@@ -1406,7 +1406,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 game.lv.entities.falling.clear();
                 game.lv.world.set(0, 65, 4, air).unwrap();
                 game.lv.world.set(0, 68, 0, stone).unwrap();
-                game.riding = None;
+                game.pl.riding = None;
                 place_player(game, [0.5, 64.0, 0.5], 0.0, -90.0);
                 let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 game.lv
@@ -1492,7 +1492,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     block_state: None,
                 });
                 track(game, 201, "minecraft:tnt", [0.5, 65.3, 2.5], None);
-                game.riding = Some(130);
+                game.pl.riding = Some(130);
                 place_player(game, [0.5, 64.17, 0.0], 0.0, 0.0);
                 game.refresh_client_pick(1.0);
                 assert_eq!(
@@ -1544,7 +1544,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 inter.vehicle = Some(110);
                 inter.dimensions_refreshed = true;
                 game.client.interactions.insert(113, inter);
-                game.riding = Some(110);
+                game.pl.riding = Some(110);
                 place_player(game, [0.5, 65.0, 0.5], 0.0, 0.0);
                 track(
                     game,
@@ -1582,7 +1582,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 game.client.interactions.clear();
                 game.lv.entities.falling.clear();
                 game.lv.entities.tnts.clear();
-                game.riding = None;
+                game.pl.riding = None;
                 let chest = registry.default_state("minecraft:chest").unwrap();
                 place_player(game, [0.5, 64.0, 0.5], 0.0, 0.0);
                 game.lv.world.set(0, 65, 4, chest).unwrap();

@@ -47,11 +47,11 @@ impl ServerGame<'_> {
         guest: &'a Guest,
         hand: Hand,
     ) -> (usize, Option<&'a ItemStack>) {
-        let (selected, inventory, offhand) = match self.server.lan_acting == Some(guest.conn) {
+        let (selected, inventory, offhand) = match self.server.pl.lan_acting == Some(guest.conn) {
             true => (
-                self.common.selected,
-                &self.common.inventory,
-                &self.common.offhand,
+                self.common.pl.selected,
+                &self.common.pl.inventory,
+                &self.common.pl.offhand,
             ),
             false => (guest.selected, &guest.inventory, &guest.offhand),
         };
@@ -96,7 +96,7 @@ impl ServerGame<'_> {
         let selected = self.held_by(guest, Hand::Main).0;
         let conn = guest.conn;
         let size = open.size;
-        let acting = self.server.lan_acting == Some(conn);
+        let acting = self.server.pl.lan_acting == Some(conn);
         if places.len() > size {
             return Err(MenuSlotBackRefusal::TooManyPlaces);
         }

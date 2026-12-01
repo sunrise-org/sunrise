@@ -94,7 +94,7 @@ mod tests {
         with_game(|game| {
             fixture_resident_column(&mut game.lv.world, (0, 0));
             game.options.dedicated = Some(Vec::new());
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Easy;
             let boat_id = game.take_entity_id();
             game.lv
@@ -125,7 +125,7 @@ mod tests {
             )
             .unwrap();
             // Vanilla's 8 damage is not Easy's living-attacker reduction to 5.
-            assert_eq!(game.player.as_ref().unwrap().health.health(), 12.0);
+            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 12.0);
         });
     }
 
@@ -314,7 +314,7 @@ mod tests {
 
     /// A player entity for the tests: the host's player standing in for a guest.
     fn player(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> EntityRef {
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
         game.entity(20).unwrap()
     }
@@ -600,9 +600,9 @@ mod tests {
             charge.core.velocity = Vec3::new(0.0, 1.0, 0.0);
             game.add_projectile(charge);
             let i = game.lv.entities.projectiles.len() - 1;
-            game.server.attack_ticks = 50;
+            game.server.pl.attack_ticks = 50;
             assert!(!game.deflect(i));
-            assert_eq!(game.server.attack_ticks, 0);
+            assert_eq!(game.server.pl.attack_ticks, 0);
             assert_eq!(
                 game.lv.entities.projectiles[i].core.velocity,
                 Vec3::new(0.0, 1.0, 0.0)
@@ -612,9 +612,9 @@ mod tests {
                 .entities
                 .projectiles
                 .update(i, |p| p.no_deflect_ticks = 0);
-            game.server.attack_ticks = 50;
+            game.server.pl.attack_ticks = 50;
             assert!(game.deflect(i));
-            assert_eq!(game.server.attack_ticks, 0);
+            assert_eq!(game.server.pl.attack_ticks, 0);
             assert_eq!(game.lv.entities.projectiles[i].owner, Some(Who::Player));
         });
     }

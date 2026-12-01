@@ -26,7 +26,7 @@ pub(crate) mod pet_credit_tests {
                 (Arc::new(hound.clone()), true, Some(12)),
                 (Arc::new(hound), false, None),
             ] {
-                game.server.combat.0.last_hurt_by_player = None;
+                game.server.pl.combat.0.last_hurt_by_player = None;
                 game.lv.entities.mobs.clear();
                 let mut pet = Mob::new(7, kind, Vec3::ZERO, 0.0);
                 pet.extra.tame = tame;
@@ -34,7 +34,12 @@ pub(crate) mod pet_credit_tests {
                 game.lv.entities.mobs.push(pet);
                 game.resolve_player_responsible_for_player(7, None);
                 assert_eq!(
-                    game.server.combat.0.last_hurt_by_player.map(|(c, _)| c.0),
+                    game.server
+                        .pl
+                        .combat
+                        .0
+                        .last_hurt_by_player
+                        .map(|(c, _)| c.0),
                     credit
                 );
             }
@@ -54,7 +59,7 @@ pub(crate) mod guest_hit_tests {
     #[ignore = "daily"]
     fn an_effect_hit_on_a_guest_credits_the_mob_that_swung() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
             for (id, kind, y) in [
                 (4, "minecraft:zombie", 90.0),
                 (5, "minecraft:cave_spider", 100.0),
@@ -92,13 +97,16 @@ pub(crate) mod guest_hit_tests {
                 },
             ];
             for hit in hits {
-                game.server.combat.0.pending.clear();
+                game.server.pl.combat.0.pending.clear();
                 game.guest_mob_event(5, hit);
-                let noted: Vec<u32> = (game.server.combat.0.pending.iter())
+                let noted: Vec<u32> = (game.server.pl.combat.0.pending.iter())
                     .map(|p| p.attacker.0)
                     .collect();
                 assert_eq!(noted, [5]);
-                assert_eq!(game.server.combat.0.melee_mob, None, "the hit used it up");
+                assert_eq!(
+                    game.server.pl.combat.0.melee_mob, None,
+                    "the hit used it up"
+                );
             }
         });
     }

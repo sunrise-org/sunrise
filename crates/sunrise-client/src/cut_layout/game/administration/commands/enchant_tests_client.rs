@@ -89,7 +89,7 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
             }
             _ => client.creative_display_click(display, selected as i32, Input::Swap),
         }
-        assert_eq!(riptide(client.inventory[selected].as_ref()), 0);
+        assert_eq!(riptide(client.pl.inventory[selected].as_ref()), 0);
         client.select_hotbar_slot(selected as u8).unwrap();
         client.set_screen(Screen::Playing);
         client.remote_send_carried();
@@ -121,7 +121,7 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
         });
         let mut slot = None;
         with_game(|game| {
-            game.player = None;
+            game.pl.player = None;
             game.build_registries();
             game.server.lan = Some(LanHost::for_test(hub));
             for packet in outgoing {
@@ -177,7 +177,7 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
                 slot.expect("the client must get its hotbar update"),
             ))
             .unwrap();
-        assert_eq!(riptide(client.inventory[selected].as_ref()), 3);
+        assert_eq!(riptide(client.pl.inventory[selected].as_ref()), 3);
     });
 }
 

@@ -704,7 +704,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `DebugEntryTps` for local and remote connections.
     pub(in crate::game::client_side) fn debug_tps_line(&self, d: &mut debug_overlay::Displayer) {
-        if self.common.player.is_some() {
+        if self.common.pl.player.is_some() {
             use sunrise_core::java_number::format_fixed;
             let [tx, rx] = self
                 .client
@@ -813,7 +813,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// One matching mapping of `handleDebugKeys`; whether it counts.
     fn run_debug_action(&mut self, action: DebugAction, shift: bool) -> bool {
-        let player = self.common.player.is_some() && !self.reduced_debug_info();
+        let player = self.common.pl.player.is_some() && !self.reduced_debug_info();
         match action {
             DebugAction::ReloadChunks => {
                 self.all_sections_changed();
@@ -869,18 +869,18 @@ impl crate::game::ClientGame<'_> {
                 true
             }
             DebugAction::Spectate => {
-                if self.common.player.is_none() || !self.gamemaster() {
+                if self.common.pl.player.is_none() || !self.gamemaster() {
                     self.debug_translated("debug.creative_spectator.error");
                 } else if !self.own_player_is_spectator() {
                     self.change_game_mode(GameMode::Spectator);
                 } else {
-                    let back = self.common.previous_mode.unwrap_or(GameMode::Creative);
+                    let back = self.common.pl.previous_mode.unwrap_or(GameMode::Creative);
                     self.change_game_mode(back);
                 }
                 true
             }
             DebugAction::SwitchGameMode if self.open_screen() == OpenScreen::None => {
-                if self.common.player.is_none() || !self.gamemaster() {
+                if self.common.pl.player.is_none() || !self.gamemaster() {
                     self.debug_translated("debug.gamemodes.error");
                 } else {
                     self.open_gamemode_switcher();
@@ -903,7 +903,7 @@ impl crate::game::ClientGame<'_> {
             }
             DebugAction::CopyLocation if player => {
                 self.debug_translated("debug.copy_location.message");
-                if let Some(p) = &self.common.player {
+                if let Some(p) = &self.common.pl.player {
                     use sunrise_core::java_number::format_fixed2 as f2;
                     let command = format!(
                         "/execute in {} run tp @s {} {} {} {} {}",
@@ -911,8 +911,8 @@ impl crate::game::ClientGame<'_> {
                         f2(p.position.x),
                         f2(p.position.y),
                         f2(p.position.z),
-                        f2(f64::from(self.yaw)),
-                        f2(f64::from(self.pitch)),
+                        f2(f64::from(self.pl.yaw)),
+                        f2(f64::from(self.pl.pitch)),
                     );
                     self.set_clipboard(&command);
                 }
@@ -1526,6 +1526,7 @@ impl crate::game::ClientGame<'_> {
         }
         for h in self
             .common
+            .pl
             .hook
             .iter()
             .map(|h| (h.previous, h.position))
@@ -1580,7 +1581,7 @@ impl crate::game::ClientGame<'_> {
         }
         // The player's own, unless the camera is in its head.
         if (!self.client.camera_type.is_first_person() || !self.controls_camera())
-            && let Some(p) = &self.common.player
+            && let Some(p) = &self.common.pl.player
         {
             let d = p.dimensions;
             let pos = [
@@ -1593,7 +1594,7 @@ impl crate::game::ClientGame<'_> {
                 (d.width, d.height),
                 d.eye_height,
                 true,
-                (self.common.pitch, self.common.yaw),
+                (self.common.pl.pitch, self.common.pl.yaw),
             );
         }
         g

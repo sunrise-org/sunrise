@@ -310,8 +310,8 @@ fn display_camera_angles_and_billboard_use_active_camera_not_player_26_3() {
             .default_state("minecraft:stone")
             .unwrap();
         // Player looks away while active render camera (spectated entity) uses witnessed angles.
-        game.yaw = 123.0;
-        game.pitch = 45.0;
+        game.pl.yaw = 123.0;
+        game.pl.pitch = 45.0;
         for case in w["billboard_camera_angles"]["cases"].as_array().unwrap() {
             game.client.camera_type = match case["camera_type"].as_str().unwrap() {
                 "THIRD_PERSON_BACK" => CameraType::ThirdPersonBack,
@@ -403,8 +403,8 @@ fn no_culling_text_displays_are_not_frustum_culled_26_3() {
     with_client_game(|game| {
         let cam = DVec3::new(0.5, 301.620015, 0.5);
         game.client.camera_type = CameraType::FirstPerson;
-        game.yaw = 0.0;
-        game.pitch = 0.0;
+        game.pl.yaw = 0.0;
+        game.pl.pitch = 0.0;
         game.client.posed_rotation = Some((0.0, 0.0, 0.0));
         game.client.view.y_rot = 0.0;
         game.client.view.x_rot = 0.0;

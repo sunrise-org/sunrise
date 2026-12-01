@@ -116,7 +116,7 @@ pub(crate) mod tests {
         *game.test_window_mut() = Some(window);
         game.client.title.0 = None;
         game.client.screen = Screen::Playing;
-        game.common.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.common.motion,
             sunrise_core::geometry::Vec3::ZERO,
         ));
@@ -136,11 +136,11 @@ pub(crate) mod tests {
         // Grab with no player in a world does nothing: `setScreen(null)` opens the title.
         game.client.focused = true;
         game.client.screen = Screen::Paused;
-        let player = game.common.player.take();
+        let player = game.common.pl.player.take();
         ClientInputClientHost::set_mouse_grabbed(&mut game, true);
         assert!(!ClientInputClientHost::is_mouse_grabbed(&game));
         assert!(game.client.screen == Screen::Paused);
-        game.common.player = player;
+        game.common.pl.player = player;
 
         // Grab on the death screen does nothing: `setScreen(null)` keeps the death screen.
         game.client.screen = Screen::Dead;
@@ -151,11 +151,11 @@ pub(crate) mod tests {
         // Grab with a container screen open closes the container and the screen, takes the
         // pointer, and sets `missTime`.
         game.client.screen = Screen::Inventory;
-        game.common.craft_size = 3;
+        game.common.pl.craft_size = 3;
         game.common.clicks.miss_time = 0;
         ClientInputClientHost::set_mouse_grabbed(&mut game, true);
         assert!(game.client.screen == Screen::Playing);
-        assert_eq!(game.common.craft_size, 2);
+        assert_eq!(game.common.pl.craft_size, 2);
         assert!(ClientInputClientHost::is_mouse_grabbed(&game));
         assert_eq!(game.common.clicks.miss_time, 10000);
     }

@@ -195,7 +195,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // Use is not re-triggered while the crossbow is still held charging.
-        if self.common.using.is_some() {
+        if self.common.pl.using.is_some() {
             return true;
         }
         if stack.data().is_some_and(|d| !d.charged.is_empty()) {
@@ -209,12 +209,13 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_crossbow(&mut self, slot: usize, ticks: u32, stack: &ItemStack) {
         // getUseDuration - the ticks left, as a mod's Start or Tick left them.
         let held = self.ticks_held(stack, ticks);
-        self.common.using = Some((slot, ticks + 1));
+        self.common.pl.using = Some((slot, ticks + 1));
         let charge = sunrise_gameplay_common::game::CommonGame::charge_ticks(stack).max(1) as f32;
         let now = (held + 1) as f32 / charge;
         let sounds = Self::charging_sounds(stack);
         let at = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -243,7 +244,7 @@ impl crate::game::ServerGame<'_> {
                 &ammo.stack,
                 self.own_entity_id() as u32,
                 "minecraft:player",
-                self.common.creative,
+                self.common.pl.creative,
             );
             if drawn.is_empty() {
                 return;
@@ -328,8 +329,9 @@ impl crate::game::ServerGame<'_> {
             2.0 * spread / (count - 1) as f32
         };
         let offset = ((count - 1) % 2) as f32 * step / 2.0;
-        let view = glam::DVec3::from_array(view_vector(self.common.yaw, self.common.pitch));
-        let up = glam::DVec3::from_array(view_vector(self.common.yaw, self.common.pitch - 90.0));
+        let view = glam::DVec3::from_array(view_vector(self.common.pl.yaw, self.common.pl.pitch));
+        let up =
+            glam::DVec3::from_array(view_vector(self.common.pl.yaw, self.common.pl.pitch - 90.0));
         let mut direction = 1.0;
         for (index, ammo) in charged.iter().enumerate() {
             let angle = offset + direction * index.div_ceil(2) as f32 * step;
@@ -388,6 +390,7 @@ impl crate::game::ServerGame<'_> {
             // CrossbowItem.performShooting: at the shooter's getX/Y/Z (feet).
             let feet = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map_or(eye, |pl| [pl.position.x, pl.position.y, pl.position.z]);

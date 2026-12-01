@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.as_guest(conn, |game| {
-            let Some(p) = game.player.as_mut() else {
+            let Some(p) = game.pl.player.as_mut() else {
                 return;
             };
             // updateFallFlying: last tick's count plus one; LivingEntity.tick
@@ -135,7 +135,8 @@ impl crate::game::ServerGame<'_> {
         let start = !g.fall_flying && self.guest_can_glide(conn) == Some(true);
         let in_liquid = self
             .as_guest(conn, |game| {
-                game.player
+                game.pl
+                    .player
                     .as_ref()
                     .is_some_and(|p| p.fluids.was_touching_water || p.is_in_lava())
             })

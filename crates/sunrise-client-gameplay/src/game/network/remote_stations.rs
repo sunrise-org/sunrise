@@ -21,8 +21,8 @@ impl crate::game::ClientGame<'_> {
         pos: [i32; 3],
     ) {
         self.remote_set_menu(Some((container, menu)), Some(title));
-        self.common.craft_size = 2;
-        self.common.container = None;
+        self.common.pl.craft_size = 2;
+        self.common.pl.container = None;
         self.open_station_client(Station::new_kind(kind, pos));
         self.set_screen(Screen::Inventory);
         self.capture(false);
@@ -30,7 +30,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Window `container` is the server's workstation menu, open here.
     pub(in crate::game::client_side) fn remote_station_open(&self, container: i32) -> bool {
-        self.common.station.is_some()
+        self.common.pl.station.is_some()
             && self
                 .client
                 .remote
@@ -43,7 +43,7 @@ impl crate::game::ClientGame<'_> {
     /// `Slot.set` runs its container's `setChanged`, so the loom lists the
     /// patterns its inputs allow and the stonecutter the recipes of its input.
     pub(in crate::game::client_side) fn remote_station_slot_changed(&mut self, internal: usize) {
-        if !self.common.station.as_ref().is_some_and(|s| {
+        if !self.common.pl.station.as_ref().is_some_and(|s| {
             matches!(
                 s.kind,
                 Kind::Loom
@@ -58,6 +58,7 @@ impl crate::game::ClientGame<'_> {
         }
         if self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Anvil)
@@ -109,7 +110,7 @@ impl crate::game::ClientGame<'_> {
 
     /// `AbstractContainerMenu.setData` from the server.
     pub(in crate::game::client_side) fn remote_station_data(&mut self, id: usize, value: i16) {
-        let Some(s) = self.common.station.as_mut() else {
+        let Some(s) = self.common.pl.station.as_mut() else {
             return;
         };
         match (s.kind, id) {
@@ -153,7 +154,7 @@ impl crate::game::ClientGame<'_> {
                 let effect = self.remote_effect_id(i32::from(value) - 1);
                 let index =
                     effect.and_then(|e| super::beacon::EFFECTS.iter().position(|(n, _)| *n == e));
-                if let Some(s) = self.common.station.as_mut() {
+                if let Some(s) = self.common.pl.station.as_mut() {
                     s.beacon[id - 1] = index;
                 }
             }
@@ -171,7 +172,7 @@ impl crate::game::ClientGame<'_> {
         if !self.remote_station_open(cost.window) {
             return;
         }
-        if let Some(s) = self.common.station.as_mut()
+        if let Some(s) = self.common.pl.station.as_mut()
             && s.kind == Kind::Anvil
         {
             s.anvil.cost = cost.cost;

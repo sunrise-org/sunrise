@@ -6,7 +6,7 @@ fn spectator_stops_use_at_player_feet() {
     let lines = with_game("minecraft:golden_apple", |game| {
         assert!(game.start_using_item());
         game.set_mode(sunrise_command::args::GameMode::Spectator);
-        assert!(game.using.is_none());
+        assert!(game.pl.using.is_none());
     })
     .expect("prepared resources");
     assert_eq!(
@@ -24,7 +24,7 @@ fn stopping_spear_use_is_silent() {
     let lines = with_game("minecraft:iron_spear", |game| {
         assert!(game.start_using_item());
         game.stop_active_item_use();
-        assert!(game.using.is_none());
+        assert!(game.pl.using.is_none());
     })
     .expect("prepared resources");
     assert!(lines.is_empty(), "{lines:?}");
@@ -85,9 +85,9 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
             _ => unreachable!(),
         }
         game.as_guest(1, |g| {
-            assert_eq!(g.using.is_some(), action == 4);
+            assert_eq!(g.pl.using.is_some(), action == 4);
             if action == 0 {
-                assert_eq!(g.offhand.as_ref().unwrap().item.as_ref(), item);
+                assert_eq!(g.pl.offhand.as_ref().unwrap().item.as_ref(), item);
                 assert!(g.held().is_none());
             }
         });
@@ -156,7 +156,7 @@ fn axe_disabled_shield_posts_finish() {
     use sunrise_sim::health::{BlockOutcome, NO_ATTACK};
     let lines = with_game("minecraft:shield", |game| {
         assert!(game.start_using_item());
-        game.server.combat.0.player_attacker = Some(([11.5, 64.0, -3.25], 5.0));
+        game.server.pl.combat.0.player_attacker = Some(([11.5, 64.0, -3.25], 5.0));
         game.after_block(
             BlockOutcome {
                 blocking_item_used: true,
@@ -179,8 +179,8 @@ fn axe_disabled_shield_posts_finish() {
             },
             &NO_ATTACK,
         );
-        assert!(game.using.is_none());
-        assert!(game.server.shield_cooldown > 0);
+        assert!(game.pl.using.is_none());
+        assert!(game.server.pl.shield_cooldown > 0);
     })
     .expect("prepared resources");
     assert_eq!(
@@ -232,7 +232,7 @@ fn swap_with_emptied_used_slot_clears_silently() {
                 sequence: 0,
             }),
         );
-        game.as_guest(1, |g| assert!(g.using.is_none())).unwrap();
+        game.as_guest(1, |g| assert!(g.pl.using.is_none())).unwrap();
     })
     .unwrap();
     assert!(lines.is_empty(), "{lines:?}");
@@ -312,7 +312,7 @@ fn nether_portal_stops_use_in_target_level() {
                 assert_eq!(player.dimension, "minecraft:the_nether");
                 assert_eq!(player.position, [1.5, 70.0, 1.5]);
                 game.enter_level(Dim::Nether).unwrap();
-                game.as_guest(1, |g| assert!(g.using.is_none())).unwrap();
+                game.as_guest(1, |g| assert!(g.pl.using.is_none())).unwrap();
                 game.enter_level(Dim::Overworld).unwrap();
             })
             .unwrap();

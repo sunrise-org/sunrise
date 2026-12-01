@@ -122,7 +122,7 @@ impl ClientGame<'_> {
         if let Some(view) = self.client_player_view()
             && view.alive
             && view.bounds.intersects(area)
-            && let Some(p) = self.common.player.as_mut()
+            && let Some(p) = self.common.pl.player.as_mut()
         {
             // strongKnockback.
             let (xd, zd) = (p.position.x - at.x, p.position.z - at.z);

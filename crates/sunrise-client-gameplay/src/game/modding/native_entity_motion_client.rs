@@ -202,7 +202,7 @@ impl crate::game::ClientGame<'_> {
                 .ominous_spawners
                 .iter()
                 .any(|s| s.id == uid)
-            || self.common.hook.as_ref().is_some_and(|h| h.id() == uid)
+            || self.common.pl.hook.as_ref().is_some_and(|h| h.id() == uid)
             || self.client.remote_hooks.iter().any(|h| h.id() == uid)
             || self.common.potions.has_thrown(uid)
             || self.client.interactions.contains_key(&id)
@@ -224,6 +224,7 @@ impl crate::game::ClientGame<'_> {
         if is_local {
             let player = self
                 .common
+                .pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -367,7 +368,7 @@ impl crate::game::ClientGame<'_> {
                 .ominous_spawners
                 .update(i, |s| s.position = pos);
             updated = true;
-        } else if let Some(h) = self.common.hook.as_mut().filter(|h| h.id() == uid) {
+        } else if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
             h.position = v;
             updated = true;
         } else if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == uid) {
@@ -410,7 +411,7 @@ impl crate::game::ClientGame<'_> {
         let uid = entity.id();
         let [x, y, z] = delta;
         if is_local {
-            if self.common.player.is_none() {
+            if self.common.pl.player.is_none() {
                 return Err(MoveWriteError::Unavailable);
             }
             return self
@@ -550,6 +551,7 @@ impl crate::game::ClientGame<'_> {
         if is_local {
             let player = self
                 .common
+                .pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -569,7 +571,7 @@ impl crate::game::ClientGame<'_> {
             pending.velocity = v;
             return Ok(());
         }
-        if let Some(h) = self.common.hook.as_mut().filter(|h| h.id() == uid) {
+        if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
             h.velocity = v;
             return Ok(());
         }
@@ -604,6 +606,7 @@ impl crate::game::ClientGame<'_> {
         if is_local {
             let player = self
                 .common
+                .pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -635,7 +638,7 @@ impl crate::game::ClientGame<'_> {
             pending.velocity = next;
             return Ok(());
         }
-        if let Some(h) = self.common.hook.as_mut().filter(|h| h.id() == uid) {
+        if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
             let next = h.velocity.add_vector(add);
             if !next.is_finite() {
                 return Err(MoveWriteError::NotFinite);
@@ -668,7 +671,7 @@ impl crate::game::ClientGame<'_> {
         let (is_local, id) = self.client_move_write_context(entity)?;
         let uid = entity.id();
         if is_local {
-            let Some(body) = self.common.player.as_ref() else {
+            let Some(body) = self.common.pl.player.as_ref() else {
                 return Err(MoveWriteError::Unavailable);
             };
             let position = body.position;
@@ -676,13 +679,14 @@ impl crate::game::ClientGame<'_> {
             let descending = body.shift_key_down;
             let held = self
                 .common
+                .pl
                 .inventory
-                .get(self.common.selected)
+                .get(self.common.pl.selected)
                 .and_then(Option::as_ref)
                 .map(|s| s.item.as_ref());
             let mut subject = body.powder_snow_subject();
             subject.leather_boots =
-                sunrise_gameplay_common::worn_boots::leather_boots(&self.common.armor);
+                sunrise_gameplay_common::worn_boots::leather_boots(&self.common.pl.armor);
             let mut scene = SceneCollisions {
                 world: &self.common.lv.world,
                 binding: self.common.collision,
@@ -697,7 +701,7 @@ impl crate::game::ClientGame<'_> {
                 None,
                 player_context(uid, position.y, descending, held),
             );
-            let Some(body) = self.common.player.as_mut() else {
+            let Some(body) = self.common.pl.player.as_mut() else {
                 return Err(MoveWriteError::Unavailable);
             };
             body.ground = ground;
@@ -723,7 +727,7 @@ impl crate::game::ClientGame<'_> {
                 }
             });
         }
-        if let Some(h) = self.common.hook.as_mut().filter(|h| h.id() == uid) {
+        if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id() == uid) {
             let (at, bounds, mut ground) = (h.position, h.bounds(), h.ground);
             ground.on_ground = on_ground;
             let mut scene = SceneCollisions {
@@ -756,6 +760,7 @@ impl crate::game::ClientGame<'_> {
         if is_local {
             let player = self
                 .common
+                .pl
                 .player
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?;
@@ -779,7 +784,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<[f64; 3]> {
         let t = self.native_client_entity_target(entity)?;
         let v = match t {
-            Target::Player => self.common.player.as_ref()?.velocity,
+            Target::Player => self.common.pl.player.as_ref()?.velocity,
             _ => match self.client_walk_entity(entity.id()) {
                 Some(h) => with_entity!(self, h, e => e.velocity()),
                 None => Vec3::ZERO,
@@ -802,7 +807,7 @@ impl crate::game::ClientGame<'_> {
         }
         let t = self.native_client_entity_target(entity)?;
         if t == Target::Player && self.client.remote.is_some() {
-            return Some(corners(self.common.player.as_ref()?.bounds()));
+            return Some(corners(self.common.pl.player.as_ref()?.bounds()));
         }
         if let Some(h) = self.client_walk_entity(entity.id()) {
             return Some(corners(with_entity!(self, h, e => {

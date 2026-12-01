@@ -172,7 +172,7 @@ fn a_downward_shulker_box_lid_bounces_only_the_locally_driven_boat() {
                 with_client_game(|game| {
                     game.init_remote_for_replay().unwrap();
                     game.client.remote.as_mut().unwrap().first_passenger = true;
-                    game.riding = Some(71);
+                    game.pl.riding = Some(71);
                     boats_over_glass(game, &[(71, 4), (72, 7)]);
                     game.lv
                         .entities
@@ -217,7 +217,7 @@ fn a_shulker_box_lid_stops_a_driven_boat_at_another_boat() {
             with_client_game(|game| {
                 game.init_remote_for_replay().unwrap();
                 game.client.remote.as_mut().unwrap().first_passenger = true;
-                game.riding = Some(71);
+                game.pl.riding = Some(71);
                 boats_over_glass(game, &[(71, 4), (72, 6)]);
                 game.lv
                     .entities

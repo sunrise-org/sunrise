@@ -112,7 +112,7 @@ fn click_sheep(
     index: usize,
     stack: &ItemStack,
 ) -> bool {
-    game.common.inventory[game.common.selected] = Some(stack.clone());
+    game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
     let id = game.lv.entities.mobs[index].core.id as i32;
     game.interact_mob(Some(sunrise_gameplay_common::game::InteractTarget {
         id,
@@ -196,10 +196,10 @@ fn parts_grant_and_deny_the_abilities_vanilla_asks_of_an_item_isolated() {
             // A shield whose part denies the ability no longer blocks nor is raised.
             assert!(game.blocks_attacks(&shield).is_none());
             assert_eq!(game.use_duration(&shield), 0);
-            game.common.inventory[game.common.selected] = Some(shield.clone());
-            assert!(!game.raise_shield(game.selected));
-            game.common.inventory[game.common.selected] = Some(sword.clone());
-            assert!(game.raise_shield(game.selected));
+            game.common.pl.inventory[game.common.pl.selected] = Some(shield.clone());
+            assert!(!game.raise_shield(game.pl.selected));
+            game.common.pl.inventory[game.common.pl.selected] = Some(sword.clone());
+            assert!(game.raise_shield(game.pl.selected));
 
             // Shears carve a pumpkin only when the ability is not denied: a stick the part lets
             // carve does, and an item no part is attached to never does.
@@ -344,7 +344,7 @@ fn grounded(game: &mut sunrise_gameplay_common::game::CommonGame<'_>) {
     let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, start);
     player.ground.on_ground = true;
     player.speed = 0.1;
-    game.player = Some(player);
+    game.pl.player = Some(player);
 }
 
 #[cfg(feature = "client")]
@@ -359,8 +359,8 @@ where
         "minecraft:iron_sword",
     ]
     .map(|item| {
-        let selected = game.selected;
-        game.inventory[selected] = Some(ItemStack::new(item, 1));
+        let selected = game.pl.selected;
+        game.pl.inventory[selected] = Some(ItemStack::new(item, 1));
         game.sweep_decision(1.0, false, "minecraft:zombie")
     })
 }

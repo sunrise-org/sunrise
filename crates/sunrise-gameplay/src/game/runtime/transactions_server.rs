@@ -599,18 +599,19 @@ impl crate::game::ServerGame<'_> {
         };
         let owner = self
             .server
+            .pl
             .lan_acting
             .map_or(JournaledPlayer::Local(uuid), JournaledPlayer::Guest);
         level.keep_player(
             owner,
-            &self.server.ender_items,
+            &self.server.pl.ender_items,
             self.common.level.player_extra.as_ref(),
             || KeptPlayer {
-                inventory: self.common.inventory.clone(),
-                armor: self.common.armor.clone(),
-                offhand: self.common.offhand.clone(),
-                equipment: self.common.equipment.clone(),
-                carried: self.common.carried.clone(),
+                inventory: self.common.pl.inventory.clone(),
+                armor: self.common.pl.armor.clone(),
+                offhand: self.common.pl.offhand.clone(),
+                equipment: self.common.pl.equipment.clone(),
+                carried: self.common.pl.carried.clone(),
             },
         );
     }
@@ -652,11 +653,11 @@ impl crate::game::ServerGame<'_> {
         };
         let kept = match home {
             PlayerStorageHome::Game => KeptPlayer {
-                inventory: self.common.inventory.clone(),
-                armor: self.common.armor.clone(),
-                offhand: self.common.offhand.clone(),
-                equipment: self.common.equipment.clone(),
-                carried: self.common.carried.clone(),
+                inventory: self.common.pl.inventory.clone(),
+                armor: self.common.pl.armor.clone(),
+                offhand: self.common.pl.offhand.clone(),
+                equipment: self.common.pl.equipment.clone(),
+                carried: self.common.pl.carried.clone(),
             },
             PlayerStorageHome::Guest(index) => {
                 let g = &self.server.lan.as_ref().expect("resolved guest").hub.guests[index];
@@ -717,6 +718,7 @@ impl crate::game::ServerGame<'_> {
         };
         let owner = self
             .server
+            .pl
             .lan_acting
             .map_or(JournaledPlayer::Local(uuid), JournaledPlayer::Guest);
         level
@@ -743,7 +745,7 @@ impl crate::game::ServerGame<'_> {
         let Some(level) = self.common.transactions.player_write() else {
             return false;
         };
-        let owner = self.server.lan_acting.map_or(
+        let owner = self.server.pl.lan_acting.map_or(
             JournaledPlayer::Local(player.uuid()),
             JournaledPlayer::Guest,
         );
@@ -765,14 +767,14 @@ impl crate::game::ServerGame<'_> {
         let Some(level) = self.common.transactions.last_mut() else {
             return;
         };
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return;
         };
         let std::collections::hash_map::Entry::Vacant(entry) = level.player_health.entry(body)
         else {
             return;
         };
-        let guest = self.server.lan_acting.and_then(|conn| {
+        let guest = self.server.pl.lan_acting.and_then(|conn| {
             let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
             Some((conn, guest.death_canceled, guest.death_time))
         });
@@ -895,8 +897,8 @@ impl crate::game::ServerGame<'_> {
         }
         let owner = JournaledPlayer::Guest(conn);
         let ender = (!level.ender_items.contains_key(&owner)).then(|| {
-            if self.server.lan_acting == Some(conn) {
-                self.server.ender_items.clone()
+            if self.server.pl.lan_acting == Some(conn) {
+                self.server.pl.ender_items.clone()
             } else {
                 g.ender_items.clone()
             }
@@ -1845,7 +1847,7 @@ impl crate::game::ServerGame<'_> {
             };
             if let Some(target) = target {
                 self.for_player(target, |g| {
-                    if let Some(player) = g.player.as_mut() {
+                    if let Some(player) = g.pl.player.as_mut() {
                         player.health.data = kept.data;
                         player.events.truncate(kept.events_len);
                         player.health.dead = kept.dead;
@@ -1873,7 +1875,7 @@ impl crate::game::ServerGame<'_> {
         }
         for (owner, kept) in level.ender_items {
             match self.player_storage_home(owner) {
-                Some(PlayerStorageHome::Game) => self.server.ender_items = kept,
+                Some(PlayerStorageHome::Game) => self.server.pl.ender_items = kept,
                 Some(PlayerStorageHome::Guest(index)) => {
                     let host = self.server.lan.as_mut().expect("resolved guest");
                     host.hub.guests.update(index, |g| g.ender_items = kept);
@@ -1914,11 +1916,11 @@ impl crate::game::ServerGame<'_> {
         for (owner, kept) in level.players {
             match self.player_storage_home(owner) {
                 Some(PlayerStorageHome::Game) => {
-                    self.common.inventory = kept.inventory;
-                    self.common.armor = kept.armor;
-                    self.common.offhand = kept.offhand;
-                    self.common.equipment = kept.equipment;
-                    self.common.carried = kept.carried;
+                    self.common.pl.inventory = kept.inventory;
+                    self.common.pl.armor = kept.armor;
+                    self.common.pl.offhand = kept.offhand;
+                    self.common.pl.equipment = kept.equipment;
+                    self.common.pl.carried = kept.carried;
                 }
                 Some(PlayerStorageHome::Guest(index)) => {
                     let host = self.server.lan.as_mut().expect("resolved guest");
@@ -1937,10 +1939,10 @@ impl crate::game::ServerGame<'_> {
 
     /// Identity of the player body currently swapped into `Game`.
     pub(in crate::game) fn acting_player_body(&self) -> PlayerBodyKey {
-        if let Some(conn) = self.server.lan_acting {
+        if let Some(conn) = self.server.pl.lan_acting {
             return PlayerBodyKey::Guest(conn);
         }
-        if let Some(uuid) = self.server.lan_acting_uuid
+        if let Some(uuid) = self.server.pl.lan_acting_uuid
             && let Some(conn) = self
                 .server
                 .lan
@@ -1957,7 +1959,7 @@ impl crate::game::ServerGame<'_> {
     /// the acting body when its UUID matches, else the exact guest `conn` resolved in `self.dim`
     /// (online real player across dimensions, or the per-level fake player in `self.dim`).
     pub(in crate::game) fn attachment_player_body(&self, uuid: u128) -> Option<PlayerBodyKey> {
-        if self.server.lan_acting_uuid == Some(uuid) {
+        if self.server.pl.lan_acting_uuid == Some(uuid) {
             return Some(self.acting_player_body());
         }
         self.attachment_player_connection(uuid)
@@ -2527,11 +2529,11 @@ impl crate::game::ServerGame<'_> {
             self.discard_resident_dragon();
             gone.push(id);
         }
-        if let Some(id) = (self.common.hook.as_ref())
+        if let Some(id) = (self.common.pl.hook.as_ref())
             .filter(|hook| added(hook.id(), hook.join_seq()))
             .map(|hook| hook.id())
         {
-            self.common.hook.discard();
+            self.common.pl.hook.discard();
             gone.push(id);
         }
         (self.common.native_lifecycle.pending_item_spawns).retain(|spawn| !gone.contains(&spawn.0));
@@ -2544,7 +2546,7 @@ impl crate::game::ServerGame<'_> {
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ServerGame<'_> {
     pub fn test_ender_items(&self) -> &[Option<sunrise_items::items::ItemStack>] {
-        &self.server.ender_items
+        &self.server.pl.ender_items
     }
     pub fn test_lan_guest_swaps(&self) -> &[u32] {
         &self.server.lan_guest_swaps

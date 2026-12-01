@@ -13,7 +13,7 @@ pub(crate) fn use_on_wolf(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     item: &str,
 ) -> (bool, u8, u32) {
-    game.inventory[0] = Some(ItemStack::new(item, 1));
+    game.pl.inventory[0] = Some(ItemStack::new(item, 1));
     let target = Some(InteractTarget {
         id: WOLF as i32,
         location: [0.0, 0.5, 0.0],
@@ -26,7 +26,7 @@ pub(crate) fn use_on_wolf(
         .iter()
         .find(|m| m.core.id == WOLF)
         .unwrap();
-    let left = game.inventory[0].as_ref().map_or(0, |s| s.count);
+    let left = game.pl.inventory[0].as_ref().map_or(0, |s| s.count);
     (wolf.extra.sitting, wolf.extra.color, left)
 }
 

@@ -29,7 +29,7 @@ impl ClientGame<'_> {
                 }
             }
         }
-        if let Some(player) = self.common.player.as_ref()
+        if let Some(player) = self.common.pl.player.as_ref()
             && own > 0
         {
             let at = player.position;

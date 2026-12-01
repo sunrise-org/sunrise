@@ -176,7 +176,7 @@ impl ServerGame<'_> {
     }
     /// Apply border damage to the active player body.
     pub(in crate::game) fn border_damage(&mut self) {
-        let Some((px, pz, half)) = self.common.player.as_ref().map(|p| {
+        let Some((px, pz, half)) = self.common.pl.player.as_ref().map(|p| {
             (
                 p.position.x,
                 p.position.z,

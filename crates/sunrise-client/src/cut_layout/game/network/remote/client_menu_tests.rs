@@ -81,7 +81,7 @@ fn inventory_repair_does_not_replace_an_open_menus_predicted_cursor() {
         game.handle_packet(C::ContainerClose(play::ContainerClose { container: 7 }))
             .unwrap();
         assert_eq!(
-            game.carried.as_ref().unwrap().item.as_ref(),
+            game.pl.carried.as_ref().unwrap().item.as_ref(),
             "minecraft:stick"
         );
         assert_eq!(game.client.remote.as_ref().unwrap().state_id, 45);
@@ -204,8 +204,11 @@ fn retained_effects_rebind_on_reconfiguration_and_refusals_do_not_block_clicks()
             let received = receive(protection(2, vec![2, 6, 0xff, 2]), &new);
             let projected = expected_hash(protection(2, vec![1, 2]), game);
             assert_eq!(expected_hash(received.clone().unwrap(), game), projected);
-            game.carried = game.to_stack(&received);
-            assert_eq!(game.hashed_stack(&game.carried).unwrap(), Some(projected));
+            game.pl.carried = game.to_stack(&received);
+            assert_eq!(
+                game.hashed_stack(&game.pl.carried).unwrap(),
+                Some(projected)
+            );
             let menu = game
                 .local_player()
                 .and_then(|player| game.player_container_menu(player))

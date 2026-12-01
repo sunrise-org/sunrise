@@ -105,7 +105,7 @@ fn client_fishing_hook_by_id<'a>(
             if at.owner.kind != Kind::Hook || !matches!(at.source, Source::Hook { caster: None }) {
                 return None;
             }
-            let hook = game.hook.as_ref()?;
+            let hook = game.pl.hook.as_ref()?;
             if hook.caster_generation != game.resident_entities.local_player.join()
                 || hook.join_seq() != at.join
                 || hook.caster.is_some()

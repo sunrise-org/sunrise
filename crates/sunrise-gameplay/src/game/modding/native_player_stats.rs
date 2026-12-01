@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
                     .get(&g.conn)
                     .map(|p| &p.stats),
             ),
-            Some(PlayerRead::Acting { .. }) => Some(Some(&self.common.stats)),
+            Some(PlayerRead::Acting { .. }) => Some(Some(&self.common.pl.stats)),
             None => {
                 let entity = player.entity();
                 if self.server.lan_displaced_players.0.is_empty()
@@ -274,10 +274,10 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         self.native_as_player_handle(player, |game| {
             // A local counter loads lazily; guest turns already own their counter.
-            if game.server.lan_acting.is_none() {
+            if game.server.pl.lan_acting.is_none() {
                 game.load_stats();
             }
-            game.stats.replace_values(values);
+            game.pl.stats.replace_values(values);
         })
     }
     /// Whether `native_as_player_handle` would run for `player` now.
@@ -316,7 +316,7 @@ impl crate::game::ServerGame<'_> {
         let ty = stat_type.path();
         let key = namespaced(key);
         self.native_player_current(player)
-            && self.native_as_player_handle(player, |game| game.stats.reset(ty, &key))
+            && self.native_as_player_handle(player, |game| game.pl.stats.reset(ty, &key))
     }
 
     /// Whether the player's recipe book knows `recipe`

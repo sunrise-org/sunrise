@@ -26,8 +26,8 @@ fn game<'a>(
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("forceload add 0 0"));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 101.0, 8.5)));
-    game.selected = 0;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 101.0, 8.5)));
+    game.pl.selected = 0;
     game.set_mode_id(0);
     fixture
 }
@@ -44,7 +44,7 @@ fn name(game: &sunrise_gameplay::game::ServerGame<'_>, at: [i32; 3]) -> String {
 }
 
 fn held(game: &sunrise_gameplay::game::ServerGame<'_>) -> Option<String> {
-    game.inventory[0].as_ref().map(|s| s.item.to_string())
+    game.pl.inventory[0].as_ref().map(|s| s.item.to_string())
 }
 
 /// Run `command`, reporting what it said when it failed.
@@ -82,7 +82,7 @@ fn click_under(
 ) -> (sunrise_sim::cauldron::Outcome, String) {
     set(game, [8, 100, 8], "minecraft:cauldron");
     set(game, [8, 101, 8], above);
-    game.inventory[0] = Some(ItemStack::new(bucket, 1));
+    game.pl.inventory[0] = Some(ItemStack::new(bucket, 1));
     let outcome = game.use_on_cauldron([8, 100, 8]).unwrap();
     (outcome, name(game, [8, 100, 8]))
 }

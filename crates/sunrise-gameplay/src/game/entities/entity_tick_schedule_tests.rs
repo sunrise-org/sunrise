@@ -240,12 +240,12 @@ fn with_level_membership(enabled: bool, test: impl FnOnce(&mut ServerGame<'_>)) 
 }
 
 fn cast_bobber(game: &mut ServerGame<'_>) {
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 100.0, 5.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 100.0, 5.5)));
     bind_local_player(game, 99, 99);
     let rod = ItemStack::new("minecraft:fishing_rod", 1);
-    game.offhand = Some(rod.clone());
+    game.pl.offhand = Some(rod.clone());
     assert!(game.use_fishing_rod(&rod));
-    assert_eq!(game.hook.as_ref().unwrap().tick_count, 0);
+    assert_eq!(game.pl.hook.as_ref().unwrap().tick_count, 0);
 }
 
 fn summon(game: &mut ServerGame<'_>, kind: &str, x: f64, z: f64, nbt: &str) -> Target {
@@ -404,7 +404,7 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         assert_eq!(game.lv.entities.armor_stands[0].tick_count, 1);
         assert_eq!(game.lv.entities.armor_stands[1].tick_count, 1);
         assert_eq!(game.lv.entities.rockets[0].life, 1);
-        assert_eq!(game.hook.as_ref().unwrap().tick_count, 1);
+        assert_eq!(game.pl.hook.as_ref().unwrap().tick_count, 1);
         assert_eq!(game.lv.entities.dropped[0].ticks, 1);
         assert!(BORROWED_MOB_YIELDS.get() - yields_before >= 5);
 
@@ -1901,7 +1901,7 @@ fn measure_mob_cuts(
     let mut result = None;
     with_level_membership(guests == 0, |game| {
         projection_items(game, true);
-        assert!(game.player.is_none());
+        assert!(game.pl.player.is_none());
         for z in [0, 3] {
             for x in [0, 3] {
                 prepare_entity_ticking_neighborhood(game, ChunkPos::new(x, z));
@@ -2743,7 +2743,7 @@ fn assert_guest_resume_pair(case: &str, expected_loans: usize, edit: impl Fn(&mu
                 assert_eq!(attrs.cached_value_of(case).unwrap(), 8.0, "{case} reach");
             }
             let hooks = (
-                game.common.hook.as_ref().map(|hook| hook.id),
+                game.common.pl.hook.as_ref().map(|hook| hook.id),
                 host.play
                     .get(&1)
                     .and_then(|p| p.hook.as_ref().map(|hook| hook.id)),
@@ -3014,7 +3014,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .pop();
                 }),
                 ("open ender chest", |g| {
-                    g.server.ender_open = Some((2, 99, 70));
+                    g.server.pl.ender_open = Some((2, 99, 70));
                 }),
                 ("moving level border", |g| {
                     let size = g.common.lv.border.size();
@@ -3098,7 +3098,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     let play = game.server.lan.as_mut().unwrap().play.get_mut(&1).unwrap();
                     assert!(play.hook.is_some());
                     if outer {
-                        std::mem::swap(&mut game.common.hook, &mut play.hook);
+                        std::mem::swap(&mut game.common.pl.hook, &mut play.hook);
                     }
                 });
             }
@@ -3129,7 +3129,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 game.server.interrupted_turns.push(1)
             });
             assert_guest_resume_pair("local player residency", 1, |game| {
-                game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 100.0, 5.5)));
+                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 100.0, 5.5)));
                 bind_local_player(game, 99, 99);
             });
         });

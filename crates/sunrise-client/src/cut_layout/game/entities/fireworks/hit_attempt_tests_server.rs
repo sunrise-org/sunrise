@@ -18,10 +18,10 @@ use {
 };
 
 pub(crate) fn fresh_player(game: &mut sunrise_gameplay::game::ServerGame<'_>, mode: GameMode) {
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
     bind_local_player(game, 7, 7);
-    game.server.lan_acting_name = Some("attempts".into());
-    game.server.lan_acting_permission = Some(4);
+    game.server.pl.lan_acting_name = Some("attempts".into());
+    game.server.pl.lan_acting_permission = Some(4);
     game.set_game_mode(GameMode::Survival);
     game.set_game_mode(mode);
     game.remove_player_effects(None);
@@ -56,7 +56,7 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                 )
                 .unwrap();
                 check(2, "skull impact and its separate explosion each ask once");
-                let health = game.player.as_ref().unwrap().health.health();
+                let health = game.pl.player.as_ref().unwrap().health.health();
                 if mode == GameMode::Creative {
                     assert_eq!(health, 20.0);
                 } else {
@@ -75,13 +75,14 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
             ] {
                 fresh_player(game, mode);
                 if dead {
-                    game.player
+                    game.pl
+                        .player
                         .as_mut()
                         .unwrap()
                         .set_health(0.0, false)
                         .unwrap();
                 }
-                game.player.as_mut().unwrap().client_loaded = loaded;
+                game.pl.player.as_mut().unwrap().client_loaded = loaded;
                 let mut rocket = Rocket::remote(900, Vec3::ZERO, Vec3::ZERO);
                 rocket.attached = attached;
                 std::sync::Arc::make_mut(&mut rocket.explosions).push(FireworkExplosion::default());
@@ -90,7 +91,7 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                     expected,
                     "rocket explosion: attached target versus spectator-filtered splash query",
                 );
-                let health = game.player.as_ref().unwrap().health.health();
+                let health = game.pl.player.as_ref().unwrap().health.health();
                 assert_eq!(
                     health,
                     if dead {
@@ -140,7 +141,7 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                 1,
                 "spectator damage command asks before its error: {feedback:?}"
             );
-            assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
+            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 20.0);
 
             static ZERO: ThrownType = ThrownType {
                 id: "remaining:zero",
@@ -169,7 +170,7 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                         1,
                         "zero-damage projectile still enters the player predicate",
                     );
-                    assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
+                    assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 20.0);
                 }
             }
             fresh_player(game, GameMode::Survival);
@@ -195,8 +196,8 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                 2,
                 "zero collision and listener-zeroed teleport fall damage are separate attempts",
             );
-            assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
-            assert_eq!(game.player.as_ref().unwrap().position, pearl.previous);
+            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 20.0);
+            assert_eq!(game.pl.player.as_ref().unwrap().position, pearl.previous);
 
             // A blast's entity query includes resident dead and not-yet-loaded
             // network players, unlike the combat-target helper formerly used here.

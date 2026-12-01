@@ -368,9 +368,9 @@ fn held_pressure_refuses_send_play_and_cross_passage_without_moving() {
         let prev = sunrise_core::geometry::Vec3::new(0.5, 65.0, 8.0);
         let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, start);
         player.velocity = velocity;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.previous_position = prev;
-        game.yaw = 0.0;
+        game.pl.yaw = 0.0;
         game.passages.held.insert(
             mod_api::PassageId::from_raw(1),
             mod_api::Passage {
@@ -437,11 +437,11 @@ fn held_pressure_refuses_send_play_and_cross_passage_without_moving() {
             game.cross_passage(mod_api::PassageId::from_raw(1)),
             Err(mod_api::PassageCrossError::Unavailable)
         );
-        let player = game.player.as_ref().unwrap();
+        let player = game.pl.player.as_ref().unwrap();
         assert_eq!(player.position, start);
         assert_eq!(player.velocity, velocity);
         assert_eq!(game.previous_position, prev);
-        assert_eq!(game.yaw, 0.0);
+        assert_eq!(game.pl.yaw, 0.0);
         assert_eq!(game.passages.crossing, None);
         assert_eq!(
             game.send_play(S::Pong(Ping { id: 99 })),

@@ -116,7 +116,10 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                             | C::ContainerSetData(_)) => client.handle_packet(packet).unwrap(),
                             C::UpdateRecipes(packet) => {
                                 if expect_closed {
-                                    assert!(client.station.is_none(), "close before new recipes");
+                                    assert!(
+                                        client.pl.station.is_none(),
+                                        "close before new recipes"
+                                    );
                                 }
                                 recipes = Some(packet.clone());
                                 client.handle_packet(C::UpdateRecipes(packet)).unwrap();
@@ -128,7 +131,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                 recipes
             };
             let packet = deliver(client, false).expect("server recipe packet");
-            let input = client.station.as_ref().unwrap().inputs[0]
+            let input = client.pl.station.as_ref().unwrap().inputs[0]
                 .as_ref()
                 .expect("the guest placed its stack");
             assert_eq!((input.item.as_ref(), input.count), ("minecraft:stick", 3));
@@ -147,7 +150,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                     "minecraft:emerald"
                 ])
             );
-            let first = client.station.as_ref().unwrap().stone.recipes[0];
+            let first = client.pl.station.as_ref().unwrap().stone.recipes[0];
             let preview = &client.station_recipes().stonecutting[first].result;
             assert_eq!(
                 preview.data().and_then(|data| data.dyed_color),
@@ -168,12 +171,13 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                 deliver(client, false);
             };
             press(client, server, 1); // The packet's item matches, but the actual component does not.
-            assert!(client.station.as_ref().unwrap().result.is_none());
-            assert_eq!(client.station.as_ref().unwrap().selected, None);
+            assert!(client.pl.station.as_ref().unwrap().result.is_none());
+            assert_eq!(client.pl.station.as_ref().unwrap().selected, None);
             press(client, server, 2); // The ineligible row must not shift this one's number.
-            assert_eq!(client.station.as_ref().unwrap().selected, Some(2));
+            assert_eq!(client.pl.station.as_ref().unwrap().selected, Some(2));
             assert_eq!(
                 client
+                    .pl
                     .station
                     .as_ref()
                     .unwrap()
@@ -221,7 +225,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                 serde_json::json!(["minecraft:leather_helmet"])
             );
             assert_eq!(
-                client.station.as_ref().unwrap().inputs[0]
+                client.pl.station.as_ref().unwrap().inputs[0]
                     .as_ref()
                     .unwrap()
                     .item
@@ -229,7 +233,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                 "minecraft:stick"
             );
             assert!(client.station_info()["selected"].is_null());
-            assert!(client.station.as_ref().unwrap().result.is_none());
+            assert!(client.pl.station.as_ref().unwrap().result.is_none());
 
             // A Sunrise reload uses the vanilla close packet before the new recipe generation.
             write(
@@ -238,9 +242,9 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
             );
             // Run the operator's real command handler, with their inventory and cursor
             // swapped into Game. Neither the outer player nor the other guest owns the input.
-            server.inventory[19] = Some(ItemStack::new("minecraft:gold_ingot", 4));
-            server.carried = Some(ItemStack::new("minecraft:apple", 2));
-            let outer = (server.inventory.clone(), server.carried.clone());
+            server.pl.inventory[19] = Some(ItemStack::new("minecraft:gold_ingot", 4));
+            server.pl.carried = Some(ItemStack::new("minecraft:apple", 2));
+            let outer = (server.pl.inventory.clone(), server.pl.carried.clone());
             let hub = &mut server.server.lan.as_mut().unwrap().hub;
             hub.update_guest(12, |g| {
                 g.carried = Some(ItemStack::new("minecraft:iron_ingot", 3));
@@ -274,14 +278,17 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                     "operator did not get back {item}"
                 );
             }
-            assert_eq!((&server.inventory, &server.carried), (&outer.0, &outer.1));
+            assert_eq!(
+                (&server.pl.inventory, &server.pl.carried),
+                (&outer.0, &outer.1)
+            );
             let other_guest = hub.guest(13).unwrap();
             assert_eq!(
                 (&other_guest.inventory, &other_guest.carried),
                 (&other.0, &other.1)
             );
             deliver(client, true).expect("new server recipe generation");
-            assert!(client.station.is_none());
+            assert!(client.pl.station.is_none());
             server.lan_guest_packet(
                 12,
                 S::ContainerButtonClick(sunrise_protocol::packets::play::ContainerButtonClick {

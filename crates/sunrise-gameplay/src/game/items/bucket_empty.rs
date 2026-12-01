@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
             }
             game.trigger_block("minecraft:placed_block", target, stack);
             // `BucketItem.getEmptySuccessItem`: the empty bucket, kept full in creative.
-            if !game.creative {
+            if !game.pl.creative {
                 *game.held_mut() = Some(ItemStack::new("minecraft:bucket", 1));
             }
             Ok(Some(UseResult::Success { swing: true }))
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
     /// played the empty or evaporate `sound` from its prediction (#4684), so those go to the
     /// guest's own list instead of being sent back to them.
     pub(in crate::game::server_side) fn keep_guest_bucket_sounds(&mut self, sound: &str) {
-        if self.server.lan_acting.is_none() {
+        if self.server.pl.lan_acting.is_none() {
             return;
         }
         if !self.server.audio_capture_active {
@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
         for entry in std::mem::take(&mut self.server.pending_sounds) {
             let name = entry.event.trim_start_matches("minecraft:");
             if name == want || name == "block.fire.extinguish" {
-                self.server.guest_player_sounds.push((
+                self.server.pl.guest_player_sounds.push((
                     entry.event,
                     entry.position,
                     entry.volume,

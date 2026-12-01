@@ -24,7 +24,7 @@ impl ServerGame<'_> {
         amount: f32,
         p: &sunrise_sim::projectiles::Projectile,
     ) -> bool {
-        self.server.combat.0.piercing_hit = p.arrow.as_ref().is_some_and(|a| a.pierce > 0);
+        self.server.pl.combat.0.piercing_hit = p.arrow.as_ref().is_some_and(|a| a.pierce > 0);
         self.mob_hits_player(
             amount,
             [p.previous.x, p.previous.y, p.previous.z],
@@ -40,7 +40,7 @@ impl ServerGame<'_> {
         if self.blocks_attacks(stack).is_none() {
             return false;
         }
-        if self.server.shield_cooldown == 0 {
+        if self.server.pl.shield_cooldown == 0 {
             self.start_using_item();
         }
         true
@@ -51,7 +51,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn player_blocking_component(
         &self,
     ) -> Option<std::borrow::Cow<'_, sunrise_items::items::BlocksAttacks>> {
-        let (slot, ticks) = self.common.using?;
+        let (slot, ticks) = self.common.pl.using?;
         let component = self.blocks_attacks(self.common.stack_in(slot)?)?;
         block_delay_passed(&component, ticks).then_some(component)
     }
@@ -69,14 +69,14 @@ impl ServerGame<'_> {
             Some(tag) => tags.get(tag).is_some_and(|t| t.contains(damage_type)),
             None => spec == damage_type,
         };
-        let p = self.common.player.as_ref()?;
+        let p = self.common.pl.player.as_ref()?;
         // LivingEntity.applyItemBlocking: Math.acos of the flattened direction against
         // calculateViewVector(0, yHeadRot), or (float)Math.PI with no source position.
         let angle = match from {
             Some(src) => sunrise_world::view_direction::blocking_angle(
                 sunrise_core::geometry::Vec3::new(src[0], src[1], src[2]),
                 p.position,
-                self.common.yaw,
+                self.common.pl.yaw,
             ),
             None => sunrise_world::view_direction::BLOCKING_FALLBACK_ANGLE,
         };
@@ -115,7 +115,7 @@ impl ServerGame<'_> {
         source: HurtSource<'_>,
         attack: &Attack,
     ) {
-        let Some((slot, _)) = self.common.using else {
+        let Some((slot, _)) = self.common.pl.using else {
             return;
         };
         let Some(stack) = self.common.stack_in(slot).cloned() else {
@@ -129,6 +129,7 @@ impl ServerGame<'_> {
         };
         let at = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -146,18 +147,18 @@ impl ServerGame<'_> {
         }
         // `ItemStack.hurtAndBreak` does nothing for `hasInfiniteMaterials`, its
         // `ITEM_USED` award included: a creative player's shield counts no use.
-        if self.common.is_logical_server() && !self.common.creative {
+        if self.common.is_logical_server() && !self.common.pl.creative {
             self.award_stat("used", &stack.item, 1);
         }
         // Component wear can apply even when no damage was blocked. A mod's wear
         // override applies only when the hook leaves the hit blocked.
         let item_damage = outcome.shield_damage;
-        if item_damage > 0 && !self.common.creative {
+        if item_damage > 0 && !self.common.pl.creative {
             let (updated, broken) = self.damage_stack(&stack, item_damage, true);
             if self.common.stack_in(slot) == Some(&stack) {
                 *self.common.stack_in_mut(slot) = updated;
                 if let Some(broken) = broken {
-                    self.common.using = None;
+                    self.common.pl.using = None;
                     // ItemStack.hurtAndBreak: onEquippedItemBroken for the hand it was used from.
                     let hand = if slot == OFFHAND_SLOT {
                         sunrise_core::equipment_slot::EquipmentSlot::OffHand
@@ -177,7 +178,7 @@ impl ServerGame<'_> {
         }
         let Some(id) = attacker else {
             // Another player's melee hit has no mob behind it.
-            if let Some((from, disable)) = self.server.combat.0.player_attacker {
+            if let Some((from, disable)) = self.server.pl.combat.0.player_attacker {
                 let fully = outcome.fully_blocked;
                 let attacker = ([from[0], from[2]], disable);
                 self.blocked_by_attacker(
@@ -227,7 +228,7 @@ impl ServerGame<'_> {
                 .iter_mut()
                 .find(|m| m.core.id == id)
                 .is_some_and(|m| sunrise_sim::mobs::ravager::blocked(m, &mut events));
-            if !roaring && let Some(p) = self.common.player.as_mut() {
+            if !roaring && let Some(p) = self.common.pl.player.as_mut() {
                 let (xd, zd) = (p.position.x - mx, p.position.z - mz);
                 let push = if stunned {
                     // Entity.push(entity): apart by 0.05 per block of overlap.
@@ -270,7 +271,7 @@ impl ServerGame<'_> {
     ) {
         // LivingEntity.blockedByItem: defender.knockback(0.5, defender - attacker,
         // source), which moves the defender along -(xd, zd).
-        if !fully && let Some(p) = self.common.player.as_ref() {
+        if !fully && let Some(p) = self.common.pl.player.as_ref() {
             let (xd, zd) = (p.position.x - mx, p.position.z - mz);
             self.knock_back_player(0.5, xd, zd, source, attack, damage);
         }
@@ -283,27 +284,28 @@ impl ServerGame<'_> {
         };
         if ticks > 0 {
             if let (Some(player), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             ) {
                 self.native_player_shield_disable(player, &name, ticks);
             }
             let used = self
                 .common
+                .pl
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(slot))
                 .cloned();
             let item = used.as_ref().map(|stack| stack.item.clone());
             let mut cancel = false;
             if let (Some(player), Some(name), Some(item)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
                 item,
             ) {
                 self.native_player_item_cooldown(player, &name, &item, ticks as i32, &mut cancel);
             }
             if !cancel {
-                self.server.shield_cooldown = ticks;
+                self.server.pl.shield_cooldown = ticks;
                 // ItemCooldowns.addCooldown(stack, ticks) on the shield's group: a guest is
                 // sent it (ServerItemCooldowns), which keeps the shield down on their screen,
                 // and the 0 that ends it.

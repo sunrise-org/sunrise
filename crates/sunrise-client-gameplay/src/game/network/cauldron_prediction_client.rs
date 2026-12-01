@@ -87,9 +87,9 @@ impl crate::game::ClientGame<'_> {
             items.item_in_tag(tag, &held.item)
         });
         let mut hand = DryHand {
-            creative: self.common.creative,
+            creative: self.common.pl.creative,
             hand: Some(held.clone()),
-            inventory: &self.common.inventory,
+            inventory: &self.common.pl.inventory,
         };
         let result = cauldron::interact_selected(&state, underwater, entry.as_ref(), &mut hand);
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);

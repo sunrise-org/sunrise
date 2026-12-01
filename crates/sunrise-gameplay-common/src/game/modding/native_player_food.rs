@@ -32,9 +32,9 @@ pub trait NativePlayerFoodGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
             super::native_server::PlayerRead::Acting { .. } => {
                 PlayerExperience::from(mod_api::__private::built::PlayerExperience {
-                    level: self.experience.level,
-                    progress: self.experience.progress,
-                    total: self.experience.total,
+                    level: self.pl.experience.level,
+                    progress: self.pl.experience.progress,
+                    total: self.pl.experience.total,
                 })
             }
         })

@@ -484,6 +484,7 @@ impl crate::game::ClientGame<'_> {
         let has_level = self.client.remote.as_ref().is_some_and(|r| r.has_level());
         let dead = self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|player| player.health.health() <= 0.0);
@@ -721,7 +722,7 @@ impl crate::game::ClientGame<'_> {
     /// dialog or a prompt, with neither the title nor a player, with a
     /// world loading, or on a guest's behalf.
     pub(crate) fn mod_screen_blocked(&self) -> bool {
-        (self.common.player.is_none() && self.client.title.0.is_none())
+        (self.common.pl.player.is_none() && self.client.title.0.is_none())
             || self.screen_over_playing()
             || self.remote_loading()
     }
@@ -1265,7 +1266,7 @@ impl crate::game::ClientGame<'_> {
             }
             ScreenTarget::Options => self.open_options(false),
             ScreenTarget::VideoSettings => {
-                let in_world = self.common.player.is_some();
+                let in_world = self.common.pl.player.is_some();
                 self.client
                     .chat_ui
                     .options
@@ -1491,7 +1492,7 @@ impl crate::game::ClientGame<'_> {
         title_available: bool,
     ) -> ScreenDecision {
         let blocked = if clears_overlays {
-            (self.common.player.is_none() && !title_available) || self.remote_loading()
+            (self.common.pl.player.is_none() && !title_available) || self.remote_loading()
         } else {
             self.mod_screen_blocked()
         };
@@ -2069,7 +2070,7 @@ impl crate::game::ClientGame<'_> {
         self.active_native_screen().filter(|s| {
             s.shown
                 && self.client.screen == Screen::Inventory
-                && self.common.container == Some(s.menu.key)
+                && self.common.pl.container == Some(s.menu.key)
         })
     }
     #[cfg(any(test, feature = "test-support"))]
@@ -2220,7 +2221,7 @@ impl crate::game::ClientGame<'_> {
     /// Local player's heart kind (`Hud.HeartType.forPlayer`, then `player_heart_type`).
     pub fn player_heart_kind(&mut self) -> Option<mod_api::client::hud_layout::HeartKind> {
         use mod_api::client::hud_layout::HeartKind;
-        let p = self.common.player.as_ref()?;
+        let p = self.common.pl.player.as_ref()?;
         let effects = &self.common.potions.effects;
         let mut kind = if effects.get("poison").is_some() {
             HeartKind::Poisoned

@@ -38,7 +38,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn install_client_world(&mut self, world: sunrise_level::world::World) {
         self.client.destroying.clear();
         self.client.mining_crack = None;
-        self.common.mining = None;
+        self.common.pl.mining = None;
         self.common.lv.world = world;
     }
 
@@ -46,6 +46,7 @@ impl crate::game::ClientGame<'_> {
     pub fn set_client_mining(&mut self, mining: Option<Mining>) {
         let keep = mining.as_ref().is_some_and(|next| {
             self.common
+                .pl
                 .mining
                 .as_ref()
                 .is_some_and(|old| old.pos == next.pos)
@@ -53,13 +54,14 @@ impl crate::game::ClientGame<'_> {
         if !keep {
             self.client.mining_crack = None;
         }
-        self.common.mining = mining;
+        self.common.pl.mining = mining;
         self.update_local_crack();
     }
 
     pub(in crate::game) fn update_local_crack(&mut self) {
         let Some((pos, stage)) = self
             .common
+            .pl
             .mining
             .as_ref()
             .and_then(|mining| Some((mining.pos, mining.stage()?)))
@@ -83,7 +85,7 @@ impl crate::game::ClientGame<'_> {
             positions: Vec::new(),
         });
         self.with_break_progress_positions(pos, stage, |game, positions| {
-            if let Some(mining) = &game.mining
+            if let Some(mining) = &game.pl.mining
                 && mining.pos == pos
                 && mining.stage() == Some(stage)
                 && let Some(crack) = &mut game.client.mining_crack

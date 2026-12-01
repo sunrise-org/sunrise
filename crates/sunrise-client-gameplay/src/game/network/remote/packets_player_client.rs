@@ -29,6 +29,7 @@ impl crate::game::ClientGame<'_> {
         }
         for (ty, key, count) in known {
             self.common
+                .pl
                 .stats
                 .values
                 .entry(ty)
@@ -75,7 +76,7 @@ impl crate::game::ClientGame<'_> {
             }
             let carried = self.to_stack(&p.carried);
             if p.container == open {
-                self.common.carried = carried;
+                self.common.pl.carried = carried;
             } else if let Some(r) = self.client.remote.as_mut() {
                 r.inventory_carried = carried;
             }
@@ -103,6 +104,7 @@ impl crate::game::ClientGame<'_> {
         let v = i32::from(p.value);
         match self
             .common
+            .pl
             .container
             .and_then(|key| self.common.lv.world.block_entities.get_mut(&key))
         {
@@ -146,10 +148,10 @@ impl crate::game::ClientGame<'_> {
             && let Some(new) = &stack
         {
             let (pop, old) = match p.slot {
-                45 => (9, self.common.offhand.as_ref()),
+                45 => (9, self.common.pl.offhand.as_ref()),
                 s => (
                     s as usize - 36,
-                    self.common.inventory[s as usize - 36].as_ref(),
+                    self.common.pl.inventory[s as usize - 36].as_ref(),
                 ),
             };
             if old.is_none_or(|old| old.count < new.count) {
@@ -201,15 +203,15 @@ impl crate::game::ClientGame<'_> {
         // handleLogin makes a new MultiPlayerGameMode (carried index 0) and a
         // new LocalPlayer (slot 0, no effects, riding nothing: the server
         // pairs a vehicle again with ClientboundSetPassengersPacket).
-        self.common.selected = 0;
-        self.player_score = 0;
+        self.common.pl.selected = 0;
+        self.pl.player_score = 0;
         self.common.potions.effects.clear();
         // handleLogin creates a fresh LocalPlayer only when none exists yet.
         if self.client.remote.as_ref().is_none_or(|r| !r.logged_in) {
             self.client.post_effects.clear();
         }
-        self.common.riding = None;
-        if let Some(player) = self.common.player.as_mut() {
+        self.common.pl.riding = None;
+        if let Some(player) = self.common.pl.player.as_mut() {
             player.entity_id = p.player_id;
         }
         self.client
@@ -266,7 +268,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::PlayerAbilities`: mutates `Remote::abilities` in arrival order, preserving `may_build`.
     pub(in crate::game) fn apply_player_abilities_packet(&mut self, p: play::PlayerAbilities) {
-        self.common.creative = p.flags & 8 != 0;
+        self.common.pl.creative = p.flags & 8 != 0;
         if let Some(r) = self.client.remote.as_mut() {
             r.abilities.invulnerable = p.flags & 1 != 0;
             r.abilities.flying = p.flags & 2 != 0;
@@ -416,7 +418,7 @@ impl crate::game::ClientGame<'_> {
         // ClientPacketListener.handlePlayerCombatKill: the death
         // screen, whatever health was last sent, or `respawn()` at
         // once when it is hidden.
-        if me && self.client.screen != Screen::Dead && self.common.player.is_some() {
+        if me && self.client.screen != Screen::Dead && self.common.pl.player.is_some() {
             if self
                 .client
                 .remote
@@ -492,10 +494,12 @@ impl crate::game::ClientGame<'_> {
                 if mode == 3
                     && self.client.remote.as_ref().is_some_and(|r| {
                         r.profile == e.uuid
-                            && (self.common.player.is_some() || r.has_logical_player || r.logged_in)
+                            && (self.common.pl.player.is_some()
+                                || r.has_logical_player
+                                || r.logged_in)
                     })
                 {
-                    if let Some(player) = self.common.player.as_mut() {
+                    if let Some(player) = self.common.pl.player.as_mut() {
                         player.velocity.y = 0.0;
                     }
                     if let Some(vel) = self
@@ -510,7 +514,7 @@ impl crate::game::ClientGame<'_> {
                 if mod_api::__private::listened(mod_api::HookId::ClientPlayerChangeGameType) {
                     let entity_id = self.client.remote.as_ref().and_then(|r| {
                         if e.uuid == r.profile {
-                            (self.common.player.is_some() || r.has_logical_player || r.logged_in)
+                            (self.common.pl.player.is_some() || r.has_logical_player || r.logged_in)
                                 .then_some(r.entity_id)
                         } else {
                             r.player_entity(e.uuid).map(|id| id as i32)
@@ -612,14 +616,14 @@ impl crate::game::ClientGame<'_> {
             r.attachments
                 .retain(|holder, _| matches!(holder, Holder::Player(_)));
         }
-        self.common.using = None;
+        self.common.pl.using = None;
         // After a death (no KEEP_ENTITY_DATA) the new LocalPlayer
         // rides nothing: the server pairs a vehicle again with its
         // passengers. A dimension change keeps the vehicle it travels in.
         // handleRespawn: KEEP_ENTITY_DATA gives the new player the old
         // one's motion, `resetPos` none.
         let kept_velocity = if p.keep & 2 != 0 {
-            self.common.player.as_ref().map(|pl| pl.velocity)
+            self.common.pl.player.as_ref().map(|pl| pl.velocity)
         } else {
             None
         };
@@ -628,7 +632,7 @@ impl crate::game::ClientGame<'_> {
         }
         if p.keep & 2 == 0 {
             self.reset_remote_player_riding();
-            self.player_score = 0;
+            self.pl.player_score = 0;
             // KEEP_ENTITY_DATA copies the old player's synched data
             // (its shared flags) to the new one; without it they reset.
             // createPlayer without KEEP_ENTITY_DATA: the new LocalPlayer has sent
@@ -652,6 +656,7 @@ impl crate::game::ClientGame<'_> {
         let died = self.client.screen == Screen::Dead
             || self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|m| m.health.health() <= 0.0);
@@ -728,7 +733,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn apply_set_cursor_item_packet(&mut self, p: play::SetCursorItem) {
         let stack = self.to_stack(&p.item);
         self.tutorial_get_item(stack.as_ref());
-        self.common.carried = stack;
+        self.common.pl.carried = stack;
     }
     /// `C::SetDisplayObjective`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_set_display_objective_packet(
@@ -751,7 +756,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::SetExperience`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_set_experience_packet(&mut self, p: play::SetExperience) {
-        self.common.experience = Experience {
+        self.common.pl.experience = Experience {
             level: p.level,
             progress: p.progress,
             total: p.total,
@@ -764,7 +769,7 @@ impl crate::game::ClientGame<'_> {
             r.health = (p.health, p.food, p.saturation);
             std::mem::replace(&mut r.flash_on_set_health, true)
         });
-        if flash && let Some(pl) = self.common.player.as_mut() {
+        if flash && let Some(pl) = self.common.pl.player.as_mut() {
             pl.health.flash_health_change(p.health);
         }
         self.apply_remote_health();
@@ -781,7 +786,7 @@ impl crate::game::ClientGame<'_> {
         if p.health <= 0.0
             && shown
             && self.client.screen != Screen::Dead
-            && self.common.player.is_some()
+            && self.common.pl.player.is_some()
         {
             self.close_dialogs();
             // Death closes nothing: a stock container screen under it goes as vanilla's
@@ -798,7 +803,7 @@ impl crate::game::ClientGame<'_> {
         // ClientPacketListener.handleSetHeldSlot: a hotbar slot only, and the
         // carried index stays, so the next tick answers with SetCarriedItem.
         if (0..9).contains(&p.slot) {
-            self.common.selected = p.slot as usize;
+            self.common.pl.selected = p.slot as usize;
         }
     }
     /// `C::SetPlayerInventory`: its arms of `apply_packet`, guard and order kept.
@@ -810,8 +815,8 @@ impl crate::game::ClientGame<'_> {
         self.tutorial_get_item(stack.as_ref());
         let before = self.creative_stacks();
         let held = match p.slot {
-            0..=35 => self.common.inventory[p.slot as usize].as_ref(),
-            40 => self.common.offhand.as_ref(),
+            0..=35 => self.common.pl.inventory[p.slot as usize].as_ref(),
+            40 => self.common.pl.offhand.as_ref(),
             _ => None,
         };
         let changed = !super::super::hand::matches_for_swap(held, stack.as_ref());
@@ -819,17 +824,19 @@ impl crate::game::ClientGame<'_> {
             self.remote_hand_slot_set(slot, changed);
         }
         match p.slot {
-            0..=35 => self.common.inventory[p.slot as usize] = stack,
-            36..=39 => self.common.armor[3 - (p.slot - 36) as usize] = stack,
+            0..=35 => self.common.pl.inventory[p.slot as usize] = stack,
+            36..=39 => self.common.pl.armor[3 - (p.slot - 36) as usize] = stack,
             // Inventory.EQUIPMENT_SLOT_MAPPING: SLOT_OFFHAND, SLOT_BODY_ARMOR, SLOT_SADDLE.
-            40 => self.common.offhand = stack,
+            40 => self.common.pl.offhand = stack,
             41 => {
                 self.common
+                    .pl
                     .equipment
                     .set(sunrise_items::equipment::BODY, stack);
             }
             42 => {
                 self.common
+                    .pl
                     .equipment
                     .set(sunrise_items::equipment::SADDLE, stack);
             }

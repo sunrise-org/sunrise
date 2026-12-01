@@ -80,7 +80,7 @@ impl crate::game::ServerGame<'_> {
             game.native_creative_slot(uuid, &name, slot, item, count, &mut cancel)
         };
         // The guest whose turn it is is in place already.
-        if self.server.lan_acting == Some(conn) {
+        if self.server.pl.lan_acting == Some(conn) {
             hook(self);
         } else {
             self.as_guest(conn, hook);
@@ -109,7 +109,7 @@ impl crate::game::ServerGame<'_> {
         };
         let picked = self.as_guest(conn, |g| {
             let stack = stack(g)?;
-            let infinite = g.creative;
+            let infinite = g.pl.creative;
             let mut cancel = false;
             g.native_player_pick_item(uuid, &name, from_entity, pos, entity_id, &mut cancel);
             if cancel {
@@ -664,7 +664,7 @@ impl crate::game::ServerGame<'_> {
                         Accepted(Option<Mining>),
                     }
                     let start = self.as_guest(conn, |g| {
-                        if g.creative {
+                        if g.pl.creative {
                             let _ = g.break_block(pos);
                             return StartDig::Creative;
                         }
@@ -675,7 +675,7 @@ impl crate::game::ServerGame<'_> {
                             .facts()
                             .is_air(g.lv.world.block(pos[0], pos[1], pos[2]))
                         {
-                            g.mining = Some(Mining {
+                            g.pl.mining = Some(Mining {
                                 pos,
                                 progress: 0.0,
                                 per_tick: 0.0,
@@ -683,9 +683,9 @@ impl crate::game::ServerGame<'_> {
                             });
                             return StartDig::Air;
                         }
-                        let earlier = g.mining.take();
+                        let earlier = g.pl.mining.take();
                         let _ = g.attack_block(pos);
-                        g.mining = Some(Mining {
+                        g.pl.mining = Some(Mining {
                             pos,
                             progress: 0.0,
                             per_tick: 0.0,
@@ -714,7 +714,7 @@ impl crate::game::ServerGame<'_> {
                         let one_hit = self
                             .as_guest(conn, |g| {
                                 let per_tick = g.destroy_progress(pos);
-                                if let Some(mining) = g.mining.as_mut() {
+                                if let Some(mining) = g.pl.mining.as_mut() {
                                     mining.per_tick = per_tick;
                                 }
                                 per_tick >= 1.0
@@ -876,7 +876,7 @@ impl crate::game::ServerGame<'_> {
                         g.player_on_equip("mainhand", old_main, main.as_ref());
                         match used {
                             Some(stack) => g.stop_using_item(&stack),
-                            None => g.using = None,
+                            None => g.pl.using = None,
                         }
                     });
                     if mod_api::__private::listened(mod_api::HookId::PlayerSwapWithEquipmentSlot) {
@@ -936,7 +936,8 @@ impl crate::game::ServerGame<'_> {
                 }
                 self.as_guest(conn, |g| {
                     if changed
-                        && g.using
+                        && g.pl
+                            .using
                             .is_some_and(|(slot, _)| slot != crate::game::shield::OFFHAND_SLOT)
                     {
                         g.stop_active_item_use();
@@ -1477,13 +1478,17 @@ impl crate::game::ServerGame<'_> {
                             .interaction_range("minecraft:block_interaction_range", 4.5, 5.0)
                             + 1.0;
                     let within = sunrise_sim::lan::guest::within_block_range(eye, range, p.pos);
-                    if !g.within_interaction_range_of(g.server.lan_acting_uuid, p.pos, 1.0, within)
-                    {
+                    if !g.within_interaction_range_of(
+                        g.server.pl.lan_acting_uuid,
+                        p.pos,
+                        1.0,
+                        within,
+                    ) {
                         return None;
                     }
                     // The block's item, a part's in its place, then the block
                     // entity's data on whichever won (addBlockDataToItem).
-                    let include_data = g.creative && p.include_data;
+                    let include_data = g.pl.creative && p.include_data;
                     let mut stack = g.acting_clone_stack(p.pos, include_data)?;
                     if include_data {
                         g.add_block_data(p.pos, &mut stack);
@@ -1583,6 +1588,7 @@ impl crate::game::ServerGame<'_> {
         (info.block.is_some() || sunrise_items::items::bucket_contents(&stack.item).is_some())
             && !self
                 .common
+                .pl
                 .cooldowns
                 .is_on_cooldown(&sunrise_items::cooldowns::group(
                     &stack,

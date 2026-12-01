@@ -34,7 +34,7 @@ impl crate::game::ClientGame<'_> {
     /// joined through `ConnectScreen`), until the login is done.
     pub fn connect_cancel(&self, (w, h): (f32, f32)) -> Option<(f32, f32)> {
         let r = self.client.remote.as_ref()?;
-        (self.common.player.is_none() && !r.joined && self.client.integrated.is_none())
+        (self.common.pl.player.is_none() && !r.joined && self.client.integrated.is_none())
             .then(|| sunrise_client::level_loading::connect_cancel(w, h))
     }
     pub(in crate::game) fn connect_screen_press_child(&mut self, tag: u64) -> Result<bool> {

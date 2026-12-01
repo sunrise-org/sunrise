@@ -38,8 +38,8 @@ pub(in crate::game) fn tick_riding(
     game.hopper_cart_tick(&mut cart, alive);
     let mut player_step = None;
     if alive
-        && game.riding == Some(cart.core.id)
-        && let Some(player) = game.common.player.as_mut()
+        && game.pl.riding == Some(cart.core.id)
+        && let Some(player) = game.common.pl.player.as_mut()
     {
         let player_from = player.position;
         game.common.previous_position = player.position;
@@ -55,8 +55,11 @@ pub(in crate::game) fn tick_riding(
         .iter()
         .position(|x| x.core.id == cart.core.id)
     else {
-        if alive && game.riding == Some(id) && !game.lv.persist.removed_vehicles.contains_key(&id) {
-            game.riding = None;
+        if alive
+            && game.pl.riding == Some(id)
+            && !game.lv.persist.removed_vehicles.contains_key(&id)
+        {
+            game.pl.riding = None;
         }
         return None;
     };

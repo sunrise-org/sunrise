@@ -11,10 +11,10 @@ use sunrise_sim::stations;
 impl ServerGame<'_> {
     /// Server arm of [`Game::side_station_changed`].
     pub(in crate::game) fn server_station_changed(&mut self) {
-        let Some(mut s) = self.common.station.take() else {
+        let Some(mut s) = self.common.pl.station.take() else {
             return;
         };
-        let creative = self.common.creative;
+        let creative = self.common.pl.creative;
         let (enchantments, data) = (
             std::sync::Arc::clone(self.item_enchantments()),
             self.stations(),
@@ -72,7 +72,7 @@ impl ServerGame<'_> {
             }
             Kind::Merchant | Kind::Beacon | Kind::Cartography | Kind::Loom | Kind::Stonecutter => {}
         }
-        self.common.station = Some(s);
+        self.common.pl.station = Some(s);
     }
 
     /// Server arm of [`Game::side_combiner_take_effects`].
@@ -87,7 +87,7 @@ impl ServerGame<'_> {
             return false;
         }
         self.give_levels(level_change);
-        self.anvil_used(pos, self.common.creative)
+        self.anvil_used(pos, self.common.pl.creative)
     }
 
     /// `AnvilMenu.onTake`'s level part: out of creative a 12% chance
@@ -170,7 +170,7 @@ impl ServerGame<'_> {
 
     /// `Player.giveExperienceLevels`, and the level change reported to the mods.
     pub(in crate::game) fn give_levels(&mut self, levels: i32) {
-        let old_level = self.common.experience.level;
+        let old_level = self.common.pl.experience.level;
         self.add_experience_levels(levels);
         self.native_player_level_changed(old_level);
     }
@@ -184,8 +184,8 @@ impl ServerGame<'_> {
         }
         if mod_api::__private::listened(mod_api::HookId::PlayerXpLevelChange)
             && let (Some(player), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             )
         {
             let mut cancel = false;
@@ -194,8 +194,8 @@ impl ServerGame<'_> {
                 return;
             }
         }
-        self.common.experience.add_levels(levels);
-        let level = self.common.experience.level;
+        self.common.pl.experience.add_levels(levels);
+        let level = self.common.pl.experience.level;
         self.play_level_up(levels, level);
     }
 
@@ -207,14 +207,15 @@ impl ServerGame<'_> {
         );
         if self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Merchant)
-            && let Some(stack) = self.common.carried.take()
+            && let Some(stack) = self.common.pl.carried.take()
         {
             self.give_or_drop(stack);
         }
-        let Some(mut station) = self.common.station.take() else {
+        let Some(mut station) = self.common.pl.station.take() else {
             return;
         };
         if let Some(m) = station.merchant.as_mut() {
@@ -236,7 +237,7 @@ impl ServerGame<'_> {
         let Some(kind) = Kind::from_block(name) else {
             return false;
         };
-        self.common.station = Some(Station::new(kind, pos));
+        self.common.pl.station = Some(Station::new(kind, pos));
         self.station_changed();
         self.common.beacon_opened();
         // The block's interaction statistic.
@@ -278,12 +279,13 @@ impl ServerGame<'_> {
 
     /// `Player.giveExperienceLevels`: all players near its feet hear the sound.
     pub(in crate::game::server_side) fn play_level_up(&mut self, amount: i32, level: i32) {
-        let Some(volume) = self.server.level_up_sound.give_levels(amount, level) else {
+        let Some(volume) = self.server.pl.level_up_sound.give_levels(amount, level) else {
             return;
         };
         let event = "minecraft:entity.player.levelup";
         let at = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);
@@ -291,6 +293,7 @@ impl ServerGame<'_> {
             // A native write can borrow a guest's body without swapping in their level.
             let dimension = self
                 .server
+                .pl
                 .lan_acting
                 .and_then(|conn| host.hub.guest(conn))
                 .map_or(self.common.lv.dim, |guest| {

@@ -72,7 +72,7 @@ impl crate::game::ClientGame<'_> {
         // `CreativeModeInventoryScreen.keyPressed` clears `ignoreTextInput` on
         // every key, before it decides anything.
         self.client.creative_ignore_text = false;
-        if self.common.sleeping.is_some()
+        if self.common.pl.sleeping.is_some()
             && self.client.screen == Screen::Playing
             && !matches!(
                 key,
@@ -111,7 +111,7 @@ impl crate::game::ClientGame<'_> {
                 Screen::Creative => {
                     self.clear_screen_focus();
                     self.mod_browser_closed();
-                    self.common.carried = None;
+                    self.common.pl.carried = None;
                     self.set_screen_with(Screen::Playing, |g| g.close_creative_menu());
                     self.capture(true);
                 }
@@ -250,7 +250,7 @@ impl crate::game::ClientGame<'_> {
                 self.persist_tutorial_step();
             }
             self.client.recipe_ui.0.reset_screen();
-            self.common.craft_size = 2;
+            self.common.pl.craft_size = 2;
             self.open_player_inventory();
         }
     }

@@ -29,7 +29,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         let hand = if slot == sunrise_gameplay_common::game::held_items::OFFHAND_SLOT {
             1
-        } else if slot == self.common.selected {
+        } else if slot == self.common.pl.selected {
             0
         } else {
             return;
@@ -112,7 +112,7 @@ impl crate::game::ClientGame<'_> {
             );
         }
         if internal >= sunrise_gameplay_common::game::stations_common::INPUT
-            && self.common.station.is_some()
+            && self.common.pl.station.is_some()
         {
             self.remote_station_slot_changed(internal);
         }
@@ -121,9 +121,9 @@ impl crate::game::ClientGame<'_> {
     /// off hand (36): the stack goes out now and counts as synced. Nothing without a server.
     pub fn remote_creative_slot_add(&mut self, i: usize) {
         let stack = if i == 36 {
-            self.common.offhand.clone()
+            self.common.pl.offhand.clone()
         } else {
-            self.common.inventory.get(i).cloned().flatten()
+            self.common.pl.inventory.get(i).cloned().flatten()
         };
         let Some(r) = self.client.remote.as_mut() else {
             return;
@@ -138,7 +138,7 @@ impl crate::game::ClientGame<'_> {
     /// Acknowledge loaded terrain without predicting or sending movement.
     pub fn poll_stationary_client(&mut self) -> Result<()> {
         self.poll_remote()?;
-        let loaded = self.common.player.as_ref().is_some_and(|p| {
+        let loaded = self.common.pl.player.as_ref().is_some_and(|p| {
             self.client.streaming.is_lit(
                 (p.position.x.floor() as i32) >> 4,
                 (p.position.z.floor() as i32) >> 4,

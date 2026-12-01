@@ -306,7 +306,7 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         let Some(remote) = self.client.remote.as_ref() else {
-            return usize::from(self.common.riding == Some(b.core.id)) < b.max_passengers();
+            return usize::from(self.common.pl.riding == Some(b.core.id)) < b.max_passengers();
         };
         let local_id = remote.entity_id as u32;
         let mut count = 0usize;
@@ -317,7 +317,7 @@ impl crate::game::ClientGame<'_> {
                 local_seated = true;
             }
         }
-        if self.common.riding == Some(b.core.id) && !local_seated {
+        if self.common.pl.riding == Some(b.core.id) && !local_seated {
             count += 1;
         }
         count < b.max_passengers()
@@ -406,7 +406,7 @@ impl crate::game::ClientGame<'_> {
             self.common.lv.entities.boats.push(boat);
             let mut steps = Vec::new();
             if let Some(paddles) = case.paddles {
-                self.common.riding = None;
+                self.common.pl.riding = None;
                 self.common
                     .lv
                     .entities
@@ -421,7 +421,7 @@ impl crate::game::ClientGame<'_> {
                     self.common.lv.entities.boats.update(0, |b| {
                         b.paddle_controller = step.occupied && step.first_player
                     });
-                    self.common.riding = step.owned.then_some(1);
+                    self.common.pl.riding = step.owned.then_some(1);
                     if step.owned {
                         self.common.lv.entities.boats.update(0, |b| {
                             b.input = [
@@ -448,7 +448,7 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             for owned in case.owned {
-                self.common.riding = owned.then_some(1);
+                self.common.pl.riding = owned.then_some(1);
                 if owned {
                     let boat = self.common.lv.entities.boats.remove(0);
                     let boat = self.tick_boat(boat, true);

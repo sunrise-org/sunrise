@@ -244,7 +244,7 @@ impl ServerGame<'_> {
         if !matches!(species, Species::Villager | Species::WanderingTrader)
             || !m.alive()
             || item == "minecraft:villager_spawn_egg"
-            || self.common.station.is_some()
+            || self.common.pl.station.is_some()
             || m.extra.flag2
             || (species == Species::Villager && villager::sleeping(m))
         {
@@ -389,6 +389,7 @@ impl ServerGame<'_> {
         let level = level.clamp(1, 5);
         let origin = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
@@ -422,7 +423,7 @@ impl ServerGame<'_> {
         );
         let mut s = Station::new_kind(Kind::Merchant, [0, 0, 0]);
         s.merchant = Some(Box::new(state));
-        self.common.station = Some(s);
+        self.common.pl.station = Some(s);
         self.server_set_acting_use(false);
     }
     /// The trading mob's random before a menu click (it ticks meanwhile).
@@ -438,6 +439,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn merchant_sync_out(&mut self, session: Box<merchant::Session>) {
         let mob = self
             .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
@@ -462,6 +464,7 @@ impl ServerGame<'_> {
         {
             if let Some(m) = self
                 .common
+                .pl
                 .station
                 .as_mut()
                 .and_then(|s| s.merchant.as_mut())
@@ -474,6 +477,7 @@ impl ServerGame<'_> {
         self.merchant_traded(mob, &mut session.offers, &traded);
         if let Some(m) = self
             .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -595,7 +599,7 @@ impl ServerGame<'_> {
             };
             self.record_merchant_trade(mob, &offer.result);
             // TradeWithVillagerEvent: on the server, in the player's turn.
-            if let (Some(id), Some(_)) = (mob, self.server.lan_acting)
+            if let (Some(id), Some(_)) = (mob, self.server.pl.lan_acting)
                 && let Some(kind) = self
                     .common
                     .lv
@@ -637,6 +641,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn merchant_scroll(&mut self, d: f32) -> bool {
         let Some(m) = self
             .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())

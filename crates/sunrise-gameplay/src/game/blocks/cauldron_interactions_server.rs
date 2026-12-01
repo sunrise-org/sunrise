@@ -58,7 +58,7 @@ impl ServerGame<'_> {
                 },
                 held,
                 underwater: under_water,
-                creative: self.common.creative,
+                creative: self.common.pl.creative,
             })
         })();
         let input = match input {

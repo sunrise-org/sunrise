@@ -55,7 +55,7 @@ fn explosion_validates_impulse_and_result_without_suppressing_effects() {
             ] {
                 game.client.particles.0.clear();
                 game.client.audio.0.capture = Some(Vec::new());
-                let player = game.player.as_mut().unwrap();
+                let player = game.pl.player.as_mut().unwrap();
                 let [x, y, z] = initial;
                 player.velocity = Vec3::new(x, y, z);
                 player.needs_sync = false;
@@ -71,7 +71,7 @@ fn explosion_validates_impulse_and_result_without_suppressing_effects() {
                     impulse.map(|v| v.map(f64::to_bits))
                 );
                 game.handle_packet(packet).unwrap();
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 let Vec3 { x, y, z } = player.velocity;
                 assert_eq!(
                     [x, y, z].map(f64::to_bits),

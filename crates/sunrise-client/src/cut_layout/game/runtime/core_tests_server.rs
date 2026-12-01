@@ -81,7 +81,7 @@ fn fence_ties_without_a_lead_only_on_main_hand() {
         game.with_hand(Hand::Off, |game| game.use_hand(Some(&hit)))
             .unwrap();
         assert_eq!(game.lv.entities.mobs[0].extra.leash, Some(Holder::Player));
-        game.offhand = Some(ItemStack::new("minecraft:lead", 1));
+        game.pl.offhand = Some(ItemStack::new("minecraft:lead", 1));
         game.with_hand(Hand::Off, |game| game.use_hand(Some(&hit)))
             .unwrap();
         assert_eq!(
@@ -89,7 +89,7 @@ fn fence_ties_without_a_lead_only_on_main_hand() {
             Some(Holder::Knot(hit.pos))
         );
         game.lv.entities.mobs[0].extra.leash = Some(Holder::Player);
-        game.offhand = None;
+        game.pl.offhand = None;
         game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
         game.with_hand(Hand::Main, |game| game.use_hand(Some(&hit)))
             .unwrap();
@@ -260,7 +260,7 @@ fn right_click_block_controls_cauldron_use() {
             game.level_set_block(level, [0, 64, 0], empty, BlockUpdateFlags::NEIGHBORS),
             Ok(true)
         );
-        game.common.inventory[game.common.selected] =
+        game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("minecraft:water_bucket", 1));
         let hit = Hit {
             pos: [0, 64, 0],
@@ -277,7 +277,7 @@ fn right_click_block_controls_cauldron_use() {
             game.level_set_block(level, hit.pos, empty, BlockUpdateFlags::NEIGHBORS),
             Ok(true)
         );
-        game.common.inventory[game.common.selected] =
+        game.common.pl.inventory[game.common.pl.selected] =
             Some(ItemStack::new("minecraft:water_bucket", 1));
         game.server_set_acting_sneak(true);
         game.use_hand(Some(&hit)).unwrap();
@@ -297,13 +297,20 @@ fn right_click_block_controls_cauldron_use() {
         use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
         let entity = game.new_block_entity("minecraft:campfire").unwrap();
         game.lv.world.block_entities.insert((0, 64, 0), entity);
-        game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:beef", 2));
+        game.common.pl.inventory[game.common.pl.selected] =
+            Some(ItemStack::new("minecraft:beef", 2));
         allowed.store(false, Ordering::SeqCst);
         game.use_hand(Some(&hit)).unwrap();
-        assert_eq!(game.inventory[game.selected].as_ref().unwrap().count, 2);
+        assert_eq!(
+            game.pl.inventory[game.pl.selected].as_ref().unwrap().count,
+            2
+        );
         allowed.store(true, Ordering::SeqCst);
         game.use_hand(Some(&hit)).unwrap();
-        assert_eq!(game.inventory[game.selected].as_ref().unwrap().count, 1);
+        assert_eq!(
+            game.pl.inventory[game.pl.selected].as_ref().unwrap().count,
+            1
+        );
 
         // A canceled click on a fence must not tie the player's mob.
         let fence = game
@@ -325,7 +332,8 @@ fn right_click_block_controls_cauldron_use() {
         );
         mob.extra.leash = Some(sunrise_sim::mobs::leash::Holder::Player);
         game.lv.entities.mobs.push(mob);
-        game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:lead", 1));
+        game.common.pl.inventory[game.common.pl.selected] =
+            Some(ItemStack::new("minecraft:lead", 1));
         game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
         game.server.forced_hit = Some(hit);
         cancel.store(true, Ordering::SeqCst);

@@ -129,11 +129,11 @@ impl ClientGame<'_> {
         }
         for (owner, kept) in level.players {
             if matches!(owner, JournaledPlayer::Local(_)) {
-                self.common.inventory = kept.inventory;
-                self.common.armor = kept.armor;
-                self.common.offhand = kept.offhand;
-                self.common.equipment = kept.equipment;
-                self.common.carried = kept.carried;
+                self.common.pl.inventory = kept.inventory;
+                self.common.pl.armor = kept.armor;
+                self.common.pl.offhand = kept.offhand;
+                self.common.pl.equipment = kept.equipment;
+                self.common.pl.carried = kept.carried;
             }
         }
     }
@@ -194,11 +194,11 @@ impl ClientGame<'_> {
             &[],
             self.common.level.player_extra.as_ref(),
             || KeptPlayer {
-                inventory: self.common.inventory.clone(),
-                armor: self.common.armor.clone(),
-                offhand: self.common.offhand.clone(),
-                equipment: self.common.equipment.clone(),
-                carried: self.common.carried.clone(),
+                inventory: self.common.pl.inventory.clone(),
+                armor: self.common.pl.armor.clone(),
+                offhand: self.common.pl.offhand.clone(),
+                equipment: self.common.pl.equipment.clone(),
+                carried: self.common.pl.carried.clone(),
             },
         );
     }

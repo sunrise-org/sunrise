@@ -100,7 +100,7 @@ fn game<'a>(
     game.native_lifecycle
         .begin_open(Some(Authority::IntegratedServer));
     // The player the command's `@s` is.
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 8.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 8.5)));
     game.lv
         .world
         .chunks
@@ -183,7 +183,7 @@ fn command_roll(
         .map(sunrise_game_data::text::Text::plain)
         .collect();
     assert!(ok, "{said:?}");
-    lines(game.inventory.iter().take(36).flatten())
+    lines(game.pl.inventory.iter().take(36).flatten())
 }
 
 fn count_of(stacks: &[ItemStack], item: &str) -> Vec<u32> {

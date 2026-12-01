@@ -47,6 +47,7 @@ impl ClientGame<'_> {
         lum.into_iter().flat_map(move |lum| {
             let player = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| !p.spectator)
@@ -58,7 +59,9 @@ impl ClientGame<'_> {
                     let (level, item) = brighter(
                         lum,
                         [
-                            self.common.stack_in(self.common.selected).map(|s| &*s.item),
+                            self.common
+                                .stack_in(self.common.pl.selected)
+                                .map(|s| &*s.item),
                             self.common.stack_in(OFFHAND_SLOT).map(|s| &*s.item),
                         ],
                         p.is_on_fire(),

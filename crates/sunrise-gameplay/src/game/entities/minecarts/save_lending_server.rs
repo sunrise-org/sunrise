@@ -86,9 +86,9 @@ impl crate::game::ServerGame<'_> {
             self.destroy_type(sunrise_game_data::gamerules::vanilla::TNT_EXPLOSION_DROP_DECAY);
         // MinecartTNT.isPrimed (fuse > -1): a cart that ran into a wall or
         // fell unprimed blows rails up like any blast.
-        self.server.combat.0.rail_proof_blast = c.fuse >= 0;
-        self.server.combat.0.explosion_in_water = self.bounds_in_water(c.bounds());
-        self.server.combat.0.explosion_direct = Some((c.core.id, "minecraft:tnt_minecart"));
+        self.server.pl.combat.0.rail_proof_blast = c.fuse >= 0;
+        self.server.pl.combat.0.explosion_in_water = self.bounds_in_water(c.bounds());
+        self.server.pl.combat.0.explosion_direct = Some((c.core.id, "minecraft:tnt_minecart"));
         let _ = self.with_hive_emptying_blast(|g| {
             g.server_explode_from(
                 at,
@@ -104,9 +104,9 @@ impl crate::game::ServerGame<'_> {
                     ),
             )
         });
-        self.server.combat.0.explosion_direct = None;
-        self.server.combat.0.explosion_in_water = false;
-        self.server.combat.0.rail_proof_blast = false;
+        self.server.pl.combat.0.explosion_direct = None;
+        self.server.pl.combat.0.explosion_in_water = false;
+        self.server.pl.combat.0.rail_proof_blast = false;
         true
     }
 }

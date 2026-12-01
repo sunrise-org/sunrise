@@ -196,7 +196,7 @@ mod give_stack {
                         ),
                         local.uuid(),
                     );
-                    let inventory = game.inventory.clone();
+                    let inventory = game.pl.inventory.clone();
                     assert_eq!(
                         stale.give_creative(game, &stone),
                         Err(CreativeGiveError::Stale)
@@ -242,7 +242,7 @@ mod give_stack {
                     );
                     game.options.execution_role =
                         sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
-                    assert_eq!(game.inventory, inventory);
+                    assert_eq!(game.pl.inventory, inventory);
                     assert!(creative_slots(&sent(&mut reader)).is_empty());
                 });
             },
@@ -272,7 +272,7 @@ mod give_stack {
                             ],
                         });
                     game.set_local_mode(GameMode::Creative);
-                    game.selected = 0;
+                    game.pl.selected = 0;
                     let local = game.local_player().unwrap();
 
                     let mut sword = api(
@@ -286,7 +286,10 @@ mod give_stack {
                     );
                     sword.set_damage(11);
                     assert_eq!(local.give_creative(game, &sword), Ok(None));
-                    assert_eq!(game.inventory[0].as_ref().map(test_snapshot), Some(sword));
+                    assert_eq!(
+                        game.pl.inventory[0].as_ref().map(test_snapshot),
+                        Some(sword)
+                    );
                     let packets = creative_slots(&sent(&mut reader));
                     let (slot, stack) = only_slot(&packets);
                     assert_eq!(
@@ -322,7 +325,10 @@ mod give_stack {
                         })],
                     );
                     assert_eq!(local.give_creative(game, &potion), Ok(None));
-                    assert_eq!(game.inventory[1].as_ref().map(test_snapshot), Some(potion));
+                    assert_eq!(
+                        game.pl.inventory[1].as_ref().map(test_snapshot),
+                        Some(potion)
+                    );
                     let packets = creative_slots(&sent(&mut reader));
                     let (slot, stack) = only_slot(&packets);
                     assert_eq!(
@@ -359,7 +365,7 @@ mod give_stack {
                     );
                     // The capped stack is full at 16: the next one goes to an empty slot.
                     assert_eq!(local.give_creative(game, &capped()), Ok(None));
-                    assert_eq!(game.inventory[2].as_ref().map(|s| s.count), Some(16));
+                    assert_eq!(game.pl.inventory[2].as_ref().map(|s| s.count), Some(16));
                     let packets = creative_slots(&sent(&mut reader));
                     let (slot, stack) = only_slot(&packets);
                     assert_eq!((slot, stack.item, stack.count), (39, stone, 16));
@@ -373,7 +379,10 @@ mod give_stack {
                         .set(Some((1, "minecraft:generic_9x3".into())));
                     let letter = named("minecraft:paper", 2, "letter");
                     assert_eq!(local.give_creative(game, &letter), Ok(None));
-                    assert_eq!(game.inventory[4].as_ref().map(test_snapshot), Some(letter));
+                    assert_eq!(
+                        game.pl.inventory[4].as_ref().map(test_snapshot),
+                        Some(letter)
+                    );
                     let packets = creative_slots(&sent(&mut reader));
                     let (slot, stack) = only_slot(&packets);
                     assert_eq!(
@@ -404,14 +413,14 @@ mod give_stack {
                 with_client_game(|game| {
                     let mut reader = logged_in(game);
                     game.set_local_mode(GameMode::Creative);
-                    game.selected = 4;
-                    game.inventory[4] = engine("minecraft:stone", 60);
-                    game.offhand = engine("minecraft:stone", 60);
-                    game.inventory[0] = engine("minecraft:stone", 60);
+                    game.pl.selected = 4;
+                    game.pl.inventory[4] = engine("minecraft:stone", 60);
+                    game.pl.offhand = engine("minecraft:stone", 60);
+                    game.pl.inventory[0] = engine("minecraft:stone", 60);
                     let mut renamed = sunrise_items::items::ItemStack::new("minecraft:stone", 1);
                     renamed.data_mut().custom_name = Some(Tag::String("other".into()));
-                    game.inventory[1] = Some(renamed.clone());
-                    game.inventory[9] = engine("minecraft:stone", 60);
+                    game.pl.inventory[1] = Some(renamed.clone());
+                    game.pl.inventory[9] = engine("minecraft:stone", 60);
                     game.remote_send_state(0);
                     sent(&mut reader);
                     let stone = net_id(game, "minecraft:item", "minecraft:stone");
@@ -436,17 +445,17 @@ mod give_stack {
                     assert_eq!(give(game, 5), [(9, stone, 64), (36, stone, 64)]);
                     // No room on a matching stack: the first empty slot, hotbar 2.
                     assert_eq!(give(game, 2), [(38, stone, 2)]);
-                    assert_eq!(game.inventory[1], Some(renamed));
+                    assert_eq!(game.pl.inventory[1], Some(renamed));
 
                     let dirt = engine("minecraft:dirt", 64);
-                    game.inventory[..36].fill(dirt.clone());
-                    game.offhand = dirt;
+                    game.pl.inventory[..36].fill(dirt.clone());
+                    game.pl.offhand = dirt;
                     game.remote_send_state(0);
                     sent(&mut reader);
-                    let inventory = game.inventory.clone();
+                    let inventory = game.pl.inventory.clone();
                     let gift = named("minecraft:stone", 5, "left over");
                     assert_eq!(local.give_creative(game, &gift), Ok(Some(gift)));
-                    assert_eq!(game.inventory, inventory);
+                    assert_eq!(game.pl.inventory, inventory);
                     assert!(creative_slots(&sent(&mut reader)).is_empty());
                 });
             },
@@ -488,12 +497,12 @@ mod destroy_carried {
     /// `menu` refuses with `error` both carrying a stack and carrying nothing, leaving the
     /// cursor and the inventory as they were.
     fn refuses(game: &mut ClientGame<'_>, menu: mod_api::MenuRef, error: CarriedDestroyError) {
-        let inventory = game.common.inventory.clone();
+        let inventory = game.common.pl.inventory.clone();
         for carried in [stack("minecraft:stone", 5), None] {
-            game.common.carried = carried.clone();
+            game.common.pl.carried = carried.clone();
             assert_eq!(menu.destroy_carried(game), Err(error), "{carried:?}");
-            assert_eq!(game.common.carried, carried);
-            assert_eq!(game.common.inventory, inventory);
+            assert_eq!(game.common.pl.carried, carried);
+            assert_eq!(game.common.pl.inventory, inventory);
         }
     }
 
@@ -516,7 +525,7 @@ mod destroy_carried {
                     );
                     refuses(game, before_login, CarriedDestroyError::Unavailable);
                     let mut reader = logged_in(game);
-                    game.common.inventory[0] = stack("minecraft:dirt", 1);
+                    game.common.pl.inventory[0] = stack("minecraft:dirt", 1);
                     game.remote_send_state(0);
                     sent(&mut reader);
                     let inventory_menu = menu(game);
@@ -579,16 +588,16 @@ mod destroy_carried {
                     let mut reader = logged_in(game);
                     game.set_local_mode(GameMode::Creative);
                     game.client.screen = Screen::Creative;
-                    game.common.inventory[0] = stack("minecraft:dirt", 1);
+                    game.common.pl.inventory[0] = stack("minecraft:dirt", 1);
                     game.remote_send_state(0);
                     sent(&mut reader);
-                    let inventory = game.common.inventory.clone();
+                    let inventory = game.common.pl.inventory.clone();
                     let menu = menu(game);
-                    game.common.carried = stack("minecraft:diamond_sword", 1);
+                    game.common.pl.carried = stack("minecraft:diamond_sword", 1);
                     assert_eq!(menu.destroy_carried(game), Ok(true));
-                    assert_eq!(game.common.carried, None);
+                    assert_eq!(game.common.pl.carried, None);
                     assert_eq!(menu.destroy_carried(game), Ok(false));
-                    assert_eq!(game.common.inventory, inventory);
+                    assert_eq!(game.common.pl.inventory, inventory);
                     let writes = slot_writes(sent(&mut reader));
                     assert!(writes.is_empty(), "{writes:?}");
                     // The tick's sync after it sends nothing either.

@@ -90,10 +90,10 @@ impl crate::game::ServerGame<'_> {
                 })
             }
             Target::Player => {
-                if self.server.lan_acting_fake {
+                if self.server.pl.lan_acting_fake {
                     return None;
                 }
-                let player = self.common.player.as_ref()?;
+                let player = self.common.pl.player.as_ref()?;
                 Some(PlayerFacts {
                     mode: self.common.mode_id(),
                     alive: !player.health.dead_or_dying(),
@@ -102,6 +102,7 @@ impl crate::game::ServerGame<'_> {
                         || player.health.invulnerable_time > 0,
                     uuid: self
                         .server
+                        .pl
                         .lan_acting_uuid
                         .map(sunrise_sim::lan::playerdata::uuid_ints)
                         .or(self.common.level.player_uuid)
@@ -274,7 +275,7 @@ impl crate::game::ServerGame<'_> {
                 (g.bounds(), self.common.score.board.players_team(&g.name))
             }
             Target::Player => {
-                let Some(player) = &self.common.player else {
+                let Some(player) = &self.common.pl.player else {
                     return false;
                 };
                 if matches!(self.mode_id(), 1 | 3)
@@ -457,7 +458,7 @@ impl crate::game::ServerGame<'_> {
             None => (None, None),
             Some(target) => match self.native_entity_target(target.entity())? {
                 Target::Mob(id) => (Some(Who::Mob(id)), None),
-                t @ Target::Guest(conn) if self.server.lan_acting_uuid.is_none() => {
+                t @ Target::Guest(conn) if self.server.pl.lan_acting_uuid.is_none() => {
                     self.native_player_facts(t)?;
                     let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
                     if guest.dimension != self.common.lv.dim.id() {
@@ -467,7 +468,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 t @ Target::Player => {
                     self.native_player_facts(t)?;
-                    match self.server.lan_acting {
+                    match self.server.pl.lan_acting {
                         Some(conn) if self.server.lan.is_some() => (Some(Who::Player), Some(conn)),
                         _ => return None,
                     }

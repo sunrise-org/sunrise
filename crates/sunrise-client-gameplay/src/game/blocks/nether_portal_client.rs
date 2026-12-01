@@ -19,8 +19,8 @@ impl crate::game::ClientGame<'_> {
         if !self.common.player_can_use_portal() {
             return;
         }
-        if self.common.portal_player.cooldown > 0 {
-            self.common.portal_player.cooldown = PLAYER_DELAY;
+        if self.common.pl.portal_player.cooldown > 0 {
+            self.common.pl.portal_player.cooldown = PLAYER_DELAY;
         } else {
             self.client.client_inside = true;
         }
@@ -40,7 +40,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.screen != Screen::Playing && !self.client.screen.allowed_in_portal() {
             if matches!(self.client.screen, Screen::Creative | Screen::Inventory) {
                 self.close_container_client();
-                self.common.carried = None;
+                self.common.pl.carried = None;
             }
             self.set_screen(Screen::Playing);
             self.capture(true);

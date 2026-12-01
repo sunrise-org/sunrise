@@ -67,12 +67,12 @@ pub(crate) mod tests {
                 (Some(5), false, false),
                 (Some(6), false, true),
             ] {
-                game.riding = riding;
+                game.pl.riding = riding;
                 assert_eq!(game.controls_boat(5), cart, "the cart, riding {riding:?}");
                 assert_eq!(game.controls_boat(6), boat, "the boat, riding {riding:?}");
             }
             assert!(game.driven_boat().is_some(), "riding the boat steers it");
-            game.riding = Some(5);
+            game.pl.riding = Some(5);
             assert!(
                 game.driven_boat().is_none(),
                 "riding the cart steers no boat"
@@ -96,16 +96,16 @@ pub(crate) mod tests {
             let (mut peer, _writer) = crate::game::remote::tests::connect_menu_test(game);
             peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
                 .unwrap();
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             let types = MobTypes::load(&root).unwrap();
             let pig = std::sync::Arc::new(types.types["minecraft:pig"].clone());
             let mut m = Mob::new(7, pig, Vec3::new(3.5, 64.0, 2.5), 0.0);
             m.set_saddle(Some(ItemStack::new("minecraft:saddle", 1)));
             game.lv.entities.mobs.clear();
             game.lv.entities.mobs.push(m);
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:carrot_on_a_stick", 1));
-            game.riding = Some(7);
+            game.pl.riding = Some(7);
             game.client.remote.as_mut().unwrap().first_passenger = true;
             assert!(game.driven_mount().is_some());
             use sunrise_protocol::packets::play::relative as rel;
@@ -208,7 +208,7 @@ pub(crate) mod tests {
         let (client, _server) = Pipe::pair();
         game.connect_local(client, "SteeringTest").unwrap();
         game.client.remote.as_mut().unwrap().joined = true;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 300.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 300.0, 0.5)));
         let types = MobTypes::load(&root).unwrap();
         for row in &rows {
             let kind = row["kind"].as_str().unwrap();
@@ -228,15 +228,15 @@ pub(crate) mod tests {
                 "minecraft:carrot_on_a_stick"
             };
             let hand = row["hand"].as_str().unwrap();
-            game.common.inventory[game.common.selected] = match hand {
+            game.common.pl.inventory[game.common.pl.selected] = match hand {
                 "main" => Some(ItemStack::new(stick, 1)),
                 "wrong" => Some(ItemStack::new(wrong, 1)),
                 _ => None,
             };
-            game.offhand = (hand == "off").then(|| ItemStack::new(stick, 1));
+            game.pl.offhand = (hand == "off").then(|| ItemStack::new(stick, 1));
             game.lv.entities.mobs.clear();
             game.lv.entities.mobs.push(m);
-            game.riding = Some(7);
+            game.pl.riding = Some(7);
             game.client.remote.as_mut().unwrap().first_passenger = row["first"].as_bool().unwrap();
             let controlled = row["controlled"].as_bool().unwrap();
             assert_eq!(game.driven_mount().is_some(), controlled, "{row}");
@@ -293,7 +293,7 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        server.player = Some(PlayerMotion::new(server.motion, Vec3::new(0.5, 300.0, 0.5)));
+        server.pl.player = Some(PlayerMotion::new(server.motion, Vec3::new(0.5, 300.0, 0.5)));
         for row in &rows {
             let kind = row["kind"].as_str().unwrap();
             let t = std::sync::Arc::new(types.types[&format!("minecraft:{kind}")].clone());
@@ -312,15 +312,15 @@ pub(crate) mod tests {
                 "minecraft:carrot_on_a_stick"
             };
             let hand = row["hand"].as_str().unwrap();
-            server.common.inventory[server.common.selected] = match hand {
+            server.common.pl.inventory[server.common.pl.selected] = match hand {
                 "main" => Some(ItemStack::new(stick, 1)),
                 "wrong" => Some(ItemStack::new(wrong, 1)),
                 _ => None,
             };
-            server.offhand = (hand == "off").then(|| ItemStack::new(stick, 1));
+            server.pl.offhand = (hand == "off").then(|| ItemStack::new(stick, 1));
             server.lv.entities.mobs.clear();
             server.lv.entities.mobs.push(m);
-            server.riding = Some(7);
+            server.pl.riding = Some(7);
             let controlled = row["controlled"].as_bool().unwrap();
             // The server reads the same held-item requirement, then waits for
             // this controlling client's MoveVehicle rather than traveling twice.
@@ -459,13 +459,13 @@ pub(crate) mod tests {
         game.connect_local(client, "RiderTest").unwrap();
         game.client.remote.as_mut().unwrap().joined = true;
         game.client.remote.as_mut().unwrap().first_passenger = true;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 300.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 300.0, 0.5)));
         let types = MobTypes::load(&root).unwrap();
         let t = std::sync::Arc::new(types.types["minecraft:horse"].clone());
         let mut horse = Mob::new(7, t, Vec3::new(0.5, 300.0, 0.5), 0.0);
         horse.set_saddle(Some(ItemStack::new("minecraft:saddle", 1)));
         game.lv.entities.mobs.push(horse);
-        game.riding = Some(7);
+        game.pl.riding = Some(7);
         let forward = Keys {
             forward: true,
             ..Keys::default()
@@ -505,7 +505,7 @@ pub(crate) mod tests {
                         player.entity_id = 42;
                         player.applied_input = [0.0, 0.98];
                         player.set_sprinting(true).unwrap();
-                        game.player = Some(player);
+                        game.pl.player = Some(player);
                         let root =
                             sunrise_gameplay::game::native_entity_refs::tests::fixture_root();
                         let types = MobTypes::load(&root).unwrap();
@@ -531,7 +531,7 @@ pub(crate) mod tests {
                             game.lv.entities.mobs[0].ai.zza, 0.98,
                             "the last walking input"
                         );
-                        assert!(game.player.as_ref().unwrap().sprinting);
+                        assert!(game.pl.player.as_ref().unwrap().sprinting);
                     },
                 );
             },
@@ -580,7 +580,7 @@ mod plugin_seat_tests {
             horse_mob.set_saddle(Some(ItemStack::new("minecraft:saddle", 1)));
             let horse = horse_mob.core.id;
             game.lv.entities.mobs.push(horse_mob);
-            game.riding = Some(horse);
+            game.pl.riding = Some(horse);
             for shift in [true, false] {
                 let i = game
                     .lv
@@ -654,24 +654,24 @@ mod plugin_seat_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
         let mut stand = sunrise_sim::entities::ArmorStand::new(42, Vec3::new(2.0, 64.0, 3.0), 0.0);
         stand.marker = true;
         game.lv.entities.armor_stands.push(stand);
-        game.riding = Some(42);
+        game.pl.riding = Some(42);
         assert!(game.remote_ride(Keys::default()));
         let close = |actual: f64, expected: f64| {
             assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}")
         };
         // EntityAttachments: zero-height marker minus Avatar's 0.6 attachment.
-        close(game.player.as_ref().unwrap().position.y, 63.4);
+        close(game.pl.player.as_ref().unwrap().position.y, 63.4);
         game.lv.entities.armor_stands[0].marker = false;
         game.lv.entities.armor_stands[0].small = true;
         game.remote_ride(Keys::default());
-        close(game.player.as_ref().unwrap().position.y, 64.3875);
+        close(game.pl.player.as_ref().unwrap().position.y, 64.3875);
         game.lv.entities.armor_stands[0].small = false;
         game.remote_ride(Keys::default());
-        close(game.player.as_ref().unwrap().position.y, 65.375);
+        close(game.pl.player.as_ref().unwrap().position.y, 65.375);
         let kind = game.client_res().player_type().clone().unwrap();
         game.lv
             .entities
@@ -683,19 +683,19 @@ mod plugin_seat_tests {
             game.lv.entities.mobs[0].core.position = at;
             // No manual position_riders call: local ride must resolve the chain itself.
             game.remote_ride(Keys::default());
-            let p = game.player.as_ref().unwrap().position;
+            let p = game.pl.player.as_ref().unwrap().position;
             close(p.x, at.x);
             close(p.z, at.z);
             close(p.y, at.y + 1.2);
         }
         // Direct riding and a scaled avatar share the same attachment calculation.
-        game.riding = Some(43);
+        game.pl.riding = Some(43);
         game.lv.entities.mobs[0].extra.model_scale = 1.5;
         game.remote_ride(Keys::default());
-        close(game.player.as_ref().unwrap().position.y, 74.1);
+        close(game.pl.player.as_ref().unwrap().position.y, 74.1);
         game.lv.entities.mobs.clear();
         game.lv.entities.armor_stands.clear();
         assert!(!game.remote_ride(Keys::default()));
-        assert_eq!(game.riding, None);
+        assert_eq!(game.pl.riding, None);
     }
 }

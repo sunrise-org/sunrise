@@ -46,11 +46,11 @@ pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i
         f64::from(pos[1]),
         f64::from(pos[2]) + 0.5,
     );
-    game.player = Some(PlayerMotion::new(game.motion, at));
-    game.player.as_mut().unwrap().fire_ticks = 100;
+    game.pl.player = Some(PlayerMotion::new(game.motion, at));
+    game.pl.player.as_mut().unwrap().fire_ticks = 100;
     let events = {
         let (common, state) = sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
-        let player = common.player.as_mut().unwrap();
+        let player = common.pl.player.as_mut().unwrap();
         // The move the client sent: standing still, inside the block.
         player.history.add(MovementRecord {
             from: at,
@@ -123,7 +123,7 @@ fn powder_snow_puts_a_burning_player_out_with_the_hiss() {
     let snow = state(&*game, "minecraft:powder_snow", "");
     game.lv.world.set(pos[0], pos[1], pos[2], snow).unwrap();
     burn_in(game, pos);
-    assert!(game.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
+    assert!(game.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
     assert_eq!(block(&*game, pos), "minecraft:air", "the snow is destroyed");
     let server_hiss = game
         .server
@@ -147,7 +147,7 @@ fn a_cauldron_puts_a_burning_player_out_with_the_hiss() {
     let water = state(&*game, "minecraft:water_cauldron", "3");
     game.lv.world.set(pos[0], pos[1], pos[2], water).unwrap();
     burn_in(game, pos);
-    assert!(game.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
+    assert!(game.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
     let level = game
         .pack
         .assets
@@ -178,7 +178,7 @@ fn outside_the_border_powder_snow_stays_but_the_fire_goes_out() {
     game.lv.world.set(pos[0], pos[1], pos[2], snow).unwrap();
     outside_the_border(game);
     burn_in(game, pos);
-    assert!(game.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
+    assert!(game.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
     assert_eq!(block(&*game, pos), "minecraft:powder_snow", "it stays");
     let server_hiss = game
         .server
@@ -203,7 +203,7 @@ fn outside_the_border_a_cauldron_keeps_its_level_but_the_fire_goes_out() {
     game.lv.world.set(pos[0], pos[1], pos[2], water).unwrap();
     outside_the_border(game);
     burn_in(game, pos);
-    assert!(game.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
+    assert!(game.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
     let level = game
         .pack
         .assets

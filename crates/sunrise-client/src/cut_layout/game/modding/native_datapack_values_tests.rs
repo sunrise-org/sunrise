@@ -635,7 +635,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 game.common.lv.entities.armor_stands.push(marker);
                 assert_eq!(unobstructed.test(game, level, [12, 65, 12]), Ok(true));
                 // LAN guest blocks building even when self.player is None (dedicated server).
-                let saved_player = game.common.player.take();
+                let saved_player = game.common.pl.player.take();
                 game.server
                     .lan
                     .as_mut()
@@ -660,7 +660,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                         guest.game_mode = 3;
                     });
                 assert_eq!(unobstructed.test(game, level, [14, 65, 14]), Ok(true));
-                game.common.player = saved_player;
+                game.common.pl.player = saved_player;
                 // Parked server dimension entities are checked lazily too.
                 let back = game.common.lv.dim;
                 game.enter_level(Dim::Nether).unwrap();

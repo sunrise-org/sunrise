@@ -39,8 +39,8 @@ struct HotbarItems<'a, 'g> {
 impl HotbarItems<'_, '_> {
     fn stack(&self, slot: u32) -> Option<&ItemStack> {
         match (self.source, slot) {
-            (HotbarSource::Own, 40) => self.game.offhand.as_ref(),
-            (HotbarSource::Own, 0..=8) => self.game.inventory.get(slot as usize)?.as_ref(),
+            (HotbarSource::Own, 40) => self.game.pl.offhand.as_ref(),
+            (HotbarSource::Own, 0..=8) => self.game.pl.inventory.get(slot as usize)?.as_ref(),
             (HotbarSource::Mob(i), 40) => self.game.lv.entities.mobs[i].extra.slot_stack(OFFHAND),
             (HotbarSource::Mob(i), 0) => self.game.lv.entities.mobs[i].extra.main_hand_stack(),
             (HotbarSource::DetachedCamera, 40) => self

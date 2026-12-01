@@ -517,7 +517,7 @@ impl crate::game::ServerGame<'_> {
         };
         match target {
             Target::Player => {
-                let Some(player) = self.common.player.as_mut() else {
+                let Some(player) = self.common.pl.player.as_mut() else {
                     return Ok(None);
                 };
                 let Some(key) = player.attributes.key(attribute) else {
@@ -573,6 +573,7 @@ impl crate::game::ServerGame<'_> {
                             .ok_or_else(|| no_attribute(&name, &description))?;
                         let v = self
                             .common
+                            .pl
                             .player
                             .as_mut()
                             .and_then(|p| p.attributes.value(Some(key), ValueKind::Base).ok())

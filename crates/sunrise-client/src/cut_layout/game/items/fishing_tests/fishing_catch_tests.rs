@@ -79,8 +79,8 @@ fn run(mode: Option<u8>) -> (Vec<(String, u32)>, usize, i32, u32, i64, bool) {
                 sunrise_sim::save::LevelShape::OVERWORLD,
                 Some(Default::default()),
             ));
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-            game.server.lan_acting_uuid = Some(7);
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.server.pl.lan_acting_uuid = Some(7);
             game.server.next_entity = 1000;
             game.level.seed = 12345;
             *game.lv.world.random = LegacyRandom::new(12345);
@@ -154,7 +154,8 @@ fn run(mode: Option<u8>) -> (Vec<(String, u32)>, usize, i32, u32, i64, bool) {
             let before_items = game.lv.entities.dropped.len();
             let before_orbs = game.lv.entities.orbs.len();
             let stat = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.stats
+                game.pl
+                    .stats
                     .values
                     .get("minecraft:custom")
                     .and_then(|v| v.get("minecraft:fish_caught"))

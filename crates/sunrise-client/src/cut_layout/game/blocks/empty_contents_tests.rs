@@ -216,7 +216,7 @@ fn a_player_pour_with_a_changed_hand_is_refused() {
             .guests
             .push(sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(1));
         game.as_guest(1, |game| {
-            game.creative = false;
+            game.pl.creative = false;
             let stick = ItemStack::new("minecraft:stick", 1);
             let slot = game.held_slot();
             *game.held_mut() = Some(stick.clone());
@@ -231,7 +231,7 @@ fn a_player_pour_with_a_changed_hand_is_refused() {
                 used,
                 Some(sunrise_sim::first_person_sim::UseResult::Fail)
             ));
-            assert_eq!(game.inventory[slot], Some(stick));
+            assert_eq!(game.pl.inventory[slot], Some(stick));
             // The Part's equipment write is journaled and rolls back with the refused pour.
         });
     });
@@ -249,7 +249,7 @@ fn a_player_pours_through_the_part_and_keeps_an_empty_bucket() {
             place: Some(level),
             ..Plan::default()
         };
-        game.creative = false;
+        game.pl.creative = false;
         let stick = ItemStack::new("minecraft:stick", 1);
         let slot = game.held_slot();
         *game.held_mut() = Some(stick.clone());
@@ -265,7 +265,7 @@ fn a_player_pours_through_the_part_and_keeps_an_empty_bucket() {
             Some(sunrise_sim::first_person_sim::UseResult::Success { swing: true })
         ));
         assert!(honey_at_target(game));
-        let held = game.inventory[slot]
+        let held = game.pl.inventory[slot]
             .as_ref()
             .map(|stack| stack.item.to_string());
         assert_eq!(held.as_deref(), Some("minecraft:bucket"));

@@ -32,7 +32,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn invalidate_mod_book_placement_knowledge(&mut self) {
-        let Some(uuid) = self.server.lan_acting_uuid else {
+        let Some(uuid) = self.server.pl.lan_acting_uuid else {
             return;
         };
         let connection = self

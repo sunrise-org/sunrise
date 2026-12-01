@@ -106,12 +106,12 @@ fn with_pig_and_server(
             finish_login(game, &mut server);
             game.native_lifecycle.begin_open(None);
             game.client.title.0 = None;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
             game.previous_position = Vec3::new(0.5, 1.0, 0.5);
-            game.yaw = 90.0;
-            game.pitch = 0.0;
-            game.entity_reach = 3.0;
-            game.block_reach = 4.5;
+            game.pl.yaw = 90.0;
+            game.pl.pitch = 0.0;
+            game.pl.entity_reach = 3.0;
+            game.pl.block_reach = 4.5;
             game.lv
                 .world
                 .chunks
@@ -246,7 +246,7 @@ fn look_at_entity_replies_with_the_entity_it_turned_to() {
         let (handled, replies) = command(game, "look-at entity 31");
         assert!(matches!(handled, Ok(Handled::Deferred)));
         // East of the eye: yaw -90, set at once; the pick waits for the frame.
-        assert!((game.yaw + 90.0).abs() < 1e-3, "{}", game.yaw);
+        assert!((game.pl.yaw + 90.0).abs() < 1e-3, "{}", game.pl.yaw);
         assert_eq!(calls(listener), 0, "the command itself picks nothing");
         assert_eq!(game.crosshair_target(), None);
         assert!(replies.try_recv().is_err());
@@ -296,7 +296,7 @@ fn look_at_over_previews_the_angle_without_picking() {
         assert_eq!(calls(listener), 0, "the preview fires no listener");
         assert_eq!(game.crosshair_target(), None, "nor publishes a target");
         assert_eq!(
-            (game.yaw, game.pitch),
+            (game.pl.yaw, game.pl.pitch),
             (90.0, 0.0),
             "the view turns by mouse"
         );
@@ -546,9 +546,9 @@ fn attack_by_id_click_drained_by_an_item_in_use_is_not_a_later_click() {
         let (_, replies) = command(game, "attack 31");
         tick(game);
         // An item in use: the tick drains the click queues without acting on them.
-        game.using = Some((game.selected, 0));
+        game.pl.using = Some((game.pl.selected, 0));
         tick(game);
-        game.using = None;
+        game.pl.using = None;
         // The player's next click on pig 31 is not the command's.
         player_click(game);
         tick(game);
@@ -656,7 +656,7 @@ fn look_at_entity_waits_for_a_running_turn() {
             handled.err().map(|e| e.to_string()),
             Some("already turning; wait for it or send stop".into())
         );
-        assert_eq!(game.yaw, 90.0, "the running turn keeps the view");
+        assert_eq!(game.pl.yaw, 90.0, "the running turn keeps the view");
     });
 }
 

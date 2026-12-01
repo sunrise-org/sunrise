@@ -604,7 +604,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                 assert_eq!(after13, before13, "the hit reached the wrong guest");
                 game.lv.entities.mobs[0].no_ai = true;
                 game.as_guest(12, |g| {
-                    g.player.as_mut().unwrap().health.invulnerable_time = 0
+                    g.pl.player.as_mut().unwrap().health.invulnerable_time = 0
                 })
                 .unwrap();
                 [after12, after13]

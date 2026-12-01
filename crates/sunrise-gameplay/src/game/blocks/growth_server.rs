@@ -91,7 +91,7 @@ impl ServerGame<'_> {
         let mut held = stack.clone();
         let ask = self.bonemeal(pos, true, &mut held);
         if held != *stack {
-            if self.common.creative {
+            if self.common.pl.creative {
                 held.count = stack.count;
             }
             *self.common.held_mut() = (held.count > 0).then(|| held.clone());
@@ -105,7 +105,7 @@ impl ServerGame<'_> {
         // up (shrunk even in creative): an emptied stack has no use effects.
         if used
             && held.count > u32::from(consumed)
-            && let Some(p) = self.common.player.as_ref().map(|p| p.position)
+            && let Some(p) = self.common.pl.player.as_ref().map(|p| p.position)
         {
             let ctx = self.player_context(None);
             self.post_game_event("minecraft:item_interact_finish", [p.x, p.y, p.z], ctx);

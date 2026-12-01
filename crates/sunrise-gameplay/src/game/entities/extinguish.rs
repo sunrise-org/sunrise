@@ -18,6 +18,7 @@ impl ServerGame<'_> {
             .is_within_bounds(f64::from(pos.x), f64::from(pos.z), 0.0)
             && !self
                 .server
+                .pl
                 .lan_acting_spawn_protection
                 .is_some_and(|radius| {
                     self.common.spawn_protects(
@@ -44,6 +45,7 @@ impl ServerGame<'_> {
         }
         let at = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z]);

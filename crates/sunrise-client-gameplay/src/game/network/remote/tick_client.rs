@@ -102,7 +102,7 @@ impl crate::game::ClientGame<'_> {
     /// ready the loading screen closes and the server hears `PlayerLoaded`
     /// (`notifyPlayerLoaded`).
     pub(in crate::game::client_side) fn tick_client_load(&mut self) {
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return;
         };
         if !self
@@ -115,7 +115,7 @@ impl crate::game::ClientGame<'_> {
         }
         let cam_pos = self.visual_camera_position().unwrap_or([
             player.position.x,
-            player.position.y + f64::from(self.common.eye),
+            player.position.y + f64::from(self.common.pl.eye),
             player.position.z,
         ]);
         let camera = cam_pos.map(|v| v.floor() as i32);
@@ -201,13 +201,13 @@ impl crate::game::ClientGame<'_> {
         // entry ended. `onCooldownEnded` is the plain ItemCooldowns' no-op on
         // a client. Ticking it after the keybinds keeps a held use from
         // trying again a tick before the server's entry ends.
-        self.common.cooldowns.tick();
+        self.common.pl.cooldowns.tick();
         // Player.tick's sleep counter (the darkening and the wake-up fade).
-        self.common.sleep_timer = sunrise_gameplay_common::game::tick_sleep_timer(
-            self.common.sleep_timer,
-            self.common.sleeping.is_some(),
+        self.common.pl.sleep_timer = sunrise_gameplay_common::game::tick_sleep_timer(
+            self.common.pl.sleep_timer,
+            self.common.pl.sleeping.is_some(),
         );
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return Ok(None);
         }
         // The LevelLoadingScreen takes the input until the level is ready.
@@ -246,27 +246,28 @@ impl crate::game::ClientGame<'_> {
         // The held lead's end eases from the look at the start of the tick
         // (`yRotO`/`xRotO`), as the local tick does; `tick` returns before it
         // reaches its own write when this window is a server client.
-        self.client.rope_rot_old = (self.common.yaw, self.common.pitch);
+        self.client.rope_rot_old = (self.common.pl.yaw, self.common.pl.pitch);
         // Entity.rideTick: the vehicle ticks first, then its rider, which moves itself
         // from where it sat before (`rider_tick`, in the riding branch below, once its
         // look and the vehicle's fluid shelter are this tick's); positionRider then puts
         // it on the new seat and changes nothing else.
         let old_seat = self
             .common
+            .pl
             .riding
             .filter(|_| self.client.screen != Screen::Dead)
-            .and_then(|_| self.common.player.as_ref().map(|p| p.position));
+            .and_then(|_| self.common.pl.player.as_ref().map(|p| p.position));
         // LocalPlayer.aiStep: on a tick without a vehicle that can jump now, the riding jump's
         // scale drops to 0 (the `else` of `jumpableVehicle != null && getJumpCooldown() == 0`),
         // so a charge left when the rider got off is not kept.
         if self.jumpable_mount().is_none() {
-            self.common.mount.jump_scale = 0.0;
+            self.common.pl.mount.jump_scale = 0.0;
         }
         let riding = self.client.screen != Screen::Dead && self.remote_ride(keys);
         let mut rider_movement = None;
         // LocalPlayer.isShiftKeyDown is the input's sneak, riding or not: the tick after a
         // dismount crouches (a passenger never does) on the sneak held to get off.
-        if riding && let Some(p) = self.common.player.as_mut() {
+        if riding && let Some(p) = self.common.pl.player.as_mut() {
             p.shift_key_down = keys.shift;
         }
         // The server sends no passenger's position: they sit where their
@@ -276,6 +277,7 @@ impl crate::game::ClientGame<'_> {
         // its passenger's eyes (AbstractBoat.modifyPassengerFluidInteractionBox).
         let boat = self
             .common
+            .pl
             .riding
             .and_then(|id| {
                 self.common
@@ -289,7 +291,7 @@ impl crate::game::ClientGame<'_> {
                 under_water: b.under_water(),
                 max_y: b.bounds().max_position().y,
             });
-        let Some(player) = self.common.player.as_mut() else {
+        let Some(player) = self.common.pl.player.as_mut() else {
             return Ok(None);
         };
         player.fluids.boat = boat;
@@ -305,9 +307,9 @@ impl crate::game::ClientGame<'_> {
         let was_flying = player.flying;
         self.sync_player_body();
         self.sync_remote_player_game_mode();
-        let sleeping = self.common.sleeping;
+        let sleeping = self.common.pl.sleeping;
         if let Some(at) = sleeping.and_then(|head| self.sleeping_position(head))
-            && let Some(player) = self.common.player.as_mut()
+            && let Some(player) = self.common.pl.player.as_mut()
         {
             let from = std::mem::replace(&mut player.position, at);
             if from != at
@@ -339,7 +341,7 @@ impl crate::game::ClientGame<'_> {
             };
         }
         let side_server = self.game_side_client();
-        let Some(player) = self.common.player.as_mut() else {
+        let Some(player) = self.common.pl.player.as_mut() else {
             return Ok(None);
         };
         let body = player.entity_id;
@@ -352,7 +354,13 @@ impl crate::game::ClientGame<'_> {
             let side = client_game_side!(self, side_server);
             player.client_side = true;
             motion_world!(side, player).fluid_base_tick()?;
-            if let Some(player) = self.common.player.as_mut().filter(|p| p.entity_id == body) {
+            if let Some(player) = self
+                .common
+                .pl
+                .player
+                .as_mut()
+                .filter(|p| p.entity_id == body)
+            {
                 player.velocity = Vec3::ZERO;
                 player.pitch = 0.0;
             }
@@ -386,7 +394,13 @@ impl crate::game::ClientGame<'_> {
             let answer = self.ask_swim_entry(decision);
             let side_server = self.game_side_client();
             let side = client_game_side!(self, side_server);
-            let Some(player) = self.common.player.as_mut().filter(|p| p.entity_id == body) else {
+            let Some(player) = self
+                .common
+                .pl
+                .player
+                .as_mut()
+                .filter(|p| p.entity_id == body)
+            else {
                 return Ok(None);
             };
             let mut motion = motion_world!(side, player);
@@ -395,6 +409,7 @@ impl crate::game::ClientGame<'_> {
             self.player_sprint_tick(keys, sprint_window, None)?;
             if !self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.entity_id == body)
@@ -406,7 +421,13 @@ impl crate::game::ClientGame<'_> {
             self.tick_local_water_vision();
             let side_server = self.game_side_client();
             let side = client_game_side!(self, side_server);
-            let Some(player) = self.common.player.as_mut().filter(|p| p.entity_id == body) else {
+            let Some(player) = self
+                .common
+                .pl
+                .player
+                .as_mut()
+                .filter(|p| p.entity_id == body)
+            else {
                 return Ok(None);
             };
             // Only travel writes positions; the fluid and sprint decisions precede this pass.
@@ -438,7 +459,12 @@ impl crate::game::ClientGame<'_> {
                 let answer = self.ask_swim_entry(decision);
                 let side_server = self.game_side_client();
                 let side = client_game_side!(self, side_server);
-                let Some(player) = self.common.player.as_mut().filter(|p| p.entity_id == body)
+                let Some(player) = self
+                    .common
+                    .pl
+                    .player
+                    .as_mut()
+                    .filter(|p| p.entity_id == body)
                 else {
                     return Ok(None);
                 };
@@ -446,6 +472,7 @@ impl crate::game::ClientGame<'_> {
                 self.remote_rider_sprint(keys, sprint_window)?;
                 if !self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.entity_id == body)
@@ -455,7 +482,12 @@ impl crate::game::ClientGame<'_> {
                 self.tick_local_water_vision();
                 let side_server = self.game_side_client();
                 let side = client_game_side!(self, side_server);
-                let Some(player) = self.common.player.as_mut().filter(|p| p.entity_id == body)
+                let Some(player) = self
+                    .common
+                    .pl
+                    .player
+                    .as_mut()
+                    .filter(|p| p.entity_id == body)
                 else {
                     return Ok(None);
                 };
@@ -483,7 +515,13 @@ impl crate::game::ClientGame<'_> {
                 self.tick_local_water_vision();
             }
         }
-        let Some(player) = self.common.player.as_mut().filter(|p| p.entity_id == body) else {
+        let Some(player) = self
+            .common
+            .pl
+            .player
+            .as_mut()
+            .filter(|p| p.entity_id == body)
+        else {
             return Ok(None);
         };
         self.client
@@ -507,8 +545,8 @@ impl crate::game::ClientGame<'_> {
         // server (ServerboundPlayerCommandPacket START_FALL_FLYING).
         let started_gliding = player.fall_flying && !was_gliding;
         let events = std::mem::take(&mut player.events);
-        self.client.previous_eye = self.common.eye;
-        self.common.eye += (player.dimensions.eye_height - self.common.eye) * 0.5;
+        self.client.previous_eye = self.common.pl.eye;
+        self.common.pl.eye += (player.dimensions.eye_height - self.common.pl.eye) * 0.5;
         for event in events {
             match event {
                 sunrise_sim::motion::MotionEvent::Emission {
@@ -605,7 +643,7 @@ impl crate::game::ClientGame<'_> {
         self.tick_avatar(before, false);
         // LivingEntity.tick: a sleeper's xRot is 0.
         if sleeping.is_some() {
-            self.common.pitch = 0.0;
+            self.common.pl.pitch = 0.0;
             self.snap_player_model_pitch();
         }
         // The player's own model (third person, the inventory's preview).
@@ -645,6 +683,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn tick_local_water_vision(&mut self) {
         let in_water = self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.is_eye_in_fluid(sunrise_sim::motion::WATER));
@@ -908,6 +947,7 @@ impl crate::game::ClientGame<'_> {
         let followed: Vec<([f64; 3], [f64; 3])> = {
             let own = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .filter(|p| !p.health.dead_or_dying() && !p.spectator)
@@ -958,7 +998,7 @@ impl crate::game::ClientGame<'_> {
                             sunrise_core::geometry::Vec3::new(p.x + 0.1, p.y + 0.2, p.z + 0.1),
                         )
                     })
-                    .chain(self.common.sleeping.map(|bed| {
+                    .chain(self.common.pl.sleeping.map(|bed| {
                         let p = sunrise_core::geometry::Vec3::new(
                             f64::from(bed[0]) + 0.5,
                             f64::from(bed[1]) + 0.6875,
@@ -1638,7 +1678,7 @@ impl crate::game::ClientGame<'_> {
         // LocalPlayer.tick and sendChanges run once the client has loaded (hasClientLoaded),
         // wherever the player is: a chunk that hasn't come yet has no blocks here, as vanilla's
         // empty chunk has none, so the player falls through it until the chunk comes.
-        let loaded = self.common.player.is_some()
+        let loaded = self.common.pl.player.is_some()
             && self.client.remote.as_ref().is_some_and(|r| r.loaded_sent);
         // The entities that tick before the player pushed it before its turn began, so
         // before its Pre.
@@ -1659,7 +1699,7 @@ impl crate::game::ClientGame<'_> {
             .map(|r| r.entity_id as u32);
         let mut round = TickRound::with_told(self.native_tick_told());
         let ticks = own.is_none_or(|id| {
-            let passenger = self.common.riding.is_some();
+            let passenger = self.common.pl.riding.is_some();
             if passenger {
                 self.count_own_tick();
             }
@@ -1680,8 +1720,12 @@ impl crate::game::ClientGame<'_> {
             .flatten();
             // The flag a glide starts from is the one before the hook, so a listener that
             // starts the glide from `player_tick_pre` is reported as this tick's start.
-            let fall_flying_before_hooks =
-                self.common.player.as_ref().is_some_and(|p| p.fall_flying);
+            let fall_flying_before_hooks = self
+                .common
+                .pl
+                .player
+                .as_ref()
+                .is_some_and(|p| p.fall_flying);
             if let Some(player) = player {
                 self.native_player_tick_pre(mod_api::__private::PlayerTickPreCall { player });
             }

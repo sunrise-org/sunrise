@@ -123,7 +123,7 @@ fn getting_off_a_pig_steps_to_the_block_beside_its_facing() {
 fn scene(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.build_registries();
     game.set_allow_commands(true);
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
 }
 
 const GHAST: &str = "0000ca3e-0000-0000-0000-000000000007";
@@ -157,10 +157,10 @@ fn a_ride_mount_keeps_the_players_view() {
         crate::game::server_side::mounts::tests::server_game(&mut resources).expect(RESOURCES);
     scene(&mut game);
     let id = ghast(&mut game);
-    game.yaw = 90.0;
+    game.pl.yaw = 90.0;
     assert!(game.run_command(&format!("ride @s mount {GHAST}")));
-    assert_eq!(game.riding, Some(id));
-    assert_eq!(game.yaw, 90.0, "the mount's yaw is not the player's");
+    assert_eq!(game.pl.riding, Some(id));
+    assert_eq!(game.pl.yaw, 90.0, "the mount's yaw is not the player's");
 }
 
 /// `HappyGhast.doPlayerRide` is `player.startRiding(this)` and nothing else,
@@ -184,10 +184,10 @@ fn a_click_on_a_harnessed_ghast_keeps_the_players_view() {
     game.lv.entities.mobs[index]
         .extra
         .set_body(Some("minecraft:white_harness".into()));
-    game.yaw = 90.0;
+    game.pl.yaw = 90.0;
     assert!(game.interact_mount(index, "minecraft:air"));
-    assert_eq!(game.riding, Some(id));
-    assert_eq!(game.yaw, 90.0, "the ghast's yaw is not the player's");
+    assert_eq!(game.pl.riding, Some(id));
+    assert_eq!(game.pl.yaw, 90.0, "the ghast's yaw is not the player's");
 }
 
 /// `Entity.addPassenger`: the player is the first passenger, so the pig that
@@ -265,7 +265,7 @@ fn a_click_on_a_full_happy_ghast_seats_no_fifth_rider() {
         .set_body(Some("minecraft:white_harness".into()));
     assert_eq!(game.seated_passengers(id).len(), 4, "/ride is not capped");
     assert!(game.interact_mount(index, "minecraft:air"));
-    assert_eq!(game.riding, None, "the fifth rider is refused");
+    assert_eq!(game.pl.riding, None, "the fifth rider is refused");
     assert_eq!(game.seated_passengers(id).len(), 4);
 }
 

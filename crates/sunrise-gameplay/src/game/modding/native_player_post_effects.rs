@@ -55,6 +55,7 @@ impl ServerGame<'_> {
                 == Some(player.uuid())
             && self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|body| body.entity_id as u32 == player.entity().id())

@@ -16,7 +16,7 @@ impl crate::game::ClientGame<'_> {
         let mut held = stack.clone();
         let ask = self.bonemeal(pos, true, &mut held);
         if held != *stack {
-            if self.common.creative {
+            if self.common.pl.creative {
                 held.count = stack.count;
             }
             *self.common.held_mut() = (held.count > 0).then(|| held.clone());
@@ -145,7 +145,7 @@ pub(in crate::game) mod tests {
                 *game.held_mut() = Some(stack.clone());
                 assert_eq!(game.held_bonemeal(CROP, &stack).0.crop, Some(true));
                 assert_eq!(game.held().map(|s| s.count), Some(1));
-                game.creative = true;
+                game.pl.creative = true;
                 *game.held_mut() = Some(stack.clone());
                 let (ask, held) = game.held_bonemeal(CROP, &stack);
                 assert_eq!((ask.crop, held.count), (Some(true), 3));

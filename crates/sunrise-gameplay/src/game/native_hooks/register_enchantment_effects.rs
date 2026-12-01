@@ -303,7 +303,7 @@ mod tests {
             |game, hits, reads, cancel| {
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
                 player.ground.on_ground = true;
-                game.player = Some(player);
+                game.pl.player = Some(player);
                 bind_local_player(game, 7, 1);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 game.lv.entities.mobs.push(Mob::new(
@@ -324,7 +324,7 @@ mod tests {
                 let mut weapon = ItemStack::new("minecraft:stick", 1);
                 weapon.damage = 11;
                 weapon.enchant("damage_test:sweep", 1);
-                game.common.inventory[game.common.selected] = Some(weapon);
+                game.common.pl.inventory[game.common.pl.selected] = Some(weapon);
                 let primary = game.lv.entities.mobs[0].bounds();
 
                 cancel.store(true, Ordering::Relaxed);
@@ -500,11 +500,11 @@ mod tests {
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
                     player.entity_id = 7;
                     player.ground.on_ground = true;
-                    game.player = Some(player);
+                    game.pl.player = Some(player);
                     crate::game::native_entity_refs::tests::bind_local_player(game, 7, 1);
-                    game.server.lan_acting_uuid = Some(1);
-                    game.server.lan_acting_entity = Some(7);
-                    game.server.lan_acting_name = Some("attacker".into());
+                    game.server.pl.lan_acting_uuid = Some(1);
+                    game.server.pl.lan_acting_entity = Some(7);
+                    game.server.pl.lan_acting_name = Some("attacker".into());
                     let golem = game
                         .res
                         .mob_types()
@@ -533,8 +533,8 @@ mod tests {
                             .iter()
                             .map(|&(id, level)| (id.into(), level))
                             .collect();
-                        game.common.inventory[game.common.selected] = Some(weapon);
-                        game.server.attack_ticks = 100;
+                        game.common.pl.inventory[game.common.pl.selected] = Some(weapon);
+                        game.server.pl.attack_ticks = 100;
                         let before = game.lv.entities.mobs[0].health;
                         game.attack_mob(0);
                         before - game.lv.entities.mobs[0].health

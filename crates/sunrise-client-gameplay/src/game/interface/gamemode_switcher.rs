@@ -20,8 +20,8 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game::client_side) fn open_gamemode_switcher(&mut self) {
         self.client.gamemode_switcher = Some(GameModeSwitcher::new(
-            self.common.mode,
-            self.common.previous_mode,
+            self.common.pl.mode,
+            self.common.pl.previous_mode,
         ));
         self.set_screen(Screen::GameModeSwitcher);
         self.clear_device_keys();
@@ -36,10 +36,10 @@ impl crate::game::ClientGame<'_> {
         self.set_screen(Screen::Playing);
         self.capture(true);
         if apply
-            && self.common.player.is_some()
+            && self.common.pl.player.is_some()
             && self.gamemaster()
             && let Some(mode) = selected
-            && mode != self.common.mode
+            && mode != self.common.pl.mode
         {
             self.change_game_mode(mode);
         }

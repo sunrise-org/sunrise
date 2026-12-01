@@ -10,8 +10,13 @@ impl ServerGame<'_> {
         let target = self.server_living_read_target(actor)?;
         Some(match target {
             Target::Player => {
-                let p = self.common.player.as_ref()?;
-                (true, self.common.creative, p.fall_distance, p.fall_flying)
+                let p = self.common.pl.player.as_ref()?;
+                (
+                    true,
+                    self.common.pl.creative,
+                    p.fall_distance,
+                    p.fall_flying,
+                )
             }
             Target::Guest(conn) => {
                 let guest = self.command_guest(conn)?;

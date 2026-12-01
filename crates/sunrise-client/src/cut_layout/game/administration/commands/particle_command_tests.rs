@@ -68,7 +68,7 @@ pub(crate) fn game<'a>(
         .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
         .unwrap();
     assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
     game
 }
 
@@ -198,20 +198,20 @@ fn typed_particle_command_encoder_refusal_does_not_deliver_to_a_guest() {
         }
     });
     game.server.lan = Some(sunrise_gameplay::game::lan::LanHost::for_test(hub));
-    game.server.lan_acting = Some(1);
+    game.server.pl.lan_acting = Some(1);
     assert!(game.run_command("particle test:measured{measure:1} 0.5 100.5 0.5 0 0 0 0 1 force @s"));
-    assert!(game.server.guest_packets.iter().any(|p| matches!(
+    assert!(game.server.pl.guest_packets.iter().any(|p| matches!(
         p,
         sunrise_protocol::packets::play::Clientbound::LevelParticles(_)
     )));
-    game.server.guest_packets.clear();
+    game.server.pl.guest_packets.clear();
     game.server.pending_particles.clear();
     let (ok, outcome) = game.recording_command_outcome(|game| {
         game.run_command("particle test:measured{measure:-1} 0.5 100.5 0.5 0 0 0 0 1 force @s")
     });
     assert!(!ok);
     assert_eq!(outcome, Some((false, 0)));
-    assert!(game.server.guest_packets.iter().all(|p| !matches!(
+    assert!(game.server.pl.guest_packets.iter().all(|p| !matches!(
         p,
         sunrise_protocol::packets::play::Clientbound::LevelParticles(_)
     )));

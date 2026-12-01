@@ -93,7 +93,7 @@ pub(crate) mod tests {
                     g.lv.entities.boats[0].core.velocity,
                     Vec3::new(-2e-323, 0.0, -2e-323)
                 );
-                g.player = Some(PlayerMotion::new(g.motion, Vec3::new(-77.75, 64.0, -55.67)));
+                g.pl.player = Some(PlayerMotion::new(g.motion, Vec3::new(-77.75, 64.0, -55.67)));
                 g.lv.world
                     .chunks
                     .insert((-5, -4), std::sync::Arc::new(Chunk::empty(-5, -4)));

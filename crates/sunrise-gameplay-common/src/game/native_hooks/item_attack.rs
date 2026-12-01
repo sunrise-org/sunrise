@@ -29,7 +29,7 @@ pub trait ItemAttackGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         }
         let stack = match hand {
             Hand::Main => self.held(),
-            Hand::Off => self.offhand.as_ref(),
+            Hand::Off => self.pl.offhand.as_ref(),
         };
         let Some(stack) = stack else {
             return false;
@@ -38,7 +38,7 @@ pub trait ItemAttackGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             return false;
         }
         let stack = stack.clone();
-        let entity = self.player.as_ref().map(|p| p.entity_id);
+        let entity = self.pl.player.as_ref().map(|p| p.entity_id);
         let mut canceled = false;
         with_stack_view(Some(&stack), |view| {
             if let Some(view) = view {

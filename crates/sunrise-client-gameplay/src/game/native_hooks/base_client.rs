@@ -38,7 +38,7 @@ impl crate::game::ClientGame<'_> {
         stack: &mod_api::ItemStack,
     ) -> Result<Option<mod_api::ItemStack>, mod_api::CreativeGiveError> {
         use mod_api::CreativeGiveError;
-        if self.is_logical_server() || self.player.is_none() || self.res.rest.get().is_none() {
+        if self.is_logical_server() || self.pl.player.is_none() || self.res.rest.get().is_none() {
             return Err(CreativeGiveError::Unavailable);
         }
         let local = self.local_player().ok_or(CreativeGiveError::Unavailable)?;
@@ -50,7 +50,7 @@ impl crate::game::ClientGame<'_> {
     /// The `book_id`s of the recipes the player's recipe book holds now
     /// (the server's book on a server); empty outside a world.
     pub(in crate::game) fn known_recipes(&mut self) -> Arc<[i32]> {
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return Arc::from([]);
         }
         self.known_displays()
@@ -111,7 +111,7 @@ impl crate::game::ClientGame<'_> {
     }
     fn open_mod_screen_inner(&mut self, mod_id: &str, as_child: bool) -> bool {
         let unavailable = self.client.renderer.0.is_none()
-            || (self.common.player.is_none() && self.client.title.0.is_none())
+            || (self.common.pl.player.is_none() && self.client.title.0.is_none())
             || self.remote_loading();
         let owner = if self.screen_over_playing() {
             None
@@ -183,7 +183,9 @@ impl crate::game::ClientGame<'_> {
     /// too, but that screen opens in place of the container screen and the menu closes with it,
     /// as for `mod_screen_open`; the container screen then hears `screen_closing`.
     pub fn mod_screen_open_over_menu(&mut self, mod_id: &str) -> bool {
-        if self.client.renderer.0.is_none() || self.common.player.is_none() || self.remote_loading()
+        if self.client.renderer.0.is_none()
+            || self.common.pl.player.is_none()
+            || self.remote_loading()
         {
             return false;
         }
@@ -339,7 +341,7 @@ impl crate::game::ClientGame<'_> {
                 true
             }
             ScreenTarget::VideoSettings => {
-                let in_world = self.common.player.is_some();
+                let in_world = self.common.pl.player.is_some();
                 self.client
                     .chat_ui
                     .options

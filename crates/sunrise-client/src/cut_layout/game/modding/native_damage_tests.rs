@@ -406,7 +406,7 @@ fn mob_and_dragon_post_records_fresh_hit_decision() {
 }
 
 fn survival_player(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32) {
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
     bind_local_player(game, id, u128::from(id));
     game.set_game_mode(GameMode::Survival);
 }
@@ -417,7 +417,7 @@ fn post_fires_for_a_player_hit_that_absorption_took_whole() {
     let heard = heard(|game| {
         survival_player(game, 227001);
         // Absorption is cut to `max_absorption`, 0 without a modifier.
-        let player = game.player.as_mut().unwrap();
+        let player = game.pl.player.as_mut().unwrap();
         player
             .set_modifier(
                 "minecraft:max_absorption",
@@ -435,7 +435,7 @@ fn post_fires_for_a_player_hit_that_absorption_took_whole() {
             sunrise_gameplay_common::game::creatures::KnownCause::None,
             false
         ));
-        let health = &game.player.as_ref().unwrap().health;
+        let health = &game.pl.player.as_ref().unwrap().health;
         assert_eq!((health.health(), health.absorption()), (20.0, 0.0));
     });
     assert_eq!(heard.post_values, [(227001, 0.0, 2.0, 0.0)]);
@@ -453,7 +453,7 @@ fn post_fires_for_a_player_hit_a_shield_blocked_whole() {
             sunrise_gameplay_common::game::creatures::KnownCause::None,
             false,
         );
-        assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
+        assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 20.0);
     });
     assert_eq!(heard.post_values, [(227002, 0.0, 0.0, 2.0)]);
 }
@@ -720,7 +720,7 @@ fn guest_strike_posts_before_returning_from_the_authoritative_death() {
                     sunrise_gameplay_common::game::creatures::KnownCause::None,
                     false
                 ));
-                assert_eq!(game.player.as_ref().unwrap().health.health(), 5.0);
+                assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 5.0);
                 assert_eq!(
                     *trace.heard.lock().unwrap(),
                     [
@@ -780,8 +780,8 @@ fn a_sweep_finishes_its_lethal_hit_before_the_next_hit() {
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 7;
-            game.player = Some(player);
-            game.common.inventory[game.common.selected] =
+            game.pl.player = Some(player);
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:iron_sword", 1));
             let mut first = mob(game, 225031, "minecraft:pig");
             first.health = 0.5;
@@ -1739,9 +1739,9 @@ fn guest_protection_consumes_the_item_and_posts_inside_the_hit() {
                     sunrise_gameplay_common::game::creatures::KnownCause::None,
                     false
                 ));
-                assert_eq!(game.inventory[game.selected].as_ref(), Some(&main));
-                assert_eq!(game.offhand.as_ref().unwrap().count, 1);
-                assert_eq!(game.player.as_ref().unwrap().health.health(), 1.0);
+                assert_eq!(game.pl.inventory[game.pl.selected].as_ref(), Some(&main));
+                assert_eq!(game.pl.offhand.as_ref().unwrap().count, 1);
+                assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 1.0);
                 assert_eq!(
                     *trace.heard.lock().unwrap(),
                     [
@@ -2128,9 +2128,9 @@ fn a_dolphin_goal_move_posts_before_the_next_goal() {
                     0.0,
                 );
                 boat.core.velocity.x = 0.2;
-                game.riding = Some(boat.core.id);
+                game.pl.riding = Some(boat.core.id);
                 game.lv.entities.boats.push(boat);
-                game.player = Some(PlayerMotion::new(game.motion, at));
+                game.pl.player = Some(PlayerMotion::new(game.motion, at));
             }
 
             let kind = if target {
@@ -2435,7 +2435,7 @@ fn ordinary_guest_move_settles_fall_before_resuming() {
                         GuestLandingMoment::Post(entity),
                     ]
                 );
-                let player = game.player.as_ref().unwrap();
+                let player = game.pl.player.as_ref().unwrap();
                 assert_eq!(player.health.health(), 5.0);
                 assert_eq!(player.fall_distance, 0.0);
             })
@@ -2451,7 +2451,7 @@ fn player_pre_keeps_live_damage_when_resistance_does_not_record_a_reduction() {
         let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
         player.entity_id = 225033;
         player.status.resistance = Some(4);
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.set_game_mode(GameMode::Survival);
         assert!(game.hurt_player_from(
             10.0,
@@ -2460,7 +2460,7 @@ fn player_pre_keeps_live_damage_when_resistance_does_not_record_a_reduction() {
             sunrise_gameplay_common::game::creatures::KnownCause::None,
             false
         ));
-        assert_eq!(game.player.as_ref().unwrap().health.health(), 19.0);
+        assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 19.0);
     });
     assert_eq!(heard.post, [(225033, 1.0)]);
 }
@@ -2503,7 +2503,7 @@ fn player_melee_hit_preserves_the_attackers_position_and_direct_entity() {
     let heard = heard(|game| {
         let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
         player.entity_id = 225020;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.set_game_mode(GameMode::Survival);
         let mut zombie = mob(game, 42, "minecraft:zombie");
         zombie.core.position = Vec3::new(0.0, 0.0, -2.0);
@@ -2516,7 +2516,7 @@ fn player_melee_hit_preserves_the_attackers_position_and_direct_entity() {
             false,
         ));
         assert_eq!(
-            game.player.as_ref().unwrap().health.health(),
+            game.pl.player.as_ref().unwrap().health.health(),
             16.0,
             "a position-based listener changes actual player damage"
         );
@@ -2560,7 +2560,7 @@ fn arrow_hits_name_the_projectile_on_players_mobs_and_the_dragon() {
         let heard = heard(|game| {
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 7;
-            game.player = Some(player);
+            game.pl.player = Some(player);
             game.set_game_mode(GameMode::Survival);
             game.common
                 .lv
@@ -2571,7 +2571,7 @@ fn arrow_hits_name_the_projectile_on_players_mobs_and_the_dragon() {
                 .extra
                 .set_main_hand_stack(Some(ItemStack::new("minecraft:stone_sword", 1)));
             *game.held_mut() = Some(ItemStack::new("minecraft:stone_sword", 1));
-            game.offhand = Some(ItemStack::new("minecraft:crossbow", 1));
+            game.pl.offhand = Some(ItemStack::new("minecraft:crossbow", 1));
             game.common
                 .lv
                 .entities
@@ -2615,7 +2615,7 @@ fn arrow_hits_name_the_projectile_on_players_mobs_and_the_dragon() {
             // The listener sets 1 damage: 20 - 1 for a player, 10 - 1 for a pig.
             match target {
                 Who::Player => {
-                    let health = game.player.as_ref().unwrap().health.health();
+                    let health = game.pl.player.as_ref().unwrap().health.health();
                     if owner.is_some() && !gone {
                         assert_eq!(health, 19.0, "the causing-weapon rule changes real damage");
                     } else {
@@ -2817,7 +2817,7 @@ fn a_player_blast_names_its_direct_entity_and_centre() {
     let heard = heard(|game| {
         let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
         player.entity_id = 225020;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.set_game_mode(GameMode::Survival);
         let kind = game
             .res
@@ -2829,7 +2829,7 @@ fn a_player_blast_names_its_direct_entity_and_centre() {
             .entities
             .mobs
             .push(Mob::new(42, kind, Vec3::new(10.0, 0.0, 0.0), 0.0));
-        game.server.combat.0.explosion_source = Some(42);
+        game.server.pl.combat.0.explosion_source = Some(42);
         let blast = sunrise_gameplay::game::server_side::explosion::ExplosionSource::default()
             .with_entity(
                 42,
@@ -2837,9 +2837,9 @@ fn a_player_blast_names_its_direct_entity_and_centre() {
                 sunrise_sim::health::DirectEntity::Living,
             );
         game.explode(Some(42), [1.0, 0.0, 0.0], 1.5, blast).unwrap();
-        game.server.combat.0.explosion_source = None;
+        game.server.pl.combat.0.explosion_source = None;
         assert!(
-            game.player.as_ref().unwrap().health.health() < 20.0,
+            game.pl.player.as_ref().unwrap().health.health() < 20.0,
             "the blast hurts the player"
         );
     });
@@ -2864,7 +2864,7 @@ fn a_player_blast_names_its_direct_entity_and_centre() {
 #[ignore = "daily"]
 fn a_mob_blast_keeps_its_direct_entity_and_centre() {
     let heard = heard(|game| {
-        game.player = None;
+        game.pl.player = None;
         let kind = game
             .res
             .mob_types()
@@ -2880,7 +2880,7 @@ fn a_mob_blast_keeps_its_direct_entity_and_centre() {
             .entities
             .mobs
             .push(Mob::new(43, kind, Vec3::new(0.0, 0.0, 0.0), 0.0));
-        game.server.combat.0.explosion_source = Some(42);
+        game.server.pl.combat.0.explosion_source = Some(42);
         let blast = sunrise_gameplay::game::server_side::explosion::ExplosionSource::default()
             .with_entity(
                 42,
@@ -2888,7 +2888,7 @@ fn a_mob_blast_keeps_its_direct_entity_and_centre() {
                 sunrise_sim::health::DirectEntity::Living,
             );
         game.explode(Some(42), [0.0, 0.0, 0.0], 3.0, blast).unwrap();
-        game.server.combat.0.explosion_source = None;
+        game.server.pl.combat.0.explosion_source = None;
         assert!(
             game.lv
                 .entities
@@ -2921,7 +2921,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
     use sunrise_gameplay_common::game::potions_common::Victim;
 
     let cloud = heard(|game| {
-        game.player = None;
+        game.pl.player = None;
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         game.lv
             .entities
@@ -2955,7 +2955,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
     let cloud_player = heard(|game| {
         let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
         player.entity_id = 225020;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.set_game_mode(GameMode::Survival);
         game.cloud_affect(
             Victim::Player(sunrise_gameplay_common::game::dragon_common::FightWho::Host),
@@ -2971,7 +2971,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
             Some(900),
         );
         assert!(
-            game.player.as_ref().unwrap().health.health() < 20.0,
+            game.pl.player.as_ref().unwrap().health.health() < 20.0,
             "the cloud hurts the player"
         );
     });
@@ -2991,7 +2991,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
     );
 
     let splash = heard(|game| {
-        game.player = None;
+        game.pl.player = None;
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         game.lv
             .entities
@@ -3026,7 +3026,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
     let splash_player = heard(|game| {
         let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
         player.entity_id = 225020;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.set_game_mode(GameMode::Survival);
         let mut potion = ItemStack::new("minecraft:splash_potion", 1);
         potion.data_mut().potion = Some("minecraft:harming".into());
@@ -3043,7 +3043,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
             Vec3::ZERO,
         );
         assert!(
-            game.player.as_ref().unwrap().health.health() < 20.0,
+            game.pl.player.as_ref().unwrap().health.health() < 20.0,
             "the splash potion hurts the player"
         );
     });
@@ -3072,7 +3072,7 @@ fn damage_by_a_non_mob_cause_keeps_the_causing_entity() {
     let heard = heard(|game| {
         let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
         player.entity_id = 225020;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.set_game_mode(GameMode::Survival);
         let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
         dragon.id = 44;
@@ -3109,7 +3109,7 @@ fn an_ownerless_wither_skull_has_no_causing_entity() {
     let heard = heard(|game| {
         let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
         player.entity_id = 225020;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.set_game_mode(GameMode::Survival);
         // Mob 50 is absent, so `Projectile.getOwner` is none; the skull's own attack
         // still carries the id it was fired with.
@@ -3128,7 +3128,7 @@ fn an_ownerless_wither_skull_has_no_causing_entity() {
         )
         .unwrap();
         assert!(
-            game.player.as_ref().unwrap().health.health() < 20.0,
+            game.pl.player.as_ref().unwrap().health.health() < 20.0,
             "the skull hurts the player"
         );
     });

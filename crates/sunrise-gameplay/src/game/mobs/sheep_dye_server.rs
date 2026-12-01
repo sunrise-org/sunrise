@@ -13,7 +13,7 @@ impl ServerGame<'_> {
             return false;
         }
         self.play_mob_bound_sound(index, "minecraft:item.dye.use", 7, 1.0, 1.0, true);
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.with_hand(hand, |g| g.consume_player_slot(g.held_slot(), 1));
         }
         true

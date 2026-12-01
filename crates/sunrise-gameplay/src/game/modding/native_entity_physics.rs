@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
     /// does not simulate keeps it in its saved compound.
     pub(in crate::game) fn entity_no_physics(&self, entity: EntityRef) -> Option<bool> {
         match self.native_entity_target(entity)? {
-            Target::Player => Some(self.common.player.as_ref()?.spectator),
+            Target::Player => Some(self.common.pl.player.as_ref()?.spectator),
             Target::Guest(conn) => Some(self.command_guest(conn)?.motion.as_deref()?.spectator),
             Target::Mob(id) => Some(
                 self.common
@@ -365,14 +365,14 @@ mod tests {
 
         with_resident_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
-            game.player.as_mut().unwrap().spectator = false;
-            game.player.as_mut().unwrap().local_spectator = false;
+            game.pl.player.as_mut().unwrap().spectator = false;
+            game.pl.player.as_mut().unwrap().local_spectator = false;
             assert_eq!(player.no_physics(game), Some(false));
-            game.player.as_mut().unwrap().spectator = true;
-            game.player.as_mut().unwrap().local_spectator = true;
+            game.pl.player.as_mut().unwrap().spectator = true;
+            game.pl.player.as_mut().unwrap().local_spectator = true;
             assert_eq!(player.no_physics(game), Some(true));
 
             let kind = game.res.mob_types().get("minecraft:vex").unwrap().clone();
@@ -485,7 +485,7 @@ mod tests {
                     .chunks
                     .insert((x, z), std::sync::Arc::new(chunk));
             }
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             game.server.lv.others.0.push(OtherEntity {
                 size_answer: None,

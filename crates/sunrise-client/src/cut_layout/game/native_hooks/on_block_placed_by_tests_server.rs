@@ -64,12 +64,12 @@ fn block_items_notify_after_setup_and_before_consumption() {
                 game.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
         bind_local_player(game, 20, 123);
-        game.server.lan_acting_name = Some("Placer".into());
-        game.server.lan_acting_permission = Some(0);
-        game.creative = false;
-        game.yaw = 0.0;
+        game.server.pl.lan_acting_name = Some("Placer".into());
+        game.server.pl.lan_acting_permission = Some(0);
+        game.pl.creative = false;
+        game.pl.yaw = 0.0;
 
         // The global veto runs before placement; neither the block nor its Part's write exists.
         probe.cancel.store(true, Ordering::SeqCst);

@@ -39,7 +39,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_main_hand_attack_speed(&self) -> f64 {
-        if let Some(player) = &self.common.player
+        if let Some(player) = &self.common.pl.player
             && let Ok(speed) = player
                 .attributes
                 .computed_value_of("minecraft:attack_speed")
@@ -52,6 +52,7 @@ impl crate::game::ClientGame<'_> {
         }
         let base = self
             .common
+            .pl
             .player
             .as_ref()
             .and_then(|p| {
@@ -77,7 +78,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_known_player_movement(&self) -> Vec3 {
-        if let Some(i) = self.common.riding.and_then(|v| {
+        if let Some(i) = self.common.pl.riding.and_then(|v| {
             self.common
                 .lv
                 .entities
@@ -87,7 +88,7 @@ impl crate::game::ClientGame<'_> {
         }) {
             return self.common.mob_speed(i).scale(1.0 / 20.0);
         }
-        self.common.player.as_ref().map_or(Vec3::ZERO, |p| {
+        self.common.pl.player.as_ref().map_or(Vec3::ZERO, |p| {
             p.position.subtract(self.common.previous_position)
         })
     }
@@ -96,7 +97,7 @@ impl crate::game::ClientGame<'_> {
         let mut applied = std::mem::take(&mut self.client.predicted_equipment_modifiers);
         let ran = self.apply_equipment_modifiers_with(&mut applied);
         self.client.predicted_equipment_modifiers = applied;
-        if ran && let Some(player) = self.common.player.as_mut() {
+        if ran && let Some(player) = self.common.pl.player.as_mut() {
             let _ = player.clamp_health_to_max();
         }
     }
@@ -131,7 +132,7 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         let mut a = *self.remote_abilities()?;
-        if let Some(body) = self.common.player.as_ref() {
+        if let Some(body) = self.common.pl.player.as_ref() {
             a.flying = body.flying;
             a.flying_speed = body.flying_speed;
         }
@@ -151,7 +152,7 @@ impl crate::game::ClientGame<'_> {
     // Player identity & residency.
     pub(in crate::game) fn client_own_entity_id(&self) -> i32 {
         self.client.remote.as_ref().map_or_else(
-            || self.common.player.as_ref().map_or(0, |p| p.entity_id),
+            || self.common.pl.player.as_ref().map_or(0, |p| p.entity_id),
             |r| r.entity_id,
         )
     }
@@ -184,15 +185,16 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn client_remove_local_player_body(&mut self) {
         self.reset_client_item_use();
-        self.common.hook.discard();
+        self.common.pl.hook.discard();
         let id = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|player| player.entity_id as u32);
         self.common.resident_entities.local_player.retire();
         self.common.player_state.attachments.retire();
-        self.common.player = None;
+        self.common.pl.player = None;
         if self.client.remote.is_some()
             && let Some(id) = id
         {
@@ -202,7 +204,7 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn client_bind_local_player_residency(&mut self) {
         let journal = self.common.resident_entities.table.borrow().producer();
-        let Some(player) = &self.common.player else {
+        let Some(player) = &self.common.pl.player else {
             self.common.resident_entities.local_player.retire();
             return;
         };
@@ -261,7 +263,7 @@ impl crate::game::ClientGame<'_> {
             return Some((eye, view_vector(e.y_rot, e.x_rot)));
         }
         let eye = self.common.eye_position()?;
-        Some((eye, view_vector(self.common.yaw, self.common.pitch)))
+        Some((eye, view_vector(self.common.pl.yaw, self.common.pl.pitch)))
     }
 
     pub(in crate::game) fn client_pick_unfiltered(&self) -> Option<Hit> {
@@ -273,7 +275,7 @@ impl crate::game::ClientGame<'_> {
         self.clip_ray(
             origin,
             dir,
-            self.common.block_reach.max(self.common.entity_reach),
+            self.common.pl.block_reach.max(self.common.pl.entity_reach),
         )
     }
 
@@ -370,7 +372,7 @@ impl crate::game::ClientGame<'_> {
             return Some((index, distance));
         }
         let (eye, dir) = self.client_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -395,7 +397,7 @@ impl crate::game::ClientGame<'_> {
             return Some((index, distance));
         }
         let (eye, dir) = self.client_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -426,7 +428,7 @@ impl crate::game::ClientGame<'_> {
             return Some((index, distance));
         }
         let (eye, dir) = self.client_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -457,7 +459,7 @@ impl crate::game::ClientGame<'_> {
             return Some((index, distance, point));
         }
         let (eye, dir) = self.client_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -492,7 +494,7 @@ impl crate::game::ClientGame<'_> {
             return Some((index, distance));
         }
         let (eye, dir) = self.client_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
@@ -527,7 +529,7 @@ impl crate::game::ClientGame<'_> {
                 .then_some((id, distance));
         }
         let (eye, dir) = self.client_aim()?;
-        let reach = self.common.entity_reach;
+        let reach = self.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;

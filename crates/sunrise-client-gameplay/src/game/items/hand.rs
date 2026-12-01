@@ -78,7 +78,7 @@ impl crate::game::ClientGame<'_> {
     /// a new stack: the hand holding it compares it as another `ItemStack`
     /// (`shows_held_stack`) until the hand shows the held stack again.
     pub fn hand_stack_replaced(&mut self, slot: usize) {
-        if slot == self.common.selected {
+        if slot == self.common.pl.selected {
             self.client.hands_replaced[0] = true;
         }
         if slot == super::held_items::OFFHAND_SLOT {
@@ -119,8 +119,13 @@ impl crate::game::ClientGame<'_> {
             .max(effects.amplifier("conduit_power"));
         let fatigue = effects.amplifier("mining_fatigue");
         let duration = swing_duration(animation, dig_speed, fatigue);
-        if self.common.swing.start_if_able(hand, animation, duration) {
-            self.common.swings_started += 1;
+        if self
+            .common
+            .pl
+            .swing
+            .start_if_able(hand, animation, duration)
+        {
+            self.common.pl.swings_started += 1;
             if let Some(r) = self.client.remote.as_ref()
                 && r.session.is_recording()
             {
@@ -204,21 +209,22 @@ impl crate::game::ClientGame<'_> {
                 self.spectator_hotbar_key(slot as i32);
                 continue;
             }
-            let load = self.common.creative && self.mapped_key_down("key.loadToolbarActivator");
-            if load || (self.common.creative && self.mapped_key_down("key.saveToolbarActivator")) {
+            let load = self.common.pl.creative && self.mapped_key_down("key.loadToolbarActivator");
+            if load || (self.common.pl.creative && self.mapped_key_down("key.saveToolbarActivator"))
+            {
                 self.hotbar_load_or_save(slot, load);
             } else {
-                self.common.selected = slot;
+                self.common.pl.selected = slot;
             }
         }
     }
     pub fn client_pick_entity_reach(&self, direction: [f64; 3]) -> f64 {
         self.common
             .active_attack_range()
-            .map_or(self.common.entity_reach, |range| {
+            .map_or(self.common.pl.entity_reach, |range| {
                 (f64::from(attack_reach(&range, self.own_player_is_creative()).1)
                     + self.known_player_movement().dot(v3(direction)).max(0.0))
-                .max(self.common.entity_reach)
+                .max(self.common.pl.entity_reach)
             })
     }
 
@@ -248,7 +254,7 @@ impl crate::game::ClientGame<'_> {
         let filter_block = |hit: super::Hit| {
             let d2 =
                 partial_eye.distance_squared(Vec3::new(hit.point[0], hit.point[1], hit.point[2]));
-            if d2 < self.common.block_reach * self.common.block_reach {
+            if d2 < self.common.pl.block_reach * self.common.pl.block_reach {
                 AttackRangePickResult::Block(hit)
             } else {
                 AttackRangePickResult::Miss
@@ -336,7 +342,10 @@ impl crate::game::ClientGame<'_> {
     /// `LocalPlayer.isHandsBusy`: paddling a boat this player controls
     /// (`getControlledVehicle`: its first passenger, on a server's client).
     pub(in crate::game::client_side) fn hands_busy(&self) -> bool {
-        self.common.riding.is_some_and(|id| self.controls_boat(id))
+        self.common
+            .pl
+            .riding
+            .is_some_and(|id| self.controls_boat(id))
             && [
                 winit::keyboard::KeyCode::KeyW,
                 winit::keyboard::KeyCode::KeyS,
@@ -351,13 +360,13 @@ impl crate::game::ClientGame<'_> {
     /// `FirstPersonHandsAndItems.tick`.
     pub fn tick_hand(&mut self) {
         // LocalPlayer.applyInput (the camera is the player's own).
-        if self.common.player.is_some() {
+        if self.common.pl.player.is_some() {
             self.client
                 .sway
-                .tick_wrapped(self.common.pitch, self.common.yaw);
+                .tick_wrapped(self.common.pl.pitch, self.common.pl.yaw);
         }
-        self.common.swing.tick();
-        let main = self.common.inventory[self.common.selected].clone();
+        self.common.pl.swing.tick();
+        let main = self.common.pl.inventory[self.common.pl.selected].clone();
         // Player.tick: a different item resets the attack strength; any change
         // of the stack (`!ItemStack.matches`, e.g. another Efficiency level on
         // the same tool) is what detectEquipmentUpdates gives the player its
@@ -372,8 +381,8 @@ impl crate::game::ClientGame<'_> {
             self.apply_equipment();
         }
         let next = [
-            (self.common.selected, main),
-            (OFFHAND, self.common.offhand.clone()),
+            (self.common.pl.selected, main),
+            (OFFHAND, self.common.pl.offhand.clone()),
         ];
         let mut changed = [false; 2];
         for h in 0..2 {
@@ -467,13 +476,14 @@ impl crate::game::ClientGame<'_> {
         }
         let active = self
             .common
+            .pl
             .using
-            .and_then(|(slot, _)| self.common.inventory.get(slot).and_then(Option::as_ref))
+            .and_then(|(slot, _)| self.common.pl.inventory.get(slot).and_then(Option::as_ref))
             .or_else(|| self.common.held());
         let range = active.and_then(|stack| self.common.attack_range_component(stack));
         let spear = range.as_ref().and_then(|r| {
             let eye = self.common.eye_position()?;
-            let look = super::view_vector(self.common.yaw, self.common.pitch);
+            let look = super::view_vector(self.common.pl.yaw, self.common.pl.pitch);
             let reach = attack_reach(r, self.own_player_is_creative());
             let boxes = self.common.hittable_mob_boxes();
             let clip = |from: Vec3, to: Vec3| {
@@ -621,13 +631,14 @@ impl crate::game::ClientGame<'_> {
         };
         let using = self.common.used_hand().zip(
             self.common
+                .pl
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(slot))
                 .map(|s| &*s.item),
         );
         sunrise_client::first_person::hands_to_render(
             [
-                held(self.common.selected),
+                held(self.common.pl.selected),
                 held(super::held_items::OFFHAND_SLOT),
             ],
             using,

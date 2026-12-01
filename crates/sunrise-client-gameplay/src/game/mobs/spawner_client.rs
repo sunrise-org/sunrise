@@ -98,7 +98,7 @@ impl ClientGame<'_> {
                 f64::from(key.1) + 0.5,
                 f64::from(key.2) + 0.5,
             ];
-            self.common.player.as_ref().is_some_and(|p| {
+            self.common.pl.player.as_ref().is_some_and(|p| {
                 let d = (p.position.x - center[0]).powi(2)
                     + (p.position.y - center[1]).powi(2)
                     + (p.position.z - center[2]).powi(2);

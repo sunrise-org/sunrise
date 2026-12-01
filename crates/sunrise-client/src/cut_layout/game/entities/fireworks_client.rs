@@ -87,7 +87,7 @@ pub(crate) mod tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_protocol::packets::play::{Clientbound as C, EntityEvent};
         crate::game::native_entity_refs::tests::with_client_game(|game| {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(2.5, 200.0, 2.5),
             ));

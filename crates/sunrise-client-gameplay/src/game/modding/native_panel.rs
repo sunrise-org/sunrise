@@ -991,7 +991,7 @@ impl crate::game::ClientGame<'_> {
             }
             let label = sunrise_game_data::lang::get("options.title");
             sunrise_client::widgets::record(&label, rect, true);
-            if hovered && self.common.carried.is_none() {
+            if hovered && self.common.pl.carried.is_none() {
                 settings_label = Some(label);
             }
         }
@@ -1001,7 +1001,7 @@ impl crate::game::ClientGame<'_> {
             .and_then(|(owner, _)| self.client.panel.dragged(owner, menu))
             .cloned();
         browser_overlay(dragged, settings_label, || {
-            if self.common.carried.is_some() {
+            if self.common.pl.carried.is_some() {
                 None
             } else if let Some(stack) = self.browser_pointed_stack(&layout) {
                 Some(BrowserTooltip::Stack(stack.1))
@@ -1123,7 +1123,7 @@ impl crate::game::ClientGame<'_> {
             // click, or once the pointer moves away a drag of the item.
             let sent = (self.panel_shown()).and_then(|shown| shown.items.get(index).cloned());
             if !right
-                && self.common.carried.is_none()
+                && self.common.pl.carried.is_none()
                 && let Some(sent) = sent
             {
                 self.client.panel.held = Some(Held {

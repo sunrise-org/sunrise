@@ -55,7 +55,7 @@ impl ClientGame<'_> {
     /// `death_protection`, else a new totem (a used single totem is gone by
     /// the time the event arrives).
     pub(in crate::game::client_side) fn find_totem(&self) -> ItemStack {
-        [self.common.held(), self.common.offhand.as_ref()]
+        [self.common.held(), self.common.pl.offhand.as_ref()]
             .into_iter()
             .flatten()
             .find(|s| self.common.has_death_protection(s))
@@ -64,7 +64,7 @@ impl ClientGame<'_> {
     }
     /// `GameRenderer.tick`: the activated item counts down.
     pub(in crate::game::client_side) fn tick_item_activation(&mut self) {
-        if self.common.player.is_some() {
+        if self.common.pl.player.is_some() {
             self.client.item_activation.tick();
         }
     }

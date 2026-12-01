@@ -300,9 +300,10 @@ impl ClientGame<'_> {
     /// are drawn, and their decorations.
     pub(in crate::game::client_side) fn maps_status(&self) -> Vec<serde_json::Value> {
         self.common
+            .pl
             .inventory
             .iter()
-            .chain(std::iter::once(&self.common.offhand))
+            .chain(std::iter::once(&self.common.pl.offhand))
             .flatten()
             .filter_map(map_id)
             .filter_map(|id| {
@@ -360,7 +361,7 @@ impl ClientGame<'_> {
         let deg = |d: f32| d.to_radians();
         let base = to_world
             * sunrise_client::first_person::two_handed_map_base(
-                self.common.pitch,
+                self.common.pl.pitch,
                 inverse_height,
                 attack,
             );

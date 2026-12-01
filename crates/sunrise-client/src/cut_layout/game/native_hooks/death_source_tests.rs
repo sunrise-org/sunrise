@@ -212,9 +212,9 @@ pub(crate) fn player_arrow(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     weapon: &ItemStack,
 ) -> u32 {
-    let selected = game.selected;
-    game.inventory[selected] = Some(weapon.clone());
-    game.inventory[9] = Some(ItemStack::new("minecraft:arrow", 8));
+    let selected = game.pl.selected;
+    game.pl.inventory[selected] = Some(weapon.clone());
+    game.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 8));
     game.release_bow(weapon, 20);
     assert_eq!(
         game.lv.entities.projectiles.len(),
@@ -258,8 +258,8 @@ fn player_bow_death_retains_the_incoming_source_and_full_weapon() {
                 let expected = weapon.try_into_api().unwrap();
                 let arrow = player_arrow(game, &weapon);
                 // Death must not reconstruct the bow from the shooter's current hand.
-                let selected = game.selected;
-                game.inventory[selected] = Some(ItemStack::new("minecraft:stick", 1));
+                let selected = game.pl.selected;
+                game.pl.inventory[selected] = Some(ItemStack::new("minecraft:stick", 1));
                 finish_projectile_death(game, 41);
                 let seen = seen.lock().unwrap();
                 assert_eq!(seen.deaths.len(), 1);
@@ -294,7 +294,7 @@ fn skeleton_arrow_death_credits_the_skeleton_not_the_player() {
         || {
             observed(false, false, |game, seen| {
                 player(game);
-                game.player.as_mut().unwrap().position = Vec3::new(12.0, 80.0, 12.0);
+                game.pl.player.as_mut().unwrap().position = Vec3::new(12.0, 80.0, 12.0);
                 mob(game, 42, "minecraft:skeleton", Vec3::new(2.5, 80.0, 4.5));
                 mob(game, 43, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
                 game.lv.entities.mobs[1].health = 1.0;

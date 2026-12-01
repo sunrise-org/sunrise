@@ -102,12 +102,12 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(10.5, 64.0, -3.25),
         ));
         let feet = {
-            let p = game.player.as_ref().expect("a player").position;
+            let p = game.pl.player.as_ref().expect("a player").position;
             [p.x, p.y, p.z]
         };
         let kind = game
@@ -117,8 +117,8 @@ pub(crate) mod tests {
             .expect("cow")
             .clone();
         // A server action keeps the guest identity while its hub is swapped out.
-        game.server.lan_acting = Some(11);
-        game.server.lan_acting_entity = Some(37);
+        game.server.pl.lan_acting = Some(11);
+        game.server.pl.lan_acting_entity = Some(37);
         let me = game.acting_uuid();
         let someone_else = [me[0].wrapping_add(1), me[1], me[2], me[3]];
         let mut leashed = |id, at: Vec3, owner: [i32; 4]| {
@@ -131,11 +131,10 @@ pub(crate) mod tests {
         leashed(1, here, me);
         leashed(2, Vec3::new(feet[0] + 40.0, feet[1], feet[2]), me);
         leashed(3, here, someone_else);
-        game.common.inventory[game.common.selected] = Some(sunrise_items::items::ItemStack::new(
-            "minecraft:firework_rocket",
-            1,
-        ));
-        let stack = game.inventory[game.selected].clone().unwrap();
+        game.common.pl.inventory[game.common.pl.selected] = Some(
+            sunrise_items::items::ItemStack::new("minecraft:firework_rocket", 1),
+        );
+        let stack = game.pl.inventory[game.pl.selected].clone().unwrap();
         game.start_audio_capture();
 
         assert!(!game.boost_firework(&stack));
@@ -143,7 +142,7 @@ pub(crate) mod tests {
         assert!(game.lv.entities.dropped.is_empty());
         assert!(game.server.pending_sounds.is_empty());
 
-        game.player.as_mut().unwrap().fall_flying = true;
+        game.pl.player.as_mut().unwrap().fall_flying = true;
         assert!(game.boost_firework(&stack));
         assert!(
             game.lv.entities.mobs[0].extra.leash.is_none(),

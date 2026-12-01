@@ -15,7 +15,7 @@ fn an_active_vault_ends_a_held_item_s_click_on_the_client() {
         peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
             .unwrap();
         game.set_local_mode(sunrise_command::args::GameMode::Survival);
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
         game.lv
             .world
             .chunks
@@ -46,11 +46,11 @@ fn an_active_vault_ends_a_held_item_s_click_on_the_client() {
             (Hand::Off, &[(0, 1), (1, 2)][..]),
         ] {
             for item in ["minecraft:trial_key", "minecraft:stick"] {
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     (hand == Hand::Main).then(|| ItemStack::new(item, 1));
-                game.offhand = (hand == Hand::Off).then(|| ItemStack::new(item, 1));
+                game.pl.offhand = (hand == Hand::Off).then(|| ItemStack::new(item, 1));
                 let sequence = game.client.remote.as_ref().unwrap().sequence;
-                let swings = game.swings_started;
+                let swings = game.pl.swings_started;
                 game.remote_use(mod_api::InteractionAttempt::Press);
                 let mut uses = Vec::new();
                 while let Ok((id, body)) = peer.recv() {
@@ -68,7 +68,7 @@ fn an_active_vault_ends_a_held_item_s_click_on_the_client() {
                     game.client.remote.as_ref().unwrap().sequence - sequence,
                     expected.len() as i32
                 );
-                assert_eq!(game.swings_started, swings, "{hand:?} {item}");
+                assert_eq!(game.pl.swings_started, swings, "{hand:?} {item}");
             }
         }
         // TRY_WITH_EMPTY_HAND otherwise: the vault has no useWithoutItem, so the click goes on.

@@ -195,7 +195,7 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         if !self.prompt_open()
-            && (self.common.player.is_none()
+            && (self.common.pl.player.is_none()
                 || self.client.title.0.is_some()
                 || self.remote_loading()
                 || self.client.screen == Screen::Win)
@@ -253,7 +253,7 @@ impl crate::game::ClientGame<'_> {
                     || !matches!(t.mode, sunrise_client::title::Mode::Main)
             })
             || (self.client.title.0.is_none()
-                && self.common.player.is_some()
+                && self.common.pl.player.is_some()
                 && (self.client.screen.blurs_background(self.client.pause_menu)
                     || self.dialog_open()
                     || (self.client.screen == Screen::Win && self.win_screen_pauses())))
@@ -338,7 +338,7 @@ impl crate::game::ClientGame<'_> {
             *len += 1;
         }
         let mut len = 0;
-        if self.client.title.0.is_none() && self.common.player.is_some() {
+        if self.client.title.0.is_none() && self.common.pl.player.is_some() {
             set_slot(out, &mut len, "minecraft:end_of_frame");
             for effect in &self.client.post_effects {
                 set_slot(out, &mut len, effect);

@@ -28,7 +28,7 @@ fn the_item_event_names_this_client_on_a_predicted_use() {
             let remote = game.client.remote.as_mut().unwrap();
             remote.profile = 0xC0FF_EE00_0000_0000_0000_0000_0000_002A;
             remote.entity_id = 42;
-            game.offhand = Some(ItemStack::new("minecraft:stick", 1));
+            game.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
             for hand in [Hand::Main, Hand::Off] {
                 game.remote_use_item(hand);
                 assert_eq!(

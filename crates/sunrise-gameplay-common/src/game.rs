@@ -149,7 +149,7 @@ macro_rules! game_side {
             ),
             items: $s.res.items(),
             damage_types: &$s.health_resources.damage,
-            player_equipment: $crate::acting_equipment!($s),
+            player_equipment: $crate::acting_equipment!($s.pl),
             hit_borrows: $crate::game::native_surface::HitBorrows {
                 living_types: $s.res.living_type_keys(),
                 attributes: $s.motion.attributes(),
@@ -203,7 +203,7 @@ macro_rules! game_side {
             features: $features,
             items: $s.res.items(),
             damage_types: &$s.health_resources.damage,
-            player_equipment: $crate::acting_equipment!($s),
+            player_equipment: $crate::acting_equipment!($s.pl),
             hit_borrows: $crate::game::native_surface::HitBorrows {
                 living_types: $s.res.living_type_keys(),
                 attributes: $s.motion.attributes(),
@@ -1627,30 +1627,12 @@ pub struct CommonGame<'a> {
     /// `world_biomes` as the biome files made it, before `native_biome_colors`.
     pub world_biomes_base: Option<Arc<Biomes>>,
     pub options: Options,
-    pub player: Option<PlayerMotion>,
-    pub spawn: Option<Vec3>,
+    pub pl: Box<CommonPlayer>,
     pub clock: FixedStep,
     pub previous_position: Vec3,
-    pub eye: f32,
-    pub yaw: f32,
-    pub pitch: f32,
-    pub inventory: Vec<Option<ItemStack>>,
-    pub selected: usize,
-    pub carried: Option<ItemStack>,
-    pub craft_grid: Vec<Option<ItemStack>>,
-    pub craft_size: usize,
-    /// Open container block entity, if any.
-    pub container: Option<(i32, i32, i32)>,
-    /// Open workstation menu (enchanting table, anvil, ...).
-    pub station: Option<stations_common::Station>,
     /// Status effects and thrown potions (game/items/potions.rs).
     pub potions: potions_common::PotionState,
     pub scratch_slot: Option<ItemStack>,
-    pub mining: Option<Mining>,
-    pub use_delay: u32,
-    pub creative: bool,
-    /// The game mode; `creative` mirrors `mode == Creative`.
-    pub mode: sunrise_command::args::GameMode,
     /// Minecraft.pause: a single-player screen that pauses the game is open.
     pub pause: bool,
     pub previous: Instant,
@@ -1671,62 +1653,28 @@ pub struct CommonGame<'a> {
     /// `mobs` by network id, for the packets that name one (`game/mobs/mob_index.rs`).
     pub mob_index: mob_index::MobIndex,
     pub creatures: creatures::Creatures,
-    /// Item being used (eaten): hotbar slot and ticks used.
-    pub using: Option<(usize, u32)>,
-    /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
-    pub use_duration: i32,
-    /// What that use began with (`useItem`) and whether a mod set its ticks left
-    /// (`game/items/item_use.rs`).
-    pub use_start: item_use_common::UseStart,
-    /// Armor slots: head, chest, legs, feet.
-    pub armor: [Option<ItemStack>; 4],
-    /// The off hand (Inventory slot 40, saved as slot 150; menu slot 504 here).
-    pub offhand: Option<ItemStack>,
-    /// The body and saddle slots (`EquipmentSlot.BODY`, `SADDLE`; Inventory
-    /// slots 41 and 42, saved as 151 and 152). The hands and armor stay in
-    /// the fields above. Nothing in the game reads these yet; they are kept
-    /// for mods and saves.
-    pub equipment: sunrise_items::equipment::Equipment,
     /// The hand an item use acts with (`InteractionHand`): the off hand only
     /// for its turn in `use_item` and while its item is being used.
     pub hand: Hand,
-    /// `Player.getCooldowns()`: the `use_cooldown` component's entries, what
-    /// `itemDecorations` shades a slot by. A server's players have their own
-    /// (`GuestPlay::cooldowns`), swapped in for their turn.
-    pub cooldowns: sunrise_items::cooldowns::Cooldowns,
     /// This game's world is autosaving this tick (`MinecraftServer.isSaving`).
     pub autosaving: bool,
-    pub experience: Experience,
-    /// `Player.DATA_SCORE_ID`, independent of `totalExperience`.
-    pub player_score: i32,
-    /// The arm swing (`LivingEntity.SwingState`) and how many swings started.
-    pub swing: sunrise_sim::first_person_sim::SwingState,
-    pub swings_started: u32,
     /// `Minecraft`'s attack handling, attack clicks since the last tick and
     /// the attack strength tickers the hand reads.
     pub clicks: sunrise_sim::first_person_sim::Clicks<Option<ItemStack>>,
     pub flash: u32,
-    /// The head of the bed while sleeping; the visual timer also survives waking.
-    pub sleeping: Option<[i32; 3]>,
-    pub sleep_timer: i32,
     pub server_items: Option<Arc<Items>>,
     /// The world is superflat (`ServerLevel.isFlat`, for every dimension).
     pub world_flat: bool,
-    pub portal_player: sunrise_sim::nether_portal::PortalState,
     pub portal_sections: sunrise_sim::portal_sections::PortalSections,
     pub end: end_state::EndState,
     pub painting_variants: sunrise_gameplay_common::painting_variants::PaintingVariants,
     pub maps: maps::Maps,
-    /// The boat the player rides.
-    pub riding: Option<u32>,
     /// The mount the last `position_rider` put the player on, to tell the tick
     /// a seat is taken (`Entity.moveTo`, no camera sweep) from the ones that
     /// follow it (`positionRider`, interpolated as usual).
     pub posed_rider: Option<u32>,
     /// Block entity data of broken blocks waiting for their dropped item.
     pub pending: spill_common::Pending,
-    /// The player's fishing hook.
-    pub hook: sunrise_sim::join_seq::ResidentSlot<fishing_common::Hook>,
     /// The open `host.transaction`s, innermost last (`transactions.rs`).
     pub transactions: transactions::OpenTransactions,
     /// Block-entity positions retained between ticks for client effects.
@@ -1762,6 +1710,67 @@ pub struct CommonGame<'a> {
     pub attachment_indexes: attachment_indexes::Indexes,
     /// The passages mods registered in each level, and a client's copy (`native_passages.rs`).
     pub passages: native_passages::Passages,
+    /// Live attachments and original snapshots retained during player replacement.
+    pub player_state: player_state::PlayerState,
+    pub ui: chat_common::WorldCommandState,
+    pub score: scoreboard_common::ScoreState,
+    pub adv: advancements_common::AdvState,
+}
+/// The state of the acting player: what a player's turn exchanges as a whole.
+pub struct CommonPlayer {
+    pub player: Option<PlayerMotion>,
+    pub spawn: Option<Vec3>,
+    pub eye: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub inventory: Vec<Option<ItemStack>>,
+    pub selected: usize,
+    pub carried: Option<ItemStack>,
+    pub craft_grid: Vec<Option<ItemStack>>,
+    pub craft_size: usize,
+    /// Open container block entity, if any.
+    pub container: Option<(i32, i32, i32)>,
+    /// Open workstation menu (enchanting table, anvil, ...).
+    pub station: Option<stations_common::Station>,
+    pub mining: Option<Mining>,
+    pub use_delay: u32,
+    pub creative: bool,
+    /// The game mode; `creative` mirrors `mode == Creative`.
+    pub mode: sunrise_command::args::GameMode,
+    /// Item being used (eaten): hotbar slot and ticks used.
+    pub using: Option<(usize, u32)>,
+    /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
+    pub use_duration: i32,
+    /// What that use began with (`useItem`) and whether a mod set its ticks left
+    /// (`game/items/item_use.rs`).
+    pub use_start: item_use_common::UseStart,
+    /// Armor slots: head, chest, legs, feet.
+    pub armor: [Option<ItemStack>; 4],
+    /// The off hand (Inventory slot 40, saved as slot 150; menu slot 504 here).
+    pub offhand: Option<ItemStack>,
+    /// The body and saddle slots (`EquipmentSlot.BODY`, `SADDLE`; Inventory
+    /// slots 41 and 42, saved as 151 and 152). The hands and armor stay in
+    /// the fields above. Nothing in the game reads these yet; they are kept
+    /// for mods and saves.
+    pub equipment: sunrise_items::equipment::Equipment,
+    /// `Player.getCooldowns()`: the `use_cooldown` component's entries, what
+    /// `itemDecorations` shades a slot by. A server's players have their own
+    /// (`GuestPlay::cooldowns`), swapped in for their turn.
+    pub cooldowns: sunrise_items::cooldowns::Cooldowns,
+    pub experience: Experience,
+    /// `Player.DATA_SCORE_ID`, independent of `totalExperience`.
+    pub player_score: i32,
+    /// The arm swing (`LivingEntity.SwingState`) and how many swings started.
+    pub swing: sunrise_sim::first_person_sim::SwingState,
+    pub swings_started: u32,
+    /// The head of the bed while sleeping; the visual timer also survives waking.
+    pub sleeping: Option<[i32; 3]>,
+    pub sleep_timer: i32,
+    pub portal_player: sunrise_sim::nether_portal::PortalState,
+    /// The boat the player rides.
+    pub riding: Option<u32>,
+    /// The player's fishing hook.
+    pub hook: sunrise_sim::join_seq::ResidentSlot<fishing_common::Hook>,
     /// MultiPlayerGameMode.previousLocalPlayerMode (F3+N goes back to it).
     pub previous_mode: Option<sunrise_command::args::GameMode>,
     /// `Player.entityInteractionRange` and `blockInteractionRange`, refreshed
@@ -1769,14 +1778,10 @@ pub struct CommonGame<'a> {
     /// +2): the pick helpers' `&self` reach.
     pub entity_reach: f64,
     pub block_reach: f64,
-    /// Live attachments and original snapshots retained during player replacement.
-    pub player_state: player_state::PlayerState,
-    pub ui: chat_common::WorldCommandState,
     pub mount: mounts_common::MountState,
     pub stats: sunrise_gameplay_common::stats::Stats,
-    pub score: scoreboard_common::ScoreState,
-    pub adv: advancements_common::AdvState,
 }
+
 /// The state of one level: what a level exchange moves as a whole.
 pub struct CommonLevel {
     pub world: World,
@@ -2185,7 +2190,7 @@ impl crate::game::CommonGame<'_> {
     }
 
     pub fn eye_position(&self) -> Option<[f64; 3]> {
-        let p = self.player.as_ref()?;
+        let p = self.pl.player.as_ref()?;
         Some([
             p.position.x,
             p.position.y + f64::from(p.dimensions.eye_height),
@@ -2194,7 +2199,7 @@ impl crate::game::CommonGame<'_> {
     }
     /// `Player.blockInteractionRange`: the block pick's and mining's reach.
     pub fn reach(&self) -> f64 {
-        self.block_reach
+        self.pl.block_reach
     }
     /// Outline shapes that depend on more than the block state, as one box
     /// in block space: `LightBlock` and `ScaffoldingBlock.getShape` are a full
@@ -2248,12 +2253,13 @@ impl crate::game::CommonGame<'_> {
     /// (`getMainHandItem`) for the shapes that depend on it.
     pub fn sync_main_hand(&mut self) {
         let held = self
+            .pl
             .inventory
-            .get(self.selected)
+            .get(self.pl.selected)
             .and_then(Option::as_ref)
             .filter(|stack| stack.count > 0)
             .map(|stack| stack.item.clone());
-        if let Some(player) = self.player.as_mut() {
+        if let Some(player) = self.pl.player.as_mut() {
             player.main_hand = held;
         }
     }
@@ -2411,7 +2417,7 @@ impl crate::game::CommonGame<'_> {
         self.lv.entities.fangs.list.clear();
         self.potions.clear_thrown();
         self.end.clear_remote_eyes();
-        self.riding = None;
+        self.pl.riding = None;
         self.lv.persist = Default::default();
         self.entity_attachments.clear();
     }
@@ -2611,8 +2617,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// free, on that side's axis; a later corner overwrites an earlier one.
     /// Suffocating is `LocalPlayer.suffocatesAt` (`closest_space_nudge`).
     fn closest_space_nudge(&self) -> [Option<f64>; 2] {
-        match self.player.as_ref() {
-            Some(p) if !p.spectator && self.riding.is_none() => {
+        match self.pl.player.as_ref() {
+            Some(p) if !p.spectator && self.pl.riding.is_none() => {
                 closest_space_nudge(p, &self.lv.world, self.collision, self.level_suffocation())
             }
             _ => [None; 2],
@@ -2621,23 +2627,24 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn sync_player_body(&mut self) {
         self.sync_main_hand();
         let glider = self.glider_worn();
-        let sleeping = self.sleeping.is_some();
+        let sleeping = self.pl.sleeping.is_some();
         let item_in_use = self
+            .pl
             .using
             .and_then(|(slot, _)| {
                 if slot == held_items::OFFHAND_SLOT {
-                    self.offhand.as_ref()
+                    self.pl.offhand.as_ref()
                 } else {
-                    self.inventory.get(slot)?.as_ref()
+                    self.pl.inventory.get(slot)?.as_ref()
                 }
             })
             .and_then(|s| self.items().get(&s.item));
         let item_use_speed = item_in_use.map(|i| i.use_speed);
         let item_use_slows_sprint = item_in_use.is_some_and(|i| !i.can_sprint);
-        let respiration = self.armor[0]
+        let respiration = self.pl.armor[0]
             .as_ref()
             .map_or(0, |s| s.enchantment_level("minecraft:respiration") as i32);
-        let leather_boots = worn_boots::leather_boots(&self.armor);
+        let leather_boots = worn_boots::leather_boots(&self.pl.armor);
         let freeze_immune = self.wears_freeze_immune();
         let nudge = self.closest_space_nudge();
         let fast_lava = self.dimension_type().fast_lava;
@@ -2645,13 +2652,13 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let server_owns_glide =
             !side_ops::world::SideOps::side_client_has_integrated(self.side_state());
         let (common, state) = self.common_and_state_mut();
-        let Some(player) = common.player.as_mut() else {
+        let Some(player) = common.pl.player.as_mut() else {
             return;
         };
         player.nudge = nudge;
         player.mobility_restricted = blind;
-        player.yaw = common.yaw;
-        player.pitch = common.pitch;
+        player.yaw = common.pl.yaw;
+        player.pitch = common.pl.pitch;
         player.auto_jump_enabled = state.auto_jump();
         player.item_use_speed = item_use_speed;
         player.item_use_slows_sprint = item_use_slows_sprint;
@@ -3012,7 +3019,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Player.isSweepAttack` with the player's speed as it is, then
     /// `native_sweep_attack`, on either side: whether the hit on `target` sweeps.
     fn sweep_decision(&mut self, scale: f32, crit: bool, target: &str) -> bool {
-        let Some(p) = self.player.as_ref() else {
+        let Some(p) = self.pl.player.as_ref() else {
             return false;
         };
         let sword = self.held().is_some_and(|s| {
@@ -3132,6 +3139,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         TransformKind,
     )> {
         let blocking = self
+            .pl
             .offhand
             .as_ref()
             .is_some_and(|s| self.blocks_attacks(s).is_some())
@@ -3141,7 +3149,11 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             hit,
             TransformContext {
                 world: &self.lv.world,
-                player: self.player.is_some().then(|| self.own_entity_id() as u32),
+                player: self
+                    .pl
+                    .player
+                    .is_some()
+                    .then(|| self.own_entity_id() as u32),
                 hand: self.hand,
                 blocking,
                 simulated: false,
@@ -3332,7 +3344,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     fn can_place_used_fire(&mut self, target: [i32; 3]) -> bool {
         let pos = BlockPos::new(target[0], target[1], target[2]);
-        let direction = match ((self.yaw / 90.0 + 0.5).floor() as i32).rem_euclid(4) {
+        let direction = match ((self.pl.yaw / 90.0 + 0.5).floor() as i32).rem_euclid(4) {
             0 => Direction::South,
             1 => Direction::West,
             2 => Direction::North,
@@ -3494,26 +3506,49 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
                 border,
             }),
             options,
-            player: None,
-            spawn: None,
+            pl: Box::new(CommonPlayer {
+                player: None,
+                spawn: None,
+                eye: 1.62,
+                yaw,
+                pitch,
+                inventory,
+                selected: 0,
+                carried: None,
+                craft_grid,
+                craft_size: 2,
+                container: None,
+                station: None,
+                mining: None,
+                use_delay: 0,
+                creative,
+                mode,
+                using: None,
+                use_duration: 0,
+                use_start,
+                armor: [None, None, None, None],
+                offhand: None,
+                equipment,
+                cooldowns,
+                experience,
+                player_score: 0,
+                swing,
+                swings_started: 0,
+                sleeping: None,
+                sleep_timer: 0,
+                portal_player,
+                riding: None,
+                hook,
+                previous_mode: None,
+                entity_reach: 3.0,
+                block_reach: 4.5,
+                mount,
+                stats,
+            }),
             clock,
             previous_position: Vec3::ZERO,
-            eye: 1.62,
-            yaw,
-            pitch,
-            inventory,
-            selected: 0,
-            carried: None,
-            craft_grid,
-            craft_size: 2,
-            container: None,
-            station: None,
             potions,
             scratch_slot: None,
-            mining: None,
-            use_delay: 0,
-            creative,
-            mode,
             pause: false,
             previous,
             ticks: 0,
@@ -3525,33 +3560,17 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             damage_hooks,
             mob_index,
             creatures,
-            using: None,
-            use_duration: 0,
-            use_start,
-            armor: [None, None, None, None],
-            offhand: None,
-            equipment,
             hand,
-            cooldowns,
             autosaving: false,
-            experience,
-            player_score: 0,
-            swing,
-            swings_started: 0,
             clicks,
             flash: 0,
-            sleeping: None,
-            sleep_timer: 0,
             world_flat: false,
-            portal_player,
             portal_sections,
             end,
             painting_variants,
             maps,
-            riding: None,
             posed_rider: None,
             pending,
-            hook,
             transactions,
             spawner_tick_positions: Vec::new(),
             trial_spawner_tick_positions: Vec::new(),
@@ -3574,14 +3593,9 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             collider_placements,
             attachment_indexes,
             passages,
-            previous_mode: None,
-            entity_reach: 3.0,
-            block_reach: 4.5,
             player_state,
             server_items: None,
             ui,
-            mount,
-            stats,
             score,
             adv,
         }

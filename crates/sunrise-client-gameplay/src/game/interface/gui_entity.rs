@@ -319,10 +319,10 @@ impl ClientGame<'_> {
         let mut copy = model.clone();
         use sunrise_items::equipment::{CHEST, FEET, HEAD, LEGS, MAINHAND, OFFHAND};
         // The player's armour slots run head, chest, legs, feet.
-        let [head, chest, legs, feet] = &self.common.armor;
+        let [head, chest, legs, feet] = &self.common.pl.armor;
         for (slot, stack) in [
             (MAINHAND, self.common.held()),
-            (OFFHAND, self.common.offhand.as_ref()),
+            (OFFHAND, self.common.pl.offhand.as_ref()),
             (FEET, feet.as_ref()),
             (LEGS, legs.as_ref()),
             (CHEST, chest.as_ref()),
@@ -725,7 +725,7 @@ mod tests {
     fn the_local_player_on_a_screen_wears_and_holds_its_equipment() {
         use sunrise_items::items::ItemStack;
         crate::game::native_entity_refs::tests::with_client_game(|game| {
-            game.common.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.common.motion,
                 Position::ZERO,
             ));
@@ -739,8 +739,8 @@ mod tests {
             let bare_vertices = drawn(game, &bare);
             assert!(bare.equipment_stacks()[4].is_none());
 
-            game.common.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
-            game.common.armor[1] = Some(ItemStack::new("minecraft:iron_chestplate", 1));
+            game.common.pl.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
+            game.common.pl.armor[1] = Some(ItemStack::new("minecraft:iron_chestplate", 1));
             *game.common.held_mut() = Some(ItemStack::new("minecraft:iron_sword", 1));
             let dressed = game.existing_gui_mob(Target::Player).unwrap();
             let worn = dressed.equipment_stacks();
@@ -950,7 +950,7 @@ mod tests {
             remote.logged_in = true;
             remote.entity_id = 7;
             remote.profile = 42;
-            game.common.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.common.motion,
                 Position::ZERO,
             ));

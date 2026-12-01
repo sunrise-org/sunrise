@@ -160,7 +160,7 @@ pub(crate) mod vehicle_damage_command_tests {
     #[ignore = "daily"]
     fn generic_commands_reach_actual_vehicle_damage_and_drop() {
         with_game(|game| {
-            game.creative = true; // issuer creative is not an attacker
+            game.pl.creative = true; // issuer creative is not an attacker
             let clock = game.lv.world.game_time;
             for (kind, n) in [("oak_boat", 1), ("minecart", 2)] {
                 let uuid = format!("000001f4-0000-0000-0000-{n:012x}");
@@ -392,7 +392,7 @@ pub(crate) mod attribute_modifier_command_tests {
     #[ignore = "daily"]
     fn a_command_modifier_is_saved_with_the_player() {
         with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             game.reset_entity_residency();
             game.native_lifecycle
                 .begin_open(Some(mod_api::Authority::IntegratedServer));
@@ -401,14 +401,15 @@ pub(crate) mod attribute_modifier_command_tests {
                 "attribute @s minecraft:step_height modifier add test:a 0.4 add_value"
             ));
             assert_eq!(
-                game.player
+                game.pl
+                    .player
                     .as_mut()
                     .unwrap()
                     .attribute("minecraft:step_height")
                     .unwrap(),
                 1.0
             );
-            let saved = game.player.as_ref().unwrap().saved_attributes();
+            let saved = game.pl.player.as_ref().unwrap().saved_attributes();
             let holds = match &saved {
                 Tag::List(instances) => instances.iter().any(|entry| {
                     text(entry.get("id")).as_deref() == Some("minecraft:step_height")

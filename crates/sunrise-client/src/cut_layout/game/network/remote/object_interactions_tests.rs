@@ -77,7 +77,7 @@ fn transactional_bucket_hands_reach_the_owning_client() {
         with_client_game(|client| {
             let (_reader, _writer) = connect_menu_test(client);
             spawn_menu_test(client);
-            client.selected = 2;
+            client.pl.selected = 2;
             // Consume actual server packets through the client's ordinary handler.
             let deliver = |client: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
                 let mut slots = Vec::new();
@@ -103,11 +103,11 @@ fn transactional_bucket_hands_reach_the_owning_client() {
             server.tick_lan(true);
             deliver(client);
             assert_eq!(
-                client.inventory[2],
+                client.pl.inventory[2],
                 Some(ItemStack::new("minecraft:bucket", 1))
             );
             assert_eq!(
-                client.offhand,
+                client.pl.offhand,
                 Some(ItemStack::new("minecraft:water_bucket", 1))
             );
 
@@ -137,13 +137,13 @@ fn transactional_bucket_hands_reach_the_owning_client() {
                     ("minecraft:bucket", "minecraft:water_bucket")
                 };
                 assert_eq!(
-                    client.inventory[client.selected],
+                    client.pl.inventory[client.pl.selected],
                     Some(ItemStack::new(held, 1))
                 );
-                assert_eq!(client.offhand, Some(ItemStack::new(other, 1)));
+                assert_eq!(client.pl.offhand, Some(ItemStack::new(other, 1)));
                 let guest = &server.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(guest.inventory[2], client.inventory[2]);
-                assert_eq!(guest.offhand, client.offhand);
+                assert_eq!(guest.inventory[2], client.pl.inventory[2]);
+                assert_eq!(guest.offhand, client.pl.offhand);
             }
             server.tick_lan(true);
             assert!(

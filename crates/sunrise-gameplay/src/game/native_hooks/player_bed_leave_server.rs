@@ -6,10 +6,11 @@ impl crate::game::ServerGame<'_> {
     /// [`Self::native_player_bed_leave`] for the player acting now, who sleeps
     /// in `self.sleeping`; its name is copied only when a mod listens.
     pub(crate) fn native_acting_bed_leave(&mut self, wake_immediately: bool, update_level: bool) {
-        if let (Some(head), Some(player)) = (self.common.sleeping, self.server.lan_acting_uuid)
+        if let (Some(head), Some(player)) =
+            (self.common.pl.sleeping, self.server.pl.lan_acting_uuid)
             && mod_api::__private::listened(mod_api::HookId::PlayerBedLeave)
         {
-            let name = self.server.lan_acting_name.clone().unwrap_or_default();
+            let name = self.server.pl.lan_acting_name.clone().unwrap_or_default();
             self.native_player_bed_leave(player, &name, head, wake_immediately, update_level);
         }
     }

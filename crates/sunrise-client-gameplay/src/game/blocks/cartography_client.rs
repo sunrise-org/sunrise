@@ -10,6 +10,7 @@ impl ClientGame<'_> {
     pub(in crate::game) fn draw_cartography(&mut self, batch: &mut HudBatch, ox: f32, oy: f32) {
         let Some((map, extra)) = self
             .common
+            .pl
             .station
             .as_ref()
             .map(|s| (s.inputs[0].clone(), s.inputs[1].clone()))

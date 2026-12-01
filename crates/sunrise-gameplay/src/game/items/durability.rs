@@ -30,7 +30,7 @@ impl DurabilityWorld for World<'_, '_> {
         error
     }
     fn infinite_materials(&mut self, _: &mut DurabilityStack) -> Result<bool, Infallible> {
-        Ok(self.game.creative)
+        Ok(self.game.pl.creative)
     }
     fn process_enchantments(
         &mut self,

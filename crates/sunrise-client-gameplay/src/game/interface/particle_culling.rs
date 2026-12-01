@@ -33,7 +33,7 @@ impl ClientGame<'_> {
                 .get(self.common.lv.world.block(at[0], at[1], at[2])),
         );
         let mode = if self.model_packs_are_vanilla()
-            && self.common.player.is_some()
+            && self.common.pl.player.is_some()
             && !camera_inside_opaque
         {
             self.client.settings.sunrise.particle_culling

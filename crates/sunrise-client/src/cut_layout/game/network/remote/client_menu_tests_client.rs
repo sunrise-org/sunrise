@@ -257,9 +257,9 @@ fn client_menu_reads_follow_packets_and_lifetimes() {
             .unwrap();
         game.handle_packet(inventory(1, stone.clone())).unwrap();
         let before = (
-            game.inventory[0].clone(),
-            game.inventory[1].clone(),
-            game.carried.clone(),
+            game.pl.inventory[0].clone(),
+            game.pl.inventory[1].clone(),
+            game.pl.carried.clone(),
         );
         assert!(before.0.as_ref().unwrap().wire_patch().is_some());
         assert!(game.hashed_stack(&before.0).is_err());
@@ -267,7 +267,11 @@ fn client_menu_reads_follow_packets_and_lifetimes() {
         // Submit both clicks in order, without committing or sending any prediction.
         assert!(menu.click(game, &[pickup(37), pickup(36)]));
         assert_eq!(
-            (&game.inventory[0], &game.inventory[1], &game.carried),
+            (
+                &game.pl.inventory[0],
+                &game.pl.inventory[1],
+                &game.pl.carried
+            ),
             (&before.0, &before.1, &before.2)
         );
         for slot in [37, 36] {

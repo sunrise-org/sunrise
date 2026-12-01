@@ -157,7 +157,7 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .is_none_or(|s| s.origin_player);
             let source = if origin_is_player {
-                self.server.lan_acting
+                self.server.pl.lan_acting
             } else {
                 None
             };
@@ -476,8 +476,8 @@ impl crate::game::ServerGame<'_> {
         }
         let actor = self.common.native_lifecycle.epoch().and_then(|epoch| {
             Some(mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(epoch, self.server.lan_acting_entity?),
-                self.server.lan_acting_uuid?,
+                mod_api::EntityRef::new(epoch, self.server.pl.lan_acting_entity?),
+                self.server.pl.lan_acting_uuid?,
             ))
         });
         self.set_game_rule(&rule, value, actor);
@@ -526,7 +526,7 @@ impl crate::game::ServerGame<'_> {
             // The player's UUID, which an item they could not hold is set to.
             let conn = match t {
                 Target::Guest(conn) => Some(conn),
-                _ => self.server.lan_acting,
+                _ => self.server.pl.lan_acting,
             };
             let uuid = match conn {
                 Some(conn) => self
@@ -556,7 +556,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // containerMenu.broadcastChanges: InventoryChangeTrigger
                 // (and its announcement) comes before the command's message.
-                if g.player.is_some() {
+                if g.pl.player.is_some() {
                     g.check_inventory_trigger();
                 }
                 if let Some(back) = back {
@@ -600,6 +600,7 @@ impl crate::game::ServerGame<'_> {
                 let sender = match self.source_entity() {
                     Some(Target::Player) => self
                         .server
+                        .pl
                         .lan_acting_uuid
                         .unwrap_or_else(|| self.own_uuid()),
                     Some(Target::Guest(conn)) => {
@@ -653,11 +654,11 @@ impl crate::game::ServerGame<'_> {
                     .italic();
                     let conn = match target {
                         Target::Guest(conn) => Some(conn),
-                        Target::Player => self.server.lan_acting,
+                        Target::Player => self.server.pl.lan_acting,
                         _ => None,
                     };
                     if let Some(conn) = conn {
-                        if self.server.lan_acting == Some(conn)
+                        if self.server.pl.lan_acting == Some(conn)
                             && let Some(capture) = self.server.chat_capture.as_mut()
                         {
                             capture.push(incoming);
@@ -700,7 +701,7 @@ impl crate::game::ServerGame<'_> {
         }
         if self.native_console_source() {
             let conn = match self.source_entity() {
-                Some(Target::Player) => self.server.lan_acting,
+                Some(Target::Player) => self.server.pl.lan_acting,
                 Some(Target::Guest(conn)) => Some(conn),
                 _ => {
                     self.send_command_output(CommandFeedback::System, message);
@@ -1339,6 +1340,7 @@ impl crate::game::ServerGame<'_> {
             Target::DragonPart(_) => false,
             Target::Player => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.health.health() > 0.0),
@@ -1428,6 +1430,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player => {
                 if self
                     .common
+                    .pl
                     .player
                     .as_mut()
                     .is_none_or(|p| p.set_health(0.0, false).is_err())
@@ -1817,7 +1820,7 @@ impl crate::game::ServerGame<'_> {
                 if location.owner.dimension == self.common.lv.dim.key() =>
             {
                 value == t
-                    || matches!(t, Target::Guest(conn) if self.server.lan_acting == Some(conn) && value == Target::Player)
+                    || matches!(t, Target::Guest(conn) if self.server.pl.lan_acting == Some(conn) && value == Target::Player)
             }
             _ => false,
         }
@@ -1835,12 +1838,12 @@ impl crate::game::ServerGame<'_> {
     }
     /// `native_player_level_change` for a level that was `from` before an experience change.
     pub(in crate::game) fn native_player_level_changed(&mut self, from: i32) {
-        let to = self.common.experience.level;
+        let to = self.common.pl.experience.level;
         if from != to
             && mod_api::__private::listened(mod_api::HookId::PlayerLevelChange)
             && let (Some(player), Some(name)) = (
-                self.server.lan_acting_uuid,
-                self.server.lan_acting_name.clone(),
+                self.server.pl.lan_acting_uuid,
+                self.server.pl.lan_acting_name.clone(),
             )
         {
             self.native_player_level_change(player, &name, from, to);
@@ -1859,7 +1862,7 @@ impl crate::game::ServerGame<'_> {
     pub fn network_entity_id(&self, t: Target) -> Option<i32> {
         let host = self.server.lan.as_ref();
         match t {
-            Target::Player => self.player_entity_id_by_connection(self.server.lan_acting),
+            Target::Player => self.player_entity_id_by_connection(self.server.pl.lan_acting),
             Target::Guest(conn) => host?.hub.guest(conn).map(|g| g.entity_id),
             other => targets::non_player_entity_id(other),
         }
@@ -1868,7 +1871,7 @@ impl crate::game::ServerGame<'_> {
     /// `/tell`, showing the player on hover, inserting the name.
     pub(in crate::game) fn player_display_name(&self) -> Text {
         let name = self.acting_player_name();
-        if let Some(uuid) = self.server.lan_acting_uuid {
+        if let Some(uuid) = self.server.pl.lan_acting_uuid {
             return self.common.player_text(name, uuid);
         }
         let mut displayname = self.target_name(Target::Player);
@@ -1931,7 +1934,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // InventoryChangeTrigger fires as slots change, not on the next tick.
-        if self.common.player.is_some() {
+        if self.common.pl.player.is_some() {
             self.check_inventory_trigger();
         }
         ok
@@ -1967,8 +1970,8 @@ impl crate::game::ServerGame<'_> {
             }),
         });
         match t {
-            Target::Player if self.server.lan_acting.is_some() => {
-                self.server.guest_packets.push(packet)
+            Target::Player if self.server.pl.lan_acting.is_some() => {
+                self.server.pl.guest_packets.push(packet)
             }
             Target::Guest(conn) => {
                 if let Some(host) = self.server.lan.as_ref() {
@@ -2011,21 +2014,21 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub fn set_game_mode(&mut self, mut mode: GameMode) -> bool {
-        if self.common.mode == mode {
+        if self.common.pl.mode == mode {
             return false;
         }
         // A server player's change is heard by the mods first, who may keep or redirect it.
-        if let Some(uuid) = self.server.lan_acting_uuid {
+        if let Some(uuid) = self.server.pl.lan_acting_uuid {
             let name = self.acting_player_name().to_owned();
             let mut cancel = false;
             self.native_player_game_mode_changed(
                 uuid,
                 &name,
-                self.common.mode,
+                self.common.pl.mode,
                 &mut mode,
                 &mut cancel,
             );
-            if cancel || self.common.mode == mode {
+            if cancel || self.common.pl.mode == mode {
                 return false;
             }
         }
@@ -2067,7 +2070,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(s) = &self.server.command_source {
             return s.pos;
         }
-        match &self.common.player {
+        match &self.common.pl.player {
             Some(p) => [p.position.x, p.position.y, p.position.z],
             None => self.server_position(),
         }
@@ -2076,7 +2079,7 @@ impl crate::game::ServerGame<'_> {
         self.server
             .command_source
             .as_ref()
-            .map_or([self.common.yaw, self.common.pitch], |s| s.rot)
+            .map_or([self.common.pl.yaw, self.common.pl.pitch], |s| s.rot)
     }
     /// What changes when an entity spawns, kinds that take their id only
     /// when first tracked (primed TNT, falling blocks, projectiles)
@@ -2164,7 +2167,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let conn = match t {
-            Target::Player => self.server.lan_acting,
+            Target::Player => self.server.pl.lan_acting,
             Target::Guest(conn) => Some(conn),
             _ => None,
         };
@@ -2174,7 +2177,7 @@ impl crate::game::ServerGame<'_> {
         };
         // A fake player stays in its level. True: the teleport is taken, so no
         // same-level teleport stands in for it.
-        if Some(conn) == self.server.lan_acting
+        if Some(conn) == self.server.pl.lan_acting
             && self.fake_blocks(mod_api::FakeEffect::ChangeDimension)
         {
             return Ok(true);
@@ -2268,14 +2271,15 @@ impl crate::game::ServerGame<'_> {
             return Some(amount);
         }
         let (Some(player), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) else {
             return Some(amount);
         };
         let (mut amount, mut cancel) = (amount, false);
         let player_entity_id = self
             .server
+            .pl
             .lan_acting_entity
             .map_or_else(|| self.own_entity_id(), |id| id as i32);
         self.native_player_xp_change(player, player_entity_id, &name, &mut amount, &mut cancel);
@@ -2306,7 +2310,7 @@ pub(in crate::game) mod forced_respawn_tests {
         use sunrise_sim::motion::PlayerMotion;
 
         with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(5.5, 64.0, 5.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(5.5, 64.0, 5.5)));
             game.build_registries();
             game.set_allow_commands(true);
             game.lv
@@ -2348,7 +2352,7 @@ mod persistent_component_tests {
     fn native_persistent_components_are_available_to_give() {
         sunrise_protocol::item::custom::install(1000, vec!["example:marker".into()]).unwrap();
         crate::game::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
@@ -2375,6 +2379,7 @@ mod persistent_component_tests {
             );
             assert!(game.run_command("give @s minecraft:apple[example:marker={probe:1}]"));
             let item = game
+                .pl
                 .inventory
                 .iter()
                 .flatten()

@@ -150,7 +150,7 @@ impl crate::game::ClientGame<'_> {
                     return Err("not connected to a world".into());
                 }
                 Ok(Some(
-                    json!({ "ok": true, "station": self.station.as_ref().map(|s| format!("{:?}", s.kind)) }),
+                    json!({ "ok": true, "station": self.pl.station.as_ref().map(|s| format!("{:?}", s.kind)) }),
                 ))
             }
             "click-slot" => {
@@ -181,7 +181,7 @@ impl crate::game::ClientGame<'_> {
                 if self.stations().enchantments.get(&e).is_none() {
                     return Err(format!("unknown enchantment {e}").into());
                 }
-                let held = self.common.inventory[self.common.selected]
+                let held = self.common.pl.inventory[self.common.pl.selected]
                     .as_mut()
                     .ok_or("no held item")?;
                 held.enchant(&e, level);
@@ -209,11 +209,11 @@ impl crate::game::ClientGame<'_> {
                     .collect();
                 Ok(Some(json!({
                     "screen": if self.client.screen == Screen::Inventory { "inventory" } else { "other" },
-                    "station": self.station.as_ref().map(|s| format!("{:?}", s.kind)),
-                    "name": self.station.as_ref().map(|s| s.name.clone()),
+                    "station": self.pl.station.as_ref().map(|s| format!("{:?}", s.kind)),
+                    "name": self.pl.station.as_ref().map(|s| s.name.clone()),
                     "info": self.station_info(),
-                    "carried": self.carried.as_ref().map(stack_json),
-                    "level": self.experience.level,
+                    "carried": self.pl.carried.as_ref().map(stack_json),
+                    "level": self.pl.experience.level,
                     "xp_seed": self.level.xp_seed,
                     "slots": slots,
                 })))
@@ -258,7 +258,7 @@ impl crate::game::ClientGame<'_> {
                 ok()
             }
             "effects" => Ok(Some(
-                json!({ "effects": self.effects_json(), "health": self.player.as_ref().map(|p| p.health.health()) }),
+                json!({ "effects": self.effects_json(), "health": self.pl.player.as_ref().map(|p| p.health.health()) }),
             )),
             "mount-menu" => {
                 let eye = self.common.eye_position().ok_or("no player")?;

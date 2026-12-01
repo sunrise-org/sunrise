@@ -42,7 +42,7 @@ fn a_watched_rider_gets_hearts_for_the_dragon_and_local_player_but_not_a_boat() 
                 super::spawn_menu_test(game);
                 game.client.remote.as_mut().unwrap().level_load.finish();
                 game.client.screen = Screen::Playing;
-                game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
                 // LivingEntity.getMaxHealth converts to f32 before Hud adds the half point.
                 attributes(game, LOCAL, &[("minecraft:max_health", 31.499_999_9)]);
                 game.handle_packet(C::SetHealth(play::SetHealth {
@@ -159,14 +159,14 @@ pub(in crate::game) fn set_up(
     remote.logged_in = true;
     remote.entity_id = LOCAL;
     remote.level_load.finish();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
 
     // The viewer's own state: what the local hotbar and bars would show.
-    game.selected = case["selected"].as_u64().unwrap() as usize;
+    game.pl.selected = case["selected"].as_u64().unwrap() as usize;
     game.client.settings.main_hand_left = !case["rightHanded"].as_bool().unwrap();
     for (i, pop) in case["slots"].as_array().unwrap().iter().enumerate() {
         if let Some(pop) = pop.as_u64() {
-            game.inventory[i] = Some(ItemStack::new("minecraft:stone", 1));
+            game.pl.inventory[i] = Some(ItemStack::new("minecraft:stone", 1));
             game.client.hotbar_pop[i] = pop as u8;
         }
     }
@@ -184,7 +184,7 @@ pub(in crate::game) fn set_up(
             ("minecraft:armor", num(case, "armor")),
         ],
     );
-    game.player.as_mut().unwrap().air = num(case, "air") as i32;
+    game.pl.player.as_mut().unwrap().air = num(case, "air") as i32;
     if case.get("vehicleMaxHealth").is_some() {
         mount(
             game,

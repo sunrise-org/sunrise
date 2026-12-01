@@ -34,7 +34,7 @@ fn cauldron_client_skips_custom_prediction() {
             );
         setup_common(game, "minecraft:cauldron", None, "test:syrup_bottle", 2);
         game.client.audio.0.capture = Some(Vec::new());
-        let held = game.inventory[0].clone();
+        let held = game.pl.inventory[0].clone();
         let (outcome, proposed) = game.client_cauldron_prediction(POS, held.as_ref());
         assert_eq!(outcome, Outcome::Pass);
         assert!(proposed.0.is_empty());
@@ -61,7 +61,7 @@ fn cauldron_client_skips_custom_prediction() {
             "minecraft:water_bucket",
             1,
         );
-        let held = game.inventory[0].clone();
+        let held = game.pl.inventory[0].clone();
         let (outcome, proposed) = game.client_cauldron_prediction(POS, held.as_ref());
         assert_eq!(outcome, Outcome::Success);
         assert_eq!(proposed.0.len(), 1);
@@ -81,7 +81,7 @@ fn cauldron_outer_abort_discards_effects_and_drops() {
     }
     fixture(false, |game, seen| {
         sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game);
-        for slot in game.inventory.iter_mut().skip(1) {
+        for slot in game.pl.inventory.iter_mut().skip(1) {
             *slot = Some(ItemStack::new("minecraft:stone", 64));
         }
         game.storage_scope(|game, _| {

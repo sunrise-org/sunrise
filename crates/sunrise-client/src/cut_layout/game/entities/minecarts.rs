@@ -218,7 +218,7 @@ pub(crate) mod tnt_impact_tests {
         // player.
         game.server.settings.simulation_distance = 4;
         game.server.settings.render_distance = 12;
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(8.5, 70.0, 12.5),
         ));
@@ -639,7 +639,7 @@ pub(crate) mod rejected_passenger_tests {
                 id: cart as i32,
                 location: [0.0; 3]
             })));
-            assert_eq!(game.riding, None);
+            assert_eq!(game.pl.riding, None);
             let mut camel = pig(4, vec![]);
             if let Tag::Compound(c) = &mut camel {
                 c.insert("id".into(), Tag::String("minecraft:camel".into()));
@@ -917,7 +917,7 @@ pub(crate) mod cart_cost_bench {
         let game = fixture.game_mut();
         game.server.settings.simulation_distance = 6;
         game.server.settings.render_distance = 12;
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(8.5, 80.0, 12.5),
         ));

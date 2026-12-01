@@ -132,13 +132,14 @@ pub(in crate::game::server_side) fn smash_push(
 
 impl ServerGame<'_> {
     pub(in crate::game::server_side) fn holds_mace(&self) -> bool {
-        self.common.inventory[self.common.selected]
+        self.common.pl.inventory[self.common.pl.selected]
             .as_ref()
             .is_some_and(|s| &*s.item == "minecraft:mace")
     }
     /// `MaceItem.canSmashAttack` for the player: falling and not gliding.
     pub(in crate::game::server_side) fn can_smash_attack(&self) -> bool {
         self.common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| can_smash(p.fall_distance, p.fall_flying))
@@ -152,6 +153,7 @@ impl ServerGame<'_> {
     pub fn attack_source(&self, from: [f64; 3]) -> Damage {
         let motion = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying));
@@ -181,13 +183,19 @@ impl ServerGame<'_> {
         if !self.smash_attack() {
             return 0.0;
         }
-        let fall = self.common.player.as_ref().map_or(0.0, |p| p.fall_distance);
-        let held = self.common.inventory[self.common.selected].clone();
+        let fall = self
+            .common
+            .pl
+            .player
+            .as_ref()
+            .map_or(0.0, |p| p.fall_distance);
+        let held = self.common.pl.inventory[self.common.pl.selected].clone();
         let Some(held) = held else { return 0.0 };
         let held = self.common.item_combat_stack(&held);
         let source = self.common.stack_melee_damage_type(
             Some(&held),
             self.common
+                .pl
                 .player
                 .as_ref()
                 .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying)),
@@ -201,6 +209,7 @@ impl ServerGame<'_> {
             damage_type: Some(&source),
             direct_motion: self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| (p.fall_distance, p.fall_flying)),
@@ -224,9 +233,11 @@ impl ServerGame<'_> {
     ) -> Option<sunrise_sim::mobs::Aim> {
         match who? {
             sunrise_sim::mobs::Who::Player => {
-                let p = self.common.player.as_ref()?;
-                let look =
-                    sunrise_world::view_direction::view_vector(self.common.pitch, self.common.yaw);
+                let p = self.common.pl.player.as_ref()?;
+                let look = sunrise_world::view_direction::view_vector(
+                    self.common.pl.pitch,
+                    self.common.pl.yaw,
+                );
                 Some(sunrise_sim::mobs::Aim {
                     eye: self.common.eye_position()?,
                     look: [look.x, look.y, look.z],
@@ -284,7 +295,7 @@ impl ServerGame<'_> {
         // The causing entity's aim, for what turns a blow by where it points
         // (`SulfurCube.knockback`).
         let mob_id = self.common.lv.entities.mobs[index].core.id;
-        self.common.lv.entities.mobs[index].creative_attacker = self.common.creative;
+        self.common.lv.entities.mobs[index].creative_attacker = self.common.pl.creative;
         self.common.lv.entities.mobs[index].attacker_aim = aim;
         self.common.lv.entities.mobs[index].dealt_absorbed = 0;
         let decision =
@@ -423,7 +434,7 @@ impl ServerGame<'_> {
         }
         self.post_player_melee(victim, &kind, damage_type, Some(&stack));
         // MaceItem.postHurtEnemy
-        if smash && let Some(p) = self.common.player.as_mut() {
+        if smash && let Some(p) = self.common.pl.player.as_mut() {
             p.fall_distance = 0.0;
         }
         self.weapon_wear(&stack);
@@ -437,7 +448,7 @@ impl ServerGame<'_> {
             .map(|damage| (damage, items.get(&stack.item).map_or(0, |i| i.max_damage)));
         if let Some((per_attack, max)) = weapon
             && max > 0
-            && !self.common.creative
+            && !self.common.pl.creative
         {
             self.damage_held(per_attack);
         }
@@ -465,10 +476,10 @@ impl ServerGame<'_> {
         stops_sprint: bool,
         strike: &super::lan_pvp::Strike,
     ) -> Option<Vec3> {
-        let p = self.common.player.as_mut()?;
+        let p = self.common.pl.player.as_mut()?;
         let marked = std::mem::take(&mut p.health.sync_velocity);
         self.weapon_hit_player(victim, victim_on_ground, strike);
-        let p = self.common.player.as_mut()?;
+        let p = self.common.pl.player.as_mut()?;
         let sent = std::mem::replace(&mut p.health.sync_velocity, marked).then_some(p.velocity);
         self.pvp_exhaustion();
         if stops_sprint {
@@ -499,7 +510,7 @@ impl ServerGame<'_> {
         }
         self.post_player_melee(victim, "minecraft:player", &strike.damage_type, Some(stack));
         // MaceItem.postHurtEnemy
-        if smash && let Some(p) = self.common.player.as_mut() {
+        if smash && let Some(p) = self.common.pl.player.as_mut() {
             p.fall_distance = 0.0;
         }
         self.weapon_wear(stack);
@@ -529,6 +540,7 @@ impl ServerGame<'_> {
         let damage_type = self.stack_melee_damage_type(
             Some(&stack),
             self.common
+                .pl
                 .player
                 .as_ref()
                 .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying)),
@@ -537,7 +549,7 @@ impl ServerGame<'_> {
         self.post_player_melee(id, "minecraft:armor_stand", &damage_type, Some(&stack));
         // MaceItem.postHurtEnemy
         if self.smash_attack()
-            && let Some(p) = self.common.player.as_mut()
+            && let Some(p) = self.common.pl.player.as_mut()
         {
             p.fall_distance = 0.0;
         }
@@ -595,10 +607,10 @@ impl ServerGame<'_> {
         let push = SmashPush {
             center,
             heavy,
-            attacker: self.server.lan_acting,
+            attacker: self.server.pl.lan_acting,
             team: self.player_team().cloned(),
         };
-        if self.server.lan_acting.is_some() {
+        if self.server.pl.lan_acting.is_some() {
             self.server.smash_pushes.push(push);
         } else {
             self.smash_push_players(&push);
@@ -627,8 +639,8 @@ impl ServerGame<'_> {
         {
             return;
         }
-        let creative = self.common.creative;
-        let Some(p) = self.common.player.as_mut() else {
+        let creative = self.common.pl.creative;
+        let Some(p) = self.common.pl.player.as_mut() else {
             return;
         };
         if creative && p.flying {
@@ -650,7 +662,7 @@ impl ServerGame<'_> {
     /// knocked back 0.4 along the player's yaw. The player's allies and the
     /// target (`spared`) are spared.
     pub fn sweep_damage(&mut self, target: Aabb, spared: Spared, scale: f32) {
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return;
         };
         let attack = self.attack_of(player.entity_id);
@@ -671,7 +683,7 @@ impl ServerGame<'_> {
             .stations()
             .enchantments
             .attribute_add(
-                self.common.inventory[self.common.selected].as_ref(),
+                self.common.pl.inventory[self.common.pl.selected].as_ref(),
                 "minecraft:sweeping_damage_ratio",
             )
             .clamp(0.0, 1.0) as f32;
@@ -679,6 +691,7 @@ impl ServerGame<'_> {
         // baseDamageScaleFactor (a sweep is never a smash or a critical hit).
         let spin = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or(0.0, |p| p.auto_spin_attack_dmg);
@@ -821,7 +834,7 @@ impl ServerGame<'_> {
     /// or air smash sound plays. The fall distance it was, if there is a
     /// player.
     pub(in crate::game) fn mace_smash_self(&mut self, target_on_ground: bool) -> Option<f64> {
-        let p = self.common.player.as_mut()?;
+        let p = self.common.pl.player.as_mut()?;
         p.velocity = Vec3::new(p.velocity.x, f64::from(0.01f32), p.velocity.z);
         // A server player's client is told (ClientboundSetEntityMotionPacket): it moves by
         // itself, so without it a Wind Burst's push would add to the speed of the fall.

@@ -67,7 +67,7 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     ] {
         assert!(game.run_command(line));
     }
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 200.0, 1.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(1.5, 200.0, 1.5)));
     game.lan_host(
         sunrise_gameplay::game::lan::LanSettings {
             port: 0,
@@ -207,9 +207,9 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     assert!(chats(&receivers[1]).is_empty());
     assert!(game.server.chat_capture.as_ref().unwrap().is_empty());
     assert_eq!(game.lv.dim, Dim::Nether);
-    assert_eq!(game.server.lan_acting, None);
+    assert_eq!(game.server.pl.lan_acting, None);
     assert_eq!(
-        game.player.as_ref().unwrap().position,
+        game.pl.player.as_ref().unwrap().position,
         Vec3::new(1.5, 200.0, 1.5)
     );
     assert_eq!(
@@ -241,7 +241,7 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     assert!(chats(&receivers[1]).is_empty());
     assert!(game.server.chat_capture.as_ref().unwrap().is_empty());
     assert_eq!(game.lv.dim, Dim::Nether);
-    assert_eq!(game.server.lan_acting, None);
+    assert_eq!(game.server.pl.lan_acting, None);
     assert_eq!(
         format!("{:?}", game.server.command_source.as_ref().unwrap()),
         format!("{outer:?}")

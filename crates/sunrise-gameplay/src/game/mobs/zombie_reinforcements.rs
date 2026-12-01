@@ -95,7 +95,7 @@ impl ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.mob_players.get(&caller).copied())
-            .or(self.server.lan_acting);
+            .or(self.server.pl.lan_acting);
         self.set_event_ai_target(id, Some(target), player);
         if let Some(reinforcement) = self
             .common

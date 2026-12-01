@@ -42,6 +42,7 @@ impl ServerGame<'_> {
                     }
                     if self
                         .common
+                        .pl
                         .container
                         .is_some_and(|at| at == from || Some(at) == partner)
                     {

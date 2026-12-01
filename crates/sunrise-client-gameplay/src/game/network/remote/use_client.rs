@@ -11,9 +11,9 @@ impl crate::game::ClientGame<'_> {
         done: bool,
     ) {
         if done
-            && self.common.swings_started != swings
+            && self.common.pl.swings_started != swings
             && let Some(after) = self.with_hand(hand, |g| g.held().map(|s| s.count))
-            && (Some(after) != before || self.common.creative)
+            && (Some(after) != before || self.common.pl.creative)
         {
             self.client.heights.item_used(hand);
         }
@@ -60,7 +60,7 @@ impl crate::game::ClientGame<'_> {
         if !self.common.anchor_takes(hit.pos, held)
             && self
                 .common
-                .anchor_takes(hit.pos, self.common.offhand.as_ref())
+                .anchor_takes(hit.pos, self.common.pl.offhand.as_ref())
         {
             return Some((InteractionResult::Pass, DryUse::default()));
         }
@@ -104,12 +104,13 @@ impl crate::game::ClientGame<'_> {
             _ => Direction::East,
         };
         let player = sunrise_world::level::PlayerContext {
-            yaw: self.common.yaw,
-            pitch: self.common.pitch,
+            yaw: self.common.pl.yaw,
+            pitch: self.common.pl.pitch,
             may_build: self.may_build(),
-            can_eat: self.common.creative
+            can_eat: self.common.pl.creative
                 || self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.food.food < 20),
@@ -185,7 +186,7 @@ impl crate::game::ClientGame<'_> {
     /// so a held right click finds `Player.canEat` false instead of starting
     /// another bite before the server's ClientboundSetHealth arrives.
     pub fn remote_complete_using(&mut self) {
-        let Some((slot, _)) = self.common.using.take() else {
+        let Some((slot, _)) = self.common.pl.using.take() else {
             return;
         };
         let Some(stack) = self.common.stack_in(slot).cloned() else {
@@ -309,7 +310,7 @@ impl crate::game::ClientGame<'_> {
     /// False when the use FAILs here: a bow or an uncharged crossbow with
     /// nothing to shoot.
     pub(in crate::game::client_side) fn remote_start_held_use(&mut self, held: &ItemStack) -> bool {
-        if self.common.using.is_some() {
+        if self.common.pl.using.is_some() {
             return true;
         }
         let bundle = self.items().get(&held.item).is_some_and(|i| i.bundle);
@@ -317,7 +318,7 @@ impl crate::game::ClientGame<'_> {
             // BundleItem.use: always starts; the server drops the contents.
             _ if bundle => true,
             // BowItem.use: with an arrow, or in creative.
-            "minecraft:bow" => self.get_projectile(held).is_some() || self.common.creative,
+            "minecraft:bow" => self.get_projectile(held).is_some() || self.common.pl.creative,
             // CrossbowItem.use: charging when not charged and with ammunition;
             // a charged one shoots on the server.
             "minecraft:crossbow" => {
@@ -354,7 +355,7 @@ impl crate::game::ClientGame<'_> {
                     .and_then(|i| i.use_cooldown.as_ref());
                 let group = sunrise_items::cooldowns::group(held, default);
                 if self.blocks_attacks(held).is_some() {
-                    if !self.common.cooldowns.is_on_cooldown(&group) {
+                    if !self.common.pl.cooldowns.is_on_cooldown(&group) {
                         self.start_using_item();
                     }
                 } else if self.patched_held_use(held) {
@@ -378,7 +379,7 @@ impl crate::game::ClientGame<'_> {
         hit: Option<Hit>,
     ) -> bool {
         let before = self.with_hand(hand, |g| g.held().map(|s| s.count));
-        let swings = self.common.swings_started;
+        let swings = self.common.pl.swings_started;
         let done = self.remote_use_item_on(hand, attempt, hit);
         self.finish_remote_use_block(hand, before, swings, done);
         done
@@ -411,7 +412,7 @@ impl crate::game::ClientGame<'_> {
                 return (false, None, Vec::new());
             };
             let pos = sunrise_core::position::BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]);
-            let creative = self.common.creative;
+            let creative = self.common.pl.creative;
             return self.with_level(|b, level, ticks| {
                 let mut level = DryLevel::new(level);
                 let picked = b.bucket_pickup(&mut level, ticks, pos, creative).is_some();
@@ -489,7 +490,7 @@ impl crate::game::ClientGame<'_> {
         if off_target {
             return;
         }
-        if miss && self.common.offhand.is_none() {
+        if miss && self.common.pl.offhand.is_none() {
             self.native_right_click_empty(Hand::Off);
         }
         if self.remote_use_item(Hand::Off) {
@@ -503,13 +504,13 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let group = sunrise_items::cooldowns::group(held, None);
-        if self.common.cooldowns.is_on_cooldown(&group) {
+        if self.common.pl.cooldowns.is_on_cooldown(&group) {
             return;
         }
         self.start_using_item();
         self.play_player_bound_sound(&instrument.sound, 2, instrument.range / 16.0, 1.0, true);
         if instrument.use_duration > 0.0 {
-            self.common.cooldowns.add(group, instrument.use_ticks());
+            self.common.pl.cooldowns.add(group, instrument.use_ticks());
         }
     }
 
@@ -529,7 +530,7 @@ impl crate::game::ClientGame<'_> {
             .common
             .res
             .items()
-            .can_destroy_block(self.common.held(), self.common.creative)
+            .can_destroy_block(self.common.held(), self.common.pl.creative)
         {
             self.stop_remote_mining();
             self.set_client_mining(None);
@@ -560,7 +561,7 @@ impl crate::game::ClientGame<'_> {
             self.set_client_mining(None);
             return true;
         }
-        if self.common.creative {
+        if self.common.pl.creative {
             if self.veto_mining_prediction(hit.pos, hit.face, true, 1.0) {
                 return false;
             }
@@ -668,7 +669,7 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         self.tutorial_destroy(state, done.clamp(0.0, 1.0));
-        let ticks = self.common.mining.as_ref().map_or(0, |m| m.ticks) + 1;
+        let ticks = self.common.pl.mining.as_ref().map_or(0, |m| m.ticks) + 1;
         if done >= 1.0 {
             let seq = self.next_sequence();
             // DebugStickItem.canDestroyBlock: the server selects the property

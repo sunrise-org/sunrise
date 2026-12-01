@@ -269,9 +269,9 @@ pub(crate) mod tests {
                             assert!(game.menu_slot_count(menu).is_some());
                             // The cursor is swapped out of Guest for this turn.
                             let cursor = Some(ItemStack::new("minecraft:stone", 2));
-                            game.carried = cursor.clone();
+                            game.pl.carried = cursor.clone();
                             assert_eq!(game.menu_carried(menu), Some(cursor));
-                            game.carried = None;
+                            game.pl.carried = None;
                             let fields = menu.fields();
                             let stale = mod_api::__private::game::menu_ref(
                                 player,
@@ -668,12 +668,12 @@ pub(crate) mod tests {
                     let host: &mut dyn ServerHost = game;
                     assert_eq!(opener.open_menu(host, entity), Ok(true));
                     assert_eq!(
-                        game.carried, None,
+                        game.pl.carried, None,
                         "the new menu starts with an empty cursor"
                     );
                 })
                 .unwrap();
-                assert_eq!(game.carried, Some(outer_cursor.clone()));
+                assert_eq!(game.pl.carried, Some(outer_cursor.clone()));
             })
             .unwrap();
             let hub = &game.server.lan.as_ref().unwrap().hub;
@@ -1116,7 +1116,7 @@ pub(crate) mod tests {
                     check(5);
                 })
                 .unwrap();
-                assert_eq!(game.carried.as_ref().unwrap().count, 9);
+                assert_eq!(game.pl.carried.as_ref().unwrap().count, 9);
             })
             .unwrap();
             assert_eq!(

@@ -240,7 +240,7 @@ fn production_login_and_local_body_constructor_admit_profile_and_real_loan() {
                 if at.owner.kind != Kind::Player || local.location() != Some(at) {
                     return None;
                 }
-                let player = game.player.as_ref()?;
+                let player = game.pl.player.as_ref()?;
                 let id = player.entity_id as u32;
                 (local.identity()?.id.get() == id).then_some(
                     sunrise_sim::join_seq::residency::table::SourceEntity {
@@ -269,7 +269,7 @@ fn production_login_and_local_body_constructor_admit_profile_and_real_loan() {
         let mut player =
             sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5));
         player.entity_id = 7;
-        game.player = Some(player);
+        game.pl.player = Some(player);
         game.level.player_uuid = Some(expected);
         game.bind_local_player_residency();
         let EntityLookup::Found {

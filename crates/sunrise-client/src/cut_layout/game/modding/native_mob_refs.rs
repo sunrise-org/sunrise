@@ -385,9 +385,9 @@ pub(crate) mod tests {
             game.lv.entities.mobs[0].extra.mount = Some(99);
             check(game, cow, false);
             game.lv.entities.mobs[0].extra.mount = None;
-            game.riding = Some(12);
+            game.pl.riding = Some(12);
             check(game, cow, false);
-            game.riding = None;
+            game.pl.riding = None;
             check(game, cow, true);
             let stale = MobRef::new(mod_api::EntityRef::new(WorldEpoch::new(999), 12));
             let host: &dyn mod_api::Host = game;

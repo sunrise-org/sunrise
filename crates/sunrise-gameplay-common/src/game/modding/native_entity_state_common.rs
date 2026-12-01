@@ -31,7 +31,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         '__sg: '__loan,
     {
         Some(match target {
-            Target::Player => Body::Player(self.player.as_ref()?),
+            Target::Player => Body::Player(self.pl.player.as_ref()?),
             Target::Guest(conn) => Body::Player(
                 crate::game::side_ops::player::SideOps::side_command_guest_motion(
                     self.side_state(),
@@ -254,7 +254,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return self.side_client_entity_tick_count(entity);
         }
         Some(match self.side_native_entity_read_target(entity)? {
-            Target::Player => self.player.as_ref()?.health.tick_count,
+            Target::Player => self.pl.player.as_ref()?.health.tick_count,
             Target::Guest(conn) => {
                 crate::game::side_ops::player::SideOps::side_command_guest_tick_count(
                     self.side_state(),

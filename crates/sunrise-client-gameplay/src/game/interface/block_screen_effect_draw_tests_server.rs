@@ -19,7 +19,7 @@ pub(in crate::game) fn sample_eye_in_water(game: &mut crate::game::ClientGame<'_
     let mut motion = MotionWorld {
         side: &side,
         entities: &[],
-        player: game.common.player.as_mut().unwrap(),
+        player: game.common.pl.player.as_mut().unwrap(),
         scene: &mut game.common.lv.world,
         assets: &game.common.pack.assets,
         collision_binding: game.common.collision,

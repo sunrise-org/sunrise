@@ -187,14 +187,15 @@ pub(crate) fn lethal_landing(totem: bool) {
     let g = fixture.game_mut();
     tick_with_moves(g, &[105.0], (5.0, None, [false; 3]));
     g.as_guest(1, |game| {
-        game.player
+        game.pl
+            .player
             .as_mut()
             .unwrap()
             .set_health(0.5, false)
             .unwrap();
-        game.inventory[0] = Some(ItemStack::new("minecraft:diamond", 1));
+        game.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond", 1));
         if totem {
-            game.offhand = Some(ItemStack::new("minecraft:totem_of_undying", 1));
+            game.pl.offhand = Some(ItemStack::new("minecraft:totem_of_undying", 1));
         }
     })
     .unwrap();
@@ -285,13 +286,14 @@ fn a_mods_protector_from_outside_the_hands_saves_the_guest() {
                 tick_with_moves(g, &[105.0], (5.0, None, [false; 3]));
                 let stick = ItemStack::new("minecraft:stick", 2);
                 g.as_guest(1, |game| {
-                    game.player
+                    game.pl
+                        .player
                         .as_mut()
                         .unwrap()
                         .set_health(0.5, false)
                         .unwrap();
-                    game.selected = 1;
-                    game.inventory[1] = Some(stick.clone());
+                    game.pl.selected = 1;
+                    game.pl.inventory[1] = Some(stick.clone());
                 })
                 .unwrap();
 
@@ -324,13 +326,14 @@ fn lethal_landing_consumes_one_item_with_death_protection_from_the_selected_slot
                 Some(sunrise_core::nbt::Tag::Compound(Default::default())),
             );
             g.as_guest(1, |game| {
-                game.player
+                game.pl
+                    .player
                     .as_mut()
                     .unwrap()
                     .set_health(0.5, false)
                     .unwrap();
-                game.selected = 1;
-                game.inventory[1] = Some(item.clone());
+                game.pl.selected = 1;
+                game.pl.inventory[1] = Some(item.clone());
             })
             .unwrap();
 

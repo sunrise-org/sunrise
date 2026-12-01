@@ -155,7 +155,7 @@ pub(crate) mod tests {
         let mut game = server_game(resources)?;
         // Observe the server's real sound, level-event, and explosion broadcasts without a client.
         game.start_audio_capture();
-        game.server.lan_acting = Some(0);
+        game.server.pl.lan_acting = Some(0);
         Some(game)
     }
     pub(crate) fn run_portal_blast_sulfur_cube_uses_only_positive_cooldown() {

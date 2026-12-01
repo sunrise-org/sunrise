@@ -27,13 +27,13 @@ impl crate::game::ServerGame<'_> {
     /// `InfestedMobEffect.onMobHurt` for the player: from half its height up,
     /// along where it looks.
     pub(in crate::game) fn player_infested(&mut self) {
-        if let Some(p) = self.common.player.as_ref() {
+        if let Some(p) = self.common.pl.player.as_ref() {
             let at = [
                 p.position.x,
                 p.position.y + f64::from(p.dimensions.height) / 2.0,
                 p.position.z,
             ];
-            let look = super::view_vector(self.common.yaw, self.common.pitch);
+            let look = super::view_vector(self.common.pl.yaw, self.common.pl.pitch);
             // The player's draws come from the world's random.
             let velocities =
                 sunrise_sim::mobs::infested_silverfish(&mut self.common.lv.world.random, look);
@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
     /// and status flags.
     pub fn tick_mob_effects(&mut self) {
         self.clear_dead_player_target();
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return;
         };
         if player.health.dead_or_dying() {
@@ -150,7 +150,7 @@ impl crate::game::ServerGame<'_> {
     /// and the eyes out of the water, Water Breathing for 200 ticks (no
     /// particles, an icon).
     pub(in crate::game::server_side) fn turtle_helmet_tick(&mut self) {
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         let eye_y = p.position.y + f64::from(p.dimensions.eye_height);
@@ -178,7 +178,7 @@ impl crate::game::ServerGame<'_> {
             eye_y <= f64::from(by) + height
         };
         if !p.health.dead_or_dying()
-            && self.common.armor[0]
+            && self.common.pl.armor[0]
                 .as_ref()
                 .is_some_and(|s| &*s.item == "minecraft:turtle_helmet")
             && !eye_in_water
@@ -285,7 +285,7 @@ impl crate::game::ServerGame<'_> {
         // modifiers and before `onEffectStarted` (absorption).
         if new && changed {
             if let Some(sound) = sound_on_added(id)
-                && let Some(p) = self.common.player.as_ref()
+                && let Some(p) = self.common.pl.player.as_ref()
             {
                 let at = [p.position.x, p.position.y, p.position.z];
                 self.server_play_sound(sound, at, 1.0, 1.0);
@@ -298,7 +298,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if id == "absorption"
-            && let Some(p) = self.common.player.as_mut()
+            && let Some(p) = self.common.pl.player.as_mut()
         {
             let target = 4.0 * (amp + 1) as f32;
             let current = p.health.absorption();
@@ -532,7 +532,7 @@ impl crate::game::ServerGame<'_> {
         amplifier: i32,
         refresh: bool,
     ) {
-        if let Some(body) = self.common.player.as_mut() {
+        if let Some(body) = self.common.pl.player.as_mut() {
             body.write_effect_modifiers(index, Some(amplifier));
         }
         if refresh {
@@ -543,7 +543,7 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.onEffectsRemoved`: refresh even if there was no modifier
     /// to remove; other writes can still have attributes pending.
     pub(in crate::game) fn remove_player_effect_attributes(&mut self, effects: &[Option<usize>]) {
-        if let Some(body) = self.common.player.as_mut() {
+        if let Some(body) = self.common.pl.player.as_mut() {
             for index in effects {
                 body.write_effect_modifiers(*index, None);
             }
@@ -552,7 +552,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game::server_side) fn refresh_effect_attributes(&mut self) {
-        if let Some(player) = self.common.player.as_mut() {
+        if let Some(player) = self.common.pl.player.as_mut() {
             let _ = player.refresh_attributes();
         }
         self.apply_player_waypoint_updates();
@@ -669,7 +669,7 @@ impl crate::game::ServerGame<'_> {
                         game.redirect_projectile(id, owner, None, t.guest, None);
                     }
                     let target_pos = match who {
-                        Who::Player => game.common.player.as_ref().map(|p| p.position),
+                        Who::Player => game.common.pl.player.as_ref().map(|p| p.position),
                         Who::Mob(id) => game
                             .common
                             .lv
@@ -802,7 +802,7 @@ impl crate::game::ServerGame<'_> {
     pub fn apply_effect_action(&mut self, action: EffectAction) {
         let action = match action {
             EffectAction::Heal(mut amount) => {
-                if let Some(player) = self.common.player.as_ref() {
+                if let Some(player) = self.common.pl.player.as_ref() {
                     let mut cancel = false;
                     let reads = || crate::game::server_side::entity_server::hit_reads_of!(self);
                     let healed = sunrise_sim::mobs::LivingLend::player(
@@ -829,9 +829,9 @@ impl crate::game::ServerGame<'_> {
         let rules = self.common.lv.world.health_rules;
         // An instant effect can land in a lent attack (a cloud's or a splash
         // potion's indirectMagic): its attacker is the source's causing entity.
-        let causing = self.server.combat.0.attack().attacker;
-        let Some(p) = self.common.player.as_mut() else {
-            self.server.combat.0.forget_noted(false);
+        let causing = self.server.pl.combat.0.attack().attacker;
+        let Some(p) = self.common.pl.player.as_mut() else {
+            self.server.pl.combat.0.forget_noted(false);
             return;
         };
         match action {
@@ -848,10 +848,10 @@ impl crate::game::ServerGame<'_> {
                     && let Ok(o) = p.hurt_caused_by(
                         crate::game::server_side::entity_server::damage_level_of!(
                             self,
-                            self.server.combat.0.attack(),
+                            self.server.pl.combat.0.attack(),
                             no_push,
                             None,
-                            acting_equipment!(self.common)
+                            acting_equipment!(self.common.pl)
                         ),
                         &self.common.health_resources,
                         rules,
@@ -866,7 +866,7 @@ impl crate::game::ServerGame<'_> {
                     canceled = o.canceled;
                 }
 
-                self.server.combat.0.forget_noted(canceled);
+                self.server.pl.combat.0.forget_noted(canceled);
                 self.finish_guest_damage();
             }
             EffectAction::Poison => {
@@ -876,10 +876,10 @@ impl crate::game::ServerGame<'_> {
                     let _ = p.hurt(
                         crate::game::server_side::entity_server::damage_level_of!(
                             self,
-                            self.server.combat.0.attack(),
+                            self.server.pl.combat.0.attack(),
                             no_push,
                             None,
-                            acting_equipment!(self.common)
+                            acting_equipment!(self.common.pl)
                         ),
                         &self.common.health_resources,
                         rules,
@@ -1025,7 +1025,7 @@ impl crate::game::ServerGame<'_> {
                                 m.damage(
                                     crate::game::server_side::entity_server::damage_level_of!(
                                         self,
-                                        self.server.combat.0.attack(),
+                                        self.server.pl.combat.0.attack(),
                                         no_push,
                                         None
                                     ),
@@ -1381,7 +1381,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ItemUtils.createFilledResult`: replace one of the held stack.
     pub(in crate::game) fn fill_held(&mut self, filled: ItemStack) {
-        if self.common.creative {
+        if self.common.pl.creative {
             let _ = self.add_stack_to_inventory(filled);
             return;
         }
@@ -1407,7 +1407,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let eye = self.common.eye_position().unwrap_or_default();
-        self.common.using = None;
+        self.common.pl.using = None;
         self.send_use_item_complete();
         let consumable = self.consumable(stack);
         if let Some(consumable) = &consumable {
@@ -1437,7 +1437,7 @@ impl crate::game::ServerGame<'_> {
             self.apply_drink_effects(stack, consumable);
         }
         self.post_entity_event("minecraft:drink", sunrise_sim::mobs::Who::Player);
-        if !self.common.creative && self.common.stack_in(slot) == Some(stack) {
+        if !self.common.pl.creative && self.common.stack_in(slot) == Some(stack) {
             self.consume_player_slot(slot, 1);
             if !ominous {
                 let bottle = ItemStack::new("minecraft:glass_bottle", 1);
@@ -1498,7 +1498,7 @@ impl crate::game::ServerGame<'_> {
                 name: Some(self.player_display_text()),
                 attacker: None,
                 player: true,
-                guest: self.server.lan_acting,
+                guest: self.server.pl.lan_acting,
             },
             Some(Who::Mob(id)) => PotionOwner {
                 name: self.mob_display_name(id),
@@ -1778,11 +1778,11 @@ impl crate::game::ServerGame<'_> {
                             "minecraft:splash_potion",
                         )),
                     );
-                    attack.projectile = self.server.combat.0.attack().projectile;
-                    attack.projectile_kind = self.server.combat.0.attack().projectile_kind;
-                    attack.projectile_type = self.server.combat.0.attack().projectile_type;
+                    attack.projectile = self.server.pl.combat.0.attack().projectile;
+                    attack.projectile_kind = self.server.pl.combat.0.attack().projectile_kind;
+                    attack.projectile_type = self.server.pl.combat.0.attack().projectile_type;
                     attack.enchantment_direct =
-                        self.server.combat.0.attack().enchantment_direct.clone();
+                        self.server.pl.combat.0.attack().enchantment_direct.clone();
                     let plan = self.prepare_knockback_credit(mob as i32, owner.who(), &attack);
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                     self.common.lv.entities.mobs[i].damage_by(
@@ -1818,7 +1818,7 @@ impl crate::game::ServerGame<'_> {
         owner: &PotionOwner,
         duration_scale: f64,
     ) {
-        if let Some(p) = self.common.player.as_ref() {
+        if let Some(p) = self.common.pl.player.as_ref() {
             let w = f64::from(p.dimensions.width) / 2.0;
             let bounds = Aabb::new(
                 Vec3::new(p.position.x - w, p.position.y, p.position.z - w),
@@ -1876,7 +1876,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // the duration the use started with (32, as a mod's Start or Tick left it).
-        let duration = self.common.use_duration;
+        let duration = self.common.pl.use_duration;
         let remaining = duration.saturating_sub_unsigned(ticks);
         let ticks = ticks + 1;
         // ItemStack.onUseTick runs the consumable's own emission before the item's tick.
@@ -1891,7 +1891,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         if i64::from(ticks) < i64::from(duration) {
-            self.common.using = Some((slot, ticks));
+            self.common.pl.using = Some((slot, ticks));
             return true;
         }
         self.finish_drinking(slot, stack);
@@ -2105,6 +2105,7 @@ impl crate::game::ServerGame<'_> {
                 let velocity = self.known_player_movement();
                 let on_ground = self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.ground.on_ground);
@@ -2115,15 +2116,15 @@ impl crate::game::ServerGame<'_> {
                 let mut shot =
                     thrown_projectile(one, Vec3::new(eye[0], eye[1] - 0.1, eye[2]), true);
                 shot.shoot_from_rotation(
-                    self.common.pitch,
-                    self.common.yaw,
+                    self.common.pl.pitch,
+                    self.common.pl.yaw,
                     -20.0,
                     power,
                     1.0,
                     velocity,
                     on_ground,
                 );
-                shot.guest = self.server.lan_acting;
+                shot.guest = self.server.pl.lan_acting;
                 self.add_fresh_projectile(shot);
                 // ThrowablePotionItem.use / ExperienceBottleItem.use: awardStat(ITEM_USED).
                 self.award_stat("used", &stack.item, 1);
@@ -2138,7 +2139,7 @@ impl crate::game::ServerGame<'_> {
                 // plays item.bottle.fill_dragonbreath at the player, emits
                 // GameEvent.FLUID_PICKUP, fires PLAYER_INTERACTED_WITH_ENTITY on the
                 // cloud, and turns one bottle into dragon_breath.
-                if let Some(player) = self.common.player.as_ref()
+                if let Some(player) = self.common.pl.player.as_ref()
                     && let Some(cloud_at) = collect_dragon_breath(
                         player.bounds(),
                         &mut self.common.lv.entities.breath_clouds,
@@ -2181,6 +2182,7 @@ impl crate::game::ServerGame<'_> {
                 // The sound at the player, the game event at the water block.
                 let Some(at) = self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .map(|p| [p.position.x, p.position.y, p.position.z])
@@ -2311,7 +2313,7 @@ impl EffectTickHost for ServerGame<'_> {
             "raid_omen" if t == 1 => self.omen_tick(e),
             id if brewing::is_mod_effect(id) => {
                 let Some((holder_id, health, max_health, food)) =
-                    self.common.player.as_mut().map(|player| {
+                    self.common.pl.player.as_mut().map(|player| {
                         let max_health =
                             player.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
                         let food = &player.health.food;
@@ -2383,6 +2385,7 @@ impl EffectTickHost for ServerGame<'_> {
             "absorption"
                 if self
                     .common
+                    .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.absorption() <= 0.0) =>

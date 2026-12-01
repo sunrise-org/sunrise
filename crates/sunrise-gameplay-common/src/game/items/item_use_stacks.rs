@@ -7,7 +7,7 @@ impl crate::game::CommonGame<'_> {
     pub fn item_slot_hand(&self, slot: usize) -> Option<Hand> {
         if slot == held_items::OFFHAND_SLOT {
             Some(Hand::Off)
-        } else if slot == self.selected {
+        } else if slot == self.pl.selected {
             Some(Hand::Main)
         } else {
             None
@@ -56,7 +56,7 @@ pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn consume_held(&mut self) {
-        if !self.creative {
+        if !self.pl.creative {
             self.consume_player_slot(self.held_slot(), 1);
         }
     }
@@ -66,7 +66,7 @@ pub trait ItemUseStacksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// powder snow bucket leaves an empty bucket in that hand, unless the player
     /// has infinite materials. The client predicts the same as the server does.
     fn consume_placed(&mut self, placed: &ItemStack) {
-        if self.creative {
+        if self.pl.creative {
             return;
         }
         let slot = self.held_slot();

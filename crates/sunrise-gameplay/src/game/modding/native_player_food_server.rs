@@ -17,7 +17,7 @@ impl ServerGame<'_> {
 
     /// The acting player's food data, inside `native_player_write`.
     fn native_food_mut(&mut self) -> Option<&mut sunrise_world::food::FoodData> {
-        self.common.player.as_mut().map(|p| &mut p.health.food)
+        self.common.pl.player.as_mut().map(|p| &mut p.health.food)
     }
 
     /// `FoodData.eat(nutrition, saturationModifier)`.
@@ -41,7 +41,7 @@ impl ServerGame<'_> {
         amount: f32,
     ) -> bool {
         self.native_player_write(player, |game| {
-            if let Some(p) = game.player.as_mut() {
+            if let Some(p) = game.pl.player.as_mut() {
                 p.cause_food_exhaustion(amount);
             }
         })
@@ -89,11 +89,11 @@ impl ServerGame<'_> {
         points: i32,
     ) -> bool {
         self.native_player_write(player, |game| {
-            let limit = Experience::needed(game.experience.level) as f32;
+            let limit = Experience::needed(game.pl.experience.level) as f32;
             let max = (limit - 1.0) / limit;
             // Mth.clamp delegates to Math.min for the upper bound, preserving NaN.
             let progress = points as f32 / limit;
-            game.experience.progress = if progress < 0.0 {
+            game.pl.experience.progress = if progress < 0.0 {
                 0.0
             } else if progress.is_nan() {
                 progress
@@ -110,7 +110,7 @@ impl ServerGame<'_> {
 
     /// `Player.totalExperience`.
     pub fn player_set_total_experience(&mut self, player: PlayerRef, total: i32) -> bool {
-        self.native_player_write(player, |game| game.experience.total = total)
+        self.native_player_write(player, |game| game.pl.experience.total = total)
     }
 
     /// `ServerPlayer.giveExperiencePoints`: adds or takes signed points. Mending is part of

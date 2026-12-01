@@ -21,7 +21,7 @@ pub(crate) mod tests {
             "cut_layout::game::client_side::render_tick::tests::equipment_camera_overlays_emit_in_vanilla_slot_order",
             || {
                 with_client_game(|game| {
-                    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(0.5, 64.0, 0.5),
                     ));
@@ -60,12 +60,14 @@ pub(crate) mod tests {
                     let head = stack("head", expected[5]);
                     let body = stack("body", expected[6]);
                     let saddle = stack("saddle", expected[7]);
-                    game.selected = 4;
-                    game.inventory[4] = mainhand;
-                    game.offhand = offhand;
-                    game.armor = [head, chest, legs, feet];
-                    game.equipment.set(sunrise_items::equipment::BODY, body);
-                    game.equipment.set(sunrise_items::equipment::SADDLE, saddle);
+                    game.pl.selected = 4;
+                    game.pl.inventory[4] = mainhand;
+                    game.pl.offhand = offhand;
+                    game.pl.armor = [head, chest, legs, feet];
+                    game.pl.equipment.set(sunrise_items::equipment::BODY, body);
+                    game.pl
+                        .equipment
+                        .set(sunrise_items::equipment::SADDLE, saddle);
                     let quads = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
                         game.screen_quads(
                             0.0,
@@ -93,7 +95,7 @@ pub(crate) mod tests {
                         "third-person suppresses equipment overlays"
                     );
                     game.client.camera_type = CameraType::FirstPerson;
-                    game.inventory[4] = Some(ItemStack::new("minecraft:spyglass", 1));
+                    game.pl.inventory[4] = Some(ItemStack::new("minecraft:spyglass", 1));
                     assert_eq!(
                         quads(game).len(),
                         7,
@@ -138,13 +140,15 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                     assert_eq!(
-                        game.equipment
+                        game.pl
+                            .equipment
                             .get(sunrise_items::equipment::BODY)
                             .map(|s| s.item.as_ref()),
                         Some("minecraft:wolf_armor")
                     );
                     assert_eq!(
-                        game.equipment
+                        game.pl
+                            .equipment
                             .get(sunrise_items::equipment::SADDLE)
                             .map(|s| s.item.as_ref()),
                         Some("minecraft:saddle")

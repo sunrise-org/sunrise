@@ -19,7 +19,7 @@ fn game<'a>(
     let game = fixture.game_mut();
     game.build_registries();
     game.set_allow_commands(true);
-    game.player = None;
+    game.pl.player = None;
     Some(fixture)
 }
 

@@ -49,7 +49,7 @@ impl ServerGame<'_> {
             return None;
         }
         Some(match self.player_handle_read(player)? {
-            PlayerRead::Acting { .. } => self.server.attack_ticks,
+            PlayerRead::Acting { .. } => self.server.pl.attack_ticks,
             PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.0,
         })
     }
@@ -60,7 +60,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         ticks: i32,
     ) -> bool {
-        self.native_as_resident_player(player, |game| game.server.attack_ticks = ticks)
+        self.native_as_resident_player(player, |game| game.server.pl.attack_ticks = ticks)
     }
 
     /// `Player.attack(target)` for a connected or fake player, from its start and without the
@@ -247,7 +247,7 @@ pub(in crate::game) mod tests {
             });
             game.as_guest(conn, |g| {
                 g.put_equipment_modifiers();
-                g.common.player.as_mut().unwrap().fall_distance = 1.0;
+                g.common.pl.player.as_mut().unwrap().fall_distance = 1.0;
             })
             .unwrap();
             let target = zombie(game, 5000, [0.5, 64.0, 2.0]);
@@ -263,7 +263,7 @@ pub(in crate::game) mod tests {
             assert_eq!(guest.inventory[guest.selected].as_ref().unwrap().damage, 1);
             assert_eq!(player.attack_strength_ticker(game), Some(0));
             assert_eq!(
-                game.as_guest(conn, |g| g.common.swing.current.is_none()),
+                game.as_guest(conn, |g| g.common.pl.swing.current.is_none()),
                 Some(true)
             );
         });

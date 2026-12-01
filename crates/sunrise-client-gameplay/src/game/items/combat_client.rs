@@ -38,7 +38,7 @@ impl ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.entity_id == id);
         let body = if own {
-            self.common.player.as_ref().map(|p| {
+            self.common.pl.player.as_ref().map(|p| {
                 let (at, v) = (p.position, p.velocity);
                 ([at.x, at.y, at.z], [v.x, v.y, v.z])
             })

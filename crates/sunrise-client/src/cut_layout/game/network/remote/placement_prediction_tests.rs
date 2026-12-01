@@ -968,7 +968,7 @@ fn the_guide_s_look_asks_no_placement_or_survival_part_and_the_click_does() {
         assert!(GUIDE_ASKS.load(Ordering::Relaxed) > 0);
 
         // Glass isn't a wall, but its Part lowers the predicted gate next to it.
-        game.yaw = 0.0; // Face south, so the gate checks its west and east neighbours.
+        game.pl.yaw = 0.0; // Face south, so the gate checks its west and east neighbours.
         game.lv.world.set(8, 64, 0, stone).unwrap();
         let glass = registry.default_state("minecraft:glass").unwrap();
         game.lv.world.set(9, 65, 0, glass).unwrap();

@@ -17,7 +17,7 @@ pub(in crate::game) mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 crate::game::native_entity_refs::tests::resolve_parts(game).unwrap();
-                game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     Vec3::ZERO,
                 ));

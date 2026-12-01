@@ -84,19 +84,21 @@ impl ServerGame<'_> {
         let is_active = std::ptr::eq(world, &self.common.lv.world);
 
         if is_active
-            && !self.server.lan_acting_fake
+            && !self.server.pl.lan_acting_fake
             && !self.common.spectator()
             && self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| obstructs(p.bounds()))
         {
             return verdict(true);
         }
-        if self.server.lan_acting.is_some() {
+        if self.server.pl.lan_acting.is_some() {
             if self
                 .server
+                .pl
                 .lan_building_boxes
                 .0
                 .iter(dim)

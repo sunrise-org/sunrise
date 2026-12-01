@@ -28,18 +28,18 @@ pub(crate) fn reset_arena(game: &mut sunrise_gameplay::game::ServerGame<'_>, tar
     if target.starts_with("leash_knot") {
         let _ = game.run_command("setblock 3 64 4 minecraft:oak_fence");
     }
-    if game.riding.is_some() {
+    if game.pl.riding.is_some() {
         game.stop_riding();
     }
     game.set_mode(sunrise_command::args::GameMode::Survival);
-    game.yaw = -90.0;
-    game.pitch = 0.0;
-    if let Some(p) = game.player.as_mut() {
+    game.pl.yaw = -90.0;
+    game.pl.pitch = 0.0;
+    if let Some(p) = game.pl.player.as_mut() {
         p.position = Vec3::new(0.5, 64.0, 4.5);
         p.velocity = Vec3::ZERO;
     }
-    game.selected = 0;
-    game.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));
+    game.pl.selected = 0;
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));
     game.tick_server(false).unwrap();
     game.start_audio_capture();
 }
@@ -248,7 +248,7 @@ pub(crate) fn run_extra_case(
             break;
         }
         if case.retrieve_on_tick == Some(expected.tick) {
-            let state_now = match game.hook.as_ref().map(|h| h.state) {
+            let state_now = match game.pl.hook.as_ref().map(|h| h.state) {
                 Some(State::Flying) => "FLYING",
                 Some(State::Hooked(_)) => "HOOKED_IN_ENTITY",
                 Some(State::Bobbing) => "BOBBING",

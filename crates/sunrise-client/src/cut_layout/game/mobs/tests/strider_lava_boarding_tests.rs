@@ -63,7 +63,7 @@ fn a_strider_with_its_eyes_in_lava_refuses_a_rider() {
         "Strider.mobInteract still consumes the click"
     );
     assert_eq!(
-        game.riding, None,
+        game.pl.riding, None,
         "Strider.canAddPassenger refuses the rider"
     );
 
@@ -74,10 +74,10 @@ fn a_strider_with_its_eyes_in_lava_refuses_a_rider() {
     assert!(game.lv.entities.mobs[0].fluids.in_lava);
     assert!(!game.lv.entities.mobs[0].fluids.eye_in_lava);
     assert!(game.interact_mount(0, ""));
-    assert_eq!(game.riding, Some(42));
+    assert_eq!(game.pl.riding, Some(42));
 
     // Water in the eyes does not stop it: only lava does.
-    game.riding = None;
+    game.pl.riding = None;
     for y in [64, 65] {
         game.lv.world.set(0, y, 0, water).unwrap();
     }
@@ -85,5 +85,5 @@ fn a_strider_with_its_eyes_in_lava_refuses_a_rider() {
     assert!(game.lv.entities.mobs[0].fluids.eye_in_water);
     assert!(!game.lv.entities.mobs[0].fluids.eye_in_lava);
     assert!(game.interact_mount(0, ""));
-    assert_eq!(game.riding, Some(42));
+    assert_eq!(game.pl.riding, Some(42));
 }

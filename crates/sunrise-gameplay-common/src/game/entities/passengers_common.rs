@@ -223,7 +223,7 @@ pub trait PassengersCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             (Some(id), _) if crate::game::Side::lan_acting_uuid(self.side_state()).is_some() => {
                 Some((id, i64::MIN))
             }
-            (_, None) => self.player.as_ref().map(|p| {
+            (_, None) => self.pl.player.as_ref().map(|p| {
                 (
                     p.entity_id as u32,
                     crate::game::Side::riding_order(self.side_state()),

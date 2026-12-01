@@ -338,9 +338,9 @@ impl crate::game::ServerGame<'_> {
             if matches!(entity, BlockEntity::Jukebox(_)) {
                 self.jukebox_removed(pos);
             }
-            if self.common.container == Some(key) {
+            if self.common.pl.container == Some(key) {
                 self.container_opener_event(key, false);
-                self.common.container = None;
+                self.common.pl.container = None;
             }
         }
     }

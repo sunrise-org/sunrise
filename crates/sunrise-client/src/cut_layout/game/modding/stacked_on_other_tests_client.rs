@@ -39,7 +39,7 @@ pub(crate) mod item_part_tests {
                     sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
                 );
                 body.entity_id = 7;
-                game.player = Some(body);
+                game.pl.player = Some(body);
                 reader
                     .set_read_timeout(Some(std::time::Duration::from_millis(200)))
                     .unwrap();
@@ -57,11 +57,11 @@ pub(crate) mod item_part_tests {
                 // 1. Ordinary client prediction on Screen::Inventory dispatches ItemPart with
                 //    HostSide::Client (never global listener), predicts the edit locally, and
                 //    sends ContainerClick with the predicted slots/carried.
-                game.creative = false;
+                game.pl.creative = false;
                 game.client.screen = Screen::Inventory;
-                game.inventory = vec![None; game.inventory.len()];
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory = vec![None; game.pl.inventory.len()];
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(None),
@@ -77,9 +77,9 @@ pub(crate) mod item_part_tests {
                     !observations()[0].is_server,
                     "client prediction must pass HostSide::Client"
                 );
-                assert!(game.carried.is_none());
+                assert!(game.pl.carried.is_none());
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 2))
                 );
                 let packets = drain_packets(&mut reader);
@@ -124,17 +124,17 @@ pub(crate) mod item_part_tests {
                 }))
                 .unwrap();
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:emerald", 1))
                 );
                 assert_eq!(
-                    game.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:stone", 3))
                 );
 
                 // 2. Client prediction for a 1-slot left drag resolves to a pickup and runs Part.
-                game.inventory[10] = None;
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[10] = None;
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(None),
@@ -152,7 +152,7 @@ pub(crate) mod item_part_tests {
                 );
                 assert!(!observations()[0].is_server);
                 assert_eq!(
-                    game.inventory[10].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[10].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 1))
                 );
                 let drag_clicks = drain_packets(&mut reader)
@@ -165,7 +165,7 @@ pub(crate) mod item_part_tests {
                 //     from gesture 1 to gesture 2 so gesture 2 does not see a cleared result.
                 game.client.remote.as_mut().unwrap().craft_result =
                     Some(ItemStack::new("minecraft:flint", 1));
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_clicked: Some(None),
@@ -194,7 +194,7 @@ pub(crate) mod item_part_tests {
 
                 // 3. Creative Survival Inventory tab pickup runs ItemPart on HostSide::Client and
                 //    sends SetCreativeModeSlot (never ContainerClick).
-                game.creative = true;
+                game.pl.creative = true;
                 game.client.screen = Screen::Creative;
                 game.refresh_creative_tabs();
                 let inv_tab = game
@@ -207,8 +207,8 @@ pub(crate) mod item_part_tests {
                     .expect("creative inventory tab");
                 game.client.creative_screen.0.select(inv_tab);
                 assert!(game.creative_inventory_open());
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(None),
@@ -222,7 +222,7 @@ pub(crate) mod item_part_tests {
                 );
                 assert!(!observations()[0].is_server);
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 4))
                 );
                 let creative_pkts = drain_packets(&mut reader);
@@ -251,8 +251,8 @@ pub(crate) mod item_part_tests {
                     .expect("creative item tab");
                 game.client.creative_screen.0.select(item_tab);
                 assert!(game.creative_tab_open());
-                game.inventory[0] = Some(ItemStack::new("minecraft:flint", 1));
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[0] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(None),
@@ -266,7 +266,7 @@ pub(crate) mod item_part_tests {
                 );
                 assert!(!observations()[0].is_server);
                 assert_eq!(
-                    game.inventory[0].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[0].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:emerald", 2))
                 );
                 let hotbar_pkts = drain_packets(&mut reader);
@@ -282,7 +282,7 @@ pub(crate) mod item_part_tests {
                 );
 
                 // Creative catalogue display slot must NEVER fire pickup overrides.
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     ..PartScript::default()
@@ -368,16 +368,16 @@ pub(crate) mod item_part_tests {
                     sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
                 );
                 body.entity_id = 7;
-                game.player = Some(body);
-                game.creative = false;
+                game.pl.player = Some(body);
+                game.pl.creative = false;
                 game.client.screen = Screen::Inventory;
-                game.armor = Default::default();
+                game.pl.armor = Default::default();
                 let helmet = || Some(ItemStack::new("minecraft:iron_helmet", 1));
 
                 // A predicted pickup on the chest armour slot (menu 6, game 501), then on the head
                 // slot (menu 5, game 500): the Part hears each on the client host with the slot's
                 // own rules, and plain pickup then places the helmet only where it fits.
-                game.carried = helmet();
+                game.pl.carried = helmet();
                 assert!(game.menu_ops(&[(Some(501), 0, Input::Pickup)]));
                 assert!(game.menu_ops(&[(Some(500), 0, Input::Pickup)]));
                 assert_eq!(
@@ -387,8 +387,8 @@ pub(crate) mod item_part_tests {
                         (false, 5, Some(1), Some(true))
                     ]
                 );
-                assert_eq!(game.armor[0], helmet());
-                assert_eq!(game.carried, None);
+                assert_eq!(game.pl.armor[0], helmet());
+                assert_eq!(game.pl.carried, None);
 
                 // The same reads outside a hook, through the client host.
                 let current_menu = |host: &dyn ClientHost| {
@@ -438,10 +438,10 @@ pub(crate) mod item_part_tests {
             sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
         );
         body.entity_id = 7;
-        game.player = Some(body);
-        game.creative = false;
+        game.pl.player = Some(body);
+        game.pl.creative = false;
         game.client.screen = sunrise_gameplay_common::game::Screen::Inventory;
-        game.armor = Default::default();
+        game.pl.armor = Default::default();
     }
 
     /// A `can_equip` Part that reads the armour slot it is asked about (`MenuRef::slot_holds`
@@ -562,7 +562,7 @@ pub(crate) mod item_part_tests {
             with_client_game(|game| {
                 let (_reader, _writer) = crate::game::remote::tests::connect_menu_test(game);
                 logged_in_inventory(game);
-                game.creative = true;
+                game.pl.creative = true;
                 game.client.screen = Screen::Creative;
                 game.refresh_creative_tabs();
                 let item_tab = game
@@ -575,11 +575,11 @@ pub(crate) mod item_part_tests {
                     .expect("creative item tab");
                 game.client.creative_screen.0.select(item_tab);
                 assert!(game.creative_tab_open());
-                game.inventory = vec![None; game.inventory.len()];
+                game.pl.inventory = vec![None; game.pl.inventory.len()];
                 // Hotbar 0 and 1 (game slots 0 and 1): picker slots 45 and 46, inventory menu
                 // slots 36 and 37. A stick stacks to 64 there; 45 would be the off hand.
                 for hotbar in [0, 1] {
-                    game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                    game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                     assert!(game.click_open_inventory(Some(hotbar), 0, Input::Pickup));
                 }
                 assert_eq!(
@@ -588,7 +588,7 @@ pub(crate) mod item_part_tests {
                 );
                 // The pickups themselves ran on the picker's hotbar.
                 assert_eq!(
-                    game.inventory[0].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[0].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:stick", 1))
                 );
             });

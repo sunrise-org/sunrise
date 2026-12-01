@@ -16,7 +16,7 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.onAttributeUpdated` runs both at a player tick and on
     /// effect updates/removals. Dispatch its transmit requests where it runs.
     pub(in crate::game) fn apply_player_waypoint_updates(&mut self) {
-        let Some(player) = self.common.player.as_mut() else {
+        let Some(player) = self.common.pl.player.as_mut() else {
             return;
         };
         let updates: Vec<_> = player
@@ -40,8 +40,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn waypoint_player(&self, g: &sunrise_sim::lan::guest::Guest) -> waypoints::Player {
-        let body = if self.server.lan_acting == Some(g.conn) {
-            self.common.player.as_ref()
+        let body = if self.server.pl.lan_acting == Some(g.conn) {
+            self.common.pl.player.as_ref()
         } else {
             g.motion.as_deref()
         };

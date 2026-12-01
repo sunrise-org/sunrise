@@ -5,7 +5,7 @@ impl crate::game::ServerGame<'_> {
         let mut attack = match shot.owner {
             Some(Who::Player) => self
                 .player_entity_id_by_connection(shot.guest)
-                .or(self.server.combat.0.enchantment_projectile_attacker)
+                .or(self.server.pl.combat.0.enchantment_projectile_attacker)
                 .map_or_else(Attack::default, |entity| self.attack_of(entity)),
             Some(Who::Mob(entity)) => self.attack_of(entity as i32),
             None => Attack::default(),
@@ -178,7 +178,7 @@ impl crate::game::ServerGame<'_> {
         source: Damage,
         aim: Option<sunrise_sim::mobs::Aim>,
     ) -> bool {
-        if self.server.combat.0.attack().projectile != Some(projectile.core.id as i32) {
+        if self.server.pl.combat.0.attack().projectile != Some(projectile.core.id as i32) {
             let attack = self.projectile_attack(projectile);
             return self.with_attack(attack, |game| {
                 game.damage_projectile_with_weapon(projectile, id, amount, source, aim)
@@ -195,10 +195,10 @@ impl crate::game::ServerGame<'_> {
         let plan = self.prepare_knockback_credit(
             id as i32,
             source.attacker,
-            self.server.combat.0.attack(),
+            self.server.pl.combat.0.attack(),
         );
         // The projectile's shooter, the hit's causing entity.
-        let shooter = self.server.combat.0.attack().attacker;
+        let shooter = self.server.pl.combat.0.attack().attacker;
         let decision = crate::game::server_side::entity_server::causer_decision!(self, shooter);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
         let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(
@@ -207,7 +207,7 @@ impl crate::game::ServerGame<'_> {
         let hurt = victim.damage_projectile(
             crate::game::server_side::entity_server::damage_level_of!(
                 self,
-                self.server.combat.0.attack(),
+                self.server.pl.combat.0.attack(),
                 &mut credit,
                 lend
             ),
@@ -274,6 +274,7 @@ impl crate::game::ServerGame<'_> {
                     // A charged creeper's blast kills after the creeper left the list.
                     .or_else(|| {
                         self.server
+                            .pl
                             .combat
                             .0
                             .charged_exploders
@@ -385,7 +386,12 @@ impl crate::game::ServerGame<'_> {
         });
         if skulls && let Some(Who::Mob(id)) = m.last_damage.and_then(|(d, _)| d.attacker) {
             // Creeper.droppedSkulls: one head per charged explosion.
-            self.server.combat.0.charged_exploders.retain(|c| *c != id);
+            self.server
+                .pl
+                .combat
+                .0
+                .charged_exploders
+                .retain(|c| *c != id);
             if let Some(creeper) = self
                 .common
                 .lv

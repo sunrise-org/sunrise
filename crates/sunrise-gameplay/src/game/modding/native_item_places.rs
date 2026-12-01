@@ -175,11 +175,11 @@ impl ServerGame<'_> {
             ItemPlace::PlayerSlot { slot, .. } => self.native_carried_slot(*slot),
             ItemPlace::PlayerHand {
                 hand: Hand::Main, ..
-            } => self.common.inventory.get_mut(self.common.selected),
+            } => self.common.pl.inventory.get_mut(self.common.pl.selected),
             ItemPlace::PlayerHand {
                 hand: Hand::Off, ..
-            } => Some(&mut self.common.offhand),
-            ItemPlace::PlayerCursor { .. } => Some(&mut self.common.carried),
+            } => Some(&mut self.common.pl.offhand),
+            ItemPlace::PlayerCursor { .. } => Some(&mut self.common.pl.carried),
             _ => None,
         }
     }
@@ -202,12 +202,12 @@ impl ServerGame<'_> {
             ItemPlace::PlayerSlot { slot: -106, .. } => Slot::Offhand,
             ItemPlace::PlayerHand {
                 hand: Hand::Main, ..
-            } => Slot::Inv(self.common.selected),
+            } => Slot::Inv(self.common.pl.selected),
             ItemPlace::PlayerHand {
                 hand: Hand::Off, ..
             } => Slot::Offhand,
             ItemPlace::PlayerCursor { .. } => {
-                self.common.carried = stack;
+                self.common.pl.carried = stack;
                 return;
             }
             _ => return,
@@ -396,10 +396,10 @@ impl ServerGame<'_> {
                 let (inventory, armor, selected, offhand) =
                     match self.native_item_place_player(*player)? {
                         PlayerRead::Acting { .. } => (
-                            &self.common.inventory,
-                            &self.common.armor,
-                            self.common.selected,
-                            &self.common.offhand,
+                            &self.common.pl.inventory,
+                            &self.common.pl.armor,
+                            self.common.pl.selected,
+                            &self.common.pl.offhand,
                         ),
                         PlayerRead::Guest(guest) => (
                             &guest.inventory,
@@ -429,8 +429,8 @@ impl ServerGame<'_> {
                 if Self::menu_cursor_retired(guest) {
                     return None;
                 }
-                if self.server.lan_acting == Some(guest.conn) {
-                    self.common.carried.as_ref()
+                if self.server.pl.lan_acting == Some(guest.conn) {
+                    self.common.pl.carried.as_ref()
                 } else {
                     guest.carried.as_ref()
                 }
@@ -557,10 +557,10 @@ impl ServerGame<'_> {
                 {
                     PlayerRead::Acting { .. } => (
                         None,
-                        &self.common.inventory,
-                        &self.common.armor,
-                        self.common.selected,
-                        &self.common.offhand,
+                        &self.common.pl.inventory,
+                        &self.common.pl.armor,
+                        self.common.pl.selected,
+                        &self.common.pl.offhand,
                     ),
                     PlayerRead::Guest(guest) => (
                         Some(
@@ -596,9 +596,9 @@ impl ServerGame<'_> {
                     self.journal_player(player);
                     apply(
                         slot.stack_mut(
-                            &mut self.common.inventory,
-                            &mut self.common.armor,
-                            &mut self.common.offhand,
+                            &mut self.common.pl.inventory,
+                            &mut self.common.pl.armor,
+                            &mut self.common.pl.offhand,
                         ),
                         patch,
                     );
@@ -610,8 +610,8 @@ impl ServerGame<'_> {
                     .filter(|guest| !Self::menu_cursor_retired(guest))
                     .ok_or(ItemPlaceEditError::NotHeld)?;
                 let player = guest.uuid;
-                let (parked, carried) = if self.server.lan_acting == Some(guest.conn) {
-                    (None, &self.common.carried)
+                let (parked, carried) = if self.server.pl.lan_acting == Some(guest.conn) {
+                    (None, &self.common.pl.carried)
                 } else {
                     (
                         Some(
@@ -641,7 +641,11 @@ impl ServerGame<'_> {
                 } else {
                     self.journal_player(player);
                     apply(
-                        self.common.carried.as_mut().expect("prepared cursor stack"),
+                        self.common
+                            .pl
+                            .carried
+                            .as_mut()
+                            .expect("prepared cursor stack"),
                         patch,
                     );
                 }
@@ -739,7 +743,7 @@ impl ServerGame<'_> {
                     (None, Some(slot)) => game.replace_crafted_menu_slot(menu, slot, held),
                     (None, None) => game.native_as_player_handle(player, |game| {
                         game.journal_player(player.uuid());
-                        game.carried = Some(held);
+                        game.pl.carried = Some(held);
                     }),
                 };
                 if !written {
@@ -900,8 +904,8 @@ impl ServerGame<'_> {
             }
             went = stack.count;
             g.journal_player(player);
-            if g.creative && matches!(place, ItemPlace::PlayerHand { .. }) {
-                let have = g.inventory.iter().flatten();
+            if g.pl.creative && matches!(place, ItemPlace::PlayerHand { .. }) {
+                let have = g.pl.inventory.iter().flatten();
                 if !have.clone().any(|h| h.same_item_same_components(&stack)) {
                     g.add_stack_to_inventory(ItemStack { count: 1, ..stack });
                 }
@@ -1027,7 +1031,7 @@ impl ServerGame<'_> {
         };
         let mut took = 0;
         self.native_as_player(player, |g| {
-            let creative = g.creative && matches!(place, ItemPlace::PlayerHand { .. });
+            let creative = g.pl.creative && matches!(place, ItemPlace::PlayerHand { .. });
             let Some(slot) = g.player_place(place) else {
                 return;
             };

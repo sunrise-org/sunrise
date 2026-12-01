@@ -199,7 +199,7 @@ impl ClientGame<'_> {
                         lerp3(o.previous, o.core.position) + boat_hold()
                     }
                     Holder::Player => {
-                        let Some(p) = self.common.player.as_ref() else {
+                        let Some(p) = self.common.pl.player.as_ref() else {
                             continue;
                         };
                         self.player_rope_hold(p, alpha)
@@ -327,7 +327,7 @@ impl ClientGame<'_> {
         };
         if self.client.camera_type.is_first_person() {
             let (yaw, pitch) = rope_hold_angles(
-                (self.common.yaw, self.common.pitch),
+                (self.common.pl.yaw, self.common.pl.pitch),
                 self.client.rope_rot_old,
                 alpha as f32,
             );
@@ -344,13 +344,13 @@ impl ClientGame<'_> {
         // the body's yaw between `yBodyRotO` and `yBodyRot`, from
         // `getPosition(partialTick)`.
         let (_, x_rot) = rope_hold_angles(
-            (self.common.yaw, self.common.pitch),
+            (self.common.pl.yaw, self.common.pl.pitch),
             self.client.rope_rot_old,
             alpha as f32,
         );
         let t = alpha as f32;
         let y_rot = self.client.player_model.as_ref().map_or(
-            f64::from(self.common.yaw * (std::f32::consts::PI / 180.0)),
+            f64::from(self.common.pl.yaw * (std::f32::consts::PI / 180.0)),
             |m| {
                 f64::from(
                     (m.previous_body_yaw + t * (m.body_yaw - m.previous_body_yaw))
@@ -368,8 +368,9 @@ impl ClientGame<'_> {
         if p.fall_flying || p.auto_spin_attack_ticks > 0 {
             // getViewVector(partialTick) against getDeltaMovement, flat.
             let look = sunrise_world::view_direction::view_vector(
-                self.client.rope_rot_old.1 + t * (self.common.pitch - self.client.rope_rot_old.1),
-                self.client.rope_rot_old.0 + t * (self.common.yaw - self.client.rope_rot_old.0),
+                self.client.rope_rot_old.1
+                    + t * (self.common.pl.pitch - self.client.rope_rot_old.1),
+                self.client.rope_rot_old.0 + t * (self.common.pl.yaw - self.client.rope_rot_old.0),
             );
             let movement = p.velocity;
             let speed_len = movement.x * movement.x + movement.z * movement.z;

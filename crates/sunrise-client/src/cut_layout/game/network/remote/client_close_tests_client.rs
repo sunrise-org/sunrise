@@ -204,7 +204,8 @@ fn server_close_keeps_shown_native_screen_alive_for_closing_and_veto() {
                                     value: 7,
                                 }),
                             );
-                            game.player
+                            game.pl
+                                .player
                                 .as_mut()
                                 .unwrap()
                                 .set_health(0.0, false)
@@ -348,7 +349,8 @@ fn server_close_notifies_the_outgoing_receiver_and_only_opens_real_screens() {
                     );
 
                     game.set_screen(Screen::Paused);
-                    game.player
+                    game.pl
+                        .player
                         .as_mut()
                         .unwrap()
                         .set_health(0.0, false)
@@ -411,10 +413,10 @@ fn server_close_restores_inventory_under_chat_without_echo() {
                 let open_chest = chest(game);
                 let inventory_carry = ItemStack::new("minecraft:stone", 2);
                 for container in [12, 37] {
-                    game.carried = Some(inventory_carry.clone());
+                    game.pl.carried = Some(inventory_carry.clone());
                     deliver(game, open_chest.clone());
                     assert_eq!(game.client.screen, Screen::Inventory);
-                    game.carried = Some(ItemStack::new("minecraft:dirt", 3));
+                    game.pl.carried = Some(ItemStack::new("minecraft:dirt", 3));
                     game.begin_chat_screen("draft from a container", false);
                     assert_eq!(game.client.screen, Screen::Chat);
                     assert_eq!(game.remote_menu().0, 12);
@@ -422,7 +424,8 @@ fn server_close_restores_inventory_under_chat_without_echo() {
                     deliver(game, C::ContainerClose(play::ContainerClose { container }));
                     assert_eq!(game.remote_menu().0, 0, "packet id {container}");
                     assert!(
-                        game.carried
+                        game.pl
+                            .carried
                             .as_ref()
                             .is_some_and(|stack| stack.item == inventory_carry.item
                                 && stack.count == inventory_carry.count)
@@ -515,11 +518,11 @@ fn server_close_runs_sign_and_inventory_removal_without_echo() {
                 assert_eq!(game.remote_menu().0, 0);
                 game.client.remote.as_mut().unwrap().craft_result =
                     Some(ItemStack::new("minecraft:stick", 4));
-                game.craft_grid[0] = Some(ItemStack::new("minecraft:oak_planks", 2));
+                game.pl.craft_grid[0] = Some(ItemStack::new("minecraft:oak_planks", 2));
                 close(game);
                 assert_eq!(game.client.screen, Screen::Playing);
                 assert!(game.client.remote.as_ref().unwrap().craft_result.is_none());
-                let ingredient = game.craft_grid[0].as_ref().unwrap();
+                let ingredient = game.pl.craft_grid[0].as_ref().unwrap();
                 assert_eq!(ingredient.count, 2);
                 assert!(
                     !sent(&mut reader)

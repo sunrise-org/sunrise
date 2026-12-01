@@ -100,7 +100,7 @@ pub trait PlayerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         Some(PlayerSectionScope {
             scope,
             id,
-            body_id: self.player.as_ref()?.entity_id,
+            body_id: self.pl.player.as_ref()?.entity_id,
             local_player: self.local_player(),
             residency: self.entity_residency(entity),
             server: self.is_logical_server(),

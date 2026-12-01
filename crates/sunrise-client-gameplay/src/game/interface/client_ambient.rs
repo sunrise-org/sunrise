@@ -90,7 +90,7 @@ impl ClientGame<'_> {
         // in `mobs` (none for the window's own player).
         let mut runners: Vec<(Vec3, Vec3, Option<[i32; 3]>, f64, Option<usize>)> = Vec::new();
         // Entity.canSpawnSprintParticle.
-        if let Some(p) = self.common.player.as_ref()
+        if let Some(p) = self.common.pl.player.as_ref()
             && p.sprinting
             && !p.spectator
             && p.pose != Pose::Crouching
@@ -183,6 +183,7 @@ impl ClientGame<'_> {
         let support = match target {
             Target::Player => self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .and_then(|p| p.ground.supporting_block)
@@ -296,7 +297,7 @@ impl ClientGame<'_> {
             self.common.res.facts(),
             self.common.collision,
         );
-        if let Some(p) = self.common.player.as_ref() {
+        if let Some(p) = self.common.pl.player.as_ref() {
             let effects = &self.common.potions.effects.list;
             let list: Vec<_> = effects
                 .iter()
@@ -414,7 +415,7 @@ mod sprint_handle_tests {
             remote.logged_in = true;
             remote.entity_id = 7;
             remote.profile = 42;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             game.lv
                 .world
                 .chunks

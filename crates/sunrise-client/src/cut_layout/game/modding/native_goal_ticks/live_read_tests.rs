@@ -540,7 +540,7 @@ fn a_players_last_hurt_mob_resolves_the_mob_lent_to_its_tick() {
             .world
             .chunks
             .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 80.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 80.0, 0.5)));
         bind_local_player(game, 20, 123);
         let kind = game
             .res
@@ -552,7 +552,7 @@ fn a_players_last_hurt_mob_resolves_the_mob_lent_to_its_tick() {
             .entities
             .mobs
             .push(Mob::new(72, kind, Vec3::new(3.0, 80.0, 0.5), 0.0));
-        game.player.as_mut().unwrap().health.last_hurt_mob = Some((72, 39));
+        game.pl.player.as_mut().unwrap().health.last_hurt_mob = Some((72, 39));
         let player = game.living(game.entity(20).unwrap()).unwrap();
         let zombie = game.entity(72).unwrap();
         assert_eq!(player.last_hurt_mob(game), Some((zombie, 39)));

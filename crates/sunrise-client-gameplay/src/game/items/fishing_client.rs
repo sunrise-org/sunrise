@@ -71,14 +71,14 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game::client_side) fn clear_remote_hooks(&mut self) {
         if self.client.remote.is_some() {
-            self.common.hook.discard();
+            self.common.pl.hook.discard();
         }
         self.client.remote_hooks.clear();
     }
     /// The hooks drawn here, with their owners' ids (0 for this player's own).
     pub(in crate::game::client_side) fn hooks_status(&self) -> Vec<serde_json::Value> {
         let at = |p: Vec3| [p.x, p.y, p.z];
-        let own = self.common.hook.iter().map(|h| (h.id, 0, h.position));
+        let own = self.common.pl.hook.iter().map(|h| (h.id, 0, h.position));
         let others = self
             .client
             .remote_hooks
@@ -93,7 +93,7 @@ impl crate::game::ClientGame<'_> {
     /// The local hook's position and whether a fish is biting (`nibble > 0`).
     #[cfg(feature = "client")]
     pub(in crate::game) fn local_fishing_hook(&self) -> Option<(Vec3, bool)> {
-        let hook = self.common.hook.as_ref()?;
+        let hook = self.common.pl.hook.as_ref()?;
         Some((hook.position, hook.nibble > 0))
     }
     /// `FishingHook.onSyncedDataUpdated`: this player's hook is biting
@@ -112,6 +112,7 @@ impl crate::game::ClientGame<'_> {
         };
         if let Some(h) = self
             .common
+            .pl
             .hook
             .as_mut()
             .filter(|h| h.id == id && self.client.remote.is_some())
@@ -193,7 +194,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.remote.is_none() {
             return false;
         }
-        if let Some(h) = self.common.hook.as_mut().filter(|h| h.id == id) {
+        if let Some(h) = self.common.pl.hook.as_mut().filter(|h| h.id == id) {
             h.velocity = v;
         } else if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == id) {
             h.velocity = v;
@@ -203,19 +204,20 @@ impl crate::game::ClientGame<'_> {
         true
     }
     pub(in crate::game::client_side) fn remove_remote_hook(&mut self, id: u32) {
-        if self.client.remote.is_some() && self.common.hook.as_ref().is_some_and(|h| h.id == id) {
-            self.common.hook.discard();
+        if self.client.remote.is_some() && self.common.pl.hook.as_ref().is_some_and(|h| h.id == id)
+        {
+            self.common.pl.hook.discard();
         }
         remove_remote_hook_from(&mut self.client.remote_hooks, id);
     }
     /// `FishingHookRenderer.getPlayerHandPos`: on the near plane in first
     /// person, beside the body otherwise.
     pub(in crate::game) fn rod_hand_position(&self, alpha: f64) -> Option<glam::DVec3> {
-        let p = self.common.player.as_ref()?;
+        let p = self.common.pl.player.as_ref()?;
         let right_arm = self.main_hand_rod() != self.client.settings.main_hand_left;
         let invert: f32 = if right_arm { 1.0 } else { -1.0 };
         let swing = trig::sin(f64::from(
-            self.common.swing.animation(alpha as f32).sqrt() * std::f32::consts::PI,
+            self.common.pl.swing.animation(alpha as f32).sqrt() * std::f32::consts::PI,
         ));
         let feet = self.common.previous_position.lerp(p.position, alpha);
         let eye = glam::DVec3::new(feet.x, feet.y + f64::from(p.dimensions.eye_height), feet.z);
@@ -260,8 +262,8 @@ impl crate::game::ClientGame<'_> {
         if own == Some(owner) {
             let mut hook = Hook::remote(id, at, uuid);
             hook.velocity = velocity;
-            self.common.hook.discard();
-            self.common.hook.replace(hook);
+            self.common.pl.hook.discard();
+            self.common.pl.hook.replace(hook);
         } else {
             push_remote_hook(
                 &mut self.client.remote_hooks,
@@ -275,9 +277,9 @@ impl crate::game::ClientGame<'_> {
     }
     #[inline(always)]
     fn with_extracted_client_hook(&mut self, work: impl FnOnce(&mut Self, &mut Hook)) {
-        if let Some(mut hook) = self.common.hook.extract() {
+        if let Some(mut hook) = self.common.pl.hook.extract() {
             work(self, &mut hook);
-            self.common.hook.put_back(hook);
+            self.common.pl.hook.put_back(hook);
         }
     }
     #[inline(always)]
@@ -298,7 +300,7 @@ impl crate::game::ClientGame<'_> {
             h.previous = h.position;
             h.position = h.lerp.step(h.position);
             let before = h.position;
-            let owner = game.common.player.as_ref().map(|p| p.position);
+            let owner = game.common.pl.player.as_ref().map(|p| p.position);
             (h.position, h.velocity, h.state, h.ground) = game.client_hook_step(
                 h.id,
                 owner,
@@ -386,14 +388,14 @@ impl crate::game::ClientGame<'_> {
             items: self.common.res.items(),
             damage_types: &self.common.health_resources.damage,
             player_equipment: [
-                self.common.inventory[self.common.selected].as_ref(),
-                self.common.offhand.as_ref(),
-                self.common.armor[3].as_ref(),
-                self.common.armor[2].as_ref(),
-                self.common.armor[1].as_ref(),
-                self.common.armor[0].as_ref(),
-                self.common.equipment.get(BODY),
-                self.common.equipment.get(SADDLE),
+                self.common.pl.inventory[self.common.pl.selected].as_ref(),
+                self.common.pl.offhand.as_ref(),
+                self.common.pl.armor[3].as_ref(),
+                self.common.pl.armor[2].as_ref(),
+                self.common.pl.armor[1].as_ref(),
+                self.common.pl.armor[0].as_ref(),
+                self.common.pl.equipment.get(BODY),
+                self.common.pl.equipment.get(SADDLE),
             ],
             hit_borrows: sunrise_gameplay_common::game::native_surface::HitBorrows {
                 living_types: self.common.res.living_type_keys(),

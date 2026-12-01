@@ -81,8 +81,8 @@ impl crate::game::ClientGame<'_> {
             self.refresh_creative_tabs();
             // CreativeModeInventoryScreen.containerTick: a player without
             // infinite materials gets the survival inventory instead.
-            if !self.common.creative {
-                if let Some(c) = self.common.carried.take() {
+            if !self.common.pl.creative {
+                if let Some(c) = self.common.pl.carried.take() {
                     let _ = self.add_stack_to_inventory(c);
                 }
                 self.set_screen(Screen::Inventory);

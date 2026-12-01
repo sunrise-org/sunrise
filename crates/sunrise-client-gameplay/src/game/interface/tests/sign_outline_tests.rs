@@ -139,10 +139,10 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
         ];
         for cached in [true, false] {
             for (name, camera_type, scoping, subject, visual, expected) in cases {
-                game.player = Some(player());
+                game.pl.player = Some(player());
                 game.client.camera_type = camera_type;
-                game.using = None;
-                game.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
+                game.pl.using = None;
+                game.pl.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
                 if scoping {
                     assert!(game.start_using_item());
                 }
@@ -172,7 +172,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
                         camera
                     }
                     "no_subject" => {
-                        game.player = None;
+                        game.pl.player = None;
                         visual
                     }
                     "scoping_without_subject" => {
@@ -187,7 +187,8 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
                         visual
                     }
                     "local_camera" => {
-                        game.player.as_mut().unwrap().position = Vec3::new(NEAR.x, NEAR.y, NEAR.z);
+                        game.pl.player.as_mut().unwrap().position =
+                            Vec3::new(NEAR.x, NEAR.y, NEAR.z);
                         visual
                     }
                     _ => visual,
@@ -199,13 +200,13 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
         }
         // Without the distance or scope predicate, black glowing still has its eight
         // outline copies. Plain text never has them, even nearby.
-        game.player = Some(player());
-        game.using = None;
+        game.pl.player = Some(player());
+        game.pl.using = None;
         for (name, color, glowing, at, expected) in [
             ("black_glowing_far", 15, true, FAR, 9),
             ("plain_near", 14, false, NEAR, 1),
         ] {
-            game.player.as_mut().unwrap().position = Vec3::new(at.x, at.y, at.z);
+            game.pl.player.as_mut().unwrap().position = Vec3::new(at.x, at.y, at.z);
             game.lv
                 .world
                 .block_entities
@@ -238,7 +239,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
             }),
         );
         game.client.camera_type = CameraType::FirstPerson;
-        game.player = Some(player());
+        game.pl.player = Some(player());
         let cart_kind = game
             .client
             .remote
@@ -275,32 +276,32 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>) {
                 ("minecraft:apple", "minecraft:spyglass", false),
                 ("minecraft:spyglass", "minecraft:apple", true),
             ] {
-                game.inventory[0] = Some(ItemStack::new(start, 1));
+                game.pl.inventory[0] = Some(ItemStack::new(start, 1));
                 assert!(game.start_using_item());
                 check(game, starts_scoped);
-                game.inventory[0] = Some(ItemStack::new(replacement, 1));
+                game.pl.inventory[0] = Some(ItemStack::new(replacement, 1));
                 check(game, starts_scoped);
                 game.remote_tick_using();
-                assert!(game.using.is_none());
+                assert!(game.pl.using.is_none());
                 check(game, false);
             }
 
             // Switching slots while holding use keeps the current hand active
             // for the same item, even though the original stack is still in slot 0.
-            game.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
+            game.pl.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
             game.set_mapping_held("key.use", true);
             for (replacement, stays_scoped) in
                 [("minecraft:spyglass", true), ("minecraft:apple", false)]
             {
-                game.inventory[1] = Some(ItemStack::new(replacement, 1));
+                game.pl.inventory[1] = Some(ItemStack::new(replacement, 1));
                 assert!(game.start_using_item());
-                game.selected = 1;
+                game.pl.selected = 1;
                 check(game, true);
                 game.remote_tick_using();
-                assert_eq!(game.using, stays_scoped.then_some((1, 1)));
+                assert_eq!(game.pl.using, stays_scoped.then_some((1, 1)));
                 check(game, stays_scoped);
-                game.selected = 0;
-                game.using = None;
+                game.pl.selected = 0;
+                game.pl.using = None;
             }
             game.set_mapping_held("key.use", false);
 

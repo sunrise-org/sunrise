@@ -85,7 +85,7 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                     player.position = [5.5 + f64::from(conn), 64.0, 8.5];
                     game.server.lan.as_mut().unwrap().hub.guests.push(player);
                     game.as_guest(conn, |g| {
-                        g.player.as_mut().unwrap().health.tick_count = ticks;
+                        g.pl.player.as_mut().unwrap().health.tick_count = ticks;
                         g.potions
                             .effects
                             .add(EffectInstance::new(levitation, 100, 0));
@@ -189,7 +189,7 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                             );
                         }
                         game.as_guest(conn, |game| {
-                            let health = &mut game.player.as_mut().unwrap().health;
+                            let health = &mut game.pl.player.as_mut().unwrap().health;
                             health.tick_count = 10;
                             health.invulnerable_time = 8;
                             health.hurt.cooldown = 5;

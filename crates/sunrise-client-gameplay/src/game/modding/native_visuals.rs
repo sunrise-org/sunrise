@@ -30,7 +30,7 @@ impl ClientGame<'_> {
     /// Frame-local requests never persist after a mod is removed or a world changes.
     pub fn native_frame_visuals(&self, lines: &mut Vec<gizmos::Line>) -> FrameVisuals {
         let mut visuals = FrameVisuals::default();
-        let Some(position) = self.common.player.as_ref().map(|player| player.position) else {
+        let Some(position) = self.common.pl.player.as_ref().map(|player| player.position) else {
             return visuals;
         };
         let mut rims = Vec::new();

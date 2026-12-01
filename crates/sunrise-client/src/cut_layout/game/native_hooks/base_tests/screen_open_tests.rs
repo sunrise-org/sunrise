@@ -171,7 +171,7 @@ pub(crate) fn with_game_of(
 ) {
     with_mods(mods, || {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
@@ -456,7 +456,7 @@ fn mod_screen_open_replaces_vanilla_screens_overlays_and_mod_screens() {
             let renderer = game.new_renderer(window).unwrap();
             game.test_set_renderer(renderer);
             *game.test_title_mut() = None;
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
@@ -684,7 +684,7 @@ fn mod_screen_open_replaces_vanilla_screens_overlays_and_mod_screens() {
             // 10) Opens over the title screen, reporting `"title"`.
             game.set_screen(Screen::Playing);
             game.client.remote = None;
-            game.player = None;
+            game.pl.player = None;
             let saves = tempfile::tempdir().unwrap();
             let title = game.new_title(saves.path().to_path_buf());
             *game.test_title_mut() = Some(title);
@@ -704,7 +704,7 @@ fn mod_screen_open_replaces_vanilla_screens_overlays_and_mod_screens() {
             // 11) Refused while `remote_loading()` (connected with `player.is_none()`).
             game.set_screen(Screen::Playing);
             let (_peer, _w) = crate::game::remote::tests::connect_menu_test(game);
-            game.player = None;
+            game.pl.player = None;
             assert!(game.remote_loading());
             take(&log);
             assert!(!game.mod_screen_open("mod_a"));
@@ -882,7 +882,7 @@ fn a_mod_screen_over_a_menu_keeps_it_and_escape_returns_to_its_screen() {
         let kept = game.open_menu_key().expect("the chest menu is open");
         assert_eq!(kept.0, 5);
         let carried = Some(sunrise_client::items::ItemStack::new("minecraft:stone", 3));
-        game.carried = carried.clone();
+        game.pl.carried = carried.clone();
         sent_packets(reader);
         take(log);
 
@@ -905,7 +905,7 @@ fn a_mod_screen_over_a_menu_keeps_it_and_escape_returns_to_its_screen() {
         assert_eq!(game.mod_screen(), Some("mod_a"));
         assert_eq!(game.mod_screen_menu(), Some(kept));
         assert_eq!(game.open_menu_key(), Some(kept), "the menu stays open");
-        assert_eq!(game.carried, carried);
+        assert_eq!(game.pl.carried, carried);
         assert_eq!(
             game.screen_view_at(Screen::Mod, [0.0; 4]).slots,
             0,
@@ -939,7 +939,7 @@ fn a_mod_screen_over_a_menu_keeps_it_and_escape_returns_to_its_screen() {
         assert_eq!(game.mod_screen(), None);
         assert_eq!(game.mod_screen_menu(), None);
         assert_eq!(game.open_menu_key(), Some(kept));
-        assert_eq!(game.carried, carried);
+        assert_eq!(game.pl.carried, carried);
         assert_eq!(
             take(log),
             ["opening mod->inventory", "closing mod", "init inventory:-"]
@@ -1119,7 +1119,7 @@ fn a_mod_screen_over_a_mod_menus_screen_keeps_the_menu_and_its_screen() {
         open_chest(game, 5);
         let kept = game.open_menu_key().expect("the chest menu is open");
         let key = (i32::MIN, 0, 0);
-        game.container = Some(key);
+        game.pl.container = Some(key);
         game.client.mod_screen.0 = Some(
             sunrise_client_gameplay::game::native_hooks::OpenNativeScreen::shown_for_test(
                 "probe:menu",
@@ -1217,10 +1217,10 @@ fn a_mod_screen_over_a_menu_goes_through_the_public_guard_and_mod_screen_open_re
         take(log);
 
         // No player (a world loading) and a prompt over the screen refuse.
-        let player = game.player.take();
+        let player = game.pl.player.take();
         assert!(game.remote_loading());
         assert!(!game.mod_screen_open_over_menu("mod_a"));
-        game.player = player;
+        game.pl.player = player;
         game.client.link_prompt = Some("https://example.com".into());
         assert!(!game.mod_screen_open_over_menu("mod_a"));
         game.client.link_prompt = None;

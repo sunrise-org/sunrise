@@ -21,11 +21,11 @@ fn signing_a_book_keeps_its_other_components() {
     )
     .unwrap()
     .unwrap();
-    game.inventory[0] = Some(book);
+    game.pl.inventory[0] = Some(book);
 
     game.write_book(0, vec!["a page".into()], Some("Notes".into()));
 
-    let stack = game.inventory[0].as_ref().expect("the signed book");
+    let stack = game.pl.inventory[0].as_ref().expect("the signed book");
     assert_eq!(&*stack.item, "minecraft:written_book");
     let data = stack.data().expect("the kept components");
     assert_eq!(

@@ -34,7 +34,7 @@ impl crate::game::ClientGame<'_> {
             self.common
                 .events
                 .note_hit(cause.unwrap_or_else(|| "unknown".into()), by);
-            if let Some(pl) = self.common.player.as_mut() {
+            if let Some(pl) = self.common.pl.player.as_mut() {
                 pl.health.animate_hurt();
                 let sound = self.remote_hurt_sound(p.source_type);
                 let pitch = player_voice_pitch();
@@ -194,7 +194,7 @@ impl crate::game::ClientGame<'_> {
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.entity_id == p.id)
-            && self.common.player.is_some()
+            && self.common.pl.player.is_some()
         {
             let sound = "minecraft:entity.player.death";
             let pitch = player_voice_pitch();
@@ -283,6 +283,7 @@ impl crate::game::ClientGame<'_> {
                 .is_some_and(|r| r.entity_id == p.id)
             {
                 self.common
+                    .pl
                     .player
                     .as_ref()
                     .map(|q| [q.position.x, q.position.y, q.position.z])
@@ -499,16 +500,16 @@ impl crate::game::ClientGame<'_> {
         {
             match (index, value) {
                 // Player.DATA_SCORE_ID: DeathScreen reads this, not the XP packet.
-                (18, Value::Int(score)) => self.player_score = *score,
+                (18, Value::Int(score)) => self.pl.player_score = *score,
                 (14, Value::OptPos(bed)) => {
-                    if bed.is_some() && self.common.sleeping.is_none() {
-                        self.common.sleep_timer = 0;
+                    if bed.is_some() && self.common.pl.sleeping.is_none() {
+                        self.common.pl.sleep_timer = 0;
                     }
-                    self.common.sleeping = *bed;
+                    self.common.pl.sleeping = *bed;
                     if let Some(head) = *bed {
                         // LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID): setPosToBed.
                         let at = self.sleeping_position(head);
-                        if let Some(pl) = self.common.player.as_mut() {
+                        if let Some(pl) = self.common.pl.player.as_mut() {
                             if let Some(at) = at {
                                 pl.position = at;
                             }
@@ -518,7 +519,7 @@ impl crate::game::ClientGame<'_> {
                         if let Some(at) = at {
                             self.common.previous_position = at;
                         }
-                        self.common.pitch = 0.0;
+                        self.common.pl.pitch = 0.0;
                         self.snap_player_model_pitch();
                     }
                 }
@@ -530,7 +531,7 @@ impl crate::game::ClientGame<'_> {
                 // Invisibility effect's, or a plugin's that hides
                 // the real body under a pose (#3788).
                 (0, Value::Byte(flags)) => {
-                    if let Some(pl) = self.common.player.as_mut() {
+                    if let Some(pl) = self.common.pl.player.as_mut() {
                         pl.sprinting = flags & 0x08 != 0;
                         // Entity.DATA_SHARED_FLAGS_ID's fall-flying
                         // bit (0x80, `Entity.setSharedFlag(7, ...)`):
@@ -552,7 +553,7 @@ impl crate::game::ClientGame<'_> {
                         // window's countdown ends with it.
                         if was_on_fire
                             && !on_fire
-                            && let Some(pl) = self.common.player.as_mut()
+                            && let Some(pl) = self.common.pl.player.as_mut()
                         {
                             pl.fire_ticks = pl.fire_ticks.min(0);
                         }
@@ -562,7 +563,7 @@ impl crate::game::ClientGame<'_> {
                 // Player.DATA_PLAYER_ABSORPTION_ID: the bubbles
                 // and golden hearts the server's player has.
                 (1, Value::Int(air)) => {
-                    if let Some(pl) = self.common.player.as_mut() {
+                    if let Some(pl) = self.common.pl.player.as_mut() {
                         pl.air = *air;
                     }
                 }
@@ -571,7 +572,7 @@ impl crate::game::ClientGame<'_> {
                 // for the frost overlay, the frozen hearts and the
                 // shiver of its third-person model (#11217).
                 (7, Value::Int(ticks)) => {
-                    if let Some(pl) = self.common.player.as_mut() {
+                    if let Some(pl) = self.common.pl.player.as_mut() {
                         pl.ticks_frozen = *ticks;
                     }
                 }
@@ -593,7 +594,7 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
                 (17, Value::Float(amount)) => {
-                    if let Some(pl) = self.common.player.as_mut() {
+                    if let Some(pl) = self.common.pl.player.as_mut() {
                         pl.internal_set_absorption(*amount);
                     }
                 }
@@ -602,19 +603,19 @@ impl crate::game::ClientGame<'_> {
                 // disables the raised shield does (Player.disableShield's
                 // stopUsingItem). LocalPlayer.onSyncedDataUpdated.
                 (8, Value::Byte(flags)) => {
-                    let selected = self.common.selected;
-                    let using = self.common.using;
-                    self.common.using = synced_local_use(using, *flags, selected, |slot| {
+                    let selected = self.common.pl.selected;
+                    let using = self.common.pl.using;
+                    self.common.pl.using = synced_local_use(using, *flags, selected, |slot| {
                         self.common.stack_in(slot).is_some()
                     });
                     // onSyncedDataUpdated's useItemRemaining: getUseDuration,
                     // without startUsingItem's event.
                     if using.is_none()
-                        && let Some((slot, _)) = self.common.using
+                        && let Some((slot, _)) = self.common.pl.using
                         && let Some(stack) = self.common.stack_in(slot).cloned()
                     {
-                        self.common.use_duration = self.use_duration(&stack);
-                        self.common.use_start =
+                        self.common.pl.use_duration = self.use_duration(&stack);
+                        self.common.pl.use_start =
                             sunrise_gameplay_common::game::item_use_common::UseStart::of(stack);
                         self.side_reset_client_item_use();
                     }

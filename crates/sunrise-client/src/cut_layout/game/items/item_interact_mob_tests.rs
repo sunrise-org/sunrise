@@ -88,13 +88,13 @@ fn setup(game: &mut sunrise_gameplay::game::ServerGame<'_>, probe: &Probe, kind:
         .entities
         .mobs
         .push(Mob::new(id, kind, Vec3::new(0.5, 64.0, 2.5), 0.0));
-    game.station = None;
-    game.inventory[0] = Some(ItemStack::new("minecraft:stick", 2));
-    game.offhand = Some(ItemStack::new("minecraft:paper", 3));
-    game.swing = Default::default();
-    game.swings_started = 0;
+    game.pl.station = None;
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 2));
+    game.pl.offhand = Some(ItemStack::new("minecraft:paper", 3));
+    game.pl.swing = Default::default();
+    game.pl.swings_started = 0;
     game.side_release_tick_targets();
-    game.riding = None;
+    game.pl.riding = None;
     probe.calls.lock().unwrap().clear();
     probe.answer.store(1, Ordering::Relaxed);
     probe.claim_entity.store(false, Ordering::Relaxed);
@@ -161,10 +161,10 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-        game.yaw = 0.0;
-        game.pitch = 0.0;
-        game.selected = 0;
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+        game.pl.yaw = 0.0;
+        game.pl.pitch = 0.0;
+        game.pl.selected = 0;
         game.set_mode_id(0);
 
         // The actual click sequence must distinguish identical stacks, including
@@ -172,8 +172,8 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
         for occupied in [false, true] {
             for claimed in [false, true] {
                 setup(&mut game, &probe, "minecraft:zombie", 42);
-                game.inventory[0] = occupied.then(|| ItemStack::new("minecraft:stick", 1));
-                game.offhand = game.inventory[0].clone();
+                game.pl.inventory[0] = occupied.then(|| ItemStack::new("minecraft:stick", 1));
+                game.pl.offhand = game.pl.inventory[0].clone();
                 probe.answer.store(0, Ordering::Relaxed);
                 probe.claim_entity.store(claimed, Ordering::Relaxed);
                 probe.hands.lock().unwrap().clear();
@@ -210,7 +210,8 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
         assert!(probe.calls.lock().unwrap().is_empty());
         assert!(!game.lv.entities.mobs[0].removed);
         assert_eq!(
-            game.station
+            game.pl
+                .station
                 .as_ref()
                 .unwrap()
                 .merchant
@@ -225,12 +226,12 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
         probe.claim_entity.store(true, Ordering::Relaxed);
         assert!(game.interact_entity(target(42)).unwrap());
         assert!(probe.calls.lock().unwrap().is_empty());
-        assert_eq!(game.swings_started, 1);
+        assert_eq!(game.pl.swings_started, 1);
         for (answer, consumed, swings) in [(0, false, 0), (1, true, 0), (2, true, 1)] {
             setup(&mut game, &probe, "minecraft:zombie", 42);
             probe.answer.store(answer, Ordering::Relaxed);
             assert_eq!(game.interact_entity(target(42)).unwrap(), consumed);
-            assert_eq!(game.swings_started, swings);
+            assert_eq!(game.pl.swings_started, swings);
             assert_eq!(
                 *probe.calls.lock().unwrap(),
                 [(42, "minecraft:zombie".into(), "minecraft:stick".into())]
@@ -244,15 +245,15 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
         assert!(game.interact_entity(None).unwrap());
         assert!(game.lv.entities.mobs[0].removed);
         assert!(game.lv.entities.dropped.is_empty());
-        assert_eq!(game.swings_started, 0);
+        assert_eq!(game.pl.swings_started, 0);
         assert_eq!(probe.calls.lock().unwrap().len(), 1);
-        assert_eq!(game.inventory[0].as_ref().unwrap().count, 2);
+        assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 2);
 
         // Panda's early false is still a normal pass into the outer fallback.
         setup(&mut game, &probe, "minecraft:panda", 42);
         assert!(game.interact_entity(target(42)).unwrap());
         assert_eq!(probe.calls.lock().unwrap().len(), 1);
-        assert_eq!(game.swings_started, 0);
+        assert_eq!(game.pl.swings_started, 0);
 
         setup(&mut game, &probe, "minecraft:zombie", 42);
         assert!(
@@ -261,18 +262,18 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
         );
         assert_eq!(probe.calls.lock().unwrap()[0].2, "minecraft:paper");
         assert_eq!(game.hand, Hand::Main);
-        assert_eq!(game.inventory[0].as_ref().unwrap().count, 2);
-        assert_eq!(game.offhand.as_ref().unwrap().count, 3);
-        assert_eq!(game.swings_started, 0);
+        assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 2);
+        assert_eq!(game.pl.offhand.as_ref().unwrap().count, 3);
+        assert_eq!(game.pl.swings_started, 0);
 
         for invalid in ["dead", "removed", "riding", "wrong_id", "empty", "zero"] {
             setup(&mut game, &probe, "minecraft:zombie", 42);
             match invalid {
                 "dead" => game.lv.entities.mobs[0].health = 0.0,
                 "removed" => game.lv.entities.mobs[0].removed = true,
-                "riding" => game.riding = Some(42),
-                "empty" => game.inventory[0] = None,
-                "zero" => game.inventory[0].as_mut().unwrap().count = 0,
+                "riding" => game.pl.riding = Some(42),
+                "empty" => game.pl.inventory[0] = None,
+                "zero" => game.pl.inventory[0].as_mut().unwrap().count = 0,
                 _ => {}
             }
             assert!(

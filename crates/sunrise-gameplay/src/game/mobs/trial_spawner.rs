@@ -43,14 +43,14 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
             alive: g.alive,
             omen: g.omen,
         });
-        let (Some(p), Some(view)) = (self.game.player.as_ref(), self.game.player_view()) else {
+        let (Some(p), Some(view)) = (self.game.pl.player.as_ref(), self.game.player_view()) else {
             return guests.collect();
         };
         let host = TrialPlayer {
             uuid: self.game.acting_uuid(),
             block: [p.position.x, p.position.y, p.position.z].map(|v| v.floor() as i32),
             eye: view.eye,
-            creative: self.game.creative,
+            creative: self.game.pl.creative,
             spectator: self.game.spectator(),
             position: [p.position.x, p.position.y, p.position.z],
             height: p.dimensions.height,
@@ -379,7 +379,7 @@ impl crate::game::ServerGame<'_> {
             self.transform_player_bad_omen();
             return;
         }
-        let acting = self.server.lan_acting;
+        let acting = self.server.pl.lan_acting;
         let conn = self.server.lan.as_ref().and_then(|host| {
             host.hub.guests.iter().find_map(|g| {
                 (sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == uuid && Some(g.conn) != acting)

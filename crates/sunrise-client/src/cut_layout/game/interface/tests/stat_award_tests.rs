@@ -73,12 +73,12 @@ fn rewritten_awards_update_counts_criteria_and_dirty_values_atomically() {
                     .iter()
                     .any(|id| id == "rewrite:steps")
             );
-            game.server.lan_acting_uuid = Some(12);
-            game.server.lan_acting_name = Some("player".into());
+            game.server.pl.lan_acting_uuid = Some(12);
+            game.server.pl.lan_acting_name = Some("player".into());
             game.award_stat("mined", "minecraft:stone", 1);
-            assert_eq!(game.stats.get("mined", "minecraft:stone"), 2);
+            assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 2);
             assert_eq!(
-                game.stats.events.pop(),
+                game.pl.stats.events.pop(),
                 Some((
                     "minecraft:mined".into(),
                     "minecraft:stone".into(),
@@ -86,15 +86,15 @@ fn rewritten_awards_update_counts_criteria_and_dirty_values_atomically() {
                 ))
             );
             assert_eq!(
-                game.stats.take_dirty(),
+                game.pl.stats.take_dirty(),
                 [("minecraft:mined".into(), "minecraft:stone".into(), 2)]
             );
             mode.store(1, Ordering::Relaxed);
             game.award_stat("custom", "minecraft:jump", 1);
-            assert_eq!(game.stats.get("custom", "rewrite:steps"), 3);
-            assert_eq!(game.stats.get("custom", "minecraft:jump"), 0);
+            assert_eq!(game.pl.stats.get("custom", "rewrite:steps"), 3);
+            assert_eq!(game.pl.stats.get("custom", "minecraft:jump"), 0);
             assert_eq!(
-                game.stats.events.pop(),
+                game.pl.stats.events.pop(),
                 Some((
                     "minecraft:custom".into(),
                     "rewrite:steps".into(),
@@ -102,19 +102,19 @@ fn rewritten_awards_update_counts_criteria_and_dirty_values_atomically() {
                 ))
             );
             assert_eq!(
-                game.stats.take_dirty(),
+                game.pl.stats.take_dirty(),
                 [("minecraft:custom".into(), "rewrite:steps".into(), 3)]
             );
             for invalid in 2..=4 {
                 mode.store(invalid, Ordering::Relaxed);
                 game.award_stat("custom", "minecraft:jump", 1);
                 assert_eq!(
-                    game.stats.get("custom", "minecraft:jump"),
+                    game.pl.stats.get("custom", "minecraft:jump"),
                     (invalid - 1) as i32
                 );
-                assert_eq!(game.stats.get("custom", "rewrite:steps"), 3);
+                assert_eq!(game.pl.stats.get("custom", "rewrite:steps"), 3);
                 assert_eq!(
-                    game.stats.events.pop(),
+                    game.pl.stats.events.pop(),
                     Some((
                         "minecraft:custom".into(),
                         "minecraft:jump".into(),
@@ -124,7 +124,7 @@ fn rewritten_awards_update_counts_criteria_and_dirty_values_atomically() {
             }
             mode.store(5, Ordering::Relaxed);
             game.award_stat("custom", "minecraft:jump", 1);
-            assert_eq!(game.stats.get("custom", "minecraft:jump"), 3);
+            assert_eq!(game.pl.stats.get("custom", "minecraft:jump"), 3);
         });
     });
 }
@@ -145,9 +145,9 @@ fn lan_guest_awards_and_leave_game_apply_the_edited_amount() {
                 .insert(12, Default::default());
             game.as_guest(12, |game| {
                 game.award_stat("mined", "minecraft:stone", 1);
-                assert_eq!(game.stats.get("mined", "minecraft:stone"), 2);
+                assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 2);
                 assert_eq!(
-                    game.stats.take_dirty(),
+                    game.pl.stats.take_dirty(),
                     [("minecraft:mined".into(), "minecraft:stone".into(), 2)]
                 );
             })
@@ -255,9 +255,9 @@ fn prepare_breaker(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
     game.set_mode(GameMode::Survival);
-    game.common.inventory[game.common.selected] =
+    game.common.pl.inventory[game.common.pl.selected] =
         Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
 }
 
@@ -278,7 +278,7 @@ fn break_stone(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
             .to_string(),
         "minecraft:air"
     );
-    assert_eq!(game.stats.get("mined", "minecraft:stone"), 2);
+    assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 2);
 }
 
 #[test]
@@ -295,9 +295,9 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
             game.build_registries();
             game.set_allow_commands(true);
             prepare_breaker(game);
-            game.server.lan_acting_uuid = Some(123);
-            game.server.lan_acting_entity = Some(20);
-            game.server.lan_acting_name = Some("Breaker".into());
+            game.server.pl.lan_acting_uuid = Some(123);
+            game.server.pl.lan_acting_entity = Some(20);
+            game.server.pl.lan_acting_name = Some("Breaker".into());
             assert!(
                 game.run_command("scoreboard objectives add mined minecraft.mined:minecraft.stone")
             );
@@ -314,9 +314,9 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                     .value,
                 2
             );
-            let dirty = game.stats.take_dirty();
+            let dirty = game.pl.stats.take_dirty();
             assert!(dirty.contains(&("minecraft:mined".into(), "minecraft:stone".into(), 2)));
-            assert!(game.stats.take_dirty().is_empty());
+            assert!(game.pl.stats.take_dirty().is_empty());
             assert!(
                 game.run_command("scoreboard objectives add steps minecraft.custom:rewrite.steps")
             );
@@ -326,7 +326,7 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                     Side as _, SideGame as _, side_ops::tables::SideOps as _,
                 };
                 let (common, state) = game.common_and_state_mut();
-                let player = common.player.as_mut().unwrap();
+                let player = common.pl.player.as_mut().unwrap();
                 player.ground.on_ground = true;
                 let level = common.native_lifecycle.epoch().and_then(|epoch| {
                     let key = common.lv.dim.key();
@@ -359,11 +359,11 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                 };
                 world.jump_from_ground().unwrap();
             }
-            let events = std::mem::take(&mut game.player.as_mut().unwrap().events);
+            let events = std::mem::take(&mut game.pl.player.as_mut().unwrap().events);
             game.record_combat(&events);
             game.tick_scoreboard();
-            assert_eq!(game.stats.get("custom", "rewrite:steps"), 3);
-            assert_eq!(game.stats.get("custom", "minecraft:jump"), 0);
+            assert_eq!(game.pl.stats.get("custom", "rewrite:steps"), 3);
+            assert_eq!(game.pl.stats.get("custom", "minecraft:jump"), 0);
             assert_eq!(
                 game.score
                     .board
@@ -375,7 +375,7 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                     .value,
                 3
             );
-            assert!(game.stats.take_dirty().contains(&(
+            assert!(game.pl.stats.take_dirty().contains(&(
                 "minecraft:custom".into(),
                 "rewrite:steps".into(),
                 3
@@ -537,12 +537,12 @@ fn lan_noncanonical_rewrite_keeps_the_entire_original_award() {
                 game.as_guest(12, |game| {
                     game.award_stat("mined", "minecraft:dirt", 4);
                     assert_eq!(
-                        game.stats.get("mined", "minecraft:dirt"),
+                        game.pl.stats.get("mined", "minecraft:dirt"),
                         (case - 5) as i32 * 4
                     );
-                    assert_eq!(game.stats.get("mined", "minecraft:stone"), 0);
+                    assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 0);
                     assert_eq!(
-                        game.stats.events.pop(),
+                        game.pl.stats.events.pop(),
                         Some((
                             "minecraft:mined".into(),
                             "minecraft:dirt".into(),
@@ -550,7 +550,7 @@ fn lan_noncanonical_rewrite_keeps_the_entire_original_award() {
                         ))
                     );
                     assert_eq!(
-                        game.stats.take_dirty(),
+                        game.pl.stats.take_dirty(),
                         [(
                             "minecraft:mined".into(),
                             "minecraft:dirt".into(),

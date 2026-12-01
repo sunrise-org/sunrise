@@ -328,7 +328,7 @@ impl ServerGame<'_> {
             let tree = self.vehicle_tree_ids(id);
             if tree.iter().all(|&id| {
                 self.common.general_row(id).is_some()
-                    && self.common.riding != Some(id)
+                    && self.common.pl.riding != Some(id)
                     && !self.ridden_by_guest(id)
             }) {
                 return Ok(Some(self.teleport_general_tree_across(
@@ -573,19 +573,20 @@ impl ServerGame<'_> {
                 .ok_or("missing vehicle object state")?;
             let mut players = Vec::new();
             // A command runs with its source player swapped out of the hub.
-            if game.riding.is_some_and(|id| tree.contains(&id))
-                && let (Some(conn), Some(player)) = (game.server.lan_acting, game.player.as_ref())
+            if game.pl.riding.is_some_and(|id| tree.contains(&id))
+                && let (Some(conn), Some(player)) =
+                    (game.server.pl.lan_acting, game.pl.player.as_ref())
             {
                 players.push((
                     conn,
                     [player.position.x, player.position.y, player.position.z],
-                    [game.yaw, game.pitch],
-                    game.riding.unwrap(),
+                    [game.pl.yaw, game.pl.pitch],
+                    game.pl.riding.unwrap(),
                 ));
             }
             if let Some(host) = game.server.lan.as_ref() {
                 for guest in &host.hub.guests {
-                    if Some(guest.conn) != game.server.lan_acting
+                    if Some(guest.conn) != game.server.pl.lan_acting
                         && guest.vehicle.is_some_and(|id| tree.contains(&id))
                     {
                         players.push((
@@ -829,18 +830,19 @@ impl ServerGame<'_> {
     ) {
         let acting = self
             .server
+            .pl
             .lan_acting
-            .filter(|_| self.common.player.is_some());
-        let seated = self.common.riding;
+            .filter(|_| self.common.pl.player.is_some());
+        let seated = self.common.pl.riding;
         if seated == Some(vehicle)
-            && let Some(p) = self.common.player.as_mut()
+            && let Some(p) = self.common.pl.player.as_mut()
         {
             let before = p.position;
             let transition = transition.for_passenger(
                 from,
                 Pose {
                     position: before,
-                    rotation: [self.common.yaw, self.common.pitch],
+                    rotation: [self.common.pl.yaw, self.common.pl.pitch],
                 },
             );
             p.position = transition.position_for(before);
@@ -853,10 +855,10 @@ impl ServerGame<'_> {
                 self.entity_section_step(own, [before.x, before.y, before.z], [to.x, to.y, to.z]);
             }
             if let Some([yaw, pitch]) =
-                transition.rotation_for([self.common.yaw, self.common.pitch])
+                transition.rotation_for([self.common.pl.yaw, self.common.pl.pitch])
             {
-                self.common.yaw = yaw;
-                self.common.pitch = pitch;
+                self.common.pl.yaw = yaw;
+                self.common.pl.pitch = pitch;
             }
         }
         let Some(host) = self.server.lan.as_mut() else {
@@ -957,13 +959,13 @@ impl ServerGame<'_> {
             }
             Target::Player => {
                 if yaw.is_finite() {
-                    self.common.yaw = yaw;
+                    self.common.pl.yaw = yaw;
                 }
                 if let Some(pitch) = pitch {
-                    self.common.pitch = pitch;
+                    self.common.pl.pitch = pitch;
                 }
                 // A server's player hears the turn alone when its turn ends.
-                self.server.rotation_forced = self.server.lan_acting.is_some();
+                self.server.rotation_forced = self.server.pl.lan_acting.is_some();
             }
             Target::Mob(id) => {
                 if let Some(m) = self

@@ -794,7 +794,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return Ok(None);
         }
         let [x, y, z] = click.pos;
-        let selected = self.selected;
+        let selected = self.pl.selected;
         let epoch = self.native_lifecycle.epoch();
         let current = |game: &Self| {
             game.side_has_remote()
@@ -802,8 +802,8 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 && game.lv.dim.level() == click.dimension
                 && game.lv.world.block(x, y, z) == state
                 && match click.hand {
-                    Hand::Main => game.selected == selected && game.stack_in(selected) == held,
-                    Hand::Off => game.offhand.as_ref() == held,
+                    Hand::Main => game.pl.selected == selected && game.stack_in(selected) == held,
+                    Hand::Off => game.pl.offhand.as_ref() == held,
                 }
         };
         if predicting && !current(self) {

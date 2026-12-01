@@ -126,7 +126,11 @@ impl crate::game::ClientGame<'_> {
         use sunrise_level::camera_math::CameraType::FirstPerson;
         match self.client.posed_rotation {
             Some((yaw, pitch, roll)) => camera_rotation_rolled(FirstPerson, yaw, pitch, roll),
-            None => camera_rotation(self.client.camera_type, self.common.yaw, self.common.pitch),
+            None => camera_rotation(
+                self.client.camera_type,
+                self.common.pl.yaw,
+                self.common.pl.pitch,
+            ),
         }
     }
     /// `AbstractCandleBlock.extinguish`: the smoke from each wick, at the
@@ -858,7 +862,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         if self.own_body_in_view()
-            && let Some(p) = &self.common.player
+            && let Some(p) = &self.common.pl.player
             && p.is_on_fire()
             && !p.spectator
         {
@@ -1357,14 +1361,14 @@ impl crate::game::ClientGame<'_> {
         self.client.streaming.paused = true;
         self.common.lv.world =
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0);
-        self.common.player = None;
+        self.common.pl.player = None;
         // The last world's camera goes with it: frames without a level extract none.
         self.client.native_camera_frame = None;
         // `LocalPlayer`'s constructor: `KeyMapping.resetToggleKeys`, so a sneak or sprint toggled
         // in this world is not still on in the next one.
         self.reset_toggle_keys();
-        self.common.sleeping = None;
-        self.common.sleep_timer = 0;
+        self.common.pl.sleeping = None;
+        self.common.pl.sleep_timer = 0;
         self.client_clear_entities();
         self.set_screen(Screen::Playing);
         self.client.pending_uploads.0.clear();
@@ -2233,7 +2237,7 @@ impl crate::game::ClientGame<'_> {
                         }
                         if self.client.title.0.is_none()
                             && self.client.screen == Screen::Playing
-                            && self.common.player.is_some()
+                            && self.common.pl.player.is_some()
                         {
                             self.client.perf.frame(
                                 elapsed.as_secs_f32() * 1000.0,
@@ -2677,15 +2681,15 @@ impl crate::game::ClientGame<'_> {
                             u32::MAX,
                         );
                     }
-                    if has_experience && g.player.is_some() {
+                    if has_experience && g.pl.player.is_some() {
                         let atlas = &g.client.gui.atlas;
                         let width = |s: &str| HudBatch::text_width(atlas, s) as i32;
                         let draws = hud_layout::experience_colored(
                             g.client.client_pack.polytone_colors.xp_bar,
                             wi,
                             hi,
-                            g.experience.progress,
-                            g.experience.level,
+                            g.pl.experience.progress,
+                            g.pl.experience.level,
                             contextual == ContextualBar::Experience,
                             &width,
                         );
@@ -2711,7 +2715,7 @@ impl crate::game::ClientGame<'_> {
                 VanillaGuiLayer::SleepOverlay,
                 &mut batch,
                 &mut |g, batch| {
-                    let draws = hud_overlays::sleep_overlay(wi, hi, g.sleep_timer);
+                    let draws = hud_overlays::sleep_overlay(wi, hi, g.pl.sleep_timer);
                     hud_layout::paint(batch, &g.client.gui.atlas, &draws);
                 },
             );
@@ -2889,7 +2893,7 @@ impl crate::game::ClientGame<'_> {
             let mut batch = if (this.client.server_packs.0.prompt.is_some()
                 || this.client.code_of_conduct.is_some()
                 || this.dialog_open())
-                && this.common.player.is_none()
+                && this.common.pl.player.is_none()
             {
                 gui
             } else {
@@ -3691,7 +3695,7 @@ impl crate::game::ClientGame<'_> {
         };
         let lift_dy =
             |body: Aabb| 1.0 + added.collide(Axis::Y, body.move_by(Vec3::new(0.0, 1.0, 0.0)), -1.0);
-        if let Some(p) = self.common.player.as_mut().filter(|p| !p.spectator) {
+        if let Some(p) = self.common.pl.player.as_mut().filter(|p| !p.spectator) {
             let body = p.bounds();
             if body.intersects(bounds) {
                 p.position.y += lift_dy(body);
@@ -4209,8 +4213,8 @@ impl crate::game::ClientGame<'_> {
             None => (
                 glam::DVec3::new(0.5, 100.0, 0.5),
                 false,
-                self.common.yaw,
-                self.common.pitch,
+                self.common.pl.yaw,
+                self.common.pl.pitch,
                 0.0,
             ),
         };
@@ -4354,16 +4358,23 @@ impl crate::game::ClientGame<'_> {
                 sunrise_world::dimension_type::Skybox::End => 2,
                 sunrise_world::dimension_type::Skybox::None => 0,
             };
-            *player = self.common.player.as_ref().map_or(camera.to_array(), |p| {
-                [p.position.x, p.position.y, p.position.z]
-            });
+            *player = self
+                .common
+                .pl
+                .player
+                .as_ref()
+                .map_or(camera.to_array(), |p| {
+                    [p.position.x, p.position.y, p.position.z]
+                });
             *player_velocity = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map_or([0.0; 3], |p| [p.velocity.x, p.velocity.y, p.velocity.z]);
             *player_on_ground = self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.ground.on_ground);
@@ -4523,7 +4534,7 @@ impl crate::game::ClientGame<'_> {
         );
         let mods_read_camera = !mod_api::__private::mods().is_empty();
         let view_transform = if camera_effects
-            && self.common.player.is_some()
+            && self.common.pl.player.is_some()
             && mod_api::__private::listened(mod_api::HookId::RenderViewTransform)
             && let Some(renderer) = &self.client.renderer.0
         {
@@ -4620,7 +4631,7 @@ impl crate::game::ClientGame<'_> {
         // the GPU when that pipeline uploads its blocks for its draw; a post pass writes them
         // when it draws.
         let (sun_angle, day_time) = (sky.sun_angle, self.common.lv.world.day_time);
-        let player = (self.common.player.as_ref()).map_or(camera.to_array(), |p| {
+        let player = (self.common.pl.player.as_ref()).map_or(camera.to_array(), |p| {
             [p.position.x, p.position.y, p.position.z]
         });
         let poly_globals = move || sunrise_client::polytone_post::PolyGlobals {
@@ -4755,6 +4766,7 @@ impl crate::game::ClientGame<'_> {
         } else {
             let scale = self
                 .common
+                .pl
                 .player
                 .as_mut()
                 .and_then(|p| p.attribute("minecraft:scale").ok())
@@ -5274,9 +5286,9 @@ impl crate::game::ClientGame<'_> {
                 .client
                 .settings
                 .keys
-                .container_mouse_key(button, self.common.creative)
+                .container_mouse_key(button, self.common.pl.creative)
         {
-            if pressed && self.common.carried.is_none() {
+            if pressed && self.common.pl.carried.is_none() {
                 self.inventory_hotkey(key);
             }
             // Neither edge of a bound button is an ordinary slot click.
@@ -5667,7 +5679,7 @@ impl crate::game::ClientGame<'_> {
         let inline_sprite =
             |atlas: &str, sprite: &str| self.client.gui.atlas.inline_sprite(atlas, sprite);
         use block_entity_render::SignOutline;
-        let sign_outline = if self.common.player.is_some()
+        let sign_outline = if self.common.pl.player.is_some()
             && self.client.camera_type.is_first_person()
             && self.scoping()
         {

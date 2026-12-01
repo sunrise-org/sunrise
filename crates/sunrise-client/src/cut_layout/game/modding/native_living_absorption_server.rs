@@ -39,16 +39,16 @@ mod tests {
                     true,
                 )
                 .unwrap();
-            game.player = Some(player);
+            game.pl.player = Some(player);
             bind_local_player(game, 20, 123);
             let living = game.living(game.entity(20).unwrap()).unwrap();
             assert_eq!(living.absorption(game), Some(0.0));
-            let events = game.player.as_ref().unwrap().events.len();
+            let events = game.pl.player.as_ref().unwrap().events.len();
             assert!(living.set_absorption(game, 8.0));
             assert_eq!(living.absorption(game), Some(8.0));
-            assert_eq!(game.player.as_ref().unwrap().health.absorption(), 8.0);
+            assert_eq!(game.pl.player.as_ref().unwrap().health.absorption(), 8.0);
             assert!(
-                game.player.as_ref().unwrap().events.len() > events,
+                game.pl.player.as_ref().unwrap().events.len() > events,
                 "the new amount is queued for the client and the trackers"
             );
             assert!(living.set_absorption(game, 20.0));
@@ -59,7 +59,7 @@ mod tests {
             assert!(!living.set_absorption(game, f32::NAN));
             assert!(!living.set_absorption(game, f32::INFINITY));
             assert_eq!(living.absorption(game), Some(6.0));
-            assert_eq!(game.player.as_ref().unwrap().health.absorption(), 6.0);
+            assert_eq!(game.pl.player.as_ref().unwrap().health.absorption(), 6.0);
         });
     }
 
@@ -126,7 +126,7 @@ mod tests {
                     true,
                 )
                 .unwrap();
-            game.player = Some(player);
+            game.pl.player = Some(player);
             bind_local_player(game, 20, 123);
             let zombie = absorbing_zombie(game);
             game.lv.entities.mobs.push(zombie);
@@ -135,7 +135,7 @@ mod tests {
             let mob = game.living(game.entity(12).unwrap()).unwrap();
             assert!(player.set_absorption(game, 5.0));
             assert!(mob.set_absorption(game, 2.0));
-            let events = game.player.as_ref().unwrap().events.len();
+            let events = game.pl.player.as_ref().unwrap().events.len();
             game.lv.entities.mobs[0].needs_sync = false;
             game.storage_scope(|game, _| {
                 assert!(player.set_absorption(game, 9.0));
@@ -144,7 +144,7 @@ mod tests {
             });
             assert_eq!(player.absorption(game), Some(5.0));
             assert_eq!(mob.absorption(game), Some(2.0));
-            assert_eq!(game.player.as_ref().unwrap().events.len(), events);
+            assert_eq!(game.pl.player.as_ref().unwrap().events.len(), events);
             assert!(!game.lv.entities.mobs[0].needs_sync);
             game.storage_scope(|game, _| {
                 assert!(player.set_absorption(game, 9.0));

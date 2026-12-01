@@ -46,7 +46,7 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                 let mut cart = Minecart::new(42, CartKind::Rideable, position(0.5));
                 cart.core.velocity = Vec3::new(0.4, 0.0, 0.0);
                 game.lv.entities.carts.push(cart);
-                game.riding = Some(42);
+                game.pl.riding = Some(42);
                 let ctx = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
                     let (vehicle, carts) = game.start_cart_sounds();
                     TickContext {
@@ -87,7 +87,7 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                 let mut old_cart = Minecart::new(43, CartKind::Rideable, position(2.5));
                 old_cart.core.velocity = Vec3::new(0.4, 0.0, 0.0);
                 game.lv.entities.carts.push(old_cart);
-                game.riding = Some(43);
+                game.pl.riding = Some(43);
                 let inputs = ctx(game);
                 let old_cart = &inputs.carts[0];
                 assert!(!old_cart.new_behavior && !old_cart.on_rails);
@@ -187,7 +187,7 @@ fn music_selection_and_gain_follow_the_camera_across_a_biome_boundary() {
             with_client_game(|game| {
                 game.client.title.0 = None;
                 game.lv.dim = Dim::Overworld;
-                game.player = Some(PlayerMotion::new(game.motion, Vec3::new(-20.0, 64.0, 0.0)));
+                game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(-20.0, 64.0, 0.0)));
 
                 let biome = |sound, volume, min, max, replace| {
                     json!({"attributes": {

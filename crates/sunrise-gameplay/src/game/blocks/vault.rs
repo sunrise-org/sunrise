@@ -51,7 +51,7 @@ impl VaultLevel for Players<'_, '_> {
 
 impl ServerGame<'_> {
     pub(in crate::game::server_side) fn vault_players(&self) -> Vec<VaultPlayer> {
-        let host = self.common.player.as_ref().map(|p| VaultPlayer {
+        let host = self.common.pl.player.as_ref().map(|p| VaultPlayer {
             uuid: self.acting_uuid(),
             block: [p.position.x, p.position.y, p.position.z].map(|v| v.floor() as i32),
             spectator: self.common.spectator(),

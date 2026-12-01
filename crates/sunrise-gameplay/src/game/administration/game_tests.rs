@@ -525,12 +525,13 @@ impl crate::game::ServerGame<'_> {
             None
         } else {
             self.server
+                .pl
                 .lan_acting
                 .map(Target::Guest)
-                .or_else(|| self.common.player.as_ref().map(|_| Target::Player))
+                .or_else(|| self.common.pl.player.as_ref().map(|_| Target::Player))
         };
         if source.entity == Some(Target::Player)
-            && let Some(conn) = self.server.lan_acting
+            && let Some(conn) = self.server.pl.lan_acting
         {
             source.entity = Some(Target::Guest(conn));
         }

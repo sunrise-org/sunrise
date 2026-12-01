@@ -89,7 +89,7 @@ pub(crate) mod hotbar_slot_tests {
         with_client_game(|game| {
             let mut reader = logged_in(game);
             assert_eq!(game.select_hotbar_slot(4), Ok(()));
-            assert_eq!(game.selected, 4);
+            assert_eq!(game.pl.selected, 4);
             assert!(
                 sent(&mut reader).is_empty(),
                 "select_hotbar_slot sends nothing itself"
@@ -138,7 +138,7 @@ pub(crate) mod hotbar_slot_tests {
                 game.select_hotbar_slot(9),
                 Err(HotbarSlotError::OutOfRange { slot: 9 })
             );
-            assert_eq!(game.selected, 2, "the refused slot changes nothing");
+            assert_eq!(game.pl.selected, 2, "the refused slot changes nothing");
             game.tick_remote_level().unwrap();
             assert_eq!(carried(&sent(&mut reader)), [2]);
         });
@@ -150,9 +150,9 @@ pub(crate) mod hotbar_slot_tests {
         with_client_game(|game| {
             let mut reader = logged_in(game);
             game.select_hotbar_slot(2).unwrap();
-            game.mode = GameMode::Spectator;
+            game.pl.mode = GameMode::Spectator;
             assert_eq!(game.select_hotbar_slot(4), Err(HotbarSlotError::Refused));
-            assert_eq!(game.selected, 2, "a spectator keeps its slot");
+            assert_eq!(game.pl.selected, 2, "a spectator keeps its slot");
             game.tick_remote_level().unwrap();
             assert_eq!(
                 carried(&sent(&mut reader)),

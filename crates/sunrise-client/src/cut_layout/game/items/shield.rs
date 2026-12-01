@@ -12,11 +12,11 @@ mod durability_tests {
     #[ignore = "daily"]
     fn shield_break_clears_the_active_use() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let mut shield = ItemStack::new("minecraft:shield", 1);
             shield.damage = game.items().get(&shield.item).unwrap().max_damage - 1;
-            game.offhand = Some(shield);
-            game.using = Some((OFFHAND_SLOT, 20));
+            game.pl.offhand = Some(shield);
+            game.pl.using = Some((OFFHAND_SLOT, 20));
             game.after_block(
                 BlockOutcome {
                     blocking_item_used: true,
@@ -39,8 +39,8 @@ mod durability_tests {
                 },
                 &sunrise_sim::health::NO_ATTACK,
             );
-            assert!(game.offhand.is_none());
-            assert!(game.using.is_none());
+            assert!(game.pl.offhand.is_none());
+            assert!(game.pl.using.is_none());
         });
     }
 
@@ -54,10 +54,10 @@ mod durability_tests {
             crate::game::server_side::damage_item_tests::with_wear_part,
         };
         with_wear_part("minecraft:shield", Rule::Halve, |game, wear| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let block = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                game.offhand = Some(ItemStack::new("minecraft:shield", 1));
-                game.using = Some((OFFHAND_SLOT, 20));
+                game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+                game.pl.using = Some((OFFHAND_SLOT, 20));
                 game.after_block(
                     BlockOutcome {
                         blocking_item_used: true,
@@ -80,7 +80,7 @@ mod durability_tests {
                     },
                     &sunrise_sim::health::NO_ATTACK,
                 );
-                game.offhand.as_ref().unwrap().damage
+                game.pl.offhand.as_ref().unwrap().damage
             };
             assert_eq!(block(game), 4);
             assert_eq!(wear.take_asked(), [8]);
@@ -106,8 +106,8 @@ mod blocked_hit_use_tests {
         let mut fixture = server_game(&mut game_resources);
         let game = fixture.game_mut();
         game.build_registries();
-        game.offhand = Some(ItemStack::new("minecraft:shield", 1));
-        game.using = Some((OFFHAND_SLOT, 0));
+        game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+        game.pl.using = Some((OFFHAND_SLOT, 0));
         let source = HurtSource {
             damage_type: "minecraft:mob_attack",
             causing: 1,
@@ -126,7 +126,7 @@ mod blocked_hit_use_tests {
             canceled: false,
             dealt: 0.0,
         };
-        assert_eq!(game.stats.get("used", "minecraft:shield"), 0);
+        assert_eq!(game.pl.stats.get("used", "minecraft:shield"), 0);
         game.after_block(
             outcome,
             (None, false),
@@ -134,7 +134,7 @@ mod blocked_hit_use_tests {
             &sunrise_sim::health::NO_ATTACK,
         );
         assert_eq!(
-            game.stats.get("used", "minecraft:shield"),
+            game.pl.stats.get("used", "minecraft:shield"),
             1,
             "a hit the shield takes whole counts it"
         );
@@ -150,7 +150,7 @@ mod blocked_hit_use_tests {
             source,
             &sunrise_sim::health::NO_ATTACK,
         );
-        assert_eq!(game.stats.get("used", "minecraft:shield"), 2);
+        assert_eq!(game.pl.stats.get("used", "minecraft:shield"), 2);
     }
 }
 

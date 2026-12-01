@@ -154,8 +154,8 @@ fn handle_read(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32) -> Re
     let living = game.living(game.entity(id).unwrap()).unwrap();
     let stick = mod_api::__private::item_key("minecraft:stick");
     let mob = game.mob(living.entity());
-    let holder = if Some(id) == game.server.lan_acting_entity {
-        game.server.lan_acting_uuid.map(Holder::Player)
+    let holder = if Some(id) == game.server.pl.lan_acting_entity {
+        game.server.pl.lan_acting_uuid.map(Holder::Player)
     } else {
         Some(Holder::Entity(id))
     };
@@ -234,13 +234,13 @@ fn a_hit_listener_reads_its_victim_and_causer_live_and_their_attachments_read_on
     mod_platform::testing::with_mods(mods, || {
         with_resident_game(|game| {
             let mark = mark.lock().unwrap().clone().expect("probe:mark registered");
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             bind_local_player(game, 7, 7);
             game.set_game_mode(GameMode::Survival);
             let pig = summon_mob(game, "minecraft:pig", "{NoAI:1b}");
             let cow = summon_mob(game, "minecraft:cow", "{}");
             let zombie = summon_mob(game, "minecraft:zombie", "{}");
-            game.common.inventory[game.common.selected] =
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(sunrise_items::items::ItemStack::new("minecraft:stick", 5));
             for (id, amplifier) in [(7, 1), (zombie, 2)] {
                 let living = game.living(game.entity(id).unwrap()).unwrap();

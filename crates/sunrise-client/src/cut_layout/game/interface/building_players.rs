@@ -59,8 +59,8 @@ pub(crate) mod tests {
         ));
         std::fs::create_dir_all(&scratch).unwrap();
         game.server.world_root = scratch.clone();
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 0.5)));
-        let original = game.player.as_ref().unwrap().bounds();
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 0.5)));
+        let original = game.pl.player.as_ref().unwrap().bounds();
         let net = NetConfig {
             announce: false,
             ..NetConfig::lan(0, "building-test".into(), 2)
@@ -117,21 +117,28 @@ pub(crate) mod tests {
                 assert_eq!(g.lv.dim, Dim::Nether);
                 // for_player already switched the level before entering the guest.
                 // The host's body must not become a phantom blocker in the Nether.
-                assert!(g.server.lan_building_boxes.0.boxes(Dim::Nether).is_empty());
+                assert!(
+                    g.server
+                        .pl
+                        .lan_building_boxes
+                        .0
+                        .boxes(Dim::Nether)
+                        .is_empty()
+                );
                 assert_eq!(
-                    g.server.lan_building_boxes.0.boxes(Dim::Overworld),
+                    g.server.pl.lan_building_boxes.0.boxes(Dim::Overworld),
                     vec![(
                         original.min_position().components(),
                         original.max_position().components()
                     )]
                 );
-                g.player.as_ref().unwrap().position
+                g.pl.player.as_ref().unwrap().position
             },
         );
         assert_eq!(seen, Some(Vec3::new(20.5, 64.0, 0.5)));
         assert_eq!(game.lv.dim, Dim::Overworld);
         assert_eq!(
-            game.player.as_ref().unwrap().position,
+            game.pl.player.as_ref().unwrap().position,
             Vec3::new(10.5, 64.0, 0.5)
         );
         drop(game);

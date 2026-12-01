@@ -54,7 +54,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> cauldron::Player
     for HeldSlot<'_, '__carrier, S>
 {
     fn creative(&self) -> bool {
-        self.game.creative
+        self.game.pl.creative
     }
     fn hand(&mut self) -> &mut Option<ItemStack> {
         self.game.stack_in_mut(self.slot)
@@ -64,10 +64,11 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> cauldron::Player
             return false;
         }
         let rest = self.game.add_stack_to_inventory(stack.clone());
-        added(stack, rest, self.game.creative)
+        added(stack, rest, self.game.pl.creative)
     }
     fn contains(&self, stack: &ItemStack) -> bool {
         self.game
+            .pl
             .inventory
             .iter()
             .flatten()

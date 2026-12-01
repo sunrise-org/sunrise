@@ -1239,10 +1239,11 @@ fn seats(game: &ServerGame<'_>) -> Group {
         .filter_map(|e| Some((e.id, e.mount?)));
     let host = game
         .common
+        .pl
         .player
         .iter()
         .filter(|_| local_player_here(game))
-        .filter_map(|p| Some((p.entity_id as u32, game.common.riding?)));
+        .filter_map(|p| Some((p.entity_id as u32, game.common.pl.riding?)));
     let guests = level_guests(game).filter_map(|p| Some((p.entity_id as u32, p.vehicle?)));
     hash_seats(
         mobs.chain(rows).chain(bolts).chain(host).chain(guests),
@@ -1371,7 +1372,7 @@ impl<'a> PlayerRow<'a> {
 fn players(game: &ServerGame<'_>, items: &Items, mut details: Option<&mut String>) -> Group {
     let mut group = Group::default();
     let c = &game.common;
-    if let Some(p) = c.player.as_ref().filter(|_| local_player_here(game)) {
+    if let Some(p) = c.pl.player.as_ref().filter(|_| local_player_here(game)) {
         let id = p.entity_id as u32;
         let mut row = PlayerRow::new(
             group.row(id, JoinSeq::UNJOINED),
@@ -1389,7 +1390,7 @@ fn players(game: &ServerGame<'_>, items: &Items, mut details: Option<&mut String
         );
         row.value("uuid", game.saved_player_uuid());
         let food = &p.health.food;
-        row.value("rotation", rotation([c.yaw, c.pitch]));
+        row.value("rotation", rotation([c.pl.yaw, c.pl.pitch]));
         row.value(
             "vitals",
             (
@@ -1402,43 +1403,48 @@ fn players(game: &ServerGame<'_>, items: &Items, mut details: Option<&mut String
         row.value(
             "experience",
             (
-                c.experience.level,
-                c.experience.progress.to_bits(),
-                c.experience.total,
+                c.pl.experience.level,
+                c.pl.experience.progress.to_bits(),
+                c.pl.experience.total,
             ),
         );
-        row.value("selected_and_mode", (c.selected, c.mode_id()));
-        row.value("vehicle", c.riding);
+        row.value("selected_and_mode", (c.pl.selected, c.mode_id()));
+        row.value("vehicle", c.pl.riding);
         row.value("motion", Some(motion_values(p)));
         player_items(
             &mut row,
-            (&c.inventory, &c.armor, c.offhand.as_ref(), &c.equipment),
+            (
+                &c.pl.inventory,
+                &c.pl.armor,
+                c.pl.offhand.as_ref(),
+                &c.pl.equipment,
+            ),
             items,
         );
         row.component("ender_chest", |h| {
-            bodies::slots(h, game.server.ender_items.iter(), items)
+            bodies::slots(h, game.server.pl.ender_items.iter(), items)
         });
         row.component("craft_grid", |h| {
-            bodies::slots(h, c.craft_grid.iter(), items)
+            bodies::slots(h, c.pl.craft_grid.iter(), items)
         });
-        row.component("carried", |h| stack(h, c.carried.as_ref(), items));
-        row.value("score_seed", (c.player_score, c.level.xp_seed));
-        row.value("sleep", (c.sleeping, c.sleep_timer));
-        row.value("spawn", c.spawn.map(|v| vec_bits([v.x, v.y, v.z])));
-        row.value("item_use", (c.using, c.use_duration, c.use_delay));
+        row.component("carried", |h| stack(h, c.pl.carried.as_ref(), items));
+        row.value("score_seed", (c.pl.player_score, c.level.xp_seed));
+        row.value("sleep", (c.pl.sleeping, c.pl.sleep_timer));
+        row.value("spawn", c.pl.spawn.map(|v| vec_bits([v.x, v.y, v.z])));
+        row.value("item_use", (c.pl.using, c.pl.use_duration, c.pl.use_delay));
         row.value(
             "attack_shield_xp_delay",
             (
-                game.server.attack_ticks,
-                game.server.shield_cooldown,
-                game.server.xp_delay,
+                game.server.pl.attack_ticks,
+                game.server.pl.shield_cooldown,
+                game.server.pl.xp_delay,
             ),
         );
         row.component("respawn", |h| {
-            respawn(h, game.server.respawn_config.as_ref())
+            respawn(h, game.server.pl.respawn_config.as_ref())
         });
-        row.component("cooldowns", |h| cooldowns(h, &c.cooldowns));
-        row.statistics(&c.stats.values);
+        row.component("cooldowns", |h| cooldowns(h, &c.pl.cooldowns));
+        row.statistics(&c.pl.stats.values);
         row.component("body", |h| player_body(h, p));
         effects(&mut row, &c.potions.effects);
         row.component("shared", |h| {
@@ -1450,7 +1456,7 @@ fn players(game: &ServerGame<'_>, items: &Items, mut details: Option<&mut String
                 Shared {
                     fire: Some(p.fire_ticks),
                     air: Some(p.air),
-                    active_portal: Some(c.portal_player),
+                    active_portal: Some(c.pl.portal_player),
                     invulnerable_time: Some(p.health.invulnerable_time),
                     ticks_frozen: Some(p.ticks_frozen),
                     size: p.size_answer,

@@ -224,7 +224,7 @@ fn a_mod_blocks_custom_menu_gets_its_registered_screen() {
                     sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
                     |game| {
                         seed_native_menu(game, 1, CRATE_MENU);
-                        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                             game.motion,
                             sunrise_core::geometry::Vec3::new(17.5, 64.0, -8.5),
                         ));
@@ -250,7 +250,7 @@ fn a_mod_blocks_custom_menu_gets_its_registered_screen() {
                         assert_eq!(open.menu.block.as_deref(), Some("test:crate"));
                         assert_eq!(open.layout().height, 166.0);
                         assert!(open.layout().slots[4].is_none());
-                        game.container = Some(pos);
+                        game.pl.container = Some(pos);
                         game.client.title.0 = None;
                         game.client.chat_ui.hide_gui = true;
                         game.client.settings.gui_scale = 2;
@@ -343,7 +343,7 @@ fn a_mod_menu_opened_without_a_block_gets_its_types_screen() {
                     .expect("the menu type's screen");
                 assert_eq!((open.layout().height, &open.menu.block), (133.0, &None));
                 assert_eq!(open.layout().slots, vec![None; 9]);
-                game.container = Some(key);
+                game.pl.container = Some(key);
                 game.set_screen(Screen::Inventory);
                 let mut batch = HudBatch::scratch([128, 128]);
                 assert!(game.draw_native_screen(&mut batch, 0.0, 0.0));
@@ -456,7 +456,7 @@ fn custom_menu_screens_route_by_menu_type_and_allow_cross_mod_slot_controls() {
                             heard.lock().unwrap().clear();
                             seed_native_menu(game, x, menu_name);
                             assert!(game.open_native_screen(pos, Some(pos), 5, None));
-                            game.container = Some(pos);
+                            game.pl.container = Some(pos);
                             game.set_screen(Screen::Inventory);
                             let open = game
                                 .client
@@ -611,13 +611,13 @@ fn slotless_screen_draw_sees_full_width_updates_only_for_its_window() {
                     assert!(game.draw_native_screen(&mut batch, 0.0, 0.0));
                 };
                 open(game, 1, 0); // Anvil
-                assert!(game.station.is_some());
+                assert!(game.pl.station.is_some());
                 assert!(!game.slots().is_empty());
                 game.client.cursor = (25.0, 40.0);
                 open(game, 2, 1); // No intervening close packet.
                 assert_eq!(game.client.screen, Screen::Inventory);
                 assert_eq!(game.client.cursor, (25.0, 40.0));
-                assert!(game.station.is_none());
+                assert!(game.pl.station.is_none());
                 assert!(game.slots().is_empty());
                 assert_eq!(game.slot_count(), 0);
                 assert_eq!(crate::game::inventory_screen_slot(PACK, 0), None);
@@ -782,7 +782,7 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                         }),
                     ),
                 });
-                game.container = Some(pos);
+                game.pl.container = Some(pos);
                 game.set_screen(Screen::Inventory);
 
                 let config = NetConfig {

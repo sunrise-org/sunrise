@@ -27,9 +27,9 @@ impl ServerGame<'_> {
         match self.native_living_target(living) {
             Some(t @ (Target::Player | Target::Guest(_))) => self
                 .for_player(t, |g| {
-                    g.player.as_ref()?;
+                    g.pl.player.as_ref()?;
                     g.journal_player_health();
-                    g.player.as_mut()?.set_health(amount, true).ok()
+                    g.pl.player.as_mut()?.set_health(amount, true).ok()
                 })
                 .flatten()
                 .is_some(),

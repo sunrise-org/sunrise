@@ -9,7 +9,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn attack_item_info(
         &self,
     ) -> Option<&sunrise_items::items::ItemInfo> {
-        self.items().get(self.server.attack_item.as_deref()?)
+        self.items().get(self.server.pl.attack_item.as_deref()?)
     }
     /// Server-side `LivingEntity.swing` handler called via `side_ops::presentation`.
     pub(in crate::game) fn server_swing_hand(
@@ -26,17 +26,22 @@ impl ServerGame<'_> {
             .max(effects.amplifier("conduit_power"));
         let fatigue = effects.amplifier("mining_fatigue");
         let duration = swing_duration(animation, dig_speed, fatigue);
-        if self.common.swing.start_if_able(hand, animation, duration) {
-            self.common.swings_started += 1;
+        if self
+            .common
+            .pl
+            .swing
+            .start_if_able(hand, animation, duration)
+        {
+            self.common.pl.swings_started += 1;
         }
         true
     }
     /// `swing_arm` for a use whose result is `SwingSource.PREDICTED`: the
     /// player's client swings by itself, so a server keeps it to the others.
     pub(in crate::game::server_side) fn swing_arm_predicted(&mut self) {
-        let before = self.common.swings_started;
+        let before = self.common.pl.swings_started;
         self.swing_arm();
-        if self.common.swings_started != before {
+        if self.common.pl.swings_started != before {
             self.server.predicted_swings += 1;
         }
     }
@@ -49,12 +54,12 @@ impl ServerGame<'_> {
         main: Option<&ItemStack>,
     ) {
         if reset {
-            self.server.attack_ticks = 0;
+            self.server.pl.attack_ticks = 0;
         }
         if changed {
             self.apply_equipment();
         }
-        self.server.attack_item = main.map(|s| s.item.clone());
+        self.server.pl.attack_item = main.map(|s| s.item.clone());
     }
 }
 

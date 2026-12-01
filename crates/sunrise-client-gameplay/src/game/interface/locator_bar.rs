@@ -23,7 +23,7 @@ impl ClientGame<'_> {
     /// experience bar for 100 ticks, except the first one
     /// (`experienceDisplayStartTick` starts at `Integer.MIN_VALUE`).
     pub(in crate::game::client_side) fn track_experience_display(&mut self) {
-        let progress = self.common.experience.progress;
+        let progress = self.common.pl.experience.progress;
         let (last, seen, _) = &mut self.client.experience_display;
         if progress != *last {
             *last = progress;
@@ -34,7 +34,7 @@ impl ClientGame<'_> {
             }
         }
         // EnchantmentScreen and AnvilScreen.containerTick keep it up.
-        if self.common.station.as_ref().is_some_and(|s| {
+        if self.common.pl.station.as_ref().is_some_and(|s| {
             matches!(
                 s.kind,
                 super::stations::Kind::Enchanting | super::stations::Kind::Anvil
@@ -65,7 +65,7 @@ impl ClientGame<'_> {
     }
     /// The local player's jump bar charge.
     pub(in crate::game) fn jump_riding_scale(&self) -> f32 {
-        self.common.mount.jump_scale
+        self.common.pl.mount.jump_scale
     }
     /// `ClientWaypointManager.hasWaypoints`: what `contextual_bar` reads for the locator bar.
     pub(in crate::game) fn has_waypoints(&self) -> bool {
@@ -73,7 +73,7 @@ impl ClientGame<'_> {
     }
     /// `Vec3iWaypoint.position`: a live client's entity, with `Entity.getEyePosition` at its own partial tick.
     pub fn waypoint_entity(&self, uuid: u128) -> Option<([i32; 3], [f64; 3])> {
-        let (position, previous, eye_height, frozen) = if let Some(p) = &self.common.player
+        let (position, previous, eye_height, frozen) = if let Some(p) = &self.common.pl.player
             && self.own_profile_uuid() == Some(uuid)
         {
             let vec = |v: sunrise_core::geometry::Vec3| [v.x, v.y, v.z];

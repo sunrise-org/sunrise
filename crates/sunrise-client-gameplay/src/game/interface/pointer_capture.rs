@@ -22,7 +22,7 @@ impl crate::game::ClientGame<'_> {
         let time = self.client.started.elapsed().as_secs_f64();
         let pointer = self.client.captured || self.client.agent_pointer;
         let grabbed =
-            pointer && self.client.screen == Screen::Playing && self.common.player.is_some();
+            pointer && self.client.screen == Screen::Playing && self.common.pl.player.is_some();
         let active = self.client.focused || self.client.agent_pointer;
         if active
             && grabbed
@@ -89,7 +89,7 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|t| t.elapsed() > Duration::from_millis(500))
             && self.common.control.is_none()
             && self.client.screen == Screen::Playing
-            && self.common.player.is_some()
+            && self.common.pl.player.is_some()
             && !self.common.options.no_pause
             && self.client.settings.file.bool("pauseOnLostFocus")
             && self.client.book.is_none()
@@ -411,7 +411,7 @@ impl crate::game::ClientGame<'_> {
         }
         if self.client.captured
             || !(self.client.focused || self.client.unclaimed_window || self.scripted_run())
-            || self.common.player.is_none()
+            || self.common.pl.player.is_none()
             || self.remote_screen_up()
             || self.client.screen == Screen::Dead
         {

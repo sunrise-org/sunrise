@@ -168,7 +168,7 @@ pub(crate) fn run_split_local_and_player_info_physics_matrix_26_3() {
                                 remote.own_player_info = std::cell::OnceCell::new();
                                 remote.has_logical_player = false;
                             }
-                            game.player = None;
+                            game.pl.player = None;
                             game.handle_packet(login_packet(83081, mode_id_from_name(local), None))
                                 .unwrap();
                             install_stone_floor(game);
@@ -182,7 +182,7 @@ pub(crate) fn run_split_local_and_player_info_physics_matrix_26_3() {
                             }
                             game.handle_packet(position_packet(1, [0.5, 64.0, 0.5]))
                                 .unwrap();
-                            game.player.as_mut().unwrap().ground.on_ground = true;
+                            game.pl.player.as_mut().unwrap().ground.on_ground = true;
                             game.handle_packet(abilities_packet(
                                 if may_fly { 0x04 } else { 0x00 },
                                 0.05,
@@ -220,7 +220,7 @@ pub(crate) fn run_split_local_and_player_info_physics_matrix_26_3() {
                             remote.own_player_info = std::cell::OnceCell::new();
                             remote.has_logical_player = false;
                         }
-                        game.player = None;
+                        game.pl.player = None;
                         game.handle_packet(login_packet(83081, mode_id_from_name(local), None))
                             .unwrap();
                         install_stone_floor(game);
@@ -234,7 +234,7 @@ pub(crate) fn run_split_local_and_player_info_physics_matrix_26_3() {
                             .unwrap();
                         game.handle_packet(abilities_packet(0x06, 0.05, 0.10))
                             .unwrap();
-                        game.player.as_mut().unwrap().velocity = Vec3::new(0.0, -0.1, 0.0);
+                        game.pl.player.as_mut().unwrap().velocity = Vec3::new(0.0, -0.1, 0.0);
                         {
                             let remote = game.client.remote.as_mut().unwrap();
                             remote.loaded_sent = true;

@@ -107,7 +107,7 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     water_column(game);
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 64.5, 4.5));
                     player.entity_id = 42;
-                    game.player = Some(player);
+                    game.pl.player = Some(player);
                     game.bind_local_player_residency();
                     let tick = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
                         game.tick_local_player(Vec::new(), 7, None).unwrap();
@@ -116,10 +116,15 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     tick(game);
                     assert!(rules.0.lock().unwrap().is_empty());
                     game.insert_device_key(KeyCode::KeyW);
-                    game.armor[3] = Some(ItemStack::new("minecraft:leather_boots", 1));
-                    game.player.as_mut().unwrap().set_sprinting(true).unwrap();
+                    game.pl.armor[3] = Some(ItemStack::new("minecraft:leather_boots", 1));
+                    game.pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .set_sprinting(true)
+                        .unwrap();
                     tick(game);
-                    let p = game.player.as_ref().unwrap();
+                    let p = game.pl.player.as_ref().unwrap();
                     assert!(p.is_under_water());
                     assert!(p.sprinting, "forward input keeps the existing sprint");
                     assert!(!p.swimming, "the equipment rule refused swim entry");
@@ -131,8 +136,13 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                         ]
                     );
 
-                    game.armor[3] = Some(ItemStack::new("minecraft:golden_boots", 1));
-                    game.player.as_mut().unwrap().set_sprinting(false).unwrap();
+                    game.pl.armor[3] = Some(ItemStack::new("minecraft:golden_boots", 1));
+                    game.pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .set_sprinting(false)
+                        .unwrap();
                     game.player_sprint_tick(
                         Keys {
                             forward: true,
@@ -143,19 +153,19 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                         None,
                     )
                     .unwrap();
-                    assert!(!game.player.as_ref().unwrap().sprinting);
+                    assert!(!game.pl.player.as_ref().unwrap().sprinting);
                     assert_eq!(
                         std::mem::take(&mut *rules.0.lock().unwrap()),
                         [(LogicalSide::Client, SwimmingCheck::ShallowWater, 42),]
                     );
 
-                    game.armor[3] = Some(ItemStack::new("minecraft:iron_boots", 1));
-                    let p = game.player.as_mut().unwrap();
+                    game.pl.armor[3] = Some(ItemStack::new("minecraft:iron_boots", 1));
+                    let p = game.pl.player.as_mut().unwrap();
                     p.position = Vec3::new(10.5, 64.5, 10.5);
                     p.velocity = Vec3::ZERO;
                     p.set_sprinting(true).unwrap();
                     tick(game);
-                    assert!(game.player.as_ref().unwrap().swimming);
+                    assert!(game.pl.player.as_ref().unwrap().swimming);
                     assert_eq!(
                         std::mem::take(&mut *rules.0.lock().unwrap()),
                         [(LogicalSide::Client, SwimmingCheck::Entry, 42),]
@@ -165,7 +175,7 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     // decision stops sprinting. An affirmative answer cannot make
                     // a passenger swim, and the next tick doesn't ask again.
                     game.clear_device_keys();
-                    let p = game.player.as_mut().unwrap();
+                    let p = game.pl.player.as_mut().unwrap();
                     p.swimming = false;
                     p.set_sprinting(true).unwrap();
                     game.lv.entities.boats.push(
@@ -176,9 +186,9 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                             0.0,
                         ),
                     );
-                    game.riding = Some(71);
+                    game.pl.riding = Some(71);
                     tick(game);
-                    let p = game.player.as_ref().unwrap();
+                    let p = game.pl.player.as_ref().unwrap();
                     assert!(!p.swimming && !p.sprinting);
                     assert_eq!(
                         std::mem::take(&mut *rules.0.lock().unwrap()),

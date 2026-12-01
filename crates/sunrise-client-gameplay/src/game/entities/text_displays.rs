@@ -888,10 +888,10 @@ impl ClientGame<'_> {
     /// snap (`handleEntityPositionSync` / `handleTeleportEntity`).
     pub(in crate::game::client_side) fn seat_local_player_after_display_snap(&mut self) {
         self.position_riders();
-        if let Some(id) = self.common.riding {
+        if let Some(id) = self.common.pl.riding {
             let index = std::collections::HashMap::new();
             if let Some(at) = self.passenger_riding_position(id, None, None, &index)
-                && let Some(p) = self.common.player.as_mut()
+                && let Some(p) = self.common.pl.player.as_mut()
             {
                 let scale =
                     p.dimensions.width / sunrise_sim::pose::Pose::Standing.dimensions(1.0).width;
@@ -954,6 +954,7 @@ impl ClientGame<'_> {
         {
             return self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| glam::DVec3::new(p.position.x, p.position.y, p.position.z));
@@ -1022,7 +1023,7 @@ impl ClientGame<'_> {
     }
     /// `Entity.hasIndirectPassenger(minecraft.player)`.
     pub(in crate::game::client_side) fn display_has_indirect_local_player(&self, id: u32) -> bool {
-        let Some(first) = self.common.riding else {
+        let Some(first) = self.common.pl.riding else {
             return false;
         };
         if first == id {

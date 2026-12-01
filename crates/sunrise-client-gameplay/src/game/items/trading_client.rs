@@ -16,6 +16,7 @@ impl ClientGame<'_> {
         let local = (self.client.cursor.0 - ox, self.client.cursor.1 - oy);
         let Some(m) = self
             .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
@@ -253,7 +254,7 @@ impl ClientGame<'_> {
         };
         let browser_tip = self.draw_mod_browser(batch);
         self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Foreground);
-        if self.common.carried.is_some() {
+        if self.common.pl.carried.is_some() {
             self.draw_carried(batch);
         }
         // MerchantScreen.extractContents offers the restock message and trade preview before
@@ -281,6 +282,7 @@ impl ClientGame<'_> {
     pub(in crate::game) fn merchant_press_child(&mut self, row: usize) -> bool {
         let Some(index) = self
             .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -303,6 +305,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn merchant_click(&mut self, local: (f32, f32)) -> bool {
         let Some(m) = self
             .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -324,6 +327,7 @@ impl ClientGame<'_> {
                 let index = i + m.scroll;
                 if let Some(m) = self
                     .common
+                    .pl
                     .station
                     .as_mut()
                     .and_then(|s| s.merchant.as_mut())
@@ -355,6 +359,7 @@ impl ClientGame<'_> {
         let y = self.client.cursor.1 - oy;
         if let Some(m) = self
             .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -379,6 +384,7 @@ impl ClientGame<'_> {
         }
         let Some(m) = self
             .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
@@ -401,6 +407,7 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn merchant_targets(&self) -> Vec<[f32; 4]> {
         let Some(m) = self
             .common
+            .pl
             .station
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
@@ -447,6 +454,7 @@ impl ClientGame<'_> {
         let level = level.clamp(1, 5);
         let origin = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
@@ -504,6 +512,7 @@ impl ClientGame<'_> {
         if self.client.remote.is_some() {
             if let Some(m) = self
                 .common
+                .pl
                 .station
                 .as_mut()
                 .and_then(|s| s.merchant.as_mut())

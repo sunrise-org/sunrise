@@ -224,7 +224,7 @@ impl ServerGame<'_> {
             count: 1,
             ..stack.clone()
         };
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         self.common.lv.world.block_entities.insert(

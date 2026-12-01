@@ -12,7 +12,7 @@ pub(crate) mod tests {
             use sunrise_core::geometry::Vec3;
             use sunrise_sim::mobs::Mob;
             game.build_registries();
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(8.5, 64.0, 8.5),
             ));
@@ -49,7 +49,7 @@ pub(crate) mod tests {
             use sunrise_core::geometry::Vec3;
             use sunrise_sim::mobs::Mob;
             game.build_registries();
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(8.5, 64.0, 8.5),
             ));
@@ -77,7 +77,7 @@ pub(crate) mod tests {
             game.lv.entities.mobs.push(pig);
             game.seat_mob(rider);
             game.start_riding(vehicle);
-            let own = game.player.as_ref().unwrap().entity_id as u32;
+            let own = game.pl.player.as_ref().unwrap().entity_id as u32;
             let aboard: Vec<u32> = game
                 .seated_passengers(vehicle)
                 .into_iter()
@@ -95,7 +95,7 @@ pub(crate) mod tests {
             use sunrise_core::geometry::Vec3;
             use sunrise_sim::mobs::Mob;
             game.build_registries();
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(8.5, 64.0, 8.5),
             ));
@@ -130,7 +130,7 @@ pub(crate) mod tests {
             game.seat_mob(rider);
             game.start_riding(vehicle);
             game.position_rider();
-            let at = game.player.as_ref().unwrap().position;
+            let at = game.pl.player.as_ref().unwrap().position;
             assert_eq!(
                 (at.x, at.z),
                 (8.5, 8.5 - 1.7),

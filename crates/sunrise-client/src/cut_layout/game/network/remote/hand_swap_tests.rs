@@ -103,31 +103,49 @@ fn joining_a_server_empties_the_off_hand_too() {
     let (first, _first_server) = sunrise_protocol::connection::Pipe::pair();
     game.connect_local(first, "HopTest").unwrap();
     let stack = || Some(ItemStack::new("minecraft:shield", 1));
-    game.inventory[0] = stack();
-    game.armor[0] = stack();
-    game.offhand = stack();
-    game.equipment.set(sunrise_items::equipment::BODY, stack());
-    game.equipment
+    game.pl.inventory[0] = stack();
+    game.pl.armor[0] = stack();
+    game.pl.offhand = stack();
+    game.pl
+        .equipment
+        .set(sunrise_items::equipment::BODY, stack());
+    game.pl
+        .equipment
         .set(sunrise_items::equipment::SADDLE, stack());
     let (second, _second_server) = sunrise_protocol::connection::Pipe::pair();
     game.connect_local(second, "HopTest").unwrap();
-    assert!(game.inventory[0].is_none() && game.armor[0].is_none());
-    assert!(game.offhand.is_none());
-    assert!(game.equipment.get(sunrise_items::equipment::BODY).is_none());
+    assert!(game.pl.inventory[0].is_none() && game.pl.armor[0].is_none());
+    assert!(game.pl.offhand.is_none());
     assert!(
-        game.equipment
+        game.pl
+            .equipment
+            .get(sunrise_items::equipment::BODY)
+            .is_none()
+    );
+    assert!(
+        game.pl
+            .equipment
             .get(sunrise_items::equipment::SADDLE)
             .is_none()
     );
 
     // Replacing the remote LocalPlayer (handleRespawn / handleLogin) also resets extra equipment.
-    game.equipment.set(sunrise_items::equipment::BODY, stack());
-    game.equipment
+    game.pl
+        .equipment
+        .set(sunrise_items::equipment::BODY, stack());
+    game.pl
+        .equipment
         .set(sunrise_items::equipment::SADDLE, stack());
     game.drop_remote_player();
-    assert!(game.equipment.get(sunrise_items::equipment::BODY).is_none());
     assert!(
-        game.equipment
+        game.pl
+            .equipment
+            .get(sunrise_items::equipment::BODY)
+            .is_none()
+    );
+    assert!(
+        game.pl
+            .equipment
             .get(sunrise_items::equipment::SADDLE)
             .is_none()
     );

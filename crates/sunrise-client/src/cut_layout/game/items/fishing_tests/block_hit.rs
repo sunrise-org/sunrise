@@ -59,10 +59,10 @@ fn game<'a>(
     for command in ["forceload add 0 0", "fill 0 63 0 15 63 15 stone"] {
         assert!(game.run_command(command), "{command}");
     }
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 8.5)));
-    game.selected = 0;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 8.5)));
+    game.pl.selected = 0;
     game.set_mode_id(0);
-    game.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));
     game
 }
 
@@ -74,7 +74,7 @@ fn cast_east(game: &mut sunrise_gameplay::game::ServerGame<'_>, from: Vec3, stat
     game.install_fishing_hook(hook);
     for _ in 0..20 {
         game.tick_fishing();
-        if game.stats.get("custom", stat) > 0 {
+        if game.pl.stats.get("custom", stat) > 0 {
             break;
         }
     }
@@ -110,7 +110,7 @@ fn a_bobber_powers_a_target_block_and_counts_the_hit() {
         .and_then(|p| p.parse().ok())
         .expect("a power");
     assert!(power > 0, "the target stayed unpowered");
-    assert_eq!(game.stats.get("custom", "minecraft:target_hit"), 1);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:target_hit"), 1);
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn a_bobber_rings_a_floor_bell_on_its_side() {
     assert!(game.run_command("setblock 4 64 5 minecraft:bell[attachment=floor,facing=east]"));
     // Struck on the west face (the bell's axis), low enough for isProperHit.
     cast_east(&mut game, Vec3::new(2.5, 64.6, 5.5), "minecraft:bell_ring");
-    assert_eq!(game.stats.get("custom", "minecraft:bell_ring"), 1);
+    assert_eq!(game.pl.stats.get("custom", "minecraft:bell_ring"), 1);
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

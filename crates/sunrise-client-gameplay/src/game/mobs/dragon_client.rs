@@ -789,6 +789,7 @@ impl ClientGame<'_> {
         let player = !self.common.spectator()
             && self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| touches(p.bounds().min_position(), p.bounds().max_position()));

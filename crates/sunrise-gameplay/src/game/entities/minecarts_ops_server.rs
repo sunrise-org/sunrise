@@ -32,16 +32,16 @@ impl ServerGame<'_> {
     /// else on top.
     pub(in crate::game) fn dismount_cart(&mut self, i: usize) {
         let id = self.common.lv.entities.carts[i].core.id;
-        if self.common.riding == Some(id) && !self.native_may_leave(id) {
+        if self.common.pl.riding == Some(id) && !self.native_may_leave(id) {
             return;
         }
-        self.common.riding = None;
+        self.common.pl.riding = None;
         if self.dismount_in_portal(self.common.lv.entities.carts[i].core.position) {
             return;
         }
         let target = self.cart_player_dismount_target(i);
-        let from = self.common.player.as_ref().map(|player| player.position);
-        if let Some(p) = self.common.player.as_mut() {
+        let from = self.common.pl.player.as_ref().map(|player| player.position);
+        if let Some(p) = self.common.pl.player.as_mut() {
             p.position = target;
             p.velocity = Vec3::ZERO;
         }

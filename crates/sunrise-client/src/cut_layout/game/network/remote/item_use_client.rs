@@ -80,7 +80,7 @@ pub(crate) mod tests {
             .world
             .chunks
             .insert((0, 0), std::sync::Arc::new(chunk));
-        game.creative = false;
+        game.pl.creative = false;
 
         let hit = Hit {
             pos,
@@ -91,12 +91,12 @@ pub(crate) mod tests {
 
         // Fire charge on TNT: returns true, leaves consumption and sound to server.
         let fire_charge = ItemStack::new("minecraft:fire_charge", 1);
-        game.inventory[0] = Some(fire_charge.clone());
-        game.selected = 0;
+        game.pl.inventory[0] = Some(fire_charge.clone());
+        game.pl.selected = 0;
         game.client.audio.0.heard.clear();
         assert!(game.predict_fire_starter(&fire_charge, &hit, Hand::Main, 1));
         assert_eq!(
-            game.inventory[0].as_ref().map(|s| s.count),
+            game.pl.inventory[0].as_ref().map(|s| s.count),
             Some(1),
             "survival fire charge must not be consumed on client for TNT"
         );
@@ -107,11 +107,11 @@ pub(crate) mod tests {
 
         // Flint and steel on TNT: returns true without playing sound.
         let flint_steel = ItemStack::new("minecraft:flint_and_steel", 1);
-        game.inventory[0] = Some(flint_steel.clone());
+        game.pl.inventory[0] = Some(flint_steel.clone());
         game.client.audio.0.heard.clear();
         assert!(game.predict_fire_starter(&flint_steel, &hit, Hand::Main, 2));
         assert_eq!(
-            game.inventory[0].as_ref().map(|s| s.count),
+            game.pl.inventory[0].as_ref().map(|s| s.count),
             Some(1),
             "flint and steel must remain in inventory"
         );

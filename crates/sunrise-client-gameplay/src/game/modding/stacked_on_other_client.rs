@@ -81,7 +81,7 @@ impl crate::game::ClientGame<'_> {
         let pickup = self.stacked_pickup(
             local_pickup_id(),
             frozen.clone(),
-            move |game| (game.carried == carried).then(|| frozen.clone()),
+            move |game| (game.pl.carried == carried).then(|| frozen.clone()),
             |game, carried, clicked| {
                 let mut took = false;
                 let _ = game.menu_session(|menu, env, _| {
@@ -106,7 +106,7 @@ impl crate::game::ClientGame<'_> {
             |game, answer| {
                 let player = game.native_acting_id();
                 game.journal_player(player);
-                if let Some(key) = game.container {
+                if let Some(key) = game.pl.container {
                     game.journal_block_entity(key);
                 }
                 result.set(game.menu_session(|menu, env, _| {

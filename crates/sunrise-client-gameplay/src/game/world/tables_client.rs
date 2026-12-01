@@ -68,9 +68,9 @@ impl crate::game::ClientGame<'_> {
         Some(options.with_source(&block.name))
     }
     pub(in crate::game) fn craft_recipe(&self) -> Option<(String, ItemStack)> {
-        let n = self.common.craft_size;
+        let n = self.common.pl.craft_size;
         let grid: Vec<Option<ItemStack>> = (0..n * n)
-            .map(|i| self.common.craft_grid[i].clone())
+            .map(|i| self.common.pl.craft_grid[i].clone())
             .collect();
         let scale = |id: i32| self.common.maps.data.get(&id).map(|m| m.scale);
         self.recipes()

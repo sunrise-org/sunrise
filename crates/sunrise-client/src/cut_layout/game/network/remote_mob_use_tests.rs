@@ -11,7 +11,7 @@ fn remote_mob_takes_only_adult_piglin_currency_with_free_offhand() {
         with_client_game(|g| {
             let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
             g.connect_local(pipe, "PiglinUseTest").unwrap();
-            g.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            g.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 g.motion,
                 sunrise_core::geometry::Vec3::new(4.5, 100.0, 4.5),
             ));
@@ -26,17 +26,19 @@ fn remote_mob_takes_only_adult_piglin_currency_with_free_offhand() {
                 .extra
                 .set_slot_stack(sunrise_items::equipment::OFFHAND, None);
             g.lv.entities.mobs[0].extra.age = 0;
-            g.common.inventory[g.common.selected] = Some(ItemStack::new("minecraft:gold_ingot", 1));
+            g.common.pl.inventory[g.common.pl.selected] =
+                Some(ItemStack::new("minecraft:gold_ingot", 1));
             assert!(g.remote_mob_takes(0, Hand::Main));
             g.lv.entities.mobs[0].extra.age = -24000;
             assert!(!g.remote_mob_takes(0, Hand::Main));
             g.lv.entities.mobs[0].extra.age = 0;
-            g.common.inventory[g.common.selected] =
+            g.common.pl.inventory[g.common.pl.selected] =
                 Some(ItemStack::new("minecraft:golden_apple", 1));
             assert!(!g.remote_mob_takes(0, Hand::Main));
             g.remote_use_item(Hand::Main);
-            assert!(g.using.is_some());
-            g.common.inventory[g.common.selected] = Some(ItemStack::new("minecraft:gold_ingot", 1));
+            assert!(g.pl.using.is_some());
+            g.common.pl.inventory[g.common.pl.selected] =
+                Some(ItemStack::new("minecraft:gold_ingot", 1));
             g.lv.entities.mobs[0].extra.set_slot_stack(
                 sunrise_items::equipment::OFFHAND,
                 Some(ItemStack::new("minecraft:gold_ingot", 1)),

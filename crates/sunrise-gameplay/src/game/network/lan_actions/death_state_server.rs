@@ -31,7 +31,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let entity = guest.entity_id as u32;
-        let acting = self.server.lan_acting == Some(conn);
+        let acting = self.server.pl.lan_acting == Some(conn);
         let source = fatal.source();
         let weapon = fatal.weapon().and_then(|stack| stack.try_into_api().ok());
         let mut cancel = false;
@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
         );
         if cancel {
             let acting_health = if acting {
-                self.common.player.as_mut().map(|body| {
+                self.common.pl.player.as_mut().map(|body| {
                     body.health.dead = false;
                     body.health.health()
                 })
@@ -78,8 +78,8 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.hub.guests.get(gi));
-        let body = if self.server.lan_acting == Some(conn) {
-            self.common.player.as_ref()
+        let body = if self.server.pl.lan_acting == Some(conn) {
+            self.common.pl.player.as_ref()
         } else {
             guest.and_then(|guest| guest.motion.as_deref())
         };

@@ -980,7 +980,7 @@ impl crate::game::ServerGame<'_> {
             direct_type: None,
             position: None,
         };
-        if damage_level_of!(self, self.server.combat.0.attack(), no_push, None)
+        if damage_level_of!(self, self.server.pl.combat.0.attack(), no_push, None)
             .invulnerability_check(
                 sunrise_sim::health::Hurting::Entity(id as i32, &entity_kind, source),
                 vanilla,
@@ -1112,7 +1112,7 @@ impl crate::game::ServerGame<'_> {
             ))
         });
         (
-            self.server.lan_acting_uuid,
+            self.server.pl.lan_acting_uuid,
             level,
             self.server.session_lock.0.is_some(),
         )
@@ -1716,8 +1716,8 @@ macro_rules! hit_reads_of {
                 living_types: $game.common.res.living_type_keys(),
                 attributes: $game.common.motion.attributes(),
                 player_effects: Some(&$game.common.potions.effects),
-                player_equipment: acting_equipment!($game.common),
-                player_uuid: $game.server.lan_acting_uuid,
+                player_equipment: acting_equipment!($game.common.pl),
+                player_uuid: $game.server.pl.lan_acting_uuid,
                 player_attachments: Some(&$game.common.player_state.attachments),
                 entity_attachments: Some(&*$game.common.entity_attachments),
             })
@@ -1748,6 +1748,7 @@ macro_rules! causer_decision {
             .flatten();
         let in_place = $game
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.entity_id == causing);
@@ -1784,10 +1785,10 @@ macro_rules! victim_and_causer {
                 &mut $game.common.lv.entities.mobs[index],
                 if listened {
                     sunrise_sim::health::HitLend::attacking_player(
-                        $game.common.player.as_mut(),
+                        $game.common.pl.player.as_mut(),
                         causing,
                         &$game.common.potions.effects,
-                        acting_equipment!($game.common),
+                        acting_equipment!($game.common.pl),
                     )
                     .or_else(|| {
                         sunrise_sim::health::HitLend::parked_guest(
@@ -1880,9 +1881,10 @@ pub(in crate::game) use damage_level_of;
 macro_rules! player_resolver {
     ($game:ident) => {
         sunrise_sim::health::PlayerResolver {
-            in_place: $game.common.player.is_some().then(|| {
+            in_place: $game.common.pl.player.is_some().then(|| {
                 $game
                     .server
+                    .pl
                     .lan_acting_uuid
                     .map(sunrise_sim::lan::playerdata::uuid_ints)
                     .or($game.common.level.player_uuid)

@@ -4,7 +4,7 @@ use super::*;
 impl crate::game::ClientGame<'_> {
     /// Draws the open station or brewing stand screen; false when none is open.
     pub fn draw_station(&mut self, batch: &mut HudBatch) -> bool {
-        if let Some(kind) = self.common.station.as_ref().map(|s| s.kind) {
+        if let Some(kind) = self.common.pl.station.as_ref().map(|s| s.kind) {
             if self.client.station_ui.is_none() {
                 debug_assert!(false, "open client station missing StationUi");
                 return false;
@@ -18,7 +18,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         let brewing = self.brewing_open();
-        if self.common.station.is_none() && !brewing {
+        if self.common.pl.station.is_none() && !brewing {
             return false;
         }
         // `SmithingScreen.containerTick`: the icons of the empty slots follow the template.
@@ -107,14 +107,14 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             let default = self.translate_with_fallback("container.brewing", "Brewing Stand");
-            let title = self.remote_menu_title().unwrap_or_else(|| {
-                let named = self
-                    .common
-                    .station
-                    .as_ref()
-                    .and_then(|s| self.common.block_name_plain((s.pos[0], s.pos[1], s.pos[2])));
-                Text::literal(named.unwrap_or(default)).resolve_legacy()
-            });
+            let title =
+                self.remote_menu_title().unwrap_or_else(|| {
+                    let named =
+                        self.common.pl.station.as_ref().and_then(|s| {
+                            self.common.block_name_plain((s.pos[0], s.pos[1], s.pos[2]))
+                        });
+                    Text::literal(named.unwrap_or(default)).resolve_legacy()
+                });
             crate::game::screen_info::name_container(|| title.plain());
             let tw = atlas.font.width_text(&title);
             batch.text_styled(
@@ -143,7 +143,7 @@ impl crate::game::ClientGame<'_> {
                     );
                 }
             }
-        } else if let Some(kind) = self.common.station.as_ref().map(|s| s.kind) {
+        } else if let Some(kind) = self.common.pl.station.as_ref().map(|s| s.kind) {
             // A server's menu has the title it was given.
             let title = self.remote_menu_title().unwrap_or_else(|| {
                 Text::literal(self.translate_with_fallback(kind.title_key(), ""))
@@ -171,7 +171,7 @@ impl crate::game::ClientGame<'_> {
                 tooltip = self.draw_loom(batch, ox, oy, local);
             }
             let atlas = &self.client.gui.atlas;
-            let Some(s) = self.common.station.as_ref() else {
+            let Some(s) = self.common.pl.station.as_ref() else {
                 return false;
             };
             let Some(ui) = self.client.station_ui.as_ref() else {
@@ -196,7 +196,7 @@ impl crate::game::ClientGame<'_> {
                     }
                     let mut names = LegacyRandom::new(i64::from(self.common.level.xp_seed));
                     let gold = s.inputs[1].as_ref().map_or(0, |l| l.count as i32);
-                    let level = self.common.experience.level;
+                    let level = self.common.pl.experience.level;
                     let offers = s.offers.clone();
                     for i in 0..3 {
                         let (bx, by, bw, bh) = enchant_button(i);
@@ -224,7 +224,7 @@ impl crate::game::ClientGame<'_> {
                             .collect();
                         let message = words.join(" ");
                         let disabled =
-                            (gold < i as i32 + 1 || level < cost) && !self.common.creative;
+                            (gold < i as i32 + 1 || level < cost) && !self.common.pl.creative;
                         let col: i32 = if disabled {
                             batch.sprite_scaled(
                                 atlas,
@@ -306,7 +306,7 @@ impl crate::game::ClientGame<'_> {
                                 .replace("%s", &name);
                             let mut lines =
                                 vec![(sunrise_game_data::text::Text::literal(clue), u32::MAX)];
-                            if !self.common.creative {
+                            if !self.common.pl.creative {
                                 lines.push((sunrise_game_data::text::Text::literal(""), u32::MAX));
                                 if level < cost {
                                     lines.push((
@@ -387,7 +387,7 @@ impl crate::game::ClientGame<'_> {
                     let cost = s.anvil.cost;
                     if cost > 0 {
                         let mut color = argb(-8323296);
-                        let line = if cost >= 40 && !self.common.creative {
+                        let line = if cost >= 40 && !self.common.pl.creative {
                             color = argb(-40864);
                             Some(self.translate_with_fallback(
                                 "container.repair.expensive",
@@ -607,7 +607,7 @@ impl crate::game::ClientGame<'_> {
         };
         let browser_tip = self.draw_mod_browser(batch);
         self.draw_screen_phase(batch, sunrise_client::screen_draw::RenderPhase::Foreground);
-        if self.common.carried.is_some() {
+        if self.common.pl.carried.is_some() {
             self.draw_carried(batch);
         }
         // StonecutterScreen.extractTooltip offers the recipe after the inherited slot tooltip.
@@ -617,7 +617,7 @@ impl crate::game::ClientGame<'_> {
             .or(recipe_tooltip)
         {
             self.draw_stack_tooltip(batch, &stack, self.client.cursor.0, self.client.cursor.1);
-        } else if self.common.carried.is_none()
+        } else if self.common.pl.carried.is_none()
             && let Some(lines) = tooltip
         {
             self.draw_tooltip_lines(batch, &lines, self.client.cursor.0, self.client.cursor.1);

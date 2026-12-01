@@ -182,8 +182,8 @@ impl crate::game::ServerGame<'_> {
         if Self::menu_cursor_retired(guest) {
             return Some(None);
         }
-        Some(if self.server.lan_acting == Some(guest.conn) {
-            self.common.carried.clone()
+        Some(if self.server.pl.lan_acting == Some(guest.conn) {
+            self.common.pl.carried.clone()
         } else {
             guest.carried.clone()
         })
@@ -204,7 +204,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Option<ItemStack>> {
         let guest = self.native_menu_guest(menu)?;
         let backing = self.menu_slot_backing_for(guest, slot)?;
-        let acting = self.server.lan_acting == Some(guest.conn);
+        let acting = self.server.pl.lan_acting == Some(guest.conn);
         Some(match backing {
             MenuSlotBacking::BlockEntity { .. } | MenuSlotBacking::Entity { .. } => {
                 let world = self.native_level_world(self.level(&guest.dimension)?)?;
@@ -212,21 +212,21 @@ impl crate::game::ServerGame<'_> {
             }
             MenuSlotBacking::Player(n @ 0..36) => {
                 if acting {
-                    self.common.inventory.get(n)?.clone()
+                    self.common.pl.inventory.get(n)?.clone()
                 } else {
                     guest.inventory.get(n)?.clone()
                 }
             }
             MenuSlotBacking::Player(n @ 36..40) => {
                 if acting {
-                    self.common.armor[39 - n].clone()
+                    self.common.pl.armor[39 - n].clone()
                 } else {
                     guest.armor[39 - n].clone()
                 }
             }
             MenuSlotBacking::Player(_) => {
                 if acting {
-                    self.common.offhand.clone()
+                    self.common.pl.offhand.clone()
                 } else {
                     guest.offhand.clone()
                 }
@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
             MenuSlotBacking::CraftResult => guest.craft_result.clone(),
             MenuSlotBacking::Ender(n) => {
                 if acting {
-                    self.server.ender_items.get(n)?.clone()
+                    self.server.pl.ender_items.get(n)?.clone()
                 } else {
                     guest.ender_items.get(n)?.clone()
                 }
@@ -568,9 +568,9 @@ impl crate::game::ServerGame<'_> {
             Some(MenuSlotBacking::Player(index)) => self.native_as_player_handle(player, |game| {
                 game.journal_player(player.uuid());
                 let held = match index {
-                    0..36 => &mut game.inventory[index],
-                    36..40 => &mut game.armor[39 - index],
-                    _ => &mut game.offhand,
+                    0..36 => &mut game.pl.inventory[index],
+                    36..40 => &mut game.pl.armor[39 - index],
+                    _ => &mut game.pl.offhand,
                 };
                 *held = Some(stack);
             }),
@@ -636,9 +636,12 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn native_menu_player(&self, player: PlayerRef) -> Option<&Guest> {
         match self.player_handle_read(player)? {
             sunrise_gameplay_common::game::native_server::PlayerRead::Guest(guest) => Some(guest),
-            sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
-                self.server.lan.as_ref()?.hub.guest(self.server.lan_acting?)
-            }
+            sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => self
+                .server
+                .lan
+                .as_ref()?
+                .hub
+                .guest(self.server.pl.lan_acting?),
         }
     }
     /// Lend the player's live slots and crafting result, expanding sparse container storage if needed.
@@ -649,7 +652,7 @@ impl crate::game::ServerGame<'_> {
         slot: usize,
         ask: impl FnOnce(&LiveSlotRules<'_>, &Env<'_>, Option<&ItemStack>) -> R,
     ) -> Option<R> {
-        let acting = self.server.lan_acting == Some(guest.conn);
+        let acting = self.server.pl.lan_acting == Some(guest.conn);
         let creative = if acting {
             self.instabuild()
         } else {
@@ -657,9 +660,9 @@ impl crate::game::ServerGame<'_> {
         };
         let (player_slots, player_armor, player_offhand) = if acting {
             (
-                &self.common.inventory,
-                &self.common.armor,
-                &self.common.offhand,
+                &self.common.pl.inventory,
+                &self.common.pl.armor,
+                &self.common.pl.offhand,
             )
         } else {
             (&guest.inventory, &guest.armor, &guest.offhand)
@@ -708,7 +711,7 @@ impl crate::game::ServerGame<'_> {
                 (main_slots, second_slots) = open.slots.shown_slices(
                     world,
                     guest,
-                    acting.then_some(&self.server.ender_items[..]),
+                    acting.then_some(&self.server.pl.ender_items[..]),
                 );
                 let mut main = main_slots.as_ref();
                 if let Kind::Mod(layout) = kind {
@@ -754,20 +757,20 @@ impl crate::game::ServerGame<'_> {
         };
         let held = match backing {
             MenuSlotBacking::Player(n @ 0..36) => (if acting {
-                &self.common.inventory
+                &self.common.pl.inventory
             } else {
                 &guest.inventory
             })
             .get(n)
             .and_then(Option::as_ref),
             MenuSlotBacking::Player(n @ 36..40) => (if acting {
-                &self.common.armor
+                &self.common.pl.armor
             } else {
                 &guest.armor
             })[39 - n]
                 .as_ref(),
             MenuSlotBacking::Player(_) => (if acting {
-                &self.common.offhand
+                &self.common.pl.offhand
             } else {
                 &guest.offhand
             })
@@ -785,9 +788,9 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<&mut Option<ItemStack>> {
         let backing = self.menu_slot_backing(menu, slot)?;
         if let MenuSlotBacking::Ender(n) = backing
-            && self.server.lan_acting_uuid == Some(menu.fields().player.uuid())
+            && self.server.pl.lan_acting_uuid == Some(menu.fields().player.uuid())
         {
-            return self.server.ender_items.get_mut(n);
+            return self.server.pl.ender_items.get_mut(n);
         }
         let guests = &mut self.server.lan.as_mut()?.hub.guests;
         let index = guests.iter().position(|g| {

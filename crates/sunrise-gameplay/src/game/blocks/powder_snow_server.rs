@@ -31,7 +31,7 @@ impl ServerGame<'_> {
     /// and the filled_bucket trigger.
     pub(in crate::game) fn pick_up_powder_snow(&mut self, pos: [i32; 3]) -> Result<()> {
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        let creative = self.common.creative;
+        let creative = self.common.pl.creative;
         let picked = self.with_level(|b, level, ticks| b.bucket_pickup(level, ticks, at, creative));
         self.server_process_level_events()?;
         let Some(filled) = picked else {
@@ -45,6 +45,7 @@ impl ServerGame<'_> {
         self.award_stat("used", "minecraft:bucket", 1);
         if let Some(eye) = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| [p.position.x, p.position.y, p.position.z])
@@ -62,14 +63,14 @@ impl ServerGame<'_> {
     /// (`isInRain`) has the fire put out (`clearFire`), with the extinguish
     /// sound that everyone near hears.
     pub(in crate::game::server_side) fn rain_extinguish_player(&mut self) {
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return;
         };
         let (at, top) = (player.position, player.bounds().max_position().y);
         if player.fire_ticks <= 0 || !self.in_rain(at, top) {
             return;
         }
-        if let Some(player) = self.common.player.as_mut() {
+        if let Some(player) = self.common.pl.player.as_mut() {
             player.fire_ticks = 0;
         }
         self.extinguish_sound([at.x, at.y, at.z]);

@@ -337,8 +337,8 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
                     Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
                 assert!(g.start_using_item());
                 g.add_cooldown(Arc::from("minecraft:ender_pearl"), 1);
-                g.server.destroy_delay = 2;
-                g.player.as_mut().unwrap().health.tick_count = 10;
+                g.server.pl.destroy_delay = 2;
+                g.pl.player.as_mut().unwrap().health.tick_count = 10;
                 slot
             })
             .unwrap();
@@ -349,10 +349,10 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
         assert_eq!(
             game.as_guest(2, |g| {
                 (
-                    g.player.as_ref().unwrap().health.tick_count,
-                    g.server.destroy_delay,
-                    g.using,
-                    g.cooldowns.is_on_cooldown("minecraft:ender_pearl"),
+                    g.pl.player.as_ref().unwrap().health.tick_count,
+                    g.server.pl.destroy_delay,
+                    g.pl.using,
+                    g.pl.cooldowns.is_on_cooldown("minecraft:ender_pearl"),
                 )
             }),
             Some((11, 1, Some((slot, 1)), false))

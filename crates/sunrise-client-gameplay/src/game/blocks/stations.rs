@@ -276,7 +276,7 @@ impl crate::game::ClientGame<'_> {
             v.extend(300..305);
             return Some(v);
         }
-        let s = self.common.station.as_ref()?;
+        let s = self.common.pl.station.as_ref()?;
         v.extend((0..s.inputs.len()).map(|i| INPUT + i));
         if s.kind.result_pos().is_some() {
             v.push(RESULT);
@@ -289,7 +289,7 @@ impl crate::game::ClientGame<'_> {
         if self.brewing_open() {
             return Some(36 + 5);
         }
-        let s = self.common.station.as_ref()?;
+        let s = self.common.pl.station.as_ref()?;
         Some(36 + s.inputs.len() + usize::from(s.kind.result_pos().is_some()))
     }
     pub(in crate::game::client_side) fn station_slot_position(
@@ -307,7 +307,7 @@ impl crate::game::ClientGame<'_> {
                 ][i - 300],
             );
         }
-        let s = self.common.station.as_ref()?;
+        let s = self.common.pl.station.as_ref()?;
         if s.kind == Kind::Merchant && i < 36 {
             return Some(crate::game::client_side::trading_client::inventory_slot(i));
         }
@@ -321,7 +321,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn station_slot(&self, i: usize) -> &Option<ItemStack> {
-        match self.common.station.as_ref() {
+        match self.common.pl.station.as_ref() {
             Some(s) if i == RESULT => &s.result,
             Some(s) if i >= INPUT && i < INPUT + s.inputs.len() => &s.inputs[i - INPUT],
             _ => &self.common.scratch_slot,
@@ -331,7 +331,7 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         i: usize,
     ) -> &mut Option<ItemStack> {
-        match self.common.station.as_mut() {
+        match self.common.pl.station.as_mut() {
             Some(s) if i == RESULT => &mut s.result,
             Some(s) if i >= INPUT && i < INPUT + s.inputs.len() => &mut s.inputs[i - INPUT],
             _ => &mut self.common.scratch_slot,
@@ -360,10 +360,10 @@ impl crate::game::ClientGame<'_> {
     /// Client arm of [`Game::side_station_changed`]: enchanting only clears
     /// offers without an enchantable item; anvil runs the client preview hook.
     pub(in crate::game) fn client_station_changed(&mut self) {
-        let Some(mut s) = self.common.station.take() else {
+        let Some(mut s) = self.common.pl.station.take() else {
             return;
         };
-        let creative = self.common.creative;
+        let creative = self.common.pl.creative;
         let (enchantments, data) = (
             std::sync::Arc::clone(self.item_enchantments()),
             self.stations(),
@@ -432,7 +432,7 @@ impl crate::game::ClientGame<'_> {
             // the stonecutter's state (Game::menu_session).
             Kind::Cartography | Kind::Loom | Kind::Stonecutter => {}
         }
-        self.common.station = Some(s);
+        self.common.pl.station = Some(s);
     }
     /// Client arm of [`Game::side_combiner_take_effects`]: the server owns
     /// smithing sounds, XP levels, and anvil wear.
@@ -466,7 +466,7 @@ impl crate::game::ClientGame<'_> {
             // ShulkerBoxSlot.mayPlace.
             return (false, 64);
         }
-        let Some(s) = self.common.station.as_ref() else {
+        let Some(s) = self.common.pl.station.as_ref() else {
             return (true, 64);
         };
         if slot < 36 {
@@ -479,7 +479,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `AbstractContainerMenu.doClick` PICKUP on a filtered slot.
     pub(in crate::game::client_side) fn click_filtered(&mut self, slot: usize, right: bool) {
-        let carried = self.common.carried.take();
+        let carried = self.common.pl.carried.take();
         let current = self.slot_mut(slot).take();
         let (new_slot, new_carried) = match (carried, current) {
             (None, None) => (None, None),
@@ -529,7 +529,7 @@ impl crate::game::ClientGame<'_> {
             }
         };
         *self.slot_mut(slot) = new_slot;
-        self.common.carried = new_carried;
+        self.common.pl.carried = new_carried;
     }
     /// `moveItemStackTo` over `targets` (menu order), merging first, then empty slots.
     pub(in crate::game::client_side) fn move_to(
@@ -623,7 +623,7 @@ impl crate::game::ClientGame<'_> {
         anvil_created: bool,
         predicting: bool,
     ) {
-        let Some(s) = self.common.station.as_mut() else {
+        let Some(s) = self.common.pl.station.as_mut() else {
             return;
         };
         let (pos, kind) = (s.pos, s.kind);
@@ -649,12 +649,12 @@ impl crate::game::ClientGame<'_> {
     }
     /// Whether the result slot may be taken (`mayPickup`).
     pub(in crate::game::client_side) fn may_take_result(&self) -> bool {
-        let Some(s) = self.common.station.as_ref() else {
+        let Some(s) = self.common.pl.station.as_ref() else {
             return false;
         };
         match s.kind {
             Kind::Anvil => {
-                (self.common.creative || self.common.experience.level >= s.anvil.cost)
+                (self.common.pl.creative || self.common.pl.experience.level >= s.anvil.cost)
                     && s.anvil.cost > 0
             }
             _ => true,
@@ -662,7 +662,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `EnchantmentMenu.clickMenuButton`.
     pub(in crate::game::client_side) fn click_enchant(&mut self, button: usize) {
-        let Some(s) = self.common.station.as_ref() else {
+        let Some(s) = self.common.pl.station.as_ref() else {
             return;
         };
         let cost = s.offers.costs[button];
@@ -671,13 +671,13 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let lapis = s.inputs[1].as_ref().map_or(0, |l| l.count);
-        if lapis < lapis_needed && !self.common.creative {
+        if lapis < lapis_needed && !self.common.pl.creative {
             return;
         }
         if cost <= 0
-            || (self.common.experience.level < lapis_needed as i32
-                || self.common.experience.level < cost)
-                && !self.common.creative
+            || (self.common.pl.experience.level < lapis_needed as i32
+                || self.common.pl.experience.level < cost)
+                && !self.common.pl.creative
         {
             return;
         }
@@ -723,7 +723,7 @@ impl crate::game::ClientGame<'_> {
     /// beacon buttons, enchanting buttons, stonecutter grid/scroller, anvil name field),
     /// returning `true` only when a station widget actually accepted the click.
     pub(in crate::game::client_side) fn station_widget_click(&mut self, right: bool) -> bool {
-        let Some(kind) = self.common.station.as_ref().map(|s| s.kind) else {
+        let Some(kind) = self.common.pl.station.as_ref().map(|s| s.kind) else {
             return false;
         };
         let Some(size) = self
@@ -767,7 +767,9 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game::client_side) fn station_click(&mut self, right: bool) -> bool {
         // A server's brewing stand: its slots are the server's.
-        if self.common.station.is_none() && (!self.brewing_open() || self.client.remote.is_some()) {
+        if self.common.pl.station.is_none()
+            && (!self.brewing_open() || self.client.remote.is_some())
+        {
             return false;
         }
         let Some(size) = self
@@ -784,6 +786,7 @@ impl crate::game::ClientGame<'_> {
         }
         if self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Merchant)
@@ -883,6 +886,7 @@ impl crate::game::ClientGame<'_> {
     pub fn station_scroll(&mut self, d: f32) -> bool {
         let mut handled = if let Some(m) = self
             .common
+            .pl
             .station
             .as_mut()
             .and_then(|s| s.merchant.as_mut())
@@ -956,6 +960,7 @@ impl crate::game::ClientGame<'_> {
         self.client.screen == Screen::Inventory
             && self
                 .common
+                .pl
                 .station
                 .as_ref()
                 .is_some_and(|s| s.kind == Kind::Anvil && s.inputs[0].is_some())
@@ -972,6 +977,7 @@ impl crate::game::ClientGame<'_> {
         }
         let before = self
             .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
@@ -987,6 +993,7 @@ impl crate::game::ClientGame<'_> {
         s.name.clone_from(&ui.rename.value);
         let after = self
             .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
@@ -1004,6 +1011,7 @@ impl crate::game::ClientGame<'_> {
         let (ctrl, shift) = (self.has_control_down(), self.has_shift_down());
         let before = self
             .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
@@ -1017,6 +1025,7 @@ impl crate::game::ClientGame<'_> {
         s.name.clone_from(&ui.rename.value);
         let after = self
             .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
@@ -1039,16 +1048,17 @@ impl crate::game::ClientGame<'_> {
         }
         let before = self
             .common
+            .pl
             .station
             .as_ref()
             .filter(|s| s.kind == Kind::Anvil)
             .map(|s| self.common.anvil_item_name(s));
         let (Some(s), Some(ui)) = (
-            self.common.station.as_mut(),
+            self.common.pl.station.as_mut(),
             self.client.station_ui.as_mut(),
         ) else {
             debug_assert!(
-                self.station.is_none(),
+                self.pl.station.is_none(),
                 "open client station missing StationUi"
             );
             return;
@@ -1057,6 +1067,7 @@ impl crate::game::ClientGame<'_> {
             s.name.clone_from(&ui.rename.value);
             let after = self
                 .common
+                .pl
                 .station
                 .as_ref()
                 .filter(|s| s.kind == Kind::Anvil)
@@ -1076,6 +1087,7 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         let open = self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Anvil);
@@ -1097,6 +1109,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn anvil_name_click(&mut self, ox: f32, oy: f32) -> bool {
         let open = self
             .common
+            .pl
             .station
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Anvil);
@@ -1127,7 +1140,7 @@ impl crate::game::ClientGame<'_> {
         oy: f32,
         has_input: bool,
     ) {
-        if self.common.station.is_none() {
+        if self.common.pl.station.is_none() {
             return;
         }
         let message = self.translate_with_fallback("container.repair", "Repair & Name");
@@ -1820,7 +1833,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// Menu state for the control socket.
     pub fn station_info(&self) -> serde_json::Value {
-        let Some(s) = self.common.station.as_ref() else {
+        let Some(s) = self.common.pl.station.as_ref() else {
             return match self.common.container_kind() {
                 Some(BlockEntity::Brewing(b)) => {
                     serde_json::json!({ "brew_time": b.brew_time, "fuel": b.fuel })
@@ -2101,7 +2114,7 @@ impl crate::game::ClientGame<'_> {
     /// tooltip shows while a stack is carried only when its prepared tooltip
     /// component says so, as a bundle's contents do (`ClientBundleTooltip`).
     pub fn tooltip_with_carried(&self, stack: &ItemStack) -> bool {
-        if self.common.carried.is_none() {
+        if self.common.pl.carried.is_none() {
             return true;
         }
         self.tooltip_image_shows_with_carried(stack)
@@ -2121,7 +2134,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let stack = self.slot_view(slot);
-        if self.common.carried.is_some()
+        if self.common.pl.carried.is_some()
             && !stack.as_ref().is_some_and(|s| self.tooltip_with_carried(s))
         {
             return;
@@ -2303,7 +2316,7 @@ pub(in crate::game) mod tests {
                     .menu
                     .set(Some((1, "minecraft:anvil".to_owned())));
                 game.open_station_client(Station::new(Kind::Anvil, [0; 3]));
-                game.carried = Some(ItemStack::new("minecraft:iron_ingot", 2));
+                game.pl.carried = Some(ItemStack::new("minecraft:iron_ingot", 2));
 
                 assert!(game.remote_menu_ops(&[
                     (None, 0, Input::QuickCraft),
@@ -2316,10 +2329,10 @@ pub(in crate::game) mod tests {
                     *observed.lock().unwrap(),
                     vec![(1, None), (1, None), (1, None), (1, Some(1)), (1, Some(1))]
                 );
-                let station = game.station.as_ref().unwrap();
+                let station = game.pl.station.as_ref().unwrap();
                 assert_eq!(station.result, Some(ItemStack::new("minecraft:dirt", 1)));
                 assert_eq!(station.anvil.cost, 3);
-                assert_eq!(game.carried, None);
+                assert_eq!(game.pl.carried, None);
             });
         });
     }
@@ -2368,7 +2381,7 @@ pub(in crate::game) mod tests {
                 station.anvil.cost = 2;
                 station.anvil.repair_item_count_cost = 2;
                 game.open_station_client(station);
-                game.experience.level = 10;
+                game.pl.experience.level = 10;
 
                 assert!(game.remote_menu_ops(&[(Some(super::RESULT), 0, Input::Pickup)]));
                 assert_eq!(
@@ -2376,10 +2389,10 @@ pub(in crate::game) mod tests {
                     [None],
                     "only the intermediate update still has the left input"
                 );
-                let station = game.station.as_ref().unwrap();
+                let station = game.pl.station.as_ref().unwrap();
                 assert!(station.inputs[..2].iter().all(Option::is_none));
                 assert_eq!(station.result, None);
-                assert_eq!(game.carried, Some(repaired));
+                assert_eq!(game.pl.carried, Some(repaired));
             });
         });
     }

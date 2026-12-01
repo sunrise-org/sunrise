@@ -71,12 +71,12 @@ fn a_mod_denies_one_entity_griefing() {
                 sunrise_gameplay::game::server_side::explosion::BlockInteraction::Destroy,
                 sunrise_gameplay::game::server_side::explosion::BlockInteraction::Keep,
             };
-            game.server.combat.0.explosion_source = Some(denied);
+            game.server.pl.combat.0.explosion_source = Some(denied);
             assert!(game.blast_spares_decorations(Keep));
             assert!(!game.blast_spares_decorations(Destroy));
-            game.server.combat.0.explosion_source = Some(other);
+            game.server.pl.combat.0.explosion_source = Some(other);
             assert!(!game.blast_spares_decorations(Keep));
-            game.server.combat.0.explosion_source = None;
+            game.server.pl.combat.0.explosion_source = None;
         });
     });
 }

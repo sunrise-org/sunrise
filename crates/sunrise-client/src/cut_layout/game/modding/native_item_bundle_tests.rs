@@ -79,7 +79,7 @@ fn bundle_handler_weight_front_order_and_refusal() {
 fn bundle_items_place_handler_reads_and_rolls_back() {
     use mod_api::{ITEM_ITEMS, ItemPlace};
     with_game(|game| {
-        game.creative = false;
+        game.pl.creative = false;
         let mut bundle = ItemStack::new("minecraft:bundle", 1);
         bundle.data_mut().bundle_contents = vec![
             ItemStack::new("minecraft:ender_pearl", 3),
@@ -158,7 +158,7 @@ fn stacked_bundle_insertion_splits_one_and_restores_inventory_on_abort() {
     use mod_api::{ITEM_ITEMS, ItemPlace};
     use sunrise_gameplay_common::game::api_values::TryIntoApi;
     with_game(|game| {
-        game.creative = false;
+        game.pl.creative = false;
         open_to_lan(game);
         let mut player = guest(1);
         player.inventory[0] = Some(ItemStack::new("minecraft:bundle", 2));
@@ -221,7 +221,7 @@ fn mod_registered_bundle_items_uses_weight_and_front_extraction() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.creative = false;
+            game.pl.creative = false;
             let mut bundle = ItemStack::new("minecraft:paper", 1);
             bundle.data_mut().bundle_contents = vec![ItemStack::new("minecraft:ender_pearl", 16)];
             open_to_lan(game);
@@ -335,7 +335,7 @@ mod custom_bundle_integration_tests {
         mod_platform::testing::with_mods(mods.clone(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
             with_game(|game| {
-                game.creative = false;
+                game.pl.creative = false;
                 let empty = empty_pouch(1);
                 let arrow = ItemStack::new("minecraft:arrow", 64);
                 let stone = ItemStack::new("minecraft:stone", 64);

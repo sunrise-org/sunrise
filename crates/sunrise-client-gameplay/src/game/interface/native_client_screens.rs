@@ -19,7 +19,7 @@ impl ClientGame<'_> {
     /// screen underneath. False when no screen is open, or the foreground screen does not
     /// close with Escape.
     pub fn close_screen(&mut self) -> bool {
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return false;
         }
         if let Some(closed) = self.close_foreground() {
@@ -94,7 +94,7 @@ impl ClientGame<'_> {
     /// screen already open, for a spectator, in a portal transition, or with no
     /// world.
     pub fn open_inventory(&mut self) -> bool {
-        if self.common.player.is_none()
+        if self.common.pl.player.is_none()
             || self.client.screen != Screen::Playing
             || self.client.sign_edit.is_some()
             || self.common.spectator()
@@ -114,7 +114,7 @@ impl ClientGame<'_> {
     /// `AbstractSignEditScreen`'s sign: its block position and the side the
     /// editor is on. None when no sign editor is open, or outside a world.
     pub fn sign_editor(&self) -> Option<SignEditView> {
-        self.common.player.as_ref()?;
+        self.common.pl.player.as_ref()?;
         let edit = self.client.sign_edit.as_ref()?;
         Some(SignEditView {
             pos: BlockPos::new(edit.pos.0, edit.pos.1, edit.pos.2),

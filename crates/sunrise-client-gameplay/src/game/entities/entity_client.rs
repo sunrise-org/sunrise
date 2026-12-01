@@ -362,8 +362,8 @@ impl ClientGame<'_> {
                         }
                     }
                 }
-                if self.common.riding != Some(c.core.id)
-                    && let Some(p) = self.common.player.as_ref()
+                if self.common.pl.riding != Some(c.core.id)
+                    && let Some(p) = self.common.pl.player.as_ref()
                     && !self.common.spectator()
                 {
                     let p = player(p.bounds());
@@ -406,8 +406,8 @@ impl ClientGame<'_> {
                         each(&c, None);
                     }
                 }
-                if self.common.riding != Some(id)
-                    && let Some(p) = self.common.player.as_ref()
+                if self.common.pl.riding != Some(id)
+                    && let Some(p) = self.common.pl.player.as_ref()
                     && !self.common.spectator()
                     && !p.health.dead_or_dying()
                 {

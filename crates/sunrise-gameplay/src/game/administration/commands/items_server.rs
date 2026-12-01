@@ -491,7 +491,7 @@ impl crate::game::ServerGame<'_> {
             // (and its announcement) comes before the command's message.
             if changed > 0
                 && matches!(o, Owner::Entity(Target::Player))
-                && self.common.player.is_some()
+                && self.common.pl.player.is_some()
             {
                 self.check_inventory_trigger();
                 self.server.cmds.0.broadcast_announced = self.common.adv.announced.len();
@@ -747,17 +747,18 @@ impl crate::game::ServerGame<'_> {
             Slot::Guest(conn, slot) => self
                 .for_player(Target::Guest(*conn), |g| g.slot_get(slot))
                 .flatten(),
-            Slot::Inv(i) => self.common.inventory.get(*i).cloned().flatten(),
+            Slot::Inv(i) => self.common.pl.inventory.get(*i).cloned().flatten(),
             Slot::MainHand => self
                 .common
+                .pl
                 .inventory
-                .get(self.common.selected)
+                .get(self.common.pl.selected)
                 .cloned()
                 .flatten(),
-            Slot::Armor(i) => self.common.armor.get(*i).cloned().flatten(),
-            Slot::Offhand => self.common.offhand.clone(),
-            Slot::Equipment(i) => self.common.equipment.get(*i).cloned(),
-            Slot::Ender(i) => self.server.ender_items.get(*i).cloned().flatten(),
+            Slot::Armor(i) => self.common.pl.armor.get(*i).cloned().flatten(),
+            Slot::Offhand => self.common.pl.offhand.clone(),
+            Slot::Equipment(i) => self.common.pl.equipment.get(*i).cloned(),
+            Slot::Ender(i) => self.server.pl.ender_items.get(*i).cloned().flatten(),
             Slot::Mob(id, key) => {
                 let m = self
                     .common
@@ -843,24 +844,24 @@ impl crate::game::ServerGame<'_> {
             Slot::Guest(conn, slot) => self
                 .for_player(Target::Guest(*conn), |g| g.slot_set(slot, stack))
                 .unwrap_or(false),
-            Slot::Inv(i) if *i < self.common.inventory.len() => {
+            Slot::Inv(i) if *i < self.common.pl.inventory.len() => {
                 self.stop_use_replaced(*i, stack.as_ref());
-                self.common.inventory[*i] = stack;
+                self.common.pl.inventory[*i] = stack;
                 true
             }
             Slot::Inv(_) => false,
             // LivingEntity's equipment SlotAccess: setItemSlot, so onEquipItem.
-            Slot::MainHand if self.common.selected < self.common.inventory.len() => {
-                self.stop_use_replaced(self.common.selected, stack.as_ref());
+            Slot::MainHand if self.common.pl.selected < self.common.pl.inventory.len() => {
+                self.stop_use_replaced(self.common.pl.selected, stack.as_ref());
                 let old = std::mem::replace(
-                    &mut self.common.inventory[self.common.selected],
+                    &mut self.common.pl.inventory[self.common.pl.selected],
                     stack.clone(),
                 );
                 self.player_on_equip("mainhand", old.as_ref(), stack.as_ref());
                 true
             }
             Slot::MainHand => false,
-            Slot::Armor(i) => match self.common.armor.get_mut(*i) {
+            Slot::Armor(i) => match self.common.pl.armor.get_mut(*i) {
                 Some(slot) => {
                     let old = std::mem::replace(slot, stack.clone());
                     let name = ["head", "chest", "legs", "feet"][*i];
@@ -874,15 +875,15 @@ impl crate::game::ServerGame<'_> {
             },
             Slot::Offhand => {
                 self.stop_use_replaced(crate::game::shield::OFFHAND_SLOT, stack.as_ref());
-                let old = std::mem::replace(&mut self.common.offhand, stack.clone());
+                let old = std::mem::replace(&mut self.common.pl.offhand, stack.clone());
                 self.player_on_equip("offhand", old.as_ref(), stack.as_ref());
                 true
             }
             // setItemSlot, so onEquipItem: the equip sound, but no game event
             // for body and saddle.
             Slot::Equipment(i) => {
-                let old = self.common.equipment[*i].clone();
-                self.common.equipment.set(*i, stack.clone());
+                let old = self.common.pl.equipment[*i].clone();
+                self.common.pl.equipment.set(*i, stack.clone());
                 self.player_on_equip(
                     sunrise_items::equipment::SLOT_NAMES[*i],
                     old.as_ref(),
@@ -890,12 +891,12 @@ impl crate::game::ServerGame<'_> {
                 );
                 true
             }
-            Slot::Ender(i) => match self.server.ender_items.get_mut(*i) {
+            Slot::Ender(i) => match self.server.pl.ender_items.get_mut(*i) {
                 Some(slot) => {
                     *slot = stack.clone();
                     // An open ender chest menu shows a copy, which closing copies back
                     // over `ender_items`: the write goes into the copy as well.
-                    if let Some(key) = self.server.ender_open
+                    if let Some(key) = self.server.pl.ender_open
                         && let Some(BlockEntity::Chest(items)) =
                             self.common.lv.world.block_entities.get_mut(&key)
                         && let Some(open) = items.get_mut(*i)

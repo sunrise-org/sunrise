@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
             ))
         });
         (
-            self.server.lan_acting_uuid,
+            self.server.pl.lan_acting_uuid,
             level,
             self.server.session_lock.0.is_some(),
         )
@@ -123,27 +123,27 @@ impl crate::game::ServerGame<'_> {
         let Some(points) = self.xp_change(points) else {
             return;
         };
-        self.common.player_score = self.common.player_score.wrapping_add(points);
-        let old_level = self.common.experience.level;
-        self.common.experience.add_points(points);
-        while self.common.experience.progress < 0.0 {
-            let xp = &self.common.experience;
+        self.common.pl.player_score = self.common.pl.player_score.wrapping_add(points);
+        let old_level = self.common.pl.experience.level;
+        self.common.pl.experience.add_points(points);
+        while self.common.pl.experience.progress < 0.0 {
+            let xp = &self.common.pl.experience;
             let lost = xp.progress * sunrise_sim::entities::Experience::needed(xp.level) as f32;
             let had_level = xp.level > 0;
             self.add_experience_levels(-1);
-            let xp = &mut self.common.experience;
+            let xp = &mut self.common.pl.experience;
             xp.progress = if had_level {
                 1.0 + lost / sunrise_sim::entities::Experience::needed(xp.level) as f32
             } else {
                 0.0
             };
         }
-        while self.common.experience.progress >= 1.0 {
-            let xp = &mut self.common.experience;
+        while self.common.pl.experience.progress >= 1.0 {
+            let xp = &mut self.common.pl.experience;
             xp.progress =
                 (xp.progress - 1.0) * sunrise_sim::entities::Experience::needed(xp.level) as f32;
             self.add_experience_levels(1);
-            let xp = &mut self.common.experience;
+            let xp = &mut self.common.pl.experience;
             xp.progress /= sunrise_sim::entities::Experience::needed(xp.level) as f32;
         }
         self.native_player_level_changed(old_level);
@@ -433,7 +433,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `Player.getVehicle().getBoundingBox()` for the local player's vehicle (`riding`).
     pub(in crate::game) fn riding_box(&self) -> Option<Aabb> {
-        let id = self.common.riding?;
+        let id = self.common.pl.riding?;
         if let Some(m) = self
             .common
             .lv
@@ -634,7 +634,7 @@ impl crate::game::ServerGame<'_> {
             json!({ "name": name, "hurts": hurts, "attacks": attacks })
         }
         let mut players = Vec::new();
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             players.push(drain("host", &mut p.hurt_log, &mut p.attack_log));
         }
         if let Some(host) = self.server.lan.as_mut() {

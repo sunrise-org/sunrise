@@ -74,8 +74,8 @@ pub(crate) fn genpvp_ping_rotation_and_keepalive_bundle_body() {
         remote.joined = true;
         remote.logged_in = true;
         remote.entity_id = 83081;
-        game.yaw = 0.0;
-        game.pitch = 0.0;
+        game.pl.yaw = 0.0;
+        game.pl.pitch = 0.0;
         peer.reader
             .set_read_timeout(Some(Duration::from_millis(40)))
             .unwrap();
@@ -106,7 +106,7 @@ pub(crate) fn genpvp_ping_rotation_and_keepalive_bundle_body() {
         }
         assert!(early.is_empty(), "unclosed bundle sent replies: {early:?}");
         assert_eq!(
-            game.yaw.to_bits(),
+            game.pl.yaw.to_bits(),
             0.0f32.to_bits(),
             "unclosed bundle mutated player yaw"
         );
@@ -125,8 +125,8 @@ pub(crate) fn genpvp_ping_rotation_and_keepalive_bundle_body() {
             std::thread::yield_now();
         }
         assert_eq!(seen, expected_ping_rot);
-        assert_eq!(game.yaw.to_bits(), expected_yaw_bits);
-        assert_eq!(game.pitch.to_bits(), expected_pitch_bits);
+        assert_eq!(game.pl.yaw.to_bits(), expected_yaw_bits);
+        assert_eq!(game.pl.pitch.to_bits(), expected_pitch_bits);
 
         // Bundled KeepAlive stays in bundle order behind Ping and ahead of PlayerRotation.
         for packet in [

@@ -25,7 +25,7 @@ impl SideLevel for ServerGame<'_> {
     }
 
     fn player_equipment(&self) -> sunrise_sim::health::PlayerEquipment<'_> {
-        sunrise_gameplay_common::acting_equipment!(self)
+        sunrise_gameplay_common::acting_equipment!(self.pl)
     }
 
     fn living_target_alive(&self, id: u32) -> bool {

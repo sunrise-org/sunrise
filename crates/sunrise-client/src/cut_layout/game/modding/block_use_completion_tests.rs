@@ -304,8 +304,8 @@ fn resource_gated_block_use_order_and_stacks_on_server_and_guest() {
                 // Exercise the local server's outer use_target_then_item route,
                 // not another call through guest_use_item_on.
                 g.set_mode_id(0);
-                g.common.inventory[g.common.selected] = Some(before.clone());
-                g.offhand = None;
+                g.common.pl.inventory[g.common.pl.selected] = Some(before.clone());
+                g.pl.offhand = None;
                 g.server.forced_hit = Some(hit);
                 assert_eq!(g.use_item_as_player().unwrap(), Some(Hand::Main));
                 g.server.forced_hit = None;
@@ -440,7 +440,8 @@ fn block_use_original_shrink_and_damage_values() {
     let _recording = Recording::start();
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|g| {
         g.set_mode_id(0);
-        g.common.inventory[g.common.selected] = Some(ItemStack::new("minecraft:glowstone", 5));
+        g.common.pl.inventory[g.common.pl.selected] =
+            Some(ItemStack::new("minecraft:glowstone", 5));
         g.with_block_use_original(Hand::Main, |g| {
             g.consume_held();
             g.finish_block_use([3, 64, 4], Hand::Main);
@@ -450,7 +451,8 @@ fn block_use_original_shrink_and_damage_values() {
             [ItemStack::new("minecraft:glowstone", 4)]
         );
         SEEN.with_borrow_mut(Vec::clear);
-        g.common.inventory[g.common.selected] = Some(ItemStack::new("minecraft:iron_shovel", 1));
+        g.common.pl.inventory[g.common.pl.selected] =
+            Some(ItemStack::new("minecraft:iron_shovel", 1));
         g.with_block_use_original(Hand::Main, |g| {
             g.damage_held(1);
             g.finish_block_use([3, 64, 4], Hand::Main);
@@ -604,7 +606,8 @@ fn block_use_nested_originals_and_replacements_are_isolated() {
     let _recording = Recording::start();
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|g| {
         g.set_mode_id(0);
-        g.common.inventory[g.common.selected] = Some(ItemStack::new("minecraft:glowstone", 5));
+        g.common.pl.inventory[g.common.pl.selected] =
+            Some(ItemStack::new("minecraft:glowstone", 5));
         g.with_block_use_original(Hand::Main, |g| {
             g.consume_held();
             *g.held_mut() = Some(ItemStack::new("minecraft:bucket", 1));
@@ -665,8 +668,8 @@ fn block_use_registry_guard_final_hand_matches_original() {
         for item in items.iter() {
             g.lv.world.set(3, 64, 4, stone).unwrap();
             g.lv.world.set(3, 65, 4, air).unwrap();
-            g.common.inventory[g.common.selected] = Some(ItemStack::new(item, 5));
-            g.offhand = None;
+            g.common.pl.inventory[g.common.pl.selected] = Some(ItemStack::new(item, 5));
+            g.pl.offhand = None;
             SEEN.with_borrow_mut(Vec::clear);
             g.server.forced_hit = Some(hit);
             g.use_hand(Some(&hit)).unwrap();

@@ -60,7 +60,7 @@ impl crate::game::ServerGame<'_> {
                     let plan = self.prepare_knockback_credit(
                         mob_id as i32,
                         None,
-                        self.server.combat.0.attack(),
+                        self.server.pl.combat.0.attack(),
                     );
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                     self.common.lv.entities.mobs[index].damage(
@@ -283,11 +283,12 @@ impl crate::game::ServerGame<'_> {
         amount: f32,
         kind: &str,
     ) {
-        if self.common.creative || self.common.spectator() {
+        if self.common.pl.creative || self.common.spectator() {
             return;
         }
         if self
             .common
+            .pl
             .player
             .as_ref()
             .is_none_or(|p| p.health.dead_or_dying() || !bounds.intersects(p.bounds()))

@@ -540,7 +540,7 @@ fn a_composter_click_supplies_its_interacting_player_and_no_this() {
     game.server_items = Some(Arc::new(items));
     game.build_registries();
     // The clicking player, beside the composter.
-    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::new(4.5, 64.0, 2.5),
     ));

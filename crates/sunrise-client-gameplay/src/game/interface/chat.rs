@@ -391,7 +391,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn replace_chat_screen(&mut self, initial: &str, is_draft: bool, reason: ChatExit) -> bool {
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return false;
         }
         self.transition_screen(Screen::Chat, true, |game, accepted| {
@@ -433,7 +433,7 @@ impl crate::game::ClientGame<'_> {
     pub fn close_chat(&mut self, reason: ChatExit) {
         // InBedChatScreen.onClose: leaving the screen means getting up; the
         // screen goes once the player has woken (`tick_in_bed_chat`).
-        if self.client.chat_ui.in_bed_chat && self.common.sleeping.is_some() {
+        if self.client.chat_ui.in_bed_chat && self.common.pl.sleeping.is_some() {
             self.remote_stop_sleeping();
             return;
         }
@@ -496,7 +496,7 @@ impl crate::game::ClientGame<'_> {
             self.remove_chat_screen(ChatExit::Interrupted);
         }
         if self.client.chat_ui.in_bed_chat
-            && self.common.sleeping.is_none()
+            && self.common.pl.sleeping.is_none()
             && !self.screen_over_playing()
         {
             // InBedChatScreen.onPlayerWokeUp: replace once, discarding the
@@ -525,7 +525,7 @@ impl crate::game::ClientGame<'_> {
                     self.capture(true);
                 }
             }
-        } else if self.common.sleeping.is_some()
+        } else if self.common.pl.sleeping.is_some()
             && self.client.screen == Screen::Playing
             && !self.screen_over_playing()
         {
@@ -750,7 +750,7 @@ impl crate::game::ClientGame<'_> {
                 // then `closeOnSubmit` closes it. InBedChatScreen sends without closing
                 // (`closeOnSubmit` is false): the box empties and the screen stays.
                 let close_on_submit =
-                    !(self.client.chat_ui.in_bed_chat && self.common.sleeping.is_some());
+                    !(self.client.chat_ui.in_bed_chat && self.common.pl.sleeping.is_some());
                 self.client.chat_ui.chat_screen = Some(screen);
                 if !message.is_empty() {
                     self.handle_chat_input(&message);
@@ -891,7 +891,7 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         match tag {
             1 => {
-                if self.client.chat_ui.in_bed_chat && self.common.sleeping.is_some() {
+                if self.client.chat_ui.in_bed_chat && self.common.pl.sleeping.is_some() {
                     self.remote_stop_sleeping();
                     true
                 } else {
@@ -934,7 +934,7 @@ impl crate::game::ClientGame<'_> {
             dispatcher: chat_tree(&self.client.remote),
             registries: &self.common.ui.registries,
         };
-        if self.client.chat_ui.in_bed_chat && self.common.sleeping.is_some() {
+        if self.client.chat_ui.in_bed_chat && self.common.pl.sleeping.is_some() {
             let width = self.client.renderer.0.as_ref().map_or(1280.0, |r| {
                 HudBatch::new(
                     [r.config.width, r.config.height],
@@ -1356,7 +1356,7 @@ impl crate::game::ClientGame<'_> {
         };
         // ChatScreen.updateNarrationState: the restricted prompt is
         // `displayMode.showRestrictedPrompt`, the abilities' restrictions.
-        let in_bed = self.client.chat_ui.in_bed_chat && self.common.sleeping.is_some();
+        let in_bed = self.client.chat_ui.in_bed_chat && self.common.pl.sleeping.is_some();
         sunrise_client::widgets::begin_screen(|| {
             super::screen_info::chat(
                 in_bed,

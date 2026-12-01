@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
             EntityRef::new(epoch, guest.entity_id as u32),
             uuid,
         ));
-        let acting = self.server.lan_acting_uuid == Some(uuid);
+        let acting = self.server.pl.lan_acting_uuid == Some(uuid);
         if !acting && self.server.lan_guest_swaps.contains(&conn) {
             return;
         }

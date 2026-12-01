@@ -90,11 +90,12 @@ impl crate::game::ServerGame<'_> {
                         continue;
                     }
                     let index = index as usize;
-                    if !accepts(limit, self.common.inventory[index].as_ref()) {
+                    if !accepts(limit, self.common.pl.inventory[index].as_ref()) {
                         continue;
                     }
-                    swapped |= self.common.inventory[index].is_some() || shelf.items[n].is_some();
-                    std::mem::swap(&mut self.common.inventory[index], &mut shelf.items[n]);
+                    swapped |=
+                        self.common.pl.inventory[index].is_some() || shelf.items[n].is_some();
+                    std::mem::swap(&mut self.common.pl.inventory[index], &mut shelf.items[n]);
                 }
                 self.container_changed(key);
                 let s = self.common.lv.world.block(p[0], p[1], p[2]);
@@ -111,7 +112,7 @@ impl crate::game::ServerGame<'_> {
             );
             Some(true)
         } else {
-            let held = self.common.inventory[self.common.selected].clone();
+            let held = self.common.pl.inventory[self.common.pl.selected].clone();
             let key = (pos[0], pos[1], pos[2]);
             if !accepts(
                 self.common.lv.world.container_stack_limit(key),
@@ -124,14 +125,14 @@ impl crate::game::ServerGame<'_> {
                 return None;
             };
             let removed = std::mem::replace(&mut shelf.items[slot], held.clone());
-            self.common.inventory[self.common.selected] =
-                if self.common.creative && removed.is_none() {
+            self.common.pl.inventory[self.common.pl.selected] =
+                if self.common.pl.creative && removed.is_none() {
                     held.clone()
                 } else {
                     removed.clone()
                 };
             self.container_changed(key);
-            let vibrations = self.common.inventory[self.common.selected]
+            let vibrations = self.common.pl.inventory[self.common.pl.selected]
                 .as_ref()
                 .is_none_or(|stack| {
                     let default = self

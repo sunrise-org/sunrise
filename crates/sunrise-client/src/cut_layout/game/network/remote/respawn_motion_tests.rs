@@ -56,15 +56,15 @@ fn a_portals_respawn_keeps_the_players_motion_and_a_deaths_does_not() {
         let kept = rel::DELTA_X | rel::DELTA_Y | rel::DELTA_Z;
         game.handle_packet(position(1, 0)).unwrap();
         let standing = Vec3::new(0.0, -0.0784, 0.0);
-        game.player.as_mut().unwrap().velocity = standing;
+        game.pl.player.as_mut().unwrap().velocity = standing;
         game.handle_packet(C::Respawn(play::Respawn {
             spawn: spawn("minecraft:the_nether"),
             keep: 3,
         }))
         .unwrap();
-        assert!(game.player.is_none());
+        assert!(game.pl.player.is_none());
         game.handle_packet(position(2, kept)).unwrap();
-        assert_eq!(game.player.as_ref().unwrap().velocity, standing);
+        assert_eq!(game.pl.player.as_ref().unwrap().velocity, standing);
         // A death's Respawn keeps no data: the new player starts still.
         game.handle_packet(C::Respawn(play::Respawn {
             spawn: spawn("minecraft:overworld"),
@@ -72,6 +72,6 @@ fn a_portals_respawn_keeps_the_players_motion_and_a_deaths_does_not() {
         }))
         .unwrap();
         game.handle_packet(position(3, kept)).unwrap();
-        assert_eq!(game.player.as_ref().unwrap().velocity, Vec3::ZERO);
+        assert_eq!(game.pl.player.as_ref().unwrap().velocity, Vec3::ZERO);
     });
 }

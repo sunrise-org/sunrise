@@ -71,6 +71,7 @@ impl crate::game::ClientGame<'_> {
         if id == remote.entity_id {
             return self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|_| Target::Player)

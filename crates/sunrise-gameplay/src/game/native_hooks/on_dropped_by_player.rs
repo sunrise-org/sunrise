@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::has_part_hook(mod_api::HookId::OnDroppedByPlayer) {
             return false;
         }
-        let Some(stack) = self.common.inventory[self.common.selected]
+        let Some(stack) = self.common.pl.inventory[self.common.pl.selected]
             .as_ref()
             .filter(|s| s.count > 0)
         else {

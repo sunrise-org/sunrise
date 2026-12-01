@@ -84,12 +84,12 @@ pub(crate) mod tests {
             let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
             game.client.screen = Screen::Inventory;
             let stone = ItemStack::new("minecraft:stone", 5);
-            game.inventory[9] = Some(stone.clone());
+            game.pl.inventory[9] = Some(stone.clone());
             with_registrants(&[&PICK_NINE], || {
                 assert!(game.container_mouse(MouseButton::Left, true, false))
             });
-            assert_eq!(game.carried, Some(stone));
-            assert!(game.inventory[9].is_none());
+            assert_eq!(game.pl.carried, Some(stone));
+            assert!(game.pl.inventory[9].is_none());
         });
     }
     #[test]

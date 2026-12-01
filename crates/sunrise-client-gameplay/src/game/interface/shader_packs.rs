@@ -1515,6 +1515,7 @@ impl crate::game::ClientGame<'_> {
             right_handed: !self.client.settings.main_hand_left,
             on_ground: self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .is_some_and(|p| p.ground.on_ground),
@@ -1523,7 +1524,12 @@ impl crate::game::ClientGame<'_> {
             logical_height: self.common.lv.world.shape.logical_height,
             has_skylight: self.common.lv.world.shape.sky_light,
             has_ceiling: self.common.lv.world.shape.has_ceiling,
-            elytra_flying: self.common.player.as_ref().is_some_and(|p| p.fall_flying),
+            elytra_flying: self
+                .common
+                .pl
+                .player
+                .as_ref()
+                .is_some_and(|p| p.fall_flying),
             cloud_height: sunrise_client::gfx::pack_uniforms::cloud_height(sky.cloud_height),
             // Vanilla's drift in float, times its 0.030000001F blocks a tick.
             cloud_time: sunrise_client::clouds::drift(
@@ -1593,11 +1599,11 @@ impl crate::game::ClientGame<'_> {
     /// returns before it otherwise).
     pub fn pack_player_status(&mut self) -> PlayerStatus {
         let spectator = self.common.spectator();
-        let survival = !self.common.creative && !spectator;
+        let survival = !self.common.pl.creative && !spectator;
         let invisible = self.own_invisible();
-        let riding = self.common.riding.is_some();
+        let riding = self.common.pl.riding.is_some();
         let (glowing, ridden, wet) = self.pack_player_booleans();
-        let Some(p) = &mut self.common.player else {
+        let Some(p) = &mut self.common.pl.player else {
             return PlayerStatus::default();
         };
         PlayerStatus {
@@ -1645,7 +1651,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.has_passengers(id));
         // `Entity.isInWaterOrRain`: `isInWater`, else `isInRain`.
-        let wet = self.common.player.as_ref().is_some_and(|p| {
+        let wet = self.common.pl.player.as_ref().is_some_and(|p| {
             let bp = sunrise_core::position::BlockPos::new(
                 p.position.x.floor() as i32,
                 p.position.y.floor() as i32,
@@ -1796,7 +1802,7 @@ impl crate::game::ClientGame<'_> {
             return ([0; 2], [0; 2]);
         };
         let hands = [
-            self.common.selected,
+            self.common.pl.selected,
             sunrise_gameplay_common::game::held_items::OFFHAND_SLOT,
         ]
         .map(|slot| {

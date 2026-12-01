@@ -248,6 +248,7 @@ impl ServerGame<'_> {
         };
         let actors = self
             .common
+            .pl
             .player
             .as_ref()
             .and_then(|player| victim.map(|victim| (player.entity_id as u32, victim)));
@@ -258,6 +259,7 @@ impl ServerGame<'_> {
             &self.common.stack_melee_damage_type(
                 Some(&held),
                 self.common
+                    .pl
                     .player
                     .as_ref()
                     .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying)),
@@ -265,6 +267,7 @@ impl ServerGame<'_> {
             ),
             base,
             self.common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| (p.fall_distance, p.fall_flying)),
@@ -357,7 +360,7 @@ impl ServerGame<'_> {
         }
         if let Some(player) = self.combat_player(id as u32) {
             let motion = match player {
-                CombatPlayer::InPlace => self.common.player.as_ref(),
+                CombatPlayer::InPlace => self.common.pl.player.as_ref(),
                 CombatPlayer::Displaced(_, body) => Some(body),
                 CombatPlayer::Parked(guest) => guest.motion.as_deref(),
             };
@@ -397,7 +400,12 @@ impl ServerGame<'_> {
     ) -> Option<R> {
         match self.combat_player(id) {
             Some(CombatPlayer::InPlace) => {
-                return self.common.player.as_mut().map(|p| effect(&mut p.random));
+                return self
+                    .common
+                    .pl
+                    .player
+                    .as_mut()
+                    .map(|p| effect(&mut p.random));
             }
             Some(CombatPlayer::Displaced(depth, _)) => {
                 return self.server.lan_displaced_players.0[depth]
@@ -490,7 +498,7 @@ impl ServerGame<'_> {
         }
         match self.combat_player(id) {
             Some(CombatPlayer::InPlace) => {
-                return self.common.player.as_ref().map(|p| copy(&p.random));
+                return self.common.pl.player.as_ref().map(|p| copy(&p.random));
             }
             Some(CombatPlayer::Displaced(_, body)) => return Some(copy(&body.random)),
             Some(CombatPlayer::Parked(guest)) => {
@@ -554,7 +562,7 @@ impl ServerGame<'_> {
         scale: f32,
         source: Option<&str>,
     ) -> (f32, bool) {
-        let sprinting = self.common.player.as_ref().is_some_and(|p| p.sprinting);
+        let sprinting = self.common.pl.player.as_ref().is_some_and(|p| p.sprinting);
         let base = self.player_attack_knockback();
         let enchanted = if self.common.is_logical_server()
             && let Some(held) = self.common.held().cloned()
@@ -564,6 +572,7 @@ impl ServerGame<'_> {
                 self.common.stack_melee_damage_type(
                     Some(&held),
                     self.common
+                        .pl
                         .player
                         .as_ref()
                         .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying)),
@@ -593,6 +602,7 @@ impl ServerGame<'_> {
 
     pub(in crate::game) fn player_attack_knockback(&mut self) -> f32 {
         self.common
+            .pl
             .player
             .as_mut()
             .and_then(|p| p.attribute("minecraft:attack_knockback").ok())
@@ -603,7 +613,7 @@ impl ServerGame<'_> {
     /// it (straight along an axis when the attacker faces one).
     pub(in crate::game::server_side) fn extra_knockback_direction(&self) -> (f64, f64) {
         use sunrise_core::geometry::trig;
-        let yaw = f64::from(self.common.yaw * trig::DEG_TO_RAD);
+        let yaw = f64::from(self.common.pl.yaw * trig::DEG_TO_RAD);
         (f64::from(trig::sin(yaw)), -f64::from(trig::cos(yaw)))
     }
     /// The accepted hit's post-attack continuation. Equipment is visited before the
@@ -839,7 +849,7 @@ impl ServerGame<'_> {
                 match target {
                     Some(target @ (Target::Player | Target::Guest(_))) => {
                         self.for_player(target, |game| {
-                            if let Some(p) = game.common.player.as_mut() {
+                            if let Some(p) = game.common.pl.player.as_mut() {
                                 let _ = p.ignite_for_ticks(ticks);
                             }
                         });
@@ -1125,7 +1135,7 @@ impl ServerGame<'_> {
         }
         let player = holder.and_then(|id| match self.combat_player(id)? {
             CombatPlayer::InPlace => Some((
-                self.server.lan_acting,
+                self.server.pl.lan_acting,
                 sunrise_sim::lan::playerdata::ints_uuid(self.acting_player_uuid()),
             )),
             CombatPlayer::Parked(guest) => Some((Some(guest.conn), guest.uuid)),
@@ -1166,16 +1176,16 @@ impl ServerGame<'_> {
                 continue;
             };
             for (index, entry) in entries.iter().enumerate() {
-                let Some(p) = self.common.player.as_ref() else {
+                let Some(p) = self.common.pl.player.as_ref() else {
                     return;
                 };
                 let position = p.position.components();
                 let actor = p.entity_id as u32;
                 let applies = if id.as_ref() == "minecraft:lunge" {
-                    self.common.riding.is_none()
+                    self.common.pl.riding.is_none()
                         && !p.fall_flying
                         && !p.fluids.was_touching_water
-                        && (self.common.creative || p.health.food.food >= 7)
+                        && (self.common.pl.creative || p.health.food.food >= 7)
                 } else {
                     let ctx = EffectContext {
                         this: Some("minecraft:player"),
@@ -1457,9 +1467,9 @@ impl ServerGame<'_> {
     /// `LivingEntity.getItemBySlot` for the player.
     pub(in crate::game::server_side) fn player_slot(&self, slot: PlayerSlot) -> &Option<ItemStack> {
         match slot {
-            PlayerSlot::Main => &self.common.inventory[self.common.selected],
-            PlayerSlot::Off => &self.common.offhand,
-            PlayerSlot::Armor(i) => &self.common.armor[i],
+            PlayerSlot::Main => &self.common.pl.inventory[self.common.pl.selected],
+            PlayerSlot::Off => &self.common.pl.offhand,
+            PlayerSlot::Armor(i) => &self.common.pl.armor[i],
         }
     }
     pub(in crate::game::server_side) fn player_slot_mut(
@@ -1467,9 +1477,9 @@ impl ServerGame<'_> {
         slot: PlayerSlot,
     ) -> &mut Option<ItemStack> {
         match slot {
-            PlayerSlot::Main => &mut self.common.inventory[self.common.selected],
-            PlayerSlot::Off => &mut self.common.offhand,
-            PlayerSlot::Armor(i) => &mut self.common.armor[i],
+            PlayerSlot::Main => &mut self.common.pl.inventory[self.common.pl.selected],
+            PlayerSlot::Off => &mut self.common.pl.offhand,
+            PlayerSlot::Armor(i) => &mut self.common.pl.armor[i],
         }
     }
 
@@ -1570,13 +1580,13 @@ impl ServerGame<'_> {
     /// location-effect registry. Its particles and sound run in equipment tick order below.
     pub(in crate::game) fn update_soul_speed_location(&mut self) {
         const ID: &str = "minecraft:soul_speed";
-        let Some(player) = self.common.player.as_mut() else {
+        let Some(player) = self.common.pl.player.as_mut() else {
             return;
         };
         if player.client_side {
             return;
         }
-        let level = self.common.armor[3]
+        let level = self.common.pl.armor[3]
             .as_ref()
             .map_or(0, |s| s.enchantment_level(ID));
         let position = player.position;
@@ -1592,7 +1602,7 @@ impl ServerGame<'_> {
         let mut active = was_active > 0 && !equipped;
         let mut wear = false;
         if level > 0 && (changed_block || landed || equipped) {
-            let riding = self.common.riding.is_some();
+            let riding = self.common.pl.riding.is_some();
             let wanted = !riding && !flying && (on_soul || (active && !on_ground));
             active = wanted;
             // `random_chance` is the first term of the wear's `all_of`: it
@@ -1616,7 +1626,7 @@ impl ServerGame<'_> {
                 let _ = player.set_modifier(&attribute, &id, amount, &op, true);
             }
         }
-        if wear && !self.common.creative {
+        if wear && !self.common.pl.creative {
             self.wear_boots(1);
         }
     }
@@ -1732,7 +1742,7 @@ impl ServerGame<'_> {
     fn enchantment_tick_body(&self, target: Target) -> Option<TickBody> {
         Some(match target {
             Target::Player => {
-                let p = self.common.player.as_ref()?;
+                let p = self.common.pl.player.as_ref()?;
                 TickBody {
                     position: p.position,
                     movement: p.position.subtract(p.old_position),
@@ -1862,7 +1872,7 @@ impl ServerGame<'_> {
         from: [f64; 3],
         was_on_ground: bool,
     ) {
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         let at = [p.position.x, p.position.y, p.position.z];
@@ -1870,19 +1880,19 @@ impl ServerGame<'_> {
         let cell = |v: [f64; 3]| v.map(|c| c.floor() as i32);
         // LivingEntity.collectEquipmentChanges: newly worn armor runs its
         // location_changed effects at once, even when standing still.
-        let changed = armor_changes(&mut self.server.location_armor, &self.common.armor);
+        let changed = armor_changes(&mut self.server.pl.location_armor, &self.common.pl.armor);
         let moved = cell(from) != cell(at) || (on_ground && !was_on_ground);
         if !moved && !changed.iter().any(|c| *c) {
             return;
         }
-        let riding = self.common.riding.is_some();
+        let riding = self.common.pl.riding.is_some();
         let slots = ["head", "chest", "legs", "feet"];
         let mut disks = Vec::new();
         for i in 0..4 {
             if moved || changed[i] {
                 disks.extend(location_disks(
                     &self.stations().enchantments,
-                    std::iter::once((&self.common.armor[i], slots[i])),
+                    std::iter::once((&self.common.pl.armor[i], slots[i])),
                     on_ground,
                     riding,
                 ));
@@ -2132,12 +2142,16 @@ impl ServerGame<'_> {
         let mut wanted: Vec<(String, String, f64, String)> = Vec::new();
         for (stack, slot) in self
             .common
+            .pl
             .armor
             .iter()
             .zip(["head", "chest", "legs", "feet"])
             .chain([
-                (&self.common.inventory[self.common.selected], "mainhand"),
-                (&self.common.offhand, "offhand"),
+                (
+                    &self.common.pl.inventory[self.common.pl.selected],
+                    "mainhand",
+                ),
+                (&self.common.pl.offhand, "offhand"),
             ])
         {
             let Some(stack) = stack else { continue };
@@ -2154,7 +2168,7 @@ impl ServerGame<'_> {
                 }
             }
         }
-        let Some(p) = self.common.player.as_mut() else {
+        let Some(p) = self.common.pl.player.as_mut() else {
             return;
         };
         for (attr, id, _, op) in std::mem::take(&mut self.common.potions.enchant_modifiers) {
@@ -2435,7 +2449,7 @@ impl ServerGame<'_> {
             }
             Some("minecraft:change_item_damage") => self.damage_held(amount() as u32),
             Some("minecraft:apply_exhaustion") => {
-                if let Some(p) = self.common.player.as_mut() {
+                if let Some(p) = self.common.pl.player.as_mut() {
                     p.cause_food_exhaustion(amount());
                 }
             }
@@ -2444,8 +2458,8 @@ impl ServerGame<'_> {
             // and the magnitude, added to the velocity (the guest's client
             // is told of it by `guest_hit_by`).
             Some("minecraft:apply_impulse") => {
-                let impulse = look_impulse(effect, level, self.common.yaw, self.common.pitch);
-                if let Some(p) = self.common.player.as_mut() {
+                let impulse = look_impulse(effect, level, self.common.pl.yaw, self.common.pl.pitch);
+                if let Some(p) = self.common.pl.player.as_mut() {
                     p.velocity = p.velocity.add_vector(impulse);
                 }
             }
@@ -2462,6 +2476,7 @@ impl ServerGame<'_> {
                     let float = |key: &str| effect[key].as_f64().unwrap_or(1.0) as f32;
                     let at = self
                         .common
+                        .pl
                         .player
                         .as_ref()
                         .map(|p| [p.position.x, p.position.y, p.position.z]);

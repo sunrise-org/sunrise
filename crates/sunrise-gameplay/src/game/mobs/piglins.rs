@@ -33,7 +33,7 @@ impl ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.mob_players.get(&source).copied())
-            .or(self.server.lan_acting);
+            .or(self.server.pl.lan_acting);
         let target_team = match target {
             Who::Mob(id) => self.mob_team(id),
             Who::Player => match player {
@@ -259,10 +259,10 @@ impl ServerGame<'_> {
     /// table lookup.
     #[inline(always)]
     pub(in crate::game::server_side) fn wearing_gold(&self) -> bool {
-        self.piglin_safe_armor(&self.common.armor, |s, mut neutral| {
+        self.piglin_safe_armor(&self.common.pl.armor, |s, mut neutral| {
             if mod_api::__private::item_listens(mod_api::HookId::MakesPiglinsNeutral, &s.item)
                 && let Some(epoch) = self.common.native_lifecycle.epoch()
-                && let Some(p) = self.common.player.as_ref()
+                && let Some(p) = self.common.pl.player.as_ref()
             {
                 let wearer =
                     mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, p.entity_id as u32));
@@ -531,6 +531,7 @@ impl ServerGame<'_> {
         let at = m.core.position;
         let host = self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|p| !p.health.dead_or_dying() && !self.common.spectator())
@@ -566,8 +567,8 @@ impl ServerGame<'_> {
     fn nearest_targetable_player_for_piglin(&self, m: &Mob) -> Option<Option<[i32; 4]>> {
         let range = m.attrs.follow_range;
         let mut best: Option<(Option<[i32; 4]>, f64)> = None;
-        if let Some(p) = self.common.player.as_ref()
-            && !self.common.creative
+        if let Some(p) = self.common.pl.player.as_ref()
+            && !self.common.pl.creative
             && !self.common.spectator()
             && !p.health.dead_or_dying()
         {
@@ -576,6 +577,7 @@ impl ServerGame<'_> {
             if d2 <= range * range && self.can_see(m.center(), eye) {
                 let uuid = self
                     .server
+                    .pl
                     .lan_acting_uuid
                     .map(sunrise_sim::lan::playerdata::uuid_ints)
                     .or(self.common.level.player_uuid);
@@ -603,19 +605,20 @@ impl ServerGame<'_> {
     /// `PiglinAi.angerNearbyPiglins`.
     pub(in crate::game) fn anger_piglins(&mut self, only_if_seen: bool) {
         // Fake players never become a mob's target.
-        if self.server.lan_acting_fake {
+        if self.server.pl.lan_acting_fake {
             return;
         }
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
-        if self.common.creative || self.common.spectator() {
+        if self.common.pl.creative || self.common.spectator() {
             return;
         }
         let at = p.position;
         let eye = [at.x, at.y + 1.62, at.z];
         let player_uuid = self
             .server
+            .pl
             .lan_acting_uuid
             .map(sunrise_sim::lan::playerdata::uuid_ints)
             .or(self.common.level.player_uuid);
@@ -653,6 +656,7 @@ impl ServerGame<'_> {
             let change = if mod_api::__private::listened(mod_api::HookId::LivingChangeTarget) {
                 let original = self
                     .server
+                    .pl
                     .lan_acting_entity
                     .or_else(|| self.player_identity().map(|(_, id)| id))
                     .and_then(|id| self.entity(id))

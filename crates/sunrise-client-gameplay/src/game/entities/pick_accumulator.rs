@@ -53,6 +53,7 @@ impl ClientGame<'_> {
             }
         } else {
             self.common
+                .pl
                 .player
                 .as_ref()
                 .map(|_| self.own_entity_id() as u32)
@@ -80,7 +81,7 @@ impl ClientGame<'_> {
 
     fn pick_vehicle_step(&self, entity: u32) -> Option<u32> {
         if self.pick_camera_id() == Some(entity) && self.remote_camera_id().is_none() {
-            return self.common.riding.or_else(|| {
+            return self.common.pl.riding.or_else(|| {
                 self.client
                     .remote
                     .as_ref()
@@ -119,7 +120,12 @@ impl ClientGame<'_> {
             .and_then(|camera| self.pick_vehicle_root(camera))
             .or_else(|| {
                 self.controls_camera()
-                    .then(|| self.common.riding.and_then(|v| self.pick_vehicle_root(v)))
+                    .then(|| {
+                        self.common
+                            .pl
+                            .riding
+                            .and_then(|v| self.pick_vehicle_root(v))
+                    })
                     .flatten()
             });
         camera_root.is_some() && self.pick_vehicle_root(id) == camera_root

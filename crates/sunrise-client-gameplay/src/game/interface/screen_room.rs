@@ -35,7 +35,7 @@ pub(in crate::game::client_side) fn room_offset(
 impl crate::game::ClientGame<'_> {
     /// Ask once per frame for left and right room beside an eligible inventory screen.
     pub(in crate::game::client_side) fn mod_room(&self, batch: &HudBatch) -> [f32; 2] {
-        let kind = self.common.station.as_ref().map(|s| s.kind);
+        let kind = self.common.pl.station.as_ref().map(|s| s.kind);
         if self.client.screen != Screen::Inventory
             || matches!(
                 kind,

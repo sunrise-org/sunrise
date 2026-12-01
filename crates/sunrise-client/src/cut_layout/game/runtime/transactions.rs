@@ -179,9 +179,9 @@ pub(crate) mod tests {
                 .unwrap();
             game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
             game.as_guest(12, |game| {
-                game.selected = 0;
-                game.creative = false;
-                game.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
+                game.pl.selected = 0;
+                game.pl.creative = false;
+                game.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
                 game.open_storage_transaction();
                 assert_eq!(
                     game.use_on_cauldron(pos).unwrap(),
@@ -202,7 +202,7 @@ pub(crate) mod tests {
                     )]
                 );
                 game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
-                game.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
+                game.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
                 game.open_storage_transaction();
                 assert_eq!(
                     game.use_on_cauldron(pos).unwrap(),
@@ -237,11 +237,12 @@ pub(crate) mod tests {
             game.as_guest(12, |game| {
                 let setup = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                     game.lv.world.set(pos[0], pos[1], pos[2], full).unwrap();
-                    game.inventory
+                    game.pl
+                        .inventory
                         .iter_mut()
                         .for_each(|s| *s = Some(ItemStack::new("minecraft:stone", 64)));
-                    game.offhand = Some(ItemStack::new("minecraft:stone", 64));
-                    game.inventory[0] = Some(ItemStack::new("minecraft:glass_bottle", 2));
+                    game.pl.offhand = Some(ItemStack::new("minecraft:stone", 64));
+                    game.pl.inventory[0] = Some(ItemStack::new("minecraft:glass_bottle", 2));
                 };
                 setup(game);
                 assert_eq!(
@@ -913,21 +914,22 @@ pub(crate) mod tests {
         // A player's place: one of three buckets in the hand is exchanged for a filled one; the
         // hand keeps two and the filled one goes to the inventory, and what doesn't fit would be
         // thrown. Aborted, the hand and the inventory are as they were, and nothing was thrown.
-        game.player = Some(super::super::PlayerMotion::new(
+        game.pl.player = Some(super::super::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.5, 65.0, 3.5),
         ));
         let bucket = |item: &str, count| ItemStack::new(item, count);
-        game.inventory
+        game.pl
+            .inventory
             .iter_mut()
             .for_each(|slot| *slot = Some(bucket("minecraft:stone", 64)));
-        game.selected = 0;
-        game.inventory[0] = Some(bucket("minecraft:bucket", 3));
-        game.carried = None;
+        game.pl.selected = 0;
+        game.pl.inventory[0] = Some(bucket("minecraft:bucket", 3));
+        game.pl.carried = None;
         let before = (
-            game.inventory.clone(),
-            game.offhand.clone(),
-            game.carried.clone(),
+            game.pl.inventory.clone(),
+            game.pl.offhand.clone(),
+            game.pl.carried.clone(),
         );
         let dropped = game.lv.entities.dropped.len();
         let me = game.native_acting_id();
@@ -943,9 +945,9 @@ pub(crate) mod tests {
         });
         assert_eq!(
             (
-                game.inventory.clone(),
-                game.offhand.clone(),
-                game.carried.clone()
+                game.pl.inventory.clone(),
+                game.pl.offhand.clone(),
+                game.pl.carried.clone()
             ),
             before
         );
@@ -958,7 +960,7 @@ pub(crate) mod tests {
         // Committed, the split stands and the full inventory throws the filled bucket.
         let host: &mut dyn ServerHost = &mut game;
         let _ = host.transaction(|host, tx| hand.exchange(host, tx, &water, 1));
-        assert_eq!(game.inventory[0], Some(bucket("minecraft:bucket", 2)));
+        assert_eq!(game.pl.inventory[0], Some(bucket("minecraft:bucket", 2)));
         assert_eq!(game.lv.entities.dropped.len(), dropped + 1);
         let thrown = &game.lv.entities.dropped[game.lv.entities.dropped.len() - 1].stack;
         assert_eq!(&*thrown.item, "minecraft:water_bucket");
@@ -1392,7 +1394,7 @@ pub(crate) mod mod_capability_tests {
                 assert_eq!(energy(host, fresh), None);
 
                 game.storage_scope(|game, _| {
-                    game.server.lan_acting_uuid = Some(guest);
+                    game.server.pl.lan_acting_uuid = Some(guest);
                     std::mem::swap(
                         &mut game.common.player_state.attachments,
                         game.server
@@ -1417,7 +1419,7 @@ pub(crate) mod mod_capability_tests {
                             .attachments_mut(conn)
                             .unwrap(),
                     );
-                    game.server.lan_acting_uuid = None;
+                    game.server.pl.lan_acting_uuid = None;
                     ((), false)
                 });
                 let host: &mut dyn ServerHost = game;
@@ -1443,32 +1445,38 @@ pub(crate) mod mod_capability_tests {
                 .default_state("minecraft:cauldron")
                 .unwrap();
             game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
-            game.player = Some(super::super::PlayerMotion::new(
+            game.pl.player = Some(super::super::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.5, 65.0, 3.5),
             ));
-            game.selected = 0;
-            game.creative = false;
-            game.inventory[0] = Some(sunrise_items::items::ItemStack::new(
+            game.pl.selected = 0;
+            game.pl.creative = false;
+            game.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new(
                 "minecraft:water_bucket",
                 1,
             ));
-            let before = game.stats.get("custom", "minecraft:fill_cauldron");
+            let before = game.pl.stats.get("custom", "minecraft:fill_cauldron");
             game.start_audio_capture();
             game.open_storage_transaction();
             assert_eq!(
                 game.use_on_cauldron(pos).unwrap(),
                 sunrise_sim::cauldron::Outcome::Success
             );
-            assert_eq!(game.stats.get("custom", "minecraft:fill_cauldron"), before);
+            assert_eq!(
+                game.pl.stats.get("custom", "minecraft:fill_cauldron"),
+                before
+            );
             assert!(game.server.pending_sounds.is_empty());
             game.close_storage_transaction(false);
             assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), empty);
             assert_eq!(
-                &*game.inventory[0].as_ref().unwrap().item,
+                &*game.pl.inventory[0].as_ref().unwrap().item,
                 "minecraft:water_bucket"
             );
-            assert_eq!(game.stats.get("custom", "minecraft:fill_cauldron"), before);
+            assert_eq!(
+                game.pl.stats.get("custom", "minecraft:fill_cauldron"),
+                before
+            );
             assert!(game.server.pending_sounds.is_empty());
             game.open_storage_transaction();
             game.open_storage_transaction();
@@ -1479,11 +1487,14 @@ pub(crate) mod mod_capability_tests {
             game.close_storage_transaction(false);
             assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), empty);
             assert_eq!(
-                &*game.inventory[0].as_ref().unwrap().item,
+                &*game.pl.inventory[0].as_ref().unwrap().item,
                 "minecraft:water_bucket"
             );
             game.close_storage_transaction(true);
-            assert_eq!(game.stats.get("custom", "minecraft:fill_cauldron"), before);
+            assert_eq!(
+                game.pl.stats.get("custom", "minecraft:fill_cauldron"),
+                before
+            );
             assert!(game.server.pending_sounds.is_empty());
             assert_eq!(
                 game.use_on_cauldron(pos).unwrap(),
@@ -1491,11 +1502,11 @@ pub(crate) mod mod_capability_tests {
             );
             assert_ne!(game.lv.world.block(pos[0], pos[1], pos[2]), empty);
             assert_eq!(
-                &*game.inventory[0].as_ref().unwrap().item,
+                &*game.pl.inventory[0].as_ref().unwrap().item,
                 "minecraft:bucket"
             );
             assert_eq!(
-                game.stats.get("custom", "minecraft:fill_cauldron"),
+                game.pl.stats.get("custom", "minecraft:fill_cauldron"),
                 before + 1
             );
             assert_eq!(

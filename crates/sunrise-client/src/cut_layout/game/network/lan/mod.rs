@@ -31,7 +31,7 @@ pub(crate) mod world_spawn_sync_tests {
     pub(crate) fn run_join_and_respawn_contexts_use_world_spawn_not_a_personal_spawn() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.level.world_spawn = Some([100, 140, -20]);
-            game.spawn = Some(sunrise_core::geometry::Vec3::new(96.5, 145.0, -31.5));
+            game.pl.spawn = Some(sunrise_core::geometry::Vec3::new(96.5, 145.0, -31.5));
             let ctx = game.server_ctx();
             let block = ctx.spawn.map(|v| v.floor() as i32);
             println!(
@@ -53,7 +53,7 @@ pub(crate) mod world_spawn_sync_tests {
             game.build_registries();
             game.level.world_spawn = None;
             let personal = sunrise_core::geometry::Vec3::new(96.5, 145.0, -31.5);
-            game.spawn = Some(personal);
+            game.pl.spawn = Some(personal);
             for (x, z) in [(0, 0), (6, -2), (-1, 0)] {
                 game.lv
                     .world
@@ -66,7 +66,7 @@ pub(crate) mod world_spawn_sync_tests {
             assert!(spawns(&rx).is_empty());
             game.as_console(|game| assert!(game.run_command("setworldspawn 100 140 -20")));
             assert_eq!(
-                game.spawn,
+                game.pl.spawn,
                 Some(personal),
                 "a personal respawn point stays personal"
             );
@@ -179,7 +179,7 @@ pub(crate) mod world_spawn_sync_tests {
             game.level.world_spawn_angle = [45.0, -10.0];
             let host_personal = sunrise_core::geometry::Vec3::new(96.5, 145.0, -31.5);
             let guest_personal = [5.5, 81.0, 5.5];
-            game.spawn = Some(host_personal);
+            game.pl.spawn = Some(host_personal);
             let rx = host(game);
             let mut host = game.server.lan.take().unwrap();
             host.hub.guests.update(0, |guest| {
@@ -197,7 +197,7 @@ pub(crate) mod world_spawn_sync_tests {
                 "the guest's landing stays personal"
             );
             assert!(!guest.dead);
-            assert_eq!(game.spawn, Some(host_personal));
+            assert_eq!(game.pl.spawn, Some(host_personal));
             let sent = spawns(&rx);
             assert_eq!(sent.len(), 2, "respawn and level info both send world data");
             for point in &sent {

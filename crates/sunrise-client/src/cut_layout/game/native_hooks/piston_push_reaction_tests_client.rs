@@ -74,7 +74,7 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                     o_openness: 0.6,
                 },
             );
-            game.container = Some(from);
+            game.pl.container = Some(from);
             game.with_level(|b, level, ticks| {
                 b.client_block_event(
                     level,
@@ -85,7 +85,7 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                 );
             });
             assert!(
-                game.container.is_none(),
+                game.pl.container.is_none(),
                 "source menu closes rather than following another holder"
             );
             assert!(game.lv.world.block_entities.get(&from).is_none());

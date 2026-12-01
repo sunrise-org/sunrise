@@ -75,7 +75,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<mod_api::MainHand> {
         let (target, location) = self.native_entity_target_with_location(entity)?;
         let left = match target {
-            Target::Player => return self.guest_main_arm(self.server.lan_acting?),
+            Target::Player => return self.guest_main_arm(self.server.pl.lan_acting?),
             Target::Guest(conn) => return self.guest_main_arm(conn),
             Target::Mob(_) => self.common.lv.entities.mobs
                 [self.common.lv.entities.mobs.locate(location?.join)?]
@@ -101,7 +101,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server()
             && self.native_entity_read_target(entity)? == Target::Player
         {
-            return Some(self.common.player.as_ref()?.local_crouching);
+            return Some(self.common.pl.player.as_ref()?.local_crouching);
         }
         Some(self.entity_pose(entity)? == "crouching")
     }
@@ -127,7 +127,7 @@ impl crate::game::ServerGame<'_> {
             // The acting body: a guest's turn writes its flag back from the guest row, so the
             // row (`Guest::sprinting`, what metadata publishes) is set with it.
             Some(Target::Player) => {
-                let Some(player) = self.common.player.as_mut() else {
+                let Some(player) = self.common.pl.player.as_mut() else {
                     return false;
                 };
                 if player.set_sprinting(sprinting).is_err() {
@@ -250,7 +250,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn entity_portal_cooldown(&self, entity: EntityRef) -> Option<i32> {
         let id = match self.native_entity_target(entity)? {
             // The acting guest's state is in place for its turn (the entry of `guest_turn`).
-            Target::Player => return Some(self.common.portal_player.cooldown),
+            Target::Player => return Some(self.common.pl.portal_player.cooldown),
             Target::Guest(conn) => {
                 let play = self.server.lan.as_ref()?.play.get(&conn);
                 return Some(play.map_or(0, |p| p.portal.cooldown));
@@ -393,7 +393,7 @@ impl crate::game::ServerGame<'_> {
     /// Sets the entity's air (`Entity.setAirSupply`).
     pub(in crate::game) fn entity_set_air_supply(&mut self, entity: EntityRef, air: i32) -> bool {
         match self.native_entity_target(entity) {
-            Some(Target::Player) => match self.common.player.as_mut() {
+            Some(Target::Player) => match self.common.pl.player.as_mut() {
                 Some(player) => {
                     player.air = air;
                     true
@@ -490,7 +490,7 @@ impl crate::game::ServerGame<'_> {
         ticks: i32,
     ) -> bool {
         match self.native_entity_target(entity) {
-            Some(Target::Player) => self.common.player.as_mut().is_some_and(|p| {
+            Some(Target::Player) => self.common.pl.player.as_mut().is_some_and(|p| {
                 p.ticks_frozen = ticks;
                 true
             }),
@@ -783,7 +783,7 @@ pub mod tests {
         use sunrise_core::geometry::Vec3;
         with_resident_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
             let player = game.entity(20).unwrap();
             test(game, player);
@@ -814,13 +814,13 @@ pub mod tests {
                 .default_state("minecraft:lava")
                 .unwrap();
             assert!(game.lv.world.set_stored(0, 64, 0, lava));
-            game.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 0.5);
+            game.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 0.5);
             let tick_lava = |game: &mut crate::game::ServerGame<'_>| {
                 let side = game_side!(game);
                 let mut world = MotionWorld {
                     side: &side,
                     entities: &[],
-                    player: game.common.player.as_mut().unwrap(),
+                    player: game.common.pl.player.as_mut().unwrap(),
                     scene: &mut game.common.lv.world,
                     assets: &game.common.pack.assets,
                     collision_binding: game.common.collision,
@@ -835,8 +835,9 @@ pub mod tests {
                 assert!(world.player.is_in_lava());
                 world.tick_environment_damage().unwrap();
             };
-            let health =
-                |game: &crate::game::ServerGame<'_>| game.player.as_ref().unwrap().health.health();
+            let health = |game: &crate::game::ServerGame<'_>| {
+                game.pl.player.as_ref().unwrap().health.health()
+            };
             let before = health(game);
             assert_eq!(player.fire_immune(game), Some(false));
             assert!(player.set_fire_immunity(game, true));
@@ -864,9 +865,9 @@ pub mod tests {
         use sunrise_sim::entities::ArmorStand;
 
         with_player(|game, player| {
-            game.player.as_mut().unwrap().fire_ticks = 0;
+            game.pl.player.as_mut().unwrap().fire_ticks = 0;
             assert_eq!(player.fire_ticks(game), Some(0));
-            game.player.as_mut().unwrap().fire_ticks = -12;
+            game.pl.player.as_mut().unwrap().fire_ticks = -12;
             assert_eq!(player.fire_ticks(game), Some(-12));
 
             let kind = game
@@ -983,7 +984,7 @@ pub mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 65.0, 8.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 65.0, 8.5)));
             for z in [8, 12] {
                 game.lv.world.set(0, 63, z, stone).unwrap();
             }
@@ -1060,9 +1061,9 @@ pub mod tests {
     #[ignore = "daily"]
     fn portal_cooldown_write_is_refused_for_a_player() {
         with_player(|game, player| {
-            game.portal_player.cooldown = 7;
+            game.pl.portal_player.cooldown = 7;
             assert!(!player.set_portal_cooldown(game, 40));
-            assert_eq!(game.portal_player.cooldown, 7);
+            assert_eq!(game.pl.portal_player.cooldown, 7);
             assert_eq!(player.portal_cooldown(game), Some(7));
         });
     }
@@ -1235,7 +1236,7 @@ pub mod tests {
     fn player_frozen_write_updates_server_state() {
         with_player(|game, player| {
             assert!(player.set_ticks_frozen(game, 53));
-            assert_eq!(game.player.as_ref().unwrap().ticks_frozen, 53);
+            assert_eq!(game.pl.player.as_ref().unwrap().ticks_frozen, 53);
         });
     }
 

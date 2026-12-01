@@ -92,7 +92,7 @@ impl ServerGame<'_> {
         index: usize,
         item: &str,
     ) -> bool {
-        let creative = self.common.creative;
+        let creative = self.common.pl.creative;
         let m = &mut self.common.lv.entities.mobs[index];
         if panda::scared(m) {
             return false;
@@ -140,7 +140,7 @@ impl ServerGame<'_> {
             panda::hold(m, item, 1, false);
         }
         if loved {
-            self.server.love_cause.insert(id, self.server.lan_acting);
+            self.server.love_cause.insert(id, self.server.pl.lan_acting);
             let kind = self
                 .common
                 .lv
@@ -150,7 +150,7 @@ impl ServerGame<'_> {
                 .find(|m| m.core.id == id)
                 .map(sunrise_gameplay_common::game::native_hooks::mob_kind)
                 .unwrap_or_default();
-            self.native_entity_enter_love_mode(id, &kind, self.server.lan_acting_uuid);
+            self.native_entity_enter_love_mode(id, &kind, self.server.pl.lan_acting_uuid);
             // Animal.setInLove: entity event 18, the love hearts.
             self.mob_event_particles(id, 18);
         }

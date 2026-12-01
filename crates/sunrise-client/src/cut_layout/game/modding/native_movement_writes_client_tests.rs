@@ -27,7 +27,7 @@ fn loaded_client(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
     let mut player =
         sunrise_sim::motion::PlayerMotion::new(game.common.motion, Vec3::new(0.5, 64.0, 0.5));
     player.entity_id = remote.entity_id;
-    game.player = Some(player);
+    game.pl.player = Some(player);
     game.client.streaming.insert_remote(
         &mut game.common.lv.world,
         sunrise_level::chunk::Chunk::empty(0, 0),
@@ -141,7 +141,7 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
             Ok([0.5, 0.0, 0.0])
         );
 
-        game.riding = Some(52);
+        game.pl.riding = Some(52);
         game.client.remote.as_mut().unwrap().first_passenger = true;
         assert_eq!(
             boat.move_by(
@@ -151,7 +151,7 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
             ),
             Ok([0.5, 0.0, 0.0])
         );
-        game.riding = None;
+        game.pl.riding = None;
 
         // `set_pos`, velocity, `push`, `set_on_ground` and `reset_fall_distance` accept remote bodies.
         for target in [remote_player, pig] {
@@ -184,15 +184,15 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
             .iter()
             .position(|m| m.core.id == 51)
             .unwrap();
-        game.player.as_mut().unwrap().velocity = Vec3::new(0.25, 0.5, -0.25);
+        game.pl.player.as_mut().unwrap().velocity = Vec3::new(0.25, 0.5, -0.25);
         game.lv.entities.mobs[pig_index].core.velocity = Vec3::new(-0.5, 0.25, 0.5);
 
         let world_next = game.lv.world.random.clone().next_long();
-        let player_next = game.player.as_ref().unwrap().random.clone().next_long();
+        let player_next = game.pl.player.as_ref().unwrap().random.clone().next_long();
         let pig_next = game.lv.entities.mobs[pig_index].random.clone().next_long();
 
-        let local_pos = game.player.as_ref().unwrap().position;
-        let local_vel = game.player.as_ref().unwrap().velocity;
+        let local_pos = game.pl.player.as_ref().unwrap().position;
+        let local_vel = game.pl.player.as_ref().unwrap().velocity;
         let pig_pos = game.lv.entities.mobs[pig_index].core.position;
         let pig_vel = game.lv.entities.mobs[pig_index].core.velocity;
 
@@ -220,8 +220,8 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
             }
         }
 
-        assert_eq!(game.player.as_ref().unwrap().position, local_pos);
-        assert_eq!(game.player.as_ref().unwrap().velocity, local_vel);
+        assert_eq!(game.pl.player.as_ref().unwrap().position, local_pos);
+        assert_eq!(game.pl.player.as_ref().unwrap().velocity, local_vel);
         assert_eq!(game.lv.entities.mobs[pig_index].core.position, pig_pos);
         assert_eq!(game.lv.entities.mobs[pig_index].core.velocity, pig_vel);
 
@@ -241,7 +241,7 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
 
         assert_eq!(game.lv.world.random.clone().next_long(), world_next);
         assert_eq!(
-            game.player.as_ref().unwrap().random.clone().next_long(),
+            game.pl.player.as_ref().unwrap().random.clone().next_long(),
             player_next
         );
         assert_eq!(

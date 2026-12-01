@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player => return Some(f(self)),
             // Their body is already in place, but a nested call can reach here in another
             // level than theirs: run in theirs, with no second body swap.
-            Target::Guest(conn) if self.server.lan_acting == Some(conn) => {
+            Target::Guest(conn) if self.server.pl.lan_acting == Some(conn) => {
                 let back = self.common.lv.dim;
                 let theirs = super::super::Dim::from_id(
                     &self.server.lan.as_ref()?.hub.guest(conn)?.dimension,
@@ -89,8 +89,9 @@ impl crate::game::ServerGame<'_> {
         let here = self.common.lv.dim.id();
         let in_place = self
             .server
+            .pl
             .lan_acting
-            .filter(|_| self.common.player.is_some());
+            .filter(|_| self.common.pl.player.is_some());
         self.server
             .lan
             .iter()
@@ -113,8 +114,8 @@ impl crate::game::ServerGame<'_> {
     /// by it, without its `~` or with it (quoted), so `/msg` and `/tell`
     /// reach a player by the name chat shows. No nickname, no change.
     pub(in crate::game::server_side) fn player_named(&self, name: &str) -> Option<Target> {
-        if !self.server.lan_acting_fake
-            && self.common.player.is_some()
+        if !self.server.pl.lan_acting_fake
+            && self.common.pl.player.is_some()
             && name.eq_ignore_ascii_case(self.acting_player_name())
         {
             return Some(Target::Player);
@@ -170,7 +171,7 @@ impl crate::game::ServerGame<'_> {
     pub fn source_entity(&self) -> Option<Target> {
         match &self.server.command_source {
             Some(s) => s.entity,
-            None => self.common.player.is_some().then_some(Target::Player),
+            None => self.common.pl.player.is_some().then_some(Target::Player),
         }
     }
 }

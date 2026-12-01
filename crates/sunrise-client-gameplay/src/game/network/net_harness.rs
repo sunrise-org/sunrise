@@ -122,7 +122,7 @@ impl ClientGame<'_> {
                 self.tick_chat_queue();
             }
             let now = Instant::now();
-            if let Some(p) = &self.common.player {
+            if let Some(p) = &self.common.pl.player {
                 spawned_at.get_or_insert(now);
                 position.get_or_insert([p.position.x, p.position.y, p.position.z]);
             }

@@ -15,7 +15,7 @@ mod tests {
 
     /// The acting player with a body, as a hook's turn finds them.
     fn acting_player(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> PlayerRef {
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
         game.player(123).unwrap()
     }
@@ -30,16 +30,16 @@ mod tests {
             let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
             sword.damage = 1000;
             sword.enchant("minecraft:mending", 1);
-            game.common.inventory[game.common.selected] = Some(sword);
+            game.common.pl.inventory[game.common.pl.selected] = Some(sword);
             assert_eq!(player.repair_items_with_xp(game, 7), Some(0));
             let damage = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.inventory[game.selected].as_ref().unwrap().damage
+                game.pl.inventory[game.pl.selected].as_ref().unwrap().damage
             };
             assert_eq!(damage(game), 986);
             // ExperienceOrb.repairPlayerItems: 4 damage costs 2 of 7 points, and the 5 left find
             // nothing more to repair.
-            let selected = game.common.selected;
-            game.common.inventory[selected].as_mut().unwrap().damage = 4;
+            let selected = game.common.pl.selected;
+            game.common.pl.inventory[selected].as_mut().unwrap().damage = 4;
             assert_eq!(player.repair_items_with_xp(game, 7), Some(5));
             assert_eq!(damage(game), 0);
             assert_eq!(player.repair_items_with_xp(game, 7), Some(7));
@@ -61,14 +61,17 @@ mod tests {
             let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
             sword.damage = 1000;
             sword.enchant("minecraft:mending", 1);
-            game.common.inventory[game.common.selected] = Some(sword);
+            game.common.pl.inventory[game.common.pl.selected] = Some(sword);
             assert!(player.give_experience_points(game, 7));
             let xp = player.experience(game).unwrap();
             assert_eq!((xp.level, xp.progress, xp.total), (1, 0.0, 7));
             assert!(player.give_experience_points(game, -7));
             let xp = player.experience(game).unwrap();
             assert_eq!((xp.level, xp.progress, xp.total), (0, 0.0, 0));
-            assert_eq!(game.inventory[game.selected].as_ref().unwrap().damage, 1000);
+            assert_eq!(
+                game.pl.inventory[game.pl.selected].as_ref().unwrap().damage,
+                1000
+            );
         });
     }
 
@@ -77,19 +80,19 @@ mod tests {
     fn levels_are_added_taken_and_clamped_at_zero() {
         with_game(|game| {
             let player = acting_player(game);
-            game.experience.progress = 0.25;
+            game.pl.experience.progress = 0.25;
             assert!(game.player_give_levels(player, 3));
-            assert_eq!(game.experience.level, 3);
+            assert_eq!(game.pl.experience.level, 3);
             assert_eq!(
-                game.experience.progress, 0.25,
+                game.pl.experience.progress, 0.25,
                 "a level add keeps the progress"
             );
-            game.experience.total = 40;
+            game.pl.experience.total = 40;
             assert!(game.player_give_levels(player, -5));
-            assert_eq!(game.experience.level, 0, "below zero clamps to zero");
-            assert_eq!(game.experience.total, 0, "the clamp clears the total");
+            assert_eq!(game.pl.experience.level, 0, "below zero clamps to zero");
+            assert_eq!(game.pl.experience.total, 0, "the clamp clears the total");
             assert_eq!(
-                game.experience.progress, 0.0,
+                game.pl.experience.progress, 0.0,
                 "the clamp clears the progress"
             );
         });
@@ -147,17 +150,17 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 let player = acting_player(game);
-                game.server.lan_acting_name = Some("LevelProbe".into());
-                game.server.lan_acting_permission = Some(0);
+                game.server.pl.lan_acting_name = Some("LevelProbe".into());
+                game.server.pl.lan_acting_permission = Some(0);
                 // A player's turn on the server thread: `acting_player` names the
                 // body `bind_local_player` gave the turn.
-                game.server.lan_acting = Some(1);
+                game.server.pl.lan_acting = Some(1);
                 assert!(player.set_experience_levels(game, 5));
                 assert!(player.set_experience_levels(game, 5));
                 game.enchantment_performed(4);
-                assert_eq!(game.experience.level, 5);
+                assert_eq!(game.pl.experience.level, 5);
                 game.enchantment_performed(2);
-                assert_eq!(game.experience.level, 3);
+                assert_eq!(game.pl.experience.level, 3);
                 assert_eq!(
                     *heard.lock().unwrap(),
                     [
@@ -176,16 +179,16 @@ mod tests {
     fn the_signed_total_is_set_alone() {
         with_game(|game| {
             let player = acting_player(game);
-            game.experience.level = 5;
-            game.experience.progress = 0.5;
+            game.pl.experience.level = 5;
+            game.pl.experience.progress = 0.5;
             assert!(game.player_set_total_experience(player, 1234));
             assert_eq!(game.player_experience(player).unwrap().total, 1234);
-            assert_eq!(game.experience.level, 5, "the level is kept");
-            assert_eq!(game.experience.progress, 0.5, "the progress is kept");
+            assert_eq!(game.pl.experience.level, 5, "the level is kept");
+            assert_eq!(game.pl.experience.progress, 0.5, "the progress is kept");
             assert!(game.player_set_total_experience(player, i32::MIN));
             let xp = player.experience(game).unwrap();
             assert_eq!((xp.level, xp.progress, xp.total), (5, 0.5, i32::MIN));
-            assert_eq!(game.player_score, 0);
+            assert_eq!(game.pl.player_score, 0);
         });
     }
 
@@ -208,14 +211,14 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 let player = acting_player(game);
-                game.server.lan_acting_name = Some("ScoreProbe".into());
+                game.server.pl.lan_acting_name = Some("ScoreProbe".into());
                 assert!(player.give_experience_points(game, 1));
-                assert_eq!(game.player_score, -1);
-                assert_eq!(game.experience.total, 0);
+                assert_eq!(game.pl.player_score, -1);
+                assert_eq!(game.pl.experience.total, 0);
 
-                game.player_score = i32::MIN;
+                game.pl.player_score = i32::MIN;
                 assert!(player.give_experience_points(game, 1));
-                assert_eq!(game.player_score, i32::MAX);
+                assert_eq!(game.pl.player_score, i32::MAX);
             });
         });
     }
@@ -239,11 +242,11 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 let player = acting_player(game);
-                game.server.lan_acting_name = Some("ScoreProbe".into());
-                game.player_score = 0;
+                game.server.pl.lan_acting_name = Some("ScoreProbe".into());
+                game.pl.player_score = 0;
                 assert!(player.give_experience_points(game, 0));
-                assert_eq!(game.player_score, 1);
-                assert_eq!(game.experience.total, 1);
+                assert_eq!(game.pl.player_score, 1);
+                assert_eq!(game.pl.experience.total, 1);
             });
         });
     }
@@ -260,8 +263,8 @@ mod tests {
             assert!(!game.player_give_experience_points(stale, 10));
             assert!(!game.player_give_levels(stale, 1));
             assert!(!game.player_set_total_experience(stale, 10));
-            assert_eq!(game.experience.total, 0);
-            assert_eq!(game.experience.level, 0);
+            assert_eq!(game.pl.experience.total, 0);
+            assert_eq!(game.pl.experience.level, 0);
         });
     }
 }

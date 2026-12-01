@@ -54,7 +54,7 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5)));
         let mut stack = ItemStack::new("minecraft:trident", 1);
         stack.damage = 8;
         stack
@@ -62,12 +62,12 @@ pub(crate) mod tests {
             .set_other("minecraft:max_damage", Some(Tag::Int(10)));
         *game.held_mut() = Some(stack.clone());
         assert!(game.use_trident(&stack));
-        assert!(game.using.is_some());
+        assert!(game.pl.using.is_some());
         game.held_mut().as_mut().unwrap().damage = 9;
         game.release_trident(10);
         assert!(game.lv.entities.tridents.is_empty());
         assert_eq!(game.held().unwrap().damage, 9);
-        game.using = None;
+        game.pl.using = None;
 
         stack.damage = 249;
         stack
@@ -75,7 +75,7 @@ pub(crate) mod tests {
             .set_other("minecraft:max_damage", Some(Tag::Int(500)));
         *game.held_mut() = Some(stack.clone());
         assert!(game.use_trident(&stack));
-        assert!(game.using.is_some());
+        assert!(game.pl.using.is_some());
         game.release_trident(9);
         assert!(game.lv.entities.tridents.is_empty());
         assert_eq!(game.held().unwrap().damage, 249);
@@ -91,8 +91,8 @@ pub(crate) mod tests {
         assert!(!game.lv.entities.tridents[0].has_been_shot);
         assert!(!game.lv.entities.tridents[0].left_owner);
 
-        game.creative = true;
-        game.using = None;
+        game.pl.creative = true;
+        game.pl.using = None;
         let stack = ItemStack::new("minecraft:trident", 1);
         *game.held_mut() = Some(stack.clone());
         assert!(game.use_trident(&stack));
@@ -156,9 +156,9 @@ pub(crate) mod tests {
         game.lv.world.set(4, 200, 4, water).unwrap();
         let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5));
         player.velocity = Vec3::new(0.1, 0.2, 0.3);
-        game.player = Some(player);
-        game.yaw = 30.0;
-        game.pitch = 20.0;
+        game.pl.player = Some(player);
+        game.pl.yaw = 30.0;
+        game.pl.pitch = 20.0;
         let mut stack = ItemStack::new("minecraft:trident", 1);
         stack
             .data_mut()
@@ -167,7 +167,7 @@ pub(crate) mod tests {
         *game.held_mut() = Some(stack.clone());
         assert!(game.use_trident(&stack));
         game.release_trident(10);
-        let velocity = game.player.as_ref().unwrap().velocity;
+        let velocity = game.pl.player.as_ref().unwrap().velocity;
         assert_eq!(velocity.x, f64::from_bits(0xbff4_f3bb_2666_6666));
         assert_eq!(velocity.y, f64::from_bits(0xbfea_6d1e_9999_999a));
         assert_eq!(velocity.z, f64::from_bits(0x4005_ee9e_c666_6666));
@@ -193,13 +193,13 @@ pub(crate) mod tests {
             game.lv.world.set(0, 64, 0, water).unwrap();
             let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
             player.ground.on_ground = true;
-            game.player = Some(player);
+            game.pl.player = Some(player);
             let mut stack = ItemStack::new("minecraft:trident", 1);
             stack.enchant("minecraft:riptide", 3);
             *game.held_mut() = Some(stack.clone());
             assert!(game.use_trident(&stack));
             game.release_trident(20);
-            let p = game.player.as_ref().unwrap();
+            let p = game.pl.player.as_ref().unwrap();
             assert!(!p.ground.on_ground);
             assert!(
                 (p.position.y - (64.0 + f64::from(1.1999999_f32))).abs() < 1e-9,

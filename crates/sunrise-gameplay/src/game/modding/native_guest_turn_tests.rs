@@ -138,14 +138,14 @@ pub fn level_uuids(game: &crate::game::ServerGame<'_>) -> Vec<u128> {
 pub fn place_host(game: &mut crate::game::ServerGame<'_>) {
     let mut body = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
     body.entity_id = 99;
-    game.player = Some(body);
+    game.pl.player = Some(body);
     game.level.player_uuid = Some([0, 0, 0, 99]);
 }
 
 /// Put the follow-up blow outside the victim's damage cooldown.
 pub fn expire_guest_damage_cooldown(game: &mut crate::game::ServerGame<'_>, conn: u32) {
     game.as_guest(conn, |game| {
-        let health = &mut game.player.as_mut().unwrap().health;
+        let health = &mut game.pl.player.as_mut().unwrap().health;
         while health.hurt.cooldown > 0 {
             health.advance_damage_cooldown();
         }
@@ -175,7 +175,7 @@ pub fn summon_stand(game: &mut crate::game::ServerGame<'_>) -> mod_api::EntityRe
 /// Whether anything the server sent the acting player since `before` is a chat line.
 pub fn told_since(game: &crate::game::ServerGame<'_>, before: usize) -> bool {
     use sunrise_protocol::packets::play::Clientbound as C;
-    game.server.guest_packets[before..]
+    game.server.pl.guest_packets[before..]
         .iter()
         .any(|p| matches!(p, C::SystemChat(_)))
 }

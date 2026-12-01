@@ -42,35 +42,48 @@ impl crate::game::ClientGame<'_> {
             Default::default()
         } else {
             let spectator = self.common.spectator();
-            let player_box = self.common.player.as_ref().filter(|_| !spectator).map(|p| {
-                let w = f64::from(p.dimensions.width) / 2.0;
-                (
-                    [p.position.x - w, p.position.y, p.position.z - w],
-                    [
-                        p.position.x + w,
-                        p.position.y + f64::from(p.dimensions.height),
-                        p.position.z + w,
-                    ],
-                )
-            });
-            let player_collision = self.common.player.as_ref().filter(|_| !spectator).map(|p| {
-                let main_hand = self
-                    .common
-                    .inventory
-                    .get(self.common.selected)
-                    .and_then(Option::as_ref);
-                PlayerCollision {
-                    y: p.position.y,
-                    descending: p.velocity.y < 0.0,
-                    fall_distance: p.fall_distance,
-                    main_hand_item: main_hand.map_or_else(
-                        || Arc::from("minecraft:air"),
-                        |stack| Arc::clone(&stack.item),
-                    ),
-                    main_hand_count: main_hand.map_or(0, |stack| stack.count as i32),
-                    leather_boots: worn_boots::leather_boots(&self.common.armor),
-                }
-            });
+            let player_box = self
+                .common
+                .pl
+                .player
+                .as_ref()
+                .filter(|_| !spectator)
+                .map(|p| {
+                    let w = f64::from(p.dimensions.width) / 2.0;
+                    (
+                        [p.position.x - w, p.position.y, p.position.z - w],
+                        [
+                            p.position.x + w,
+                            p.position.y + f64::from(p.dimensions.height),
+                            p.position.z + w,
+                        ],
+                    )
+                });
+            let player_collision = self
+                .common
+                .pl
+                .player
+                .as_ref()
+                .filter(|_| !spectator)
+                .map(|p| {
+                    let main_hand = self
+                        .common
+                        .pl
+                        .inventory
+                        .get(self.common.pl.selected)
+                        .and_then(Option::as_ref);
+                    PlayerCollision {
+                        y: p.position.y,
+                        descending: p.velocity.y < 0.0,
+                        fall_distance: p.fall_distance,
+                        main_hand_item: main_hand.map_or_else(
+                            || Arc::from("minecraft:air"),
+                            |stack| Arc::clone(&stack.item),
+                        ),
+                        main_hand_count: main_hand.map_or(0, |stack| stack.count as i32),
+                        leather_boots: worn_boots::leather_boots(&self.common.pl.armor),
+                    }
+                });
             let cart_boxes = self
                 .common
                 .lv
@@ -108,6 +121,7 @@ impl crate::game::ClientGame<'_> {
                 .collect();
             let fire_players: Vec<[f64; 3]> = self
                 .common
+                .pl
                 .player
                 .iter()
                 .filter(|_| !spectator)
@@ -115,6 +129,7 @@ impl crate::game::ClientGame<'_> {
                 .collect();
             let trigger_hooks: Vec<(Aabb, bool)> = self
                 .common
+                .pl
                 .hook
                 .iter()
                 .map(|h| (h.bounds(), h.applies_block_effects()))
@@ -131,7 +146,7 @@ impl crate::game::ClientGame<'_> {
                 })
                 .collect();
             let mut open_containers: Vec<(i32, i32, i32)> = Vec::new();
-            for key in self.common.container.into_iter().filter(|_| !spectator) {
+            for key in self.common.pl.container.into_iter().filter(|_| !spectator) {
                 open_containers.push(key);
                 if let Some(other) = self.common.chest_other_half(key) {
                     open_containers.push(other);
@@ -331,6 +346,7 @@ impl crate::game::ClientGame<'_> {
                     }
                     if self
                         .common
+                        .pl
                         .container
                         .is_some_and(|at| at == from || Some(at) == partner)
                     {
@@ -349,8 +365,8 @@ impl crate::game::ClientGame<'_> {
             }
         }
         for (pos, _) in spill.removed {
-            if self.common.container == Some((pos[0], pos[1], pos[2])) {
-                self.common.container = None;
+            if self.common.pl.container == Some((pos[0], pos[1], pos[2])) {
+                self.common.pl.container = None;
             }
         }
     }
@@ -651,6 +667,7 @@ impl crate::game::ClientGame<'_> {
         self.common.resident_entities.local_player.rebind(&journal);
         let body_id = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|player| player.entity_id as u32);
@@ -663,7 +680,7 @@ impl crate::game::ClientGame<'_> {
         {
             self.common.resident_entities.local_player.extract();
         }
-        self.common.hook.bind_residency_specialized(
+        self.common.pl.hook.bind_residency_specialized(
             &journal,
             Owner {
                 dimension,

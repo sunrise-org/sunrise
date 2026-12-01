@@ -180,7 +180,7 @@ pub(crate) mod tests {
             }
 
             let at = Vec3::new(4.5, 200.0, 4.5);
-            game.common.player = Some(PlayerMotion::new(game.motion, at));
+            game.common.pl.player = Some(PlayerMotion::new(game.motion, at));
             let player = game.take_entity_id();
             bind_local_player(game, player, 42);
             let Some(Target::Mob(cow)) = game

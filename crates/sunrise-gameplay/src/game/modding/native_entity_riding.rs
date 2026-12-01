@@ -68,8 +68,8 @@ impl crate::game::ServerGame<'_> {
             match self.native_entity_target(passenger)? {
                 Target::Player => Some(self.player_dismount_from_lent_mob(
                     mount,
-                    self.common.yaw,
-                    self.common.player.as_ref()?,
+                    self.common.pl.yaw,
+                    self.common.pl.player.as_ref()?,
                 )),
                 Target::Guest(conn) => {
                     let guest = self.command_guest(conn)?;
@@ -121,7 +121,7 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> bool {
         let (main, offhand) = match t {
-            Target::Player => (self.common.held(), self.common.offhand.as_ref()),
+            Target::Player => (self.common.held(), self.common.pl.offhand.as_ref()),
             Target::Guest(conn) => {
                 let Some(guest) = self.command_guest(conn) else {
                     return false;
@@ -237,7 +237,7 @@ impl crate::game::ServerGame<'_> {
         let at = match self.native_entity_target(passenger.entity())? {
             Target::Mob(rider) => self.mob_dismount_point(id, rider),
             Target::Player => {
-                self.player_dismount_point(id, self.common.yaw, self.common.player.as_ref()?)
+                self.player_dismount_point(id, self.common.pl.yaw, self.common.pl.player.as_ref()?)
             }
             Target::Guest(conn) => {
                 let guest = self.command_guest(conn)?;
@@ -481,8 +481,8 @@ impl crate::game::ServerGame<'_> {
                             mob.extra.flag = false;
                             mob.extra.counter = 0;
                         }
-                        self.common.mount.jump_ticks = 0;
-                        self.common.mount.jump_scale = 0.0;
+                        self.common.pl.mount.jump_ticks = 0;
+                        self.common.pl.mount.jump_scale = 0.0;
                     }
                     Target::Stand(id) | Target::Other(id) | Target::General(id) => {
                         let Some(seat) = self.seat(id) else {
@@ -493,7 +493,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     _ => {}
                 }
-                self.common.riding = Some(vehicle_id);
+                self.common.pl.riding = Some(vehicle_id);
                 self.seat_player(vehicle_id);
                 self.trigger_player("minecraft:started_riding");
                 self.mounted_player(vehicle_id);
@@ -769,13 +769,14 @@ impl crate::game::ServerGame<'_> {
         let passengers = self.seated_passengers(vehicle);
         let own = self
             .common
+            .pl
             .player
             .as_ref()
-            .filter(|_| self.server.lan_acting.is_none())
+            .filter(|_| self.server.pl.lan_acting.is_none())
             .map(|player| player.entity_id as u32);
         // An own-player edge that has no seat entry still needs to dismount.
         if let Some(own) = own
-            && self.common.riding == Some(vehicle)
+            && self.common.pl.riding == Some(vehicle)
             && !passengers
                 .iter()
                 .any(|&(_, id, player)| player && id == own)
@@ -1378,8 +1379,8 @@ pub mod tests {
         };
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
-            game.yaw = 10.0;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.yaw = 10.0;
             game.lv
                 .entities
                 .boats
@@ -1388,9 +1389,9 @@ pub mod tests {
                 id: 60,
                 location: [0.0; 3]
             })));
-            assert_eq!(game.riding, Some(60));
-            assert_eq!(game.yaw, 10.0, "mounting keeps the rider's view");
-            game.riding = None;
+            assert_eq!(game.pl.riding, Some(60));
+            assert_eq!(game.pl.yaw, 10.0, "mounting keeps the rider's view");
+            game.pl.riding = None;
             game.lv
                 .entities
                 .carts
@@ -1399,7 +1400,7 @@ pub mod tests {
                 id: 61,
                 location: [0.0; 3]
             })));
-            assert_eq!(game.riding, Some(61));
+            assert_eq!(game.pl.riding, Some(61));
         });
     }
 

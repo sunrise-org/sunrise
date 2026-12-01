@@ -189,10 +189,11 @@ fn visit_game_passenger_seats(
         LazySeatSources {
             acting: game
                 .server
+                .pl
                 .lan_acting
-                .filter(|_| game.common.player.is_some()),
-            riding: game.common.riding,
-            has_player: game.common.player.is_some(),
+                .filter(|_| game.common.pl.player.is_some()),
+            riding: game.common.pl.riding,
+            has_player: game.common.pl.player.is_some(),
             placed_guests: || game.placed_seat_guests(),
             displaced_player_seats: || displaced_player_seats(game, vehicle),
             riding_player: || game.riding_player(),
@@ -386,10 +387,11 @@ impl ServerGame<'_> {
         visit_player_seat_sources(
             vehicle,
             self.server
+                .pl
                 .lan_acting
-                .filter(|_| self.common.player.is_some()),
-            self.common.riding,
-            self.common.player.is_some(),
+                .filter(|_| self.common.pl.player.is_some()),
+            self.common.pl.riding,
+            self.common.pl.player.is_some(),
             (self.placed_seat_guests(), || {
                 displaced_player_seats(self, vehicle)
             }),
@@ -409,8 +411,8 @@ impl ServerGame<'_> {
     /// The parent behind a boarded seat. A displaced player's handle can be hidden during a
     /// nested guest turn, but the player's seat still has a parent in the hub.
     pub(super) fn seated_passenger_vehicle(&self, rider: u32) -> Option<u32> {
-        if self.player.is_some() && self.riding_player().is_some_and(|(id, _)| id == rider) {
-            return self.riding;
+        if self.pl.player.is_some() && self.riding_player().is_some_and(|(id, _)| id == rider) {
+            return self.pl.riding;
         }
         if let Some(guest) = self
             .placed_seat_guests()
@@ -437,7 +439,7 @@ impl ServerGame<'_> {
     /// `CriteriaTriggers.START_RIDING_TRIGGER` for every server player the
     /// vehicle carries.
     pub fn start_riding(&mut self, vehicle: u32) {
-        self.common.riding = Some(vehicle);
+        self.common.pl.riding = Some(vehicle);
         self.seat_player(vehicle);
         self.note_started_riding(vehicle);
         self.mounted_player(vehicle);
@@ -448,7 +450,7 @@ impl ServerGame<'_> {
     /// that keeps its look (`Relative.ROTATION`, no motion), a living vehicle's effects
     /// (`PlayerList.sendActiveEffects`) and the vehicle's passengers.
     pub(in crate::game) fn mounted_player(&mut self, vehicle: u32) {
-        let Some(conn) = self.server.lan_acting else {
+        let Some(conn) = self.server.pl.lan_acting else {
             return;
         };
         if let Some(i) = self
@@ -460,7 +462,7 @@ impl ServerGame<'_> {
             .position(|b| b.core.id == vehicle)
         {
             let seat = self.position_boat_player(i);
-            if let Some(p) = self.common.player.as_mut() {
+            if let Some(p) = self.common.pl.player.as_mut() {
                 p.position = seat;
             }
         } else if let Some(c) = self
@@ -472,7 +474,7 @@ impl ServerGame<'_> {
             .find(|c| c.core.id == vehicle)
         {
             let seat = sunrise_gameplay_common::game::minecarts::player_cart_seat(c.core.position);
-            if let Some(p) = self.common.player.as_mut() {
+            if let Some(p) = self.common.pl.player.as_mut() {
                 p.position = seat;
             }
         } else if let Some(c) = self
@@ -484,7 +486,7 @@ impl ServerGame<'_> {
             .find(|c| c.id == vehicle)
         {
             let seat = c.seat();
-            if let Some(p) = self.common.player.as_mut() {
+            if let Some(p) = self.common.pl.player.as_mut() {
                 p.position = seat;
             }
         } else if self
@@ -497,7 +499,7 @@ impl ServerGame<'_> {
         {
             self.position_rider();
         }
-        let Some(p) = self.common.player.as_mut() else {
+        let Some(p) = self.common.pl.player.as_mut() else {
             return;
         };
         // `teleportSetPosition` with `Vec3.ZERO` and no relative motion.
@@ -595,7 +597,7 @@ impl ServerGame<'_> {
     /// `addPassenger` for the player riding through `riding`, now in `vehicle`: the acting
     /// guest's place goes to the hub, this game's own player's to `riding_order`.
     pub(in crate::game::server_side) fn seat_player(&mut self, vehicle: u32) {
-        match (self.server.lan_acting, self.server.lan_acting_entity) {
+        match (self.server.pl.lan_acting, self.server.pl.lan_acting_entity) {
             (Some(conn), Some(me)) => {
                 let order = self.boarding_order(vehicle, me, true);
                 if let Some(host) = self.server.lan.as_mut() {
@@ -617,7 +619,7 @@ impl ServerGame<'_> {
     /// [`Self::flush_started_riding`] once every player is back in place.
     pub(in crate::game) fn note_started_riding(&mut self, vehicle: u32) {
         self.server.started_riding.push(vehicle);
-        if self.server.lan.is_some() && self.server.lan_acting.is_none() {
+        if self.server.lan.is_some() && self.server.pl.lan_acting.is_none() {
             self.flush_started_riding();
         }
     }
@@ -1006,11 +1008,11 @@ mod tests {
 
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 511;
-            game.common.player = Some(player);
-            game.server.lan_acting = None;
-            game.server.lan_acting_entity = None;
-            game.server.lan_acting_uuid = None;
-            game.common.riding = Some(vehicle);
+            game.common.pl.player = Some(player);
+            game.server.pl.lan_acting = None;
+            game.server.pl.lan_acting_entity = None;
+            game.server.pl.lan_acting_uuid = None;
+            game.common.pl.riding = Some(vehicle);
             game.server.riding_order = 0;
 
             let guest_index = game.server.lan.as_ref().unwrap().hub.guests.len();
@@ -1227,15 +1229,15 @@ mod tests {
             .unwrap();
 
             // Local player admitted via residency, riding `vehicle`.
-            game.common.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::ZERO,
             ));
             crate::game::native_entity_refs::tests::bind_local_player(game, 810, 0x810);
-            game.server.lan_acting = None;
-            game.server.lan_acting_entity = None;
-            game.server.lan_acting_uuid = None;
-            game.common.riding = Some(vehicle);
+            game.server.pl.lan_acting = None;
+            game.server.pl.lan_acting_entity = None;
+            game.server.pl.lan_acting_uuid = None;
+            game.common.pl.riding = Some(vehicle);
             game.server.riding_order = 0;
 
             let hub_guest = test_guest(1, 811, Some(vehicle), 0);
@@ -1349,15 +1351,15 @@ mod tests {
 
             // Acting guest with distinct live/hub links: riding_player match uses live link;
             // unmatched riding_player falls back to stored hub link.
-            game.server.lan_acting = Some(3);
-            game.server.lan_acting_entity = Some(813);
-            game.server.lan_acting_uuid = Some(0x813);
-            game.common.riding = Some(vehicle);
+            game.server.pl.lan_acting = Some(3);
+            game.server.pl.lan_acting_entity = Some(813);
+            game.server.pl.lan_acting_uuid = Some(0x813);
+            game.common.pl.riding = Some(vehicle);
             assert_eq!(game.seated_passenger_vehicle(813), Some(vehicle));
-            game.server.lan_acting_uuid = None;
+            game.server.pl.lan_acting_uuid = None;
             assert_eq!(game.seated_passenger_vehicle(813), Some(hub_vehicle));
-            game.server.lan_acting = None;
-            game.server.lan_acting_entity = None;
+            game.server.pl.lan_acting = None;
+            game.server.pl.lan_acting_entity = None;
 
             // Held-out local player: ordinary lookup returns None; seated lookup still sees riding.
             assert_eq!(game.vehicle_of_any(810), Some(vehicle));

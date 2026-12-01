@@ -23,8 +23,8 @@ pub(super) fn view_proj() -> Mat4 {
 
 /// The game's camera at [`CAMERA`]'s facing: south, first person.
 pub(super) fn face_south(game: &mut crate::game::ClientGame<'_>) {
-    game.common.yaw = 0.0;
-    game.common.pitch = 0.0;
+    game.common.pl.yaw = 0.0;
+    game.common.pl.pitch = 0.0;
     game.client.posed_rotation = None;
     game.client.camera_type = sunrise_level::camera_math::CameraType::FirstPerson;
 }

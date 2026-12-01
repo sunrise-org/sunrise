@@ -283,7 +283,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
             crate::game::integrated_pair::with_integrated_pair(|pair| {
                 let at = [3.0, 64.0, 5.0];
                 let client = &mut *pair.client;
-                client.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                client.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     client.motion,
                     sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
                 ));
@@ -310,7 +310,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 let entity13_id = i32::try_from(entity13.id()).unwrap();
                 let level = game.level(game.lv.dim.id()).unwrap();
                 let pos = [3, 64, 5];
-                game.player = Some(
+                game.pl.player = Some(
                     sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),

@@ -34,7 +34,7 @@ impl ServerGame<'_> {
         id: u32,
     ) -> Option<SoundEntityState> {
         if id == self.native_acting_entity()
-            && let Some(player) = self.common.player.as_ref()
+            && let Some(player) = self.common.pl.player.as_ref()
         {
             return Some(SoundEntityState {
                 position: [player.position.x, player.position.y, player.position.z],

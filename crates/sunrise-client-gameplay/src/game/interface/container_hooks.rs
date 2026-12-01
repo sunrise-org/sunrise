@@ -164,7 +164,7 @@ impl Container for Open<'_, '_> {
         Some(self.stack_of(&stack))
     }
     fn carried(&self) -> Option<Stack> {
-        self.game().carried.as_ref().map(|s| self.stack_of(s))
+        self.game().pl.carried.as_ref().map(|s| self.stack_of(s))
     }
     fn name(&self, slot: SlotId) -> Option<String> {
         let game = self.game();
@@ -272,11 +272,11 @@ impl<'g> crate::game::ClientGame<'g> {
         if self.client.remote.is_some() {
             return Some(self.remote_menu_type().unwrap_or("inventory").to_owned());
         }
-        if let Some(station) = &self.common.station {
+        if let Some(station) = &self.common.pl.station {
             return local_menu_id(Local::Station(station.kind));
         }
         local_menu_id(match self.common.container_kind() {
-            None if self.common.craft_size == 3 => Local::Crafting,
+            None if self.common.pl.craft_size == 3 => Local::Crafting,
             None => Local::Inventory,
             Some(BlockEntity::Chest(_)) => Local::Chest {
                 rows: self.chest_rows(),

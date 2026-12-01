@@ -251,7 +251,7 @@ impl ServerGame<'_> {
     /// guest's) when it burns, is alive and is in a splash's reach: the
     /// extinguish sound, then the fire out.
     fn extinguish_player_in_splash(&mut self, reach: Aabb, at: Vec3) {
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return;
         };
         let w = f64::from(p.dimensions.width) / 2.0;
@@ -277,7 +277,7 @@ impl ServerGame<'_> {
         }
         let feet = [p.position.x, p.position.y, p.position.z];
         self.extinguish_sound(feet);
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             let ticks = p.fire_ticks.min(0);
             p.set_remaining_fire_ticks(ticks);
         }

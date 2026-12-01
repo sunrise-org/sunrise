@@ -184,7 +184,7 @@ impl crate::game::ServerGame<'_> {
             ControlRequest::GiveLevels { levels, reply } => {
                 let out = self.in_owner_guest_turn(|g| {
                     g.give_levels(levels);
-                    g.experience.level
+                    g.pl.experience.level
                 });
                 let _ = reply.send(out);
             }

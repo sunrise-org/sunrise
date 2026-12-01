@@ -22,34 +22,34 @@ impl crate::game::ServerGame<'_> {
             self.is_logical_server(),
             "set_mode is server-only; remote clients use set_local_mode"
         );
-        let changed = mode != self.common.mode;
+        let changed = mode != self.common.pl.mode;
         if changed {
-            self.common.previous_mode = Some(self.common.mode);
+            self.common.pl.previous_mode = Some(self.common.pl.mode);
         }
-        self.common.mode = mode;
-        self.common.creative = mode == GameMode::Creative;
+        self.common.pl.mode = mode;
+        self.common.pl.creative = mode == GameMode::Creative;
         // GameType.updatePlayerAbilities applies at once.
-        if let Some(a) = self.server.acting_abilities.as_mut() {
+        if let Some(a) = self.server.pl.acting_abilities.as_mut() {
             a.update_for_mode(mode.id());
         }
-        if let Some(p) = self.common.player.as_mut() {
+        if let Some(p) = self.common.pl.player.as_mut() {
             p.invulnerable = mode == GameMode::Creative || mode == GameMode::Spectator;
             p.may_fly = p.invulnerable;
         }
         if mode == GameMode::Spectator {
-            self.common.mining = None;
+            self.common.pl.mining = None;
             self.stop_active_item_use();
             self.server_set_acting_attack(false);
             self.dismount_for_spectator();
-            if let Some(p) = self.common.player.as_mut() {
+            if let Some(p) = self.common.pl.player.as_mut() {
                 p.flying = true;
                 p.spectator = true;
                 p.local_spectator = true;
             }
-        } else if let Some(p) = self.common.player.as_mut() {
+        } else if let Some(p) = self.common.pl.player.as_mut() {
             p.spectator = false;
             p.local_spectator = false;
-            if !self.common.creative {
+            if !self.common.pl.creative {
                 p.flying = false;
             }
         }
@@ -57,6 +57,7 @@ impl crate::game::ServerGame<'_> {
         // by the change lands when the ground is within a block.
         let flying = self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|p| p.flying)
@@ -71,10 +72,10 @@ impl crate::game::ServerGame<'_> {
                 subject: None,
             };
             if in_range_of_ground(&mut scene, bounds)
-                && let Some(p) = self.common.player.as_mut()
+                && let Some(p) = self.common.pl.player.as_mut()
             {
                 p.flying = false;
-                if let Some(a) = self.server.acting_abilities.as_mut() {
+                if let Some(a) = self.server.pl.acting_abilities.as_mut() {
                     a.flying = false;
                 }
             }
@@ -82,7 +83,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerPlayer.setGameMode(SPECTATOR)`: `stopRiding`.
     pub(in crate::game::server_side) fn dismount_for_spectator(&mut self) {
-        let Some(id) = self.common.riding else {
+        let Some(id) = self.common.pl.riding else {
             return;
         };
         if let Some(i) = self
@@ -104,7 +105,7 @@ impl crate::game::ServerGame<'_> {
         {
             self.dismount_cart(i);
         } else {
-            self.common.riding = None;
+            self.common.pl.riding = None;
         }
     }
 }

@@ -70,8 +70,8 @@ pub(crate) mod live_dungeon_spawner_tests {
                     .unwrap();
             }
         }
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
-        game.creative = true;
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
+        game.pl.creative = true;
         assert!(game.run_command("forceload add -16 -16 31 31"));
         assert!(game.run_command("tick freeze"));
         assert!(game.run_command("fill 0 198 0 31 199 31 stone"));

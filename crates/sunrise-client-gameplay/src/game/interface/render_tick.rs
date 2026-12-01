@@ -196,8 +196,8 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game::client_side) fn forward(&self) -> [f64; 3] {
         let (yaw, pitch) = (
-            f64::from(self.common.yaw).to_radians(),
-            f64::from(self.common.pitch).to_radians(),
+            f64::from(self.common.pl.yaw).to_radians(),
+            f64::from(self.common.pl.pitch).to_radians(),
         );
         [
             -yaw.sin() * pitch.cos(),
@@ -385,7 +385,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `SkyRenderer.shouldRenderDarkDisc`: uses `minecraft.player` eye and water state, not camera.
     pub fn dark_disc(&self, _camera: glam::DVec3) -> bool {
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return false;
         };
         let sunrise = if self.level_flat() {
@@ -406,7 +406,7 @@ impl crate::game::ClientGame<'_> {
         scale: f32,
         hand_projection: [f32; 16],
     ) -> Vec<ScreenQuad> {
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             return Vec::new();
         };
         let eye = [
@@ -420,9 +420,13 @@ impl crate::game::ClientGame<'_> {
         let block_overlay = effects
             .block
             .and_then(|state| Self::block_particle_sprite(&self.client.client_pack, state));
-        let water = effects
-            .water
-            .then(|| (self.eye_brightness(eye), self.common.yaw, self.common.pitch));
+        let water = effects.water.then(|| {
+            (
+                self.eye_brightness(eye),
+                self.common.pl.yaw,
+                self.common.pl.pitch,
+            )
+        });
         // Hud.extractCameraOverlays; the spyglass scope (and its easing) is
         // drawn on the HUD by draw_spyglass.
         let fx = &self.client.screen_fx;
@@ -441,7 +445,7 @@ impl crate::game::ClientGame<'_> {
             scoping: self.scoping(),
             game_time_delta: 0.0,
             // `EquipmentSlot.values()` order across all 8 player equipment slots (including body and saddle).
-            equipment: acting_equipment!(self)
+            equipment: acting_equipment!(self.pl)
                 .into_iter()
                 .zip(sunrise_items::equipment::SLOT_NAMES)
                 .filter_map(|(stack, slot)| {
@@ -545,10 +549,11 @@ impl crate::game::ClientGame<'_> {
             let cull_fov = self
                 .fov_degrees(partial, eye)
                 .max((self.client.settings.fov as i32) as f32);
-            let (near_yaw, near_pitch, _) =
-                self.client
-                    .posed_rotation
-                    .unwrap_or((self.common.yaw, self.common.pitch, 0.0));
+            let (near_yaw, near_pitch, _) = self.client.posed_rotation.unwrap_or((
+                self.common.pl.yaw,
+                self.common.pl.pitch,
+                0.0,
+            ));
             let (near_min, near_max) = sunrise_client::camera::near_plane_bounds(
                 cull_fov,
                 size[0] as f32,
@@ -764,7 +769,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.entity_id == id)
         {
-            let player = self.common.player.as_ref()?;
+            let player = self.common.pl.player.as_ref()?;
             return Some((TrackingTarget::LocalPlayer, player_tracking_body(player)));
         }
         Some((
@@ -799,8 +804,8 @@ impl crate::game::ClientGame<'_> {
             let inside_portal = self.client_portal_effect();
             self.client.screen_fx.tick_portal(inside_portal);
             // LocalPlayer.aiStep: processPortalCooldown after the transition effect.
-            if self.client.remote.is_some() && self.common.portal_player.cooldown > 0 {
-                self.common.portal_player.cooldown -= 1;
+            if self.client.remote.is_some() && self.common.pl.portal_player.cooldown > 0 {
+                self.common.pl.portal_player.cooldown -= 1;
             }
             let nausea = self
                 .common
@@ -823,8 +828,10 @@ impl crate::game::ClientGame<'_> {
         let mut laps = sunrise_level::spans::laps();
         let (rain, thunder) = self.weather_levels(1.0);
         let ambient_attribute = attribute(AMBIENT_PARTICLES).expect("registered ambient particles");
-        let marker =
-            marker_particle_target(self.common.mode, self.common.stack_in(self.common.selected));
+        let marker = marker_particle_target(
+            self.common.pl.mode,
+            self.common.stack_in(self.common.pl.selected),
+        );
         // The day timeline: firefly bush sounds from 12600 to 23400.
         let firefly_bush_sounds = self.dimension_type().has_timeline("minecraft:day")
             && (12600..23401).contains(&self.common.lv.world.day_time.rem_euclid(24000));
@@ -1052,6 +1059,7 @@ impl crate::game::ClientGame<'_> {
         // through a spyglass in first person.
         let scope_eye = self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|_| self.client.camera_type.is_first_person() && self.scoping())
@@ -1069,6 +1077,7 @@ impl crate::game::ClientGame<'_> {
             collision: self.common.collision,
             player: self
                 .common
+                .pl
                 .player
                 .as_ref()
                 .map(|p| ([p.position.x, p.position.y, p.position.z], p.velocity.y)),
@@ -1077,7 +1086,7 @@ impl crate::game::ClientGame<'_> {
         laps.lap("tp_level");
         // Resource packs' Polytone entity emitters on the player (#11486): fog, dust and
         // weather around them; nothing without such a pack.
-        if let Some(p) = &self.common.player {
+        if let Some(p) = &self.common.pl.player {
             let feet = [p.position.x, p.position.y, p.position.z];
             self.client
                 .particles
@@ -1090,7 +1099,7 @@ impl crate::game::ClientGame<'_> {
             .0
             .sample_tracking_bodies(|target| match target {
                 TrackingTarget::LocalPlayer => {
-                    self.common.player.as_ref().map(player_tracking_body)
+                    self.common.pl.player.as_ref().map(player_tracking_body)
                 }
                 TrackingTarget::Entity(id) => {
                     if self.client.remote.is_some() {
@@ -1477,10 +1486,10 @@ mod tests {
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.position = Vec3::new(0.5, 64.0, 0.5);
             player.fire_ticks = 100;
-            game.player = Some(player);
+            game.pl.player = Some(player);
             let effects = |game: &mut crate::game::ClientGame<'_>, block| {
                 game.lv.world.set(0, 65, 0, block).unwrap();
-                let p = game.player.as_ref().unwrap();
+                let p = game.pl.player.as_ref().unwrap();
                 let eye = [0.5, 64.0 + f64::from(p.dimensions.eye_height), 0.5];
                 let effects = game.block_screen_effects(p, eye, 0.0, [854, 480], 1.0);
                 assert!(effects.custom.iter().all(Option::is_none));

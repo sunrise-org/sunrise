@@ -231,11 +231,12 @@ pub(crate) mod sweep_tests {
                 );
                 assert_eq!(after, before, "the panicking part never pushed");
                 assert!(
-                    game.player.as_ref().unwrap().fire_ticks <= 0,
+                    game.pl.player.as_ref().unwrap().fire_ticks <= 0,
                     "the failed part's staged lava ignition never applied"
                 );
                 assert!(
-                    game.player
+                    game.pl
+                        .player
                         .as_ref()
                         .unwrap()
                         .events
@@ -269,7 +270,8 @@ pub(crate) mod sweep_tests {
             assert!(!dead);
             assert!((after - before).abs() < 1e-9, "no writes without a part");
             assert!(
-                game.player
+                game.pl
+                    .player
                     .as_ref()
                     .unwrap()
                     .events
@@ -339,13 +341,13 @@ pub(crate) mod sweep_tests {
                 for x in [1, 2] {
                     game.lv.world.set(x, 100, 0, stone).unwrap();
                 }
-                if game.player.is_none() {
-                    game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                if game.pl.player.is_none() {
+                    game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
                     ));
                 }
-                game.player.as_mut().unwrap().history.add(
+                game.pl.player.as_mut().unwrap().history.add(
                     sunrise_world::entity_move::MovementRecord {
                         from: sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
                         to: sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
@@ -388,34 +390,33 @@ pub(crate) mod sweep_tests {
             for x in [1, 2] {
                 game.lv.world.set(x, 100, 0, stone).unwrap();
             }
-            if game.player.is_none() {
-                game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            if game.pl.player.is_none() {
+                game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
                 ));
             }
-            game.player
-                .as_mut()
-                .unwrap()
-                .history
-                .add(sunrise_world::entity_move::MovementRecord {
+            game.pl.player.as_mut().unwrap().history.add(
+                sunrise_world::entity_move::MovementRecord {
                     from: sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
                     to: sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
                     original: None,
-                });
+                },
+            );
             let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-            let velocity = game.player.as_ref().unwrap().velocity.x;
+            let velocity = game.pl.player.as_ref().unwrap().velocity.x;
             sweep_game_player_live(
                 game,
                 sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
                 true,
             );
             assert_eq!(
-                game.player.as_ref().unwrap().velocity.x,
+                game.pl.player.as_ref().unwrap().velocity.x,
                 velocity,
                 "no writes without a part"
             );
             let entered = game
+                .pl
                 .player
                 .as_ref()
                 .unwrap()

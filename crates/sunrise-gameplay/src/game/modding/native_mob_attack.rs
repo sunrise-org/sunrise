@@ -52,9 +52,9 @@ impl ServerGame<'_> {
                     let (events, answer) = game
                         .mob_strike(id, Who::Mob(other))
                         .ok_or(AttackRefused::Stale)?;
-                    game.server.combat.0.hit_landed = false;
+                    game.server.pl.combat.0.hit_landed = false;
                     let _ = game.handle_mob_events(events);
-                    Ok(answer.unwrap_or(game.server.combat.0.hit_landed))
+                    Ok(answer.unwrap_or(game.server.pl.combat.0.hit_landed))
                 });
             }
             Some(Target::Guest(conn)) => conn,
@@ -86,11 +86,11 @@ impl ServerGame<'_> {
         let (on_player, events): (Vec<_>, Vec<_>) = events.into_iter().partition(acts_on_player);
         let _ = self.handle_mob_events(events);
         let landed = self.guest_hit_by(conn, |g| {
-            g.server.combat.0.hit_landed = false;
+            g.server.pl.combat.0.hit_landed = false;
             for e in on_player {
                 g.guest_mob_event(id, e);
             }
-            g.server.combat.0.hit_landed
+            g.server.pl.combat.0.hit_landed
         });
         Ok(answer.unwrap_or(landed == Some(true)))
     }
@@ -215,7 +215,14 @@ mod tests {
             let striker = mob(game, zombie);
             assert_eq!(striker.do_hurt_target(game, player), Ok(true));
             assert_eq!(
-                game.as_guest(conn, |g| g.common.player.as_ref().unwrap().health.health()),
+                game.as_guest(conn, |g| g
+                    .common
+                    .pl
+                    .player
+                    .as_ref()
+                    .unwrap()
+                    .health
+                    .health()),
                 Some(17.0)
             );
             assert_eq!(striker.do_hurt_target(game, pig), Ok(true));

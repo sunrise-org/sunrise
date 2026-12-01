@@ -314,8 +314,8 @@ impl crate::game::ServerGame<'_> {
     /// after it: its seat, and `clampRotation` keeping its look within 105 degrees of the boat. A
     /// server player is not authoritative there, so the boat's own turn is not added.
     pub(in crate::game) fn position_boat_player(&mut self, i: usize) -> Vec3 {
-        self.common.yaw = sunrise_level::camera_math::clamp_boat_rotation(
-            self.common.yaw,
+        self.common.pl.yaw = sunrise_level::camera_math::clamp_boat_rotation(
+            self.common.pl.yaw,
             self.common.lv.entities.boats[i].yaw,
         )
         .0;
@@ -348,8 +348,8 @@ impl crate::game::ServerGame<'_> {
     /// spectators), with the target and entity ID used by the riding graph.
     pub(in crate::game) fn players_outside(&self, id: u32) -> Vec<(Aabb, Target, u32)> {
         let mut out = Vec::new();
-        if let Some(p) = self.common.player.as_ref()
-            && self.common.riding != Some(id)
+        if let Some(p) = self.common.pl.player.as_ref()
+            && self.common.pl.riding != Some(id)
             && !self.common.spectator()
             && !p.health.dead_or_dying()
         {
@@ -357,7 +357,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(host) = self.server.lan.as_ref() {
             for g in host.hub.guests.iter().filter(|g| {
-                Some(g.conn) != self.server.lan_acting
+                Some(g.conn) != self.server.pl.lan_acting
                     && host.hub.here(g)
                     && g.loaded
                     && !g.dead
@@ -529,7 +529,7 @@ impl crate::game::ServerGame<'_> {
                         .boats
                         .update(i, |b| b.core.velocity = b.core.velocity.subtract(v));
                 }
-                if own && let Some(p) = self.common.player.as_mut() {
+                if own && let Some(p) = self.common.pl.player.as_mut() {
                     p.velocity = p.velocity.add_vector(v);
                 }
             }

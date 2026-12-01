@@ -206,7 +206,7 @@ pub(crate) mod tests {
                 }
             }
             game.server.lv.chunk_ticking.tickets.update(None);
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
             game.lv.border.set_center([8.0, 8.0]).unwrap();
             game.lv.border.set_size(2.0).unwrap();
             let mut scratch = SpawnScratch::default();

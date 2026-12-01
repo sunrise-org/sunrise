@@ -86,13 +86,14 @@ fn caster(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.player = Some(PlayerMotion::new(
+    game.pl.player = Some(PlayerMotion::new(
         game.motion,
         Vec3::new(FEET[0], FEET[1], FEET[2]),
     ));
-    game.common.inventory[game.common.selected] = Some(ItemStack::new("minecraft:fishing_rod", 1));
-    game.server.lan_acting_uuid = Some(7);
-    game.server.lan_acting_entity = Some(20);
+    game.common.pl.inventory[game.common.pl.selected] =
+        Some(ItemStack::new("minecraft:fishing_rod", 1));
+    game.server.pl.lan_acting_uuid = Some(7);
+    game.server.pl.lan_acting_entity = Some(20);
     let loot = sunrise_world::loot::LootData::load(
         &game.options.resources,
         &Default::default(),
@@ -113,7 +114,12 @@ fn cast(game: &mut sunrise_gameplay::game::ServerGame<'_>, ticks: usize) -> u32 
     id
 }
 fn bobber_y(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> f64 {
-    game.hook.as_mut().expect("the bobber stays out").position.y
+    game.pl
+        .hook
+        .as_mut()
+        .expect("the bobber stays out")
+        .position
+        .y
 }
 
 #[test]
@@ -158,7 +164,7 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
             medium.lock().unwrap().table = Some(Some(JUNK.into()));
             let id = cast(game, 100);
             assert_eq!(game.hook_status().unwrap()["state"], "Bobbing");
-            assert_eq!(game.hook.as_mut().unwrap().nibble, 0);
+            assert_eq!(game.pl.hook.as_mut().unwrap().nibble, 0);
             let y = bobber_y(game);
             assert!((59.0..61.0).contains(&y), "floats at {y}");
             assert_eq!(game.hook_status().unwrap()["loot_table"], JUNK);
@@ -176,13 +182,13 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
 
             // Its catch rolls the junk table, which has no fish (vanilla's mostly does).
             let rod = ItemStack::new("minecraft:fishing_rod", 1);
-            let mut hook = game.hook.extract().unwrap();
+            let mut hook = game.pl.hook.extract().unwrap();
             let before = game.lv.entities.dropped.len();
             for _ in 0..6 {
                 hook.nibble = 1;
                 game.retrieve_hook_extracted(&rod, &mut hook);
             }
-            game.hook.put_back(hook);
+            game.pl.hook.put_back(hook);
             let caught: Vec<String> = game.lv.entities.dropped[before..]
                 .iter()
                 .map(|item| item.stack.item.to_string())
@@ -195,17 +201,17 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
 
             // A hooked bobber is not asked.
             let asks = medium.lock().unwrap().asks;
-            game.hook.as_mut().unwrap().state = State::Hooked(12345);
+            game.pl.hook.as_mut().unwrap().state = State::Hooked(12345);
             game.tick_fishing();
             assert_eq!(medium.lock().unwrap().asks, asks);
-            game.hook.discard();
+            game.pl.hook.discard();
 
             // Answered None later, the bobber no longer keeps the old table.
             cast(game, 100);
             medium.lock().unwrap().table = None;
             game.tick_fishing();
             assert!(game.hook_status().unwrap()["loot_table"].is_null());
-            game.hook.discard();
+            game.pl.hook.discard();
 
             // An id that names no table, or is not an identifier, rolls vanilla's table and
             // warns once for that mod and id; the medium still holds the bobber.
@@ -224,7 +230,7 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
                     "{id}"
                 );
                 drop(warned);
-                game.hook.discard();
+                game.pl.hook.discard();
             }
         });
     });

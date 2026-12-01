@@ -25,8 +25,8 @@ fn a_cast_bobber_is_found_by_selectors_and_entities_in() {
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-            game.common.inventory[game.common.selected] =
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.common.pl.inventory[game.common.pl.selected] =
                 Some(ItemStack::new("minecraft:fishing_rod", 1));
             bind_local_player(game, 20, 7);
             game.set_allow_commands(true);
@@ -36,7 +36,12 @@ fn a_cast_bobber_is_found_by_selectors_and_entities_in() {
             bobber.random = LegacyRandom::new(1);
             game.install_fishing_hook(bobber);
             game.tick_fishing();
-            let at = game.hook.as_ref().expect("the bobber stays out").position;
+            let at = game
+                .pl
+                .hook
+                .as_ref()
+                .expect("the bobber stays out")
+                .position;
             assert!(
                 game.level_candidates(false).contains(&Target::Hook(id)),
                 "a selector's candidates"
@@ -79,10 +84,10 @@ fn a_bobber_is_a_candidate_of_its_casters_level_only() {
                     let hook = game
                         .as_guest(12, |game| {
                             let rod = ItemStack::new("minecraft:fishing_rod", 1);
-                            game.common.inventory[game.common.selected] = Some(rod.clone());
+                            game.common.pl.inventory[game.common.pl.selected] = Some(rod.clone());
                             assert!(game.use_fishing_rod(&rod));
                             game.tick_fishing();
-                            Target::Hook(game.hook.as_ref().expect("the bobber stays out").id())
+                            Target::Hook(game.pl.hook.as_ref().expect("the bobber stays out").id())
                         })
                         .expect("the guest casts in the Overworld");
 

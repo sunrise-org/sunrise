@@ -136,7 +136,7 @@ fn goat_horn_use_plays_the_data_pack_instrument() {
             game.load_world(request(root)).unwrap();
             // `finish_open_world` clears `self.player`; `play_player_bound_sound` looks up the
             // player entity's state before emitting the bound sound on the server path.
-            game.player = Some(sunrise_client::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_client::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.5, 200.0, 0.5),
             ));
@@ -145,11 +145,11 @@ fn goat_horn_use_plays_the_data_pack_instrument() {
                 horn.data_mut()
                     .set_other("minecraft:instrument", Some(Tag::String(id.into())));
             }
-            game.selected = 0;
-            game.inventory[0] = Some(horn);
-            game.offhand = None;
+            game.pl.selected = 0;
+            game.pl.inventory[0] = Some(horn);
+            game.pl.offhand = None;
             game.start_audio_capture();
-            game.cooldowns = Default::default();
+            game.pl.cooldowns = Default::default();
             assert!(game.use_item().unwrap().is_some());
             played = std::mem::take(&mut game.server.pending_sounds)
                 .into_iter()
@@ -157,6 +157,7 @@ fn goat_horn_use_plays_the_data_pack_instrument() {
                 .collect::<Vec<_>>();
             game.stop_audio_capture();
             cooldown = game
+                .pl
                 .cooldowns
                 .remaining()
                 .map(|(group, ticks)| (group.to_string(), ticks))

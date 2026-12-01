@@ -232,7 +232,10 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let alpha = self.common.clock.fraction();
-        let (yaw, pitch) = (self.common.yaw.to_radians(), self.common.pitch.to_radians());
+        let (yaw, pitch) = (
+            self.common.pl.yaw.to_radians(),
+            self.common.pl.pitch.to_radians(),
+        );
         let right = glam::Vec3::new(-yaw.cos(), 0.0, -yaw.sin()) * 0.25;
         let up = glam::Vec3::new(
             -yaw.sin() * pitch.sin(),

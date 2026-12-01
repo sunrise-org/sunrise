@@ -116,7 +116,7 @@ fn remove(game: &mut ServerGame<'_>, id: u32, key: &str) {
 /// The player's jump power, speed and flying speed, computed by its motion world as its tick
 /// does, through the three hooks.
 fn player_motion_values(game: &mut ServerGame<'_>) -> (f32, f32, f32) {
-    let Some(player) = game.common.player.as_mut() else {
+    let Some(player) = game.common.pl.player.as_mut() else {
         panic!("a player in place");
     };
     let side = server_game_side!(game);
@@ -155,7 +155,7 @@ fn with_probe(test: impl FnOnce(&mut ServerGame<'_>, &Mutex<Vec<Seen>>)) {
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             bind_local_player(game, 7, 7);
             game.set_game_mode(GameMode::Survival);
             test(game, &seen);
@@ -227,7 +227,7 @@ fn heals() {
                 read: player_read(10.0, Some((1, 400)), 1),
             }]
         );
-        assert_eq!(game.player.as_ref().unwrap().health.health(), 12.0);
+        assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 12.0);
 
         // Removed just before the next heal: the listener reads none.
         remove(game, 7, "minecraft:speed");
@@ -247,7 +247,7 @@ fn heals() {
         rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
         rules.natural_regeneration = true;
         add(game, 7, "minecraft:speed", 300, 0);
-        let p = game.common.player.as_mut().unwrap();
+        let p = game.common.pl.player.as_mut().unwrap();
         p.health.tick_count = 20;
         p.peaceful_regeneration(
             &game.common.loop_context,
@@ -267,11 +267,11 @@ fn heals() {
 
         // The food tick (`FoodData.tick`): full food and 5 saturation heal 5/6 on the tenth tick.
         rules.difficulty = sunrise_world::food::Difficulty::Normal;
-        let p = game.player.as_mut().unwrap();
+        let p = game.pl.player.as_mut().unwrap();
         p.health.food.food = 20;
         p.health.food.saturation = 5.0;
         for _ in 0..10 {
-            let p = game.common.player.as_mut().unwrap();
+            let p = game.common.pl.player.as_mut().unwrap();
             p.food_tick(
                 &game.common.loop_context,
                 crate::game::entity_server::damage_level_of!(
@@ -279,7 +279,7 @@ fn heals() {
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,
                     None,
-                    sunrise_gameplay_common::acting_equipment!(game.common)
+                    sunrise_gameplay_common::acting_equipment!(game.common.pl)
                 ),
                 &game.common.health_resources,
                 rules,

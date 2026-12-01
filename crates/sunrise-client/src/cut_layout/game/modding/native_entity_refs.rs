@@ -434,9 +434,9 @@ pub(crate) mod tests {
             ));
             std::fs::create_dir_all(&scratch).unwrap();
             game.server.world_root = scratch.clone();
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
-            game.player.as_mut().unwrap().ground.on_ground = true;
-            game.creative = false;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
+            game.pl.player.as_mut().unwrap().ground.on_ground = true;
+            game.pl.creative = false;
             game.build_registries();
             game.set_allow_commands(true);
             assert!(game.run_command("gamemode survival"));
@@ -1501,7 +1501,7 @@ pub(crate) mod tests {
         use sunrise_items::items::ItemStack;
         use sunrise_sim::mobs::Mob;
         with_game(|game| {
-            game.creative = false;
+            game.pl.creative = false;
             for (id, kind, item) in [
                 (12, "minecraft:horse", "minecraft:iron_horse_armor"),
                 (13, "minecraft:llama", "minecraft:red_carpet"),
@@ -1514,7 +1514,7 @@ pub(crate) mod tests {
                 let mut held = ItemStack::new(item, 3);
                 held.damage = 7;
                 held.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("kept".into()));
-                game.common.inventory[game.common.selected] = Some(held.clone());
+                game.common.pl.inventory[game.common.pl.selected] = Some(held.clone());
                 let index = game.lv.entities.mobs.len();
                 game.lv.entities.mobs.push(mob);
                 let used = match id {
@@ -1524,7 +1524,10 @@ pub(crate) mod tests {
                     _ => game.interact_nautilus(index, item),
                 };
                 assert!(used, "{item}");
-                assert_eq!(game.inventory[game.selected].as_ref().unwrap().count, 2);
+                assert_eq!(
+                    game.pl.inventory[game.pl.selected].as_ref().unwrap().count,
+                    2
+                );
                 held.count = 1;
                 assert_eq!(
                     game.lv.entities.mobs[index].equipment_stacks()[6],
@@ -1542,7 +1545,7 @@ pub(crate) mod tests {
         use sunrise_items::items::ItemStack;
         use sunrise_sim::mobs::Mob;
         with_game(|game| {
-            game.creative = false;
+            game.pl.creative = false;
             let kind = game
                 .res
                 .mob_types()
@@ -1552,13 +1555,16 @@ pub(crate) mod tests {
             let item = kind.tempt.first().expect("a swallowable item").to_string();
             let mut held = ItemStack::new(&item, 3);
             held.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("kept".into()));
-            game.common.inventory[game.common.selected] = Some(held.clone());
+            game.common.pl.inventory[game.common.pl.selected] = Some(held.clone());
             game.lv
                 .entities
                 .mobs
                 .push(Mob::new(12, kind.clone(), Vec3::ZERO, 0.0));
             assert!(game.interact_sulfur_cube(0, &item));
-            assert_eq!(game.inventory[game.selected].as_ref().unwrap().count, 2);
+            assert_eq!(
+                game.pl.inventory[game.pl.selected].as_ref().unwrap().count,
+                2
+            );
             held.count = 1;
             assert_eq!(
                 game.lv.entities.mobs[0].equipment_stacks()[6],
@@ -1605,7 +1611,7 @@ pub(crate) mod tests {
                 mob.extra.set_body_stack(Some(stack.clone()));
                 let index = game.lv.entities.mobs.len();
                 game.lv.entities.mobs.push(mob);
-                game.common.inventory[game.common.selected] =
+                game.common.pl.inventory[game.common.pl.selected] =
                     Some(ItemStack::new("minecraft:shears", 1));
                 let used = if item.ends_with("carpet") {
                     game.interact_llama(index, "minecraft:shears")
@@ -1771,7 +1777,7 @@ pub(crate) mod tests {
                     .is_none()
             );
             // The host's own previous mode, which no guest's change may touch.
-            game.previous_mode = Some(sunrise_command::args::GameMode::Adventure);
+            game.pl.previous_mode = Some(sunrise_command::args::GameMode::Adventure);
             assert_eq!(game.player_previous_game_mode(player), Some(None));
             assert!(!game.player_set_game_mode(player, GameMode::Survival));
             assert_eq!(game.player_previous_game_mode(player), Some(None));
@@ -1832,10 +1838,11 @@ pub(crate) mod tests {
                         .unwrap(),
                     Some("minecraft:stone")
                 );
-                assert_eq!(game.player.as_ref().unwrap().health.health(), 20.0);
+                assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 20.0);
                 // The loaded walking speed is the movement speed's base.
                 assert_eq!(
-                    game.player
+                    game.pl
+                        .player
                         .as_mut()
                         .unwrap()
                         .attribute("minecraft:movement_speed")
@@ -1848,7 +1855,7 @@ pub(crate) mod tests {
                 a.walk_speed = 0.3;
                 assert!(game.player_set_abilities(player, a));
                 assert_eq!(game.player_abilities(player), Some(a));
-                assert!(game.player.as_ref().unwrap().may_fly);
+                assert!(game.pl.player.as_ref().unwrap().may_fly);
                 assert_eq!(other.position(game), Some([3.0, 64.0, 5.0]));
                 assert!(game.living(other).is_some());
             })
@@ -1862,9 +1869,9 @@ pub(crate) mod tests {
                     Some(Some(GameMode::Creative))
                 );
                 assert_eq!(game.player_is_secondary_use_active(player), Some(false));
-                game.player.as_mut().unwrap().shift_key_down = true;
+                game.pl.player.as_mut().unwrap().shift_key_down = true;
                 assert_eq!(game.player_is_secondary_use_active(player), Some(true));
-                game.player.as_mut().unwrap().shift_key_down = false;
+                game.pl.player.as_mut().unwrap().shift_key_down = false;
                 assert!(game.player_set_game_mode(player, GameMode::Creative));
                 assert_eq!(
                     game.player_previous_game_mode(player),
@@ -1881,7 +1888,7 @@ pub(crate) mod tests {
             assert_eq!(kept.game_mode, 1);
             assert_eq!(kept.previous_game_mode, Some(0));
             assert_eq!(
-                game.previous_mode,
+                game.pl.previous_mode,
                 Some(sunrise_command::args::GameMode::Adventure)
             );
             assert!(kept.abilities.instabuild);
@@ -1921,7 +1928,7 @@ pub(crate) mod tests {
                 assert_eq!(player.game_mode(game), Some(GameMode::Survival));
                 assert!(game.player_set_game_mode(player, GameMode::Creative));
                 assert_eq!(player.game_mode(game), Some(GameMode::Creative));
-                assert_eq!(game.server.lan_acting, Some(12));
+                assert_eq!(game.server.pl.lan_acting, Some(12));
                 let acting = game.player(12).unwrap();
                 assert!(game.player_set_game_mode(acting, GameMode::Adventure));
                 assert_eq!(game.player_game_mode(acting), Some(GameMode::Adventure));
@@ -1932,7 +1939,7 @@ pub(crate) mod tests {
                         ))
                         .is_none()
                     );
-                    assert_eq!(game.server.lan_acting, Some(13));
+                    assert_eq!(game.server.pl.lan_acting, Some(13));
                     assert!(game.entity(12).is_none());
                     assert!(game.player(12).is_none());
                     assert!(
@@ -1942,7 +1949,7 @@ pub(crate) mod tests {
                     assert!(game.entity(13).is_some());
                 })
                 .unwrap();
-                assert_eq!(game.server.lan_acting, Some(12));
+                assert_eq!(game.server.pl.lan_acting, Some(12));
             })
             .unwrap();
             assert!(game.server.lan_guest_swaps.is_empty());
@@ -2526,7 +2533,7 @@ pub(crate) mod tests {
                     .guests
                     .update(0, |guest| guest.dimension = value);
             }
-            game.server.lan_acting = Some(real_id);
+            game.server.pl.lan_acting = Some(real_id);
             let selector = sunrise_command::args::Selector {
                 kind: 'a',
                 limit: usize::MAX,
@@ -2540,7 +2547,7 @@ pub(crate) mod tests {
             assert!(game.select(&named).is_empty());
             assert!(game.run_command_quietly("list"));
             assert!(!game.run_command_quietly("tp fake 0 64 0"));
-            game.server.lan_acting = None;
+            game.server.pl.lan_acting = None;
             for (conn, learns) in [(fake_id, false), (real_id, true)] {
                 game.as_guest(conn, |game| {
                     let mut book =
@@ -2560,18 +2567,19 @@ pub(crate) mod tests {
                 .unwrap();
             }
             game.server
+                .pl
                 .guest_packets
                 .push(Clientbound::SetSimulationDistance(Distance { distance: 4 }));
             game.as_guest(fake_id, |game| {
-                assert!(game.server.lan_acting_fake);
-                assert!(game.player.as_ref().is_some_and(|p| p.client_loaded));
+                assert!(game.server.pl.lan_acting_fake);
+                assert!(game.pl.player.as_ref().is_some_and(|p| p.client_loaded));
                 assert!(game.player_view().is_none());
                 let mut visited = 0;
                 game.for_each_player(|_| visited += 1);
                 assert_eq!(visited, 0);
-                let before = game.stats.get("custom", "minecraft:jump");
+                let before = game.pl.stats.get("custom", "minecraft:jump");
                 game.award_stat("custom", "minecraft:jump", 1);
-                assert_eq!(game.stats.get("custom", "minecraft:jump"), before);
+                assert_eq!(game.pl.stats.get("custom", "minecraft:jump"), before);
                 game.trigger("minecraft:tick", |_, _| panic!("fake criterion evaluated"));
                 assert_eq!(game.award_recipes(&["minecraft:test".into()]), 0);
                 let source = sunrise_command::args::Selector {
@@ -2594,20 +2602,22 @@ pub(crate) mod tests {
                 };
                 assert!(game.select(&uuid).is_empty());
                 game.server
+                    .pl
                     .guest_packets
                     .push(Clientbound::SetSimulationDistance(Distance {
                         distance: 12,
                     }));
-                game.server.guest_entity_events.push(3);
+                game.server.pl.guest_entity_events.push(3);
                 game.server
+                    .pl
                     .guest_cooldowns
                     .push(("minecraft:test".into(), 20));
             })
             .unwrap();
-            assert_eq!(game.server.guest_packets.len(), 1);
+            assert_eq!(game.server.pl.guest_packets.len(), 1);
             assert!(
-                game.server.guest_entity_events.is_empty()
-                    && game.server.guest_cooldowns.is_empty()
+                game.server.pl.guest_entity_events.is_empty()
+                    && game.server.pl.guest_cooldowns.is_empty()
             );
             assert_eq!(
                 game.server.lan.as_ref().unwrap().hub.guests[1]
@@ -2618,25 +2628,28 @@ pub(crate) mod tests {
             );
             assert!(rx.try_recv().is_err());
             game.with_guest_swap(real_id, game.lv.dim, |game| {
-                assert!(!game.server.lan_acting_fake);
+                assert!(!game.server.pl.lan_acting_fake);
                 game.server
+                    .pl
                     .guest_cooldowns
                     .push(("minecraft:real".into(), 7));
                 game.server
+                    .pl
                     .guest_player_sounds
                     .push(("outer".into(), [0.0; 3], 1.0, 1.0));
                 game.as_guest(fake_id, |game| {
-                    assert!(game.server.lan_acting_fake);
+                    assert!(game.server.pl.lan_acting_fake);
                     game.server
+                        .pl
                         .guest_cooldowns
                         .push(("minecraft:fake".into(), 20));
                 })
                 .unwrap();
-                assert!(!game.server.lan_acting_fake);
-                assert_eq!(game.server.guest_cooldowns.len(), 1);
-                assert_eq!(&*game.server.guest_cooldowns[0].0, "minecraft:real");
-                assert_eq!(game.server.guest_player_sounds[0].0, "outer");
-                game.server.guest_player_sounds.clear();
+                assert!(!game.server.pl.lan_acting_fake);
+                assert_eq!(game.server.pl.guest_cooldowns.len(), 1);
+                assert_eq!(&*game.server.pl.guest_cooldowns[0].0, "minecraft:real");
+                assert_eq!(game.server.pl.guest_player_sounds[0].0, "outer");
+                game.server.pl.guest_player_sounds.clear();
             })
             .unwrap();
             let out = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
@@ -2655,27 +2668,33 @@ pub(crate) mod tests {
 
             // A real turn nested in a fake must not receive the fake's cooldown.
             game.with_guest_swap(fake_id, game.lv.dim, |game| {
-                assert!(game.server.lan_acting_fake);
+                assert!(game.server.pl.lan_acting_fake);
                 game.server
+                    .pl
                     .guest_cooldowns
                     .push(("minecraft:fake_outer".into(), 8));
                 game.server
+                    .pl
                     .guest_player_sounds
                     .push(("fake_outer".into(), [0.0; 3], 1.0, 1.0));
                 game.as_guest(real_id, |game| {
-                    assert!(!game.server.lan_acting_fake);
-                    let before = game.stats.get("custom", "minecraft:jump");
+                    assert!(!game.server.pl.lan_acting_fake);
+                    let before = game.pl.stats.get("custom", "minecraft:jump");
                     game.award_stat("custom", "minecraft:jump", 1);
-                    assert_eq!(game.stats.get("custom", "minecraft:jump"), before + 1);
+                    assert_eq!(game.pl.stats.get("custom", "minecraft:jump"), before + 1);
                     game.server
+                        .pl
                         .guest_cooldowns
                         .push(("minecraft:real_inner".into(), 9));
                 })
                 .unwrap();
-                assert!(game.server.lan_acting_fake);
-                assert_eq!(&*game.server.guest_cooldowns[0].0, "minecraft:fake_outer");
-                assert_eq!(game.server.guest_player_sounds[0].0, "fake_outer");
-                game.server.guest_player_sounds.clear();
+                assert!(game.server.pl.lan_acting_fake);
+                assert_eq!(
+                    &*game.server.pl.guest_cooldowns[0].0,
+                    "minecraft:fake_outer"
+                );
+                assert_eq!(game.server.pl.guest_player_sounds[0].0, "fake_outer");
+                game.server.pl.guest_player_sounds.clear();
             })
             .unwrap();
             let sunrise_sim::lan::Out::Packet(body) =
@@ -2715,26 +2734,32 @@ pub(crate) mod tests {
             game.server.lan.as_mut().unwrap().hub.guests.push(second);
             game.with_guest_swap(real_id, game.lv.dim, |game| {
                 game.server
+                    .pl
                     .guest_cooldowns
                     .push(("minecraft:real_outer".into(), 10));
                 game.server
+                    .pl
                     .guest_player_sounds
                     .push(("real_outer".into(), [0.0; 3], 1.0, 1.0));
                 game.as_guest(3, |game| {
-                    assert_eq!(game.server.lan_acting, Some(3));
+                    assert_eq!(game.server.pl.lan_acting, Some(3));
                     assert!(
                         game.as_guest(real_id, |_| panic!("active guest re-entered"))
                             .is_none()
                     );
-                    assert_eq!(game.server.lan_acting, Some(3));
+                    assert_eq!(game.server.pl.lan_acting, Some(3));
                     game.server
+                        .pl
                         .guest_cooldowns
                         .push(("minecraft:real_second".into(), 11))
                 })
                 .unwrap();
-                assert_eq!(&*game.server.guest_cooldowns[0].0, "minecraft:real_outer");
-                assert_eq!(game.server.guest_player_sounds[0].0, "real_outer");
-                game.server.guest_player_sounds.clear();
+                assert_eq!(
+                    &*game.server.pl.guest_cooldowns[0].0,
+                    "minecraft:real_outer"
+                );
+                assert_eq!(game.server.pl.guest_player_sounds[0].0, "real_outer");
+                game.server.pl.guest_player_sounds.clear();
             })
             .unwrap();
             for (receiver, expected) in [
@@ -4462,7 +4487,7 @@ pub(crate) mod tests {
             game.collect_level_block_shape(level, state, [0, 64, 0], kind)
                 .unwrap()
         };
-        game.common.inventory[game.common.selected] = Some(sunrise_items::items::ItemStack {
+        game.common.pl.inventory[game.common.pl.selected] = Some(sunrise_items::items::ItemStack {
             item: "minecraft:light".into(),
             count: 1,
             damage: 0,
@@ -4473,7 +4498,7 @@ pub(crate) mod tests {
             game.outline_boxes([0, 64, 0]),
             vec![[0.0, 64.0, 0.0, 1.0, 65.0, 1.0]]
         );
-        game.common.inventory[game.common.selected]
+        game.common.pl.inventory[game.common.pl.selected]
             .as_mut()
             .unwrap()
             .item = "minecraft:scaffolding".into();
@@ -5183,7 +5208,7 @@ pub(crate) mod tests {
             remote.profile = 42;
             let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             local.entity_id = 7;
-            game.player = Some(local);
+            game.pl.player = Some(local);
             game.spawn_entity(15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
             game.pick_section_sync_id(15);
             game.spawn_entity(16, "minecraft:pig", [40.0, 0.0, 0.0], [0.0; 3]);
@@ -5268,7 +5293,7 @@ pub(crate) mod tests {
                 .unwrap();
             let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             local.entity_id = 7;
-            game.player = Some(local);
+            game.pl.player = Some(local);
             game.spawn_entity(15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
             game.pick_section_sync_id(15);
             let add_player =
@@ -5355,7 +5380,7 @@ pub(crate) mod tests {
             remote.profile = 42;
             let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             local.entity_id = 7;
-            game.player = Some(local);
+            game.pl.player = Some(local);
             game.spawn_entity(15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
             game.pick_section_sync_id(15);
             game.bind_local_player_residency();

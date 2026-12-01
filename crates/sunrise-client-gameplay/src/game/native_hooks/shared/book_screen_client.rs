@@ -13,7 +13,7 @@ impl crate::game::ClientGame<'_> {
         let screen = self.client.mod_screen.0.as_ref()?;
         if !screen.shown
             || self.client.screen != Screen::Inventory
-            || self.common.container != Some(screen.menu.key)
+            || self.common.pl.container != Some(screen.menu.key)
         {
             return None;
         }

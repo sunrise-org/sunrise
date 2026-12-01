@@ -5,7 +5,7 @@ use sunrise_sim::spear_sim::Kinetic;
 impl ClientGame<'_> {
     /// A sound at the player's feet.
     pub(in crate::game) fn client_play_at_feet(&mut self, sound: &str) {
-        if let Some(p) = &self.common.player {
+        if let Some(p) = &self.common.pl.player {
             let at = [p.position.x, p.position.y, p.position.z];
             self.play_audio(sound, Some(at), 1.0, 1.0);
         }
@@ -27,10 +27,11 @@ impl ClientGame<'_> {
         let (item, at) = if own {
             let item = self
                 .common
+                .pl
                 .using
                 .and_then(|(slot, _)| self.common.stack_in(slot))
                 .map(|s| s.item.clone());
-            let at = self.common.player.as_ref().map(|p| p.position);
+            let at = self.common.pl.player.as_ref().map(|p| p.position);
             (item, at)
         } else {
             let mob = self

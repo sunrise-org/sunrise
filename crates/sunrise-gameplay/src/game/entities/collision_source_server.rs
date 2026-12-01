@@ -96,8 +96,8 @@ impl crate::game::ServerGame<'_> {
                         each(&c, Some(j));
                     }
                 });
-                if self.common.riding != Some(c.core.id)
-                    && let Some(p) = self.common.player.as_ref()
+                if self.common.pl.riding != Some(c.core.id)
+                    && let Some(p) = self.common.pl.player.as_ref()
                     && !self.common.spectator()
                 {
                     let p = player(p.bounds());

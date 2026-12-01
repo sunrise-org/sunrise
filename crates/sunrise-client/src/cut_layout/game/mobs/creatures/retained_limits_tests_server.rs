@@ -70,7 +70,7 @@ fn same_mob_guest_attack_survives_movement_panic() {
                 }
 
                 let far = Vec3::new(12.0, 80.0, 12.0);
-                game.player = Some(PlayerMotion::new(game.motion, far));
+                game.pl.player = Some(PlayerMotion::new(game.motion, far));
                 let host = game.server.lan.as_mut().unwrap();
                 for (conn, position) in [
                     (TARGET_GUEST, [1.5, 80.0, 0.5]),
@@ -102,7 +102,7 @@ fn same_mob_guest_attack_survives_movement_panic() {
                 let health = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                     let hub = &game.server.lan.as_ref().unwrap().hub;
                     (
-                        game.player.as_ref().unwrap().health.health(),
+                        game.pl.player.as_ref().unwrap().health.health(),
                         hub.guest(TARGET_GUEST).unwrap().health,
                         hub.guest(OTHER_GUEST).unwrap().health,
                     )

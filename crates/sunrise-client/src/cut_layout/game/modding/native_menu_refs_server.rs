@@ -114,9 +114,10 @@ pub(crate) mod tests {
                     !menu.close_container(game),
                     "the generation retired in the turn"
                 );
-                assert!(game.carried.is_none(), "close returned the live cursor");
+                assert!(game.pl.carried.is_none(), "close returned the live cursor");
                 assert_eq!(
-                    game.inventory
+                    game.pl
+                        .inventory
                         .iter()
                         .flatten()
                         .map(|s| s.count)

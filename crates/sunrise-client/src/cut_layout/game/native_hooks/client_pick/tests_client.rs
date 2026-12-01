@@ -35,11 +35,11 @@ fn frame_pick_is_shared_ordered_and_refuses_stale_or_invalid_output() {
             finish_login(game, &mut server);
             game.native_lifecycle.begin_open(None);
             game.client.title.0 = None;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
-            game.yaw = -90.0;
-            game.pitch = 0.0;
-            game.block_reach = 4.5;
-            game.entity_reach = 3.0;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
+            game.pl.yaw = -90.0;
+            game.pl.pitch = 0.0;
+            game.pl.block_reach = 4.5;
+            game.pl.entity_reach = 3.0;
             game.lv
                 .world
                 .chunks
@@ -190,9 +190,9 @@ fn frame_pick_without_listeners_keeps_the_vanilla_result() {
             finish_login(game, &mut server);
             game.native_lifecycle.begin_open(None);
             game.client.title.0 = None;
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
-            game.yaw = -90.0;
-            game.pitch = 0.0;
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
+            game.pl.yaw = -90.0;
+            game.pl.pitch = 0.0;
             game.lv
                 .world
                 .chunks
@@ -206,7 +206,7 @@ fn frame_pick_without_listeners_keeps_the_vanilla_result() {
             game.lv.world.set(2, 2, 0, stone).unwrap();
             game.refresh_client_pick(1.0);
             assert_eq!(game.pick().unwrap().pos, [2, 2, 0]);
-            game.yaw = 90.0;
+            game.pl.yaw = 90.0;
             assert_eq!(
                 game.pick().unwrap().pos,
                 [2, 2, 0],
@@ -266,7 +266,7 @@ fn rider_pick_rejects_shared_passengers_unless_their_part_allows_them() {
                 assert_eq!(*calls.lock().unwrap(), usize::from(subscribed));
                 // The brush uses the margin-overload ray, not the mounted
                 // crosshair's root-vehicle exclusion or rider part.
-                let (mob, _, _) = game.mob_hit_within(game.block_reach).unwrap();
+                let (mob, _, _) = game.mob_hit_within(game.pl.block_reach).unwrap();
                 assert_eq!(game.lv.entities.mobs[mob].core.id, 31);
                 assert_eq!(*calls.lock().unwrap(), usize::from(subscribed));
                 if !subscribed {
@@ -287,14 +287,14 @@ fn rider_pick_rejects_shared_passengers_unless_their_part_allows_them() {
                 game.remote_set_passengers(32, vec![7, 31]);
 
                 // AttackRange uses its own geometry, with no root-vehicle filter.
-                let selected = game.selected;
-                game.inventory[selected] = Some(ranged_stack());
+                let selected = game.pl.selected;
+                game.pl.inventory[selected] = Some(ranged_stack());
                 game.refresh_client_pick(1.0);
                 assert!(matches!(game.crosshair_target(),
                     Some(CrosshairTarget::Entity { entity, .. }) if entity.id() == 31));
                 assert_eq!(*calls.lock().unwrap(), 2 * usize::from(subscribed));
-                let selected = game.selected;
-                game.inventory[selected] = None;
+                let selected = game.pl.selected;
+                game.pl.inventory[selected] = None;
 
                 // Put the root vehicle's box around the camera. Inside hits are
                 // pickable without asking any part; remove the later passenger.
@@ -336,12 +336,12 @@ pub(crate) fn with_pick_game(
         finish_login(game, &mut server);
         game.native_lifecycle.begin_open(None);
         game.client.title.0 = None;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
         game.previous_position = Vec3::new(0.5, 1.0, 0.5);
-        game.yaw = -90.0;
-        game.pitch = 0.0;
-        game.entity_reach = 3.0;
-        game.block_reach = 4.5;
+        game.pl.yaw = -90.0;
+        game.pl.pitch = 0.0;
+        game.pl.entity_reach = 3.0;
+        game.pl.block_reach = 4.5;
         game.lv
             .world
             .chunks

@@ -40,7 +40,7 @@ impl ServerGame<'_> {
         let ctx = self.who_context(Some(Who::Mob(id)), None);
         self.post_game_event("minecraft:entity_interact", feet, ctx);
         // ItemStack.hurtAndBreak(16).
-        if !self.common.creative
+        if !self.common.pl.creative
             && let Some(stack) = tool
         {
             let max = self

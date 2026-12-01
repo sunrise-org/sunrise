@@ -210,7 +210,7 @@ impl crate::game::ServerGame<'_> {
         self.server.lv.hoppers.clear();
         self.common.ui.rules = Default::default();
         self.common.lv.dim = super::Dim::Overworld;
-        self.server.respawn_config = None;
+        self.server.pl.respawn_config = None;
         // The oracle level plays on normal difficulty.
         self.common.ui.difficulty = 2;
         // The oracle level has world seed 0 and fresh random sequences.
@@ -652,8 +652,8 @@ impl crate::game::ServerGame<'_> {
         let stack = parse_stack(op["item"].as_str().ok_or("shield_hit item")?)?
             .ok_or("shield_hit requires an item")?;
         let item = stack.item.clone();
-        self.common.creative = op["creative"].as_bool().unwrap_or(false);
-        self.common.mode = if self.common.creative {
+        self.common.pl.creative = op["creative"].as_bool().unwrap_or(false);
+        self.common.pl.mode = if self.common.pl.creative {
             GameMode::Creative
         } else {
             GameMode::Survival
@@ -664,14 +664,14 @@ impl crate::game::ServerGame<'_> {
         );
         // A creative player is invulnerable (`GameType.updatePlayerAbilities`): the
         // arrow's hurt is refused before the shield is reached.
-        player.invulnerable = self.common.creative;
-        self.common.player = Some(player);
-        self.common.yaw = 0.0;
-        self.common.armor = Default::default();
-        self.common.offhand = Some(stack);
-        self.common.using = Some((super::shield::OFFHAND_SLOT, 100));
-        self.server.combat.0 = Default::default();
-        let before = self.common.stats.get("used", &item);
+        player.invulnerable = self.common.pl.creative;
+        self.common.pl.player = Some(player);
+        self.common.pl.yaw = 0.0;
+        self.common.pl.armor = Default::default();
+        self.common.pl.offhand = Some(stack);
+        self.common.pl.using = Some((super::shield::OFFHAND_SLOT, 100));
+        self.server.pl.combat.0 = Default::default();
+        let before = self.common.pl.stats.get("used", &item);
         let from = sunrise_core::geometry::Vec3::new(
             0.0,
             0.0,
@@ -701,15 +701,16 @@ impl crate::game::ServerGame<'_> {
         )?;
         let out = vec![format!(
             "shield health={} used={} stack={}",
-            num(f64::from(self.player.as_ref().unwrap().health.health())),
-            self.stats.get("used", &item) - before,
-            self.offhand
+            num(f64::from(self.pl.player.as_ref().unwrap().health.health())),
+            self.pl.stats.get("used", &item) - before,
+            self.pl
+                .offhand
                 .as_ref()
                 .map_or_else(|| "-".to_owned(), |s| format!("{}:{}", s.count, s.damage))
         )];
-        self.common.player = None;
-        self.common.offhand = None;
-        self.common.using = None;
+        self.common.pl.player = None;
+        self.common.pl.offhand = None;
+        self.common.pl.using = None;
         Ok(out)
     }
 
@@ -722,11 +723,11 @@ impl crate::game::ServerGame<'_> {
         op: &Value,
     ) -> Result<Vec<String>> {
         let stack = parse_stack(op["item"].as_str().unwrap_or("-"))?;
-        self.common.creative = op["creative"].as_bool().unwrap_or(false);
-        self.common.inventory[self.common.selected] = stack.clone();
+        self.common.pl.creative = op["creative"].as_bool().unwrap_or(false);
+        self.common.pl.inventory[self.common.pl.selected] = stack.clone();
         let used_before = stack
             .as_ref()
-            .map_or(0, |s| self.common.stats.get("used", &s.item));
+            .map_or(0, |s| self.common.pl.stats.get("used", &s.item));
         let at = [pos.x, pos.y, pos.z];
         let mut consumed = self.use_composter(at, stack.as_ref());
         if !consumed {
@@ -734,7 +735,7 @@ impl crate::game::ServerGame<'_> {
                 yaw: 0.0,
                 pitch: 90.0,
                 may_build: true,
-                can_eat: self.common.creative,
+                can_eat: self.common.pl.creative,
                 game_master: false,
                 respawn_point: None,
             };
@@ -763,7 +764,7 @@ impl crate::game::ServerGame<'_> {
         self.server_process_level_events()?;
         let mut out = Vec::new();
         if let Some(s) = &stack {
-            let used = self.common.stats.get("used", &s.item) - used_before;
+            let used = self.common.pl.stats.get("used", &s.item) - used_before;
             if used != 0 {
                 out.push(format!("stat {} minecraft:used {used}", s.item));
             }
@@ -771,7 +772,10 @@ impl crate::game::ServerGame<'_> {
         out.push(format!(
             "use {} held {}",
             if consumed { "consumed" } else { "pass" },
-            canon_stack(self.inventory[self.selected].as_ref(), self.res.items())
+            canon_stack(
+                self.pl.inventory[self.pl.selected].as_ref(),
+                self.res.items()
+            )
         ));
         Ok(out)
     }
@@ -787,12 +791,12 @@ impl crate::game::ServerGame<'_> {
         op: &Value,
     ) -> Result<Vec<String>> {
         let stack = parse_stack(op["item"].as_str().unwrap_or("-"))?;
-        self.common.mode = if op["creative"].as_bool().unwrap_or(false) {
+        self.common.pl.mode = if op["creative"].as_bool().unwrap_or(false) {
             GameMode::Creative
         } else {
             GameMode::Survival
         };
-        self.common.creative = self.common.mode == GameMode::Creative;
+        self.common.pl.creative = self.common.pl.mode == GameMode::Creative;
         let distance = op["distance"].as_f64().unwrap_or(3.0);
         let mut player = PlayerMotion::new(
             self.common.motion,
@@ -804,7 +808,7 @@ impl crate::game::ServerGame<'_> {
         );
         if let Some(r) = op["respawn"].as_array() {
             let p = |i: usize| r.get(i).and_then(Value::as_i64).unwrap_or(0) as i32;
-            self.server.respawn_config = Some(super::respawn_anchor::RespawnConfig {
+            self.server.pl.respawn_config = Some(super::respawn_anchor::RespawnConfig {
                 dim: self.common.lv.dim,
                 pos: [p(0), p(1), p(2)],
                 yaw: 0.0,
@@ -813,19 +817,19 @@ impl crate::game::ServerGame<'_> {
             });
         }
         player.health.food.food = op["food"].as_i64().unwrap_or(20) as i32;
-        self.common.player = Some(player);
-        self.common.yaw = op["yaw"].as_f64().unwrap_or(0.0) as f32;
-        self.common.pitch = 90.0;
+        self.common.pl.player = Some(player);
+        self.common.pl.yaw = op["yaw"].as_f64().unwrap_or(0.0) as f32;
+        self.common.pl.pitch = 90.0;
         self.server_clear_acting_input();
         // The oracle supplies the acting player's logical sneak state for each click.
         self.server_set_acting_sneak(op["sneaking"].as_bool().unwrap_or(false));
-        self.common.using = None;
+        self.common.pl.using = None;
         // The oracle's player wears nothing: no armor left on from an earlier case.
-        self.common.armor = Default::default();
-        self.common.inventory[self.common.selected] = stack.clone();
-        self.common.offhand = parse_stack(op["offhand"].as_str().unwrap_or("-"))?;
+        self.common.pl.armor = Default::default();
+        self.common.pl.inventory[self.common.pl.selected] = stack.clone();
+        self.common.pl.offhand = parse_stack(op["offhand"].as_str().unwrap_or("-"))?;
         // The used statistic of each item held, once.
-        let mut items: Vec<_> = [stack.as_ref(), self.common.offhand.as_ref()]
+        let mut items: Vec<_> = [stack.as_ref(), self.common.pl.offhand.as_ref()]
             .into_iter()
             .flatten()
             .map(|s| s.item.clone())
@@ -833,7 +837,7 @@ impl crate::game::ServerGame<'_> {
         items.dedup();
         let used_before: Vec<_> = items
             .iter()
-            .map(|i| self.common.stats.get("used", i))
+            .map(|i| self.common.pl.stats.get("used", i))
             .collect();
         // The top face, or the case's `face`, clicked at its centre.
         let face = match op["face"].as_str() {
@@ -900,22 +904,26 @@ impl crate::game::ServerGame<'_> {
             }
         }
         for (item, before) in items.iter().zip(used_before) {
-            let used = self.common.stats.get("used", item) - before;
+            let used = self.common.pl.stats.get("used", item) - before;
             if used != 0 {
                 out.push(format!("stat {item} minecraft:used {used}"));
             }
         }
         let using = self
             .common
+            .pl
             .using
             .and_then(|(slot, _)| self.common.stack_in(slot))
             .map_or("-".to_owned(), |s| s.item.to_string());
         out.push(format!(
             "held {} offhand {} using {using}",
-            canon_stack(self.inventory[self.selected].as_ref(), self.res.items()),
-            canon_stack(self.offhand.as_ref(), self.res.items())
+            canon_stack(
+                self.pl.inventory[self.pl.selected].as_ref(),
+                self.res.items()
+            ),
+            canon_stack(self.pl.offhand.as_ref(), self.res.items())
         ));
-        out.push(match self.server.respawn_config {
+        out.push(match self.server.pl.respawn_config {
             Some(c) => format!(
                 "respawn {} {},{},{}",
                 c.dim.id(),
@@ -925,9 +933,9 @@ impl crate::game::ServerGame<'_> {
             ),
             None => "respawn -".to_owned(),
         });
-        self.common.player = None;
-        self.common.using = None;
-        self.common.offhand = None;
+        self.common.pl.player = None;
+        self.common.pl.using = None;
+        self.common.pl.offhand = None;
         Ok(out)
     }
 
@@ -940,24 +948,24 @@ impl crate::game::ServerGame<'_> {
             .ok_or("empty blocking stack")?;
         // Reload the stack just as a player inventory does between sessions.
         let saved = sunrise_items::item_nbt::item_to_nbt(&stack, self.common.res.items());
-        self.common.inventory[self.common.selected] =
+        self.common.pl.inventory[self.common.pl.selected] =
             sunrise_items::item_nbt::item_from_nbt(&saved);
-        let (creative, mode) = (self.common.creative, self.common.mode);
-        self.common.creative = op["creative"].as_bool().unwrap_or(false);
-        self.common.mode = if self.common.creative {
+        let (creative, mode) = (self.common.pl.creative, self.common.pl.mode);
+        self.common.pl.creative = op["creative"].as_bool().unwrap_or(false);
+        self.common.pl.mode = if self.common.pl.creative {
             GameMode::Creative
         } else {
             GameMode::Survival
         };
-        self.server.combat.0 = Default::default();
-        self.common.using = None;
-        self.server.shield_cooldown = 0;
-        self.common.yaw = 0.0;
-        self.common.player = Some(PlayerMotion::new(
+        self.server.pl.combat.0 = Default::default();
+        self.common.pl.using = None;
+        self.server.pl.shield_cooldown = 0;
+        self.common.pl.yaw = 0.0;
+        self.common.pl.player = Some(PlayerMotion::new(
             self.common.motion,
             sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
         ));
-        if !self.raise_shield(self.common.selected) || self.common.using.is_none() {
+        if !self.raise_shield(self.common.pl.selected) || self.common.pl.using.is_none() {
             return Err("could not raise blocking stack".into());
         }
         let mut lines = Vec::new();
@@ -969,15 +977,15 @@ impl crate::game::ServerGame<'_> {
                 sunrise_gameplay_common::game::creatures::KnownCause::None,
                 false,
             );
-            let stack = self.common.inventory[self.common.selected].as_ref();
+            let stack = self.common.pl.inventory[self.common.pl.selected].as_ref();
             let (count, damage) = stack.map_or((0, 0), |stack| (stack.count, stack.damage));
             lines.push(format!("blocking wear {count} {damage}"));
         }
-        self.common.player = None;
-        self.common.using = None;
-        self.common.inventory[self.common.selected] = None;
-        self.common.creative = creative;
-        self.common.mode = mode;
+        self.common.pl.player = None;
+        self.common.pl.using = None;
+        self.common.pl.inventory[self.common.pl.selected] = None;
+        self.common.pl.creative = creative;
+        self.common.pl.mode = mode;
         Ok(lines)
     }
 
@@ -992,12 +1000,12 @@ impl crate::game::ServerGame<'_> {
         targets: &[Target],
     ) -> Result<Vec<String>> {
         let stack = parse_stack(op["item"].as_str().unwrap_or("-"))?;
-        self.common.mode = if op["creative"].as_bool().unwrap_or(false) {
+        self.common.pl.mode = if op["creative"].as_bool().unwrap_or(false) {
             GameMode::Creative
         } else {
             GameMode::Survival
         };
-        self.common.creative = self.common.mode == GameMode::Creative;
+        self.common.pl.creative = self.common.pl.mode == GameMode::Creative;
         let v3 = |v: &Value| {
             sunrise_core::geometry::Vec3::new(
                 v[0].as_f64().unwrap_or(0.0),
@@ -1006,7 +1014,7 @@ impl crate::game::ServerGame<'_> {
             )
         };
         // A new player: no combat of an earlier case's.
-        self.server.combat.0 = Default::default();
+        self.server.pl.combat.0 = Default::default();
         let mut player = PlayerMotion::new(self.common.motion, v3(&op["player"]));
         player.velocity = v3(&op["motion"]);
         player.fall_distance = op["fall"].as_f64().unwrap_or(0.0);
@@ -1014,18 +1022,18 @@ impl crate::game::ServerGame<'_> {
         player.flying = op["flying"].as_bool().unwrap_or(false);
         // A creative player's abilities: it may fly and is invulnerable, as
         // `GameType.updatePlayerAbilities` sets them (a victim's Thorns hurts no one then).
-        player.may_fly = self.common.creative;
-        player.invulnerable = self.common.creative;
+        player.may_fly = self.common.pl.creative;
+        player.invulnerable = self.common.pl.creative;
         if !op["impact"].is_null() {
             player.impulse.impact_position = Some(v3(&op["impact"]));
         }
         let feet = [player.position.x, player.position.y, player.position.z];
-        self.common.player = Some(player);
-        self.common.inventory[self.common.selected] = stack.clone();
+        self.common.pl.player = Some(player);
+        self.common.pl.inventory[self.common.pl.selected] = stack.clone();
         let used_before = stack
             .as_ref()
-            .map_or(0, |s| self.common.stats.get("used", &s.item));
-        let taken_before = self.common.stats.get("custom", "minecraft:damage_taken");
+            .map_or(0, |s| self.common.pl.stats.get("used", &s.item));
+        let taken_before = self.common.pl.stats.get("custom", "minecraft:damage_taken");
         let base = op["base"].as_f64().unwrap_or(0.0) as f32;
         let source = self.attack_source(feet);
         let (bonus, hurt) = match targets.first() {
@@ -1083,6 +1091,7 @@ impl crate::game::ServerGame<'_> {
         // stands and the damage game event of the health it lost.
         let events = self
             .common
+            .pl
             .player
             .as_mut()
             .map(|p| std::mem::take(&mut p.events))
@@ -1095,6 +1104,7 @@ impl crate::game::ServerGame<'_> {
         }
         if self
             .common
+            .pl
             .player
             .as_ref()
             .is_some_and(|p| p.health.health() < 20.0)
@@ -1102,12 +1112,12 @@ impl crate::game::ServerGame<'_> {
             self.post_entity_event("minecraft:entity_damage", sunrise_sim::mobs::Who::Player);
         }
         if let Some(s) = &stack {
-            let used = self.common.stats.get("used", &s.item) - used_before;
+            let used = self.common.pl.stats.get("used", &s.item) - used_before;
             if used != 0 {
                 out.push(format!("stat {} minecraft:used {used}", s.item));
             }
         }
-        let taken = self.common.stats.get("custom", "minecraft:damage_taken") - taken_before;
+        let taken = self.common.pl.stats.get("custom", "minecraft:damage_taken") - taken_before;
         if taken != 0 {
             out.push(format!(
                 "stat minecraft:damage_taken minecraft:custom {taken}"
@@ -1183,10 +1193,10 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        if let Some(p) = self.common.player.as_ref() {
+        if let Some(p) = self.common.pl.player.as_ref() {
             out.push(format!("H {}", num(f64::from(p.health.health()))));
         }
-        if let Some(p) = self.common.player.take() {
+        if let Some(p) = self.common.pl.player.take() {
             let impact = p.impulse.impact_position.map_or("-".to_owned(), |i| {
                 format!("{},{},{}", num(i.x), num(i.y), num(i.z))
             });
@@ -1202,7 +1212,10 @@ impl crate::game::ServerGame<'_> {
         }
         out.push(format!(
             "held {}",
-            canon_stack(self.inventory[self.selected].as_ref(), self.res.items())
+            canon_stack(
+                self.pl.inventory[self.pl.selected].as_ref(),
+                self.res.items()
+            )
         ));
         Ok(out)
     }
@@ -1360,13 +1373,13 @@ impl crate::game::ServerGame<'_> {
         op: &Value,
     ) -> Result<Vec<String>> {
         let stack = parse_stack(op["item"].as_str().unwrap_or("-"))?;
-        self.common.mode = if op["creative"].as_bool().unwrap_or(false) {
+        self.common.pl.mode = if op["creative"].as_bool().unwrap_or(false) {
             GameMode::Creative
         } else {
             GameMode::Survival
         };
-        self.common.creative = self.common.mode == GameMode::Creative;
-        self.common.player = Some(PlayerMotion::new(
+        self.common.pl.creative = self.common.pl.mode == GameMode::Creative;
+        self.common.pl.player = Some(PlayerMotion::new(
             self.common.motion,
             sunrise_core::geometry::Vec3::new(
                 f64::from(pos.x) + 0.5,
@@ -1374,17 +1387,17 @@ impl crate::game::ServerGame<'_> {
                 f64::from(pos.z) + 3.5,
             ),
         ));
-        self.common.yaw = 0.0;
-        self.common.pitch = 90.0;
+        self.common.pl.yaw = 0.0;
+        self.common.pl.pitch = 90.0;
         self.server_clear_acting_input();
-        self.common.inventory[self.common.selected] = stack.clone();
-        self.common.offhand = None;
+        self.common.pl.inventory[self.common.pl.selected] = stack.clone();
+        self.common.pl.offhand = None;
         let state = self.common.lv.world.block(pos.x, pos.y, pos.z);
         let block = self.common.res.facts().get(state).name.clone();
         let item = stack.as_ref().map(|s| s.item.clone());
         let before = |game: &Self| {
-            let used = item.as_ref().map_or(0, |i| game.stats.get("used", i));
-            (used, game.stats.get("mined", &block))
+            let used = item.as_ref().map_or(0, |i| game.pl.stats.get("used", i));
+            (used, game.pl.stats.get("mined", &block))
         };
         let (used, mined) = before(self);
         self.break_block([pos.x, pos.y, pos.z])?;
@@ -1403,7 +1416,10 @@ impl crate::game::ServerGame<'_> {
         }
         out.push(format!(
             "mine held {}",
-            canon_stack(self.inventory[self.selected].as_ref(), self.res.items())
+            canon_stack(
+                self.pl.inventory[self.pl.selected].as_ref(),
+                self.res.items()
+            )
         ));
         Ok(out)
     }

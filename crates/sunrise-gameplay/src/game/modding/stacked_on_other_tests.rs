@@ -185,8 +185,8 @@ pub(in crate::game) fn with_local(test: impl FnOnce(&mut crate::game::ServerGame
 }
 #[cfg(test)]
 pub(in crate::game) fn reset_local(game: &mut crate::game::ServerGame<'_>) {
-    game.common.inventory = vec![None; game.inventory.len()];
-    game.common.carried = Some(ItemStack::new("minecraft:stone", 3));
+    game.common.pl.inventory = vec![None; game.pl.inventory.len()];
+    game.common.pl.carried = Some(ItemStack::new("minecraft:stone", 3));
     game.server
         .lan
         .as_mut()
@@ -210,7 +210,7 @@ fn with_local_furnace(
     use sunrise_sim::lan::menu::Slots;
 
     with_local(|game| {
-        let game_mode = if game.common.creative { 1 } else { 0 };
+        let game_mode = if game.common.pl.creative { 1 } else { 0 };
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         let inventory_menu = hub.guests[0].menu_before_replacement();
         let carried = hub.guests.update(0, |guest| {
@@ -237,7 +237,7 @@ fn with_local_furnace(
         test(
             game,
             Box::new(move |game| {
-                game.common.container = Some(pos);
+                game.common.pl.container = Some(pos);
                 game.server
                     .lan
                     .as_mut()
@@ -251,7 +251,7 @@ fn with_local_furnace(
 }
 #[cfg(test)]
 fn clear_local_furnace(game: &mut crate::game::ServerGame<'_>) {
-    game.common.container = None;
+    game.common.pl.container = None;
     game.server
         .lan
         .as_mut()
@@ -295,10 +295,10 @@ pub(in crate::game) fn local_menu_ops(
     ops: &[(Option<usize>, i32, Input)],
 ) -> bool {
     use sunrise_protocol::packets::play::{ContainerClick, Serverbound};
-    let inv = game.common.inventory.clone();
-    let carried = game.common.carried.clone();
-    let game_mode = if game.common.creative { 1 } else { 0 };
-    let container_pos = game.common.container;
+    let inv = game.common.pl.inventory.clone();
+    let carried = game.common.pl.carried.clone();
+    let game_mode = if game.common.pl.creative { 1 } else { 0 };
+    let container_pos = game.common.pl.container;
     let container = game
         .server
         .lan
@@ -346,9 +346,9 @@ pub(in crate::game) fn local_menu_ops(
         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
         (guest.inventory.clone(), guest.carried.clone())
     };
-    let len = game.common.inventory.len().min(new_inv.len());
-    game.common.inventory[..len].clone_from_slice(&new_inv[..len]);
-    game.common.carried = new_carried;
+    let len = game.common.pl.inventory.len().min(new_inv.len());
+    game.common.pl.inventory[..len].clone_from_slice(&new_inv[..len]);
+    game.common.pl.carried = new_carried;
     true
 }
 
@@ -1628,19 +1628,19 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:diamond", 2))),
                     ..PartScript::default()
                 });
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
                     trace(),
                     [("stick", StackedOnOtherDirection::CarriedOnOther)]
                 );
-                assert_eq!(&*game.carried.as_ref().unwrap().item, "minecraft:stick");
+                assert_eq!(&*game.pl.carried.as_ref().unwrap().item, "minecraft:stick");
                 assert_eq!(
-                    &*game.inventory[9].as_ref().unwrap().item,
+                    &*game.pl.inventory[9].as_ref().unwrap().item,
                     "minecraft:diamond"
                 );
-                assert_eq!(game.inventory[9].as_ref().unwrap().count, 2);
+                assert_eq!(game.pl.inventory[9].as_ref().unwrap().count, 2);
 
                 // 3. CarriedOnOther returning Continue defers to OtherStackedOnMe.
                 set_part_script(PartScript {
@@ -1649,8 +1649,8 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:flint", 4))),
                     ..PartScript::default()
                 });
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
                     trace(),
@@ -1659,8 +1659,8 @@ pub mod item_part_tests {
                         ("flint", StackedOnOtherDirection::OtherStackedOnMe),
                     ]
                 );
-                assert!(game.carried.is_none());
-                assert_eq!(game.inventory[9].as_ref().unwrap().count, 4);
+                assert!(game.pl.carried.is_none());
+                assert_eq!(game.pl.inventory[9].as_ref().unwrap().count, 4);
 
                 // 4. Vanilla carried bundle takes a primary click on a non-empty slot BEFORE
                 //    the clicked item's OtherStackedOnMe override.
@@ -1669,14 +1669,14 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:diamond", 1))),
                     ..PartScript::default()
                 });
-                game.carried = Some(ItemStack::new("minecraft:bundle", 1));
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:bundle", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert!(
                     trace().is_empty(),
                     "vanilla carried bundle must win before clicked ItemPart"
                 );
-                assert!(game.inventory[9].is_none());
+                assert!(game.pl.inventory[9].is_none());
 
                 // 5. Secondary click with carried vanilla bundle on a non-empty slot is NOT
                 //    taken by vanilla BundleItem.overrideStackedOnOther, so clicked ItemPart runs.
@@ -1685,15 +1685,15 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:diamond", 1))),
                     ..PartScript::default()
                 });
-                game.carried = Some(ItemStack::new("minecraft:bundle", 1));
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:bundle", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 1, Input::Pickup)]));
                 assert_eq!(
                     trace(),
                     [("flint", StackedOnOtherDirection::OtherStackedOnMe)]
                 );
                 assert_eq!(
-                    &*game.inventory[9].as_ref().unwrap().item,
+                    &*game.pl.inventory[9].as_ref().unwrap().item,
                     "minecraft:diamond"
                 );
 
@@ -1703,12 +1703,12 @@ pub mod item_part_tests {
                     panic_on_carried: true,
                     ..PartScript::default()
                 });
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
-                assert_eq!(&*game.carried.as_ref().unwrap().item, "minecraft:stick");
+                assert_eq!(&*game.pl.carried.as_ref().unwrap().item, "minecraft:stick");
                 assert_eq!(
-                    &*game.inventory[9].as_ref().unwrap().item,
+                    &*game.pl.inventory[9].as_ref().unwrap().item,
                     "minecraft:flint"
                 );
                 assert!(game.score.board.objective("part_pickup").is_none());
@@ -1728,8 +1728,8 @@ pub mod item_part_tests {
                     cancel_carried: true,
                     ..PartScript::default()
                 });
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(trace(), [("global", StackedOnOtherDirection::Event)]);
             });
@@ -1876,9 +1876,9 @@ pub mod item_part_tests {
             //    middle-button drags do not.
             with_local(|game| {
                 // 1-slot left drag (ty = 0) onto empty slot 9.
-                game.creative = false;
-                game.inventory[9] = None;
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.creative = false;
+                game.pl.inventory[9] = None;
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(None),
@@ -1899,13 +1899,13 @@ pub mod item_part_tests {
                 );
                 assert!(observations()[0].primary);
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 2))
                 );
 
                 // 1-slot right drag (ty = 1) onto empty slot 10.
-                game.inventory[10] = None;
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[10] = None;
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(None),
@@ -1926,14 +1926,14 @@ pub mod item_part_tests {
                 );
                 assert!(!observations()[0].primary);
                 assert_eq!(
-                    game.inventory[10].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[10].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:emerald", 1))
                 );
 
                 // 2-slot left drag must NOT dispatch Parts.
-                game.inventory[11] = None;
-                game.inventory[12] = None;
-                game.carried = Some(ItemStack::new("minecraft:stick", 2));
+                game.pl.inventory[11] = None;
+                game.pl.inventory[12] = None;
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 2));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     ..PartScript::default()
@@ -1951,13 +1951,13 @@ pub mod item_part_tests {
                     trace().is_empty(),
                     "multi-slot drag must not dispatch Parts"
                 );
-                assert_eq!(game.inventory[11].as_ref().map(|s| s.count), Some(1));
-                assert_eq!(game.inventory[12].as_ref().map(|s| s.count), Some(1));
+                assert_eq!(game.pl.inventory[11].as_ref().map(|s| s.count), Some(1));
+                assert_eq!(game.pl.inventory[12].as_ref().map(|s| s.count), Some(1));
 
                 // 1-slot middle-button creative drag (ty = 2) must NOT dispatch Parts.
-                game.creative = true;
-                game.inventory[13] = None;
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.creative = true;
+                game.pl.inventory[13] = None;
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     ..PartScript::default()
@@ -2629,8 +2629,8 @@ pub mod item_part_tests {
         with_part_only_mod(|| {
             with_local_furnace((1, 64, 1), |game, select_furnace| {
                 // A declining part passes its edits to the next part and then to plain pickup.
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     carried_phase_set_carried: Some(Some(("minecraft:stick", 2))),
                     carried_phase_set_clicked: Some(Some(("minecraft:flint", 3))),
@@ -2656,17 +2656,17 @@ pub mod item_part_tests {
                 );
                 // Plain pickup then swapped the final edited stacks (stick x2 <-> flint x5).
                 assert_eq!(
-                    game.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:flint", 5))
                 );
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:stick", 2))
                 );
 
                 // 2. A Part answers with its `Flow` alone: cancelling with no edits takes the click (no plain pickup), and what it wrote through the host stays.
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     write_scoreboard: true,
@@ -2674,11 +2674,11 @@ pub mod item_part_tests {
                 });
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
-                    game.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:stick", 1))
                 );
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:flint", 1))
                 );
                 assert!(game.score.board.objective("part_pickup").is_some());
@@ -2706,7 +2706,7 @@ pub mod item_part_tests {
                     .block_entities
                     .insert(pos, BlockEntity::Furnace(furnace));
                 select_furnace(game);
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 2))),
@@ -2716,7 +2716,7 @@ pub mod item_part_tests {
                 game.storage_scope(|game, _| {
                     assert!(local_menu_ops(game, &[(Some(302), 0, Input::Pickup)]));
                     assert_eq!(
-                        game.carried.as_ref().map(|s| (&*s.item, s.count)),
+                        game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
                         Some(("minecraft:stick", 2))
                     );
                     assert_eq!(
@@ -2765,7 +2765,7 @@ pub mod item_part_tests {
                 // Local direct clear (`Set(None)`): empties output with NO XP and preserves recipes_used.
                 seed_furnace(game, pos);
                 game.lv.entities.orbs.clear();
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 2))),
@@ -2774,7 +2774,7 @@ pub mod item_part_tests {
                 });
                 assert!(local_menu_ops(game, &[(Some(302), 0, Input::Pickup)]));
                 assert_eq!(
-                    game.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:stick", 2))
                 );
                 assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
@@ -2795,7 +2795,7 @@ pub mod item_part_tests {
                 // Local direct count reduction (`Set(Some(iron_ingot x2))`): NO XP and preserves recipes_used.
                 seed_furnace(game, pos);
                 game.lv.entities.orbs.clear();
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 3))),
@@ -2822,7 +2822,7 @@ pub mod item_part_tests {
                 // Local explicit full take (`Take(4)`): runs `safe_take` + `on_take`, spawns XP & clears recipes_used.
                 seed_furnace(game, pos);
                 game.lv.entities.orbs.clear();
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 5))),
@@ -2831,7 +2831,7 @@ pub mod item_part_tests {
                 });
                 assert!(local_menu_ops(game, &[(Some(302), 0, Input::Pickup)]));
                 assert_eq!(
-                    game.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:stick", 5))
                 );
                 assert!(game.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
@@ -2854,7 +2854,7 @@ pub mod item_part_tests {
                 // Local explicit partial take (`Take(2)`): runs `remove` + `on_take`, spawns XP & clears recipes_used.
                 seed_furnace(game, pos);
                 game.lv.entities.orbs.clear();
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 3))),
@@ -2887,7 +2887,7 @@ pub mod item_part_tests {
                 // A take of 0 records nothing: the cancelled click takes nothing from the slot, and the Part's host write stays.
                 seed_furnace(game, pos);
                 game.lv.entities.orbs.clear();
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     take_clicked: Some(0),
@@ -2908,7 +2908,7 @@ pub mod item_part_tests {
                 // A take of 5 from 4 takes the 4 the slot holds (`Slot.safeTake` takes at most what is there), with the take's smelting experience.
                 seed_furnace(game, pos);
                 game.lv.entities.orbs.clear();
-                game.carried = Some(ItemStack::new("minecraft:stick", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_carried: true,
                     take_clicked: Some(5),
@@ -3235,7 +3235,7 @@ pub mod item_part_tests {
                     }),
                 );
                 select_furnace(game);
-                game.carried = Some(ItemStack::new("minecraft:stone", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:stone", 1));
                 for bad in [
                     Script {
                         cancel: true,
@@ -3267,8 +3267,8 @@ pub mod item_part_tests {
                     );
                 }
                 clear_local_furnace(game);
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 4));
-                game.carried = Some(ItemStack::new("minecraft:stone", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 4));
+                game.pl.carried = Some(ItemStack::new("minecraft:stone", 1));
                 script(Script {
                     cancel: true,
                     handled: true,
@@ -3277,7 +3277,7 @@ pub mod item_part_tests {
                 });
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:flint", 4)),
                     "global listener must refuse a take even on ordinary slots"
                 );
@@ -3339,8 +3339,8 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:diamond", 1))),
                     ..PartScript::default()
                 });
-                game.carried = Some(paper_with_bundle_contents());
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(paper_with_bundle_contents());
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
                     trace(),
@@ -3348,7 +3348,7 @@ pub mod item_part_tests {
                     "non-bundle with bundle_contents must not suppress clicked ItemPart"
                 );
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 1))
                 );
 
@@ -3359,15 +3359,15 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:emerald", 1))),
                     ..PartScript::default()
                 });
-                game.carried = Some(bundle_without_contents());
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(bundle_without_contents());
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
                     trace(),
                     [("flint", StackedOnOtherDirection::OtherStackedOnMe)]
                 );
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:emerald", 1))
                 );
 
@@ -3379,8 +3379,8 @@ pub mod item_part_tests {
                 // MUST NOT trigger vanilla `BundleItem` insert; clicked ItemPart runs, and when
                 // both decline plain pickup swaps the stacks instead of swallowing flint.
                 set_part_script(PartScript::default());
-                game.carried = Some(stack_with_bundle_contents("minecraft:stick"));
-                game.inventory[9] = Some(stack_with_bundle_contents("minecraft:flint"));
+                game.pl.carried = Some(stack_with_bundle_contents("minecraft:stick"));
+                game.pl.inventory[9] = Some(stack_with_bundle_contents("minecraft:flint"));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
                     trace(),
@@ -3391,12 +3391,12 @@ pub mod item_part_tests {
                     "non-BundleItem with default bundle_contents must run both ItemParts"
                 );
                 assert_eq!(
-                    game.carried.as_ref().map(|s| &*s.item),
+                    game.pl.carried.as_ref().map(|s| &*s.item),
                     Some("minecraft:flint"),
                     "declining non-BundleItem with default bundle_contents must fall through to plain pickup swap"
                 );
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| &*s.item),
+                    game.pl.inventory[9].as_ref().map(|s| &*s.item),
                     Some("minecraft:stick")
                 );
 
@@ -3405,19 +3405,19 @@ pub mod item_part_tests {
                 // `BundleItem.overrideOtherStackedOnMe`; its own OtherStackedOnMe and plain pickup
                 // run instead.
                 set_part_script(PartScript::default());
-                game.carried = Some(ItemStack::new("minecraft:stone", 1));
-                game.inventory[9] = Some(stack_with_bundle_contents("minecraft:flint"));
+                game.pl.carried = Some(ItemStack::new("minecraft:stone", 1));
+                game.pl.inventory[9] = Some(stack_with_bundle_contents("minecraft:flint"));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
                     trace(),
                     [("flint", StackedOnOtherDirection::OtherStackedOnMe)]
                 );
                 assert_eq!(
-                    game.carried.as_ref().map(|s| &*s.item),
+                    game.pl.carried.as_ref().map(|s| &*s.item),
                     Some("minecraft:flint")
                 );
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| &*s.item),
+                    game.pl.inventory[9].as_ref().map(|s| &*s.item),
                     Some("minecraft:stone")
                 );
 
@@ -3428,8 +3428,8 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:diamond", 1))),
                     ..PartScript::default()
                 });
-                game.carried = Some(stack_with_bundle_contents("minecraft:paper"));
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(stack_with_bundle_contents("minecraft:paper"));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
                     trace(),
@@ -3437,37 +3437,43 @@ pub mod item_part_tests {
                     "non-BundleItem with default bundle_contents must not suppress clicked ItemPart"
                 );
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
+                    game.pl.inventory[9].as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 1))
                 );
 
                 // Synthetic mod item `test:pouch` with `info.bundle == true`: neither carried
                 // nor clicked triggers vanilla bundle insert/extract; plain pickup runs instead.
                 set_part_script(PartScript::default());
-                game.carried = Some(stack_with_bundle_contents("test:pouch"));
-                game.inventory[9] = Some(ItemStack::new("minecraft:stone", 1));
+                game.pl.carried = Some(stack_with_bundle_contents("test:pouch"));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:stone", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| &*s.item),
+                    game.pl.inventory[9].as_ref().map(|s| &*s.item),
                     Some("test:pouch")
                 );
                 assert_eq!(
-                    game.carried.as_ref().map(|s| &*s.item),
+                    game.pl.carried.as_ref().map(|s| &*s.item),
                     Some("minecraft:stone")
                 );
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
-                assert_eq!(game.carried.as_ref().map(|s| &*s.item), Some("test:pouch"));
                 assert_eq!(
-                    game.inventory[9].as_ref().map(|s| &*s.item),
+                    game.pl.carried.as_ref().map(|s| &*s.item),
+                    Some("test:pouch")
+                );
+                assert_eq!(
+                    game.pl.inventory[9].as_ref().map(|s| &*s.item),
                     Some("minecraft:stone")
                 );
                 // Secondary click with empty cursor picks up `test:pouch` instead of popping
                 // from `bundle_contents`.
-                game.inventory[9] = Some(stack_with_bundle_contents("test:pouch"));
-                game.carried = None;
+                game.pl.inventory[9] = Some(stack_with_bundle_contents("test:pouch"));
+                game.pl.carried = None;
                 assert!(local_menu_ops(game, &[(Some(9), 1, Input::Pickup)]));
-                assert_eq!(game.carried.as_ref().map(|s| &*s.item), Some("test:pouch"));
-                assert!(game.inventory[9].is_none());
+                assert_eq!(
+                    game.pl.carried.as_ref().map(|s| &*s.item),
+                    Some("test:pouch")
+                );
+                assert!(game.pl.inventory[9].is_none());
 
                 // Dyed vanilla `BundleItem` (`minecraft:red_bundle`) STILL wins before clicked
                 // `OtherStackedOnMe`.
@@ -3476,14 +3482,14 @@ pub mod item_part_tests {
                     set_clicked: Some(Some(("minecraft:diamond", 1))),
                     ..PartScript::default()
                 });
-                game.carried = Some(ItemStack::new("minecraft:red_bundle", 1));
-                game.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                game.pl.carried = Some(ItemStack::new("minecraft:red_bundle", 1));
+                game.pl.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
                 assert!(local_menu_ops(game, &[(Some(9), 0, Input::Pickup)]));
                 assert!(
                     trace().is_empty(),
                     "dyed vanilla BundleItem must still win before clicked ItemPart"
                 );
-                assert!(game.inventory[9].is_none());
+                assert!(game.pl.inventory[9].is_none());
             });
 
             // 2. LAN hub container: same shared carried override behavior.

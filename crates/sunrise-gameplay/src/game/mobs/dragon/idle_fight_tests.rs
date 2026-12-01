@@ -128,7 +128,7 @@ const OVERWORLD: [f64; 3] = [0.5, 100.0, 0.5];
 fn host(game: &mut crate::game::ServerGame<'_>) {
     game.build_registries();
     game.set_allow_commands(true);
-    game.common.player = None;
+    game.common.pl.player = None;
     game.lan_host(
         LanSettings {
             port: 0,

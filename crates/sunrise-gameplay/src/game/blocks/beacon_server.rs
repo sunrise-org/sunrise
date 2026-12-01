@@ -58,6 +58,7 @@ impl ServerGame<'_> {
     fn beacon_constructed(&mut self, p: [i32; 3], levels: i32) {
         let Some(bb) = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|pl| pl.dimensions.bounds(pl.position))
@@ -98,6 +99,7 @@ impl ServerGame<'_> {
         let range = f64::from(b.levels * 10 + 10);
         let Some((pp, pl)) = self
             .common
+            .pl
             .player
             .as_ref()
             .map(|p| (p.position, p.dimensions))

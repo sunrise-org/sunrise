@@ -79,6 +79,7 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
         });
         game.as_guest(CONN, |guest| {
             guest
+                .pl
                 .player
                 .as_mut()
                 .unwrap()
@@ -86,7 +87,7 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
                 .unwrap();
         })
         .unwrap();
-        assert!(game.player.is_none(), "no host player stands in");
+        assert!(game.pl.player.is_none(), "no host player stands in");
         sent(&rx);
         test(game, &rx);
     });

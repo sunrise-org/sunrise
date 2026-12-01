@@ -241,7 +241,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
             directory.path().join("slot-source-player-this-world"),
         );
         let game = fixture.game_mut();
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.5, 101.0, 0.5),
         ));
@@ -276,7 +276,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
         let before = game.block_entity_nbt([0, 100, 0]).unwrap();
         let clock = game.lv.world.game_time;
         count(game, 3);
-        let player_was_present = game.player.is_some();
+        let player_was_present = game.pl.player.is_some();
         println!("absent executor: actual Player present={player_was_present}");
         let mut commands = vec![
             "item modify block 0 100 0 parity:this {type:\"minecraft:set_count\",count:1}"
@@ -308,7 +308,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
                 Some(&before),
                 "{command}"
             );
-            assert_eq!(game.player.is_some(), player_was_present);
+            assert_eq!(game.pl.player.is_some(), player_was_present);
             assert_eq!(game.lv.world.game_time, clock);
         }
     }

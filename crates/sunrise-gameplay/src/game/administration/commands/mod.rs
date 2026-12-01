@@ -87,7 +87,7 @@ impl crate::game::ServerGame<'_> {
     /// MinecraftServer.createCommandSourceStack's position: the corner of
     /// the respawn block (`Vec3.atLowerCornerOf`).
     pub fn server_position(&self) -> [f64; 3] {
-        self.common.spawn.map_or([0.0, 64.0, 0.0], |s| {
+        self.common.pl.spawn.map_or([0.0, 64.0, 0.0], |s| {
             [s.x.floor(), s.y.floor(), s.z.floor()]
         })
     }
@@ -131,7 +131,7 @@ impl crate::game::ServerGame<'_> {
         s: &Selector,
         origin: [f64; 3],
     ) -> Vec<(Target, f64)> {
-        let level = self.common.experience.level;
+        let level = self.common.pl.experience.level;
         // EntitySelector tests the type before any predicate. With no scores=
         // or team= (whose holders may be made as they are read), the rest of
         // the extra filter is a pure test of each candidate, so the ones of
@@ -173,7 +173,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let player = match t {
                     // ServerPlayer.gameMode: the real mode, not `creative`.
-                    Target::Player => Some((level, self.common.mode.name())),
+                    Target::Player => Some((level, self.common.pl.mode.name())),
                     Target::Guest(conn) => self.guest_level_and_mode(conn),
                     _ => None,
                 };
@@ -436,7 +436,7 @@ impl crate::game::ServerGame<'_> {
         relative: [bool; 3],
     ) -> Option<[f64; 3]> {
         self.stop_riding();
-        let from = self.common.player.as_mut().map(|p| {
+        let from = self.common.pl.player.as_mut().map(|p| {
             let from = [p.position.x, p.position.y, p.position.z];
             p.position = at;
             p.velocity = teleport_velocity(p.velocity, relative, p.fall_flying);
@@ -447,11 +447,11 @@ impl crate::game::ServerGame<'_> {
         self.common.previous_position = at;
         if let Some([yaw, pitch]) = rotation {
             if yaw.is_finite() {
-                self.common.yaw = yaw;
+                self.common.pl.yaw = yaw;
             }
             if !pitch.is_nan() {
                 // PositionMoveRotation.calculateAbsolute clamps pitch before setXRot.
-                self.common.pitch = pitch.clamp(-90.0, 90.0);
+                self.common.pl.pitch = pitch.clamp(-90.0, 90.0);
             }
         }
         from
@@ -511,11 +511,11 @@ impl crate::game::ServerGame<'_> {
                 // A server's player teleported within their level is placed
                 // there at once: the arrival they were waiting for elsewhere
                 // in it (whose chunks lose their tickets) is abandoned.
-                if let Some(conn) = self.server.lan_acting {
+                if let Some(conn) = self.server.pl.lan_acting {
                     self.hold_for_chunks(conn, v);
                 }
                 // TeleportCommand.performTeleport grounds a player unless they're gliding.
-                if let Some(p) = self.common.player.as_mut()
+                if let Some(p) = self.common.pl.player.as_mut()
                     && !p.fall_flying
                 {
                     p.ground.on_ground = true;
@@ -523,9 +523,9 @@ impl crate::game::ServerGame<'_> {
                 // A server player's teleport is told to the mods once their
                 // move is in the hub (the put-back at the end of `guest_turn`).
                 if let (Some(conn), Some(uuid), Some(name), Some(from)) = (
-                    self.server.lan_acting,
-                    self.server.lan_acting_uuid,
-                    self.server.lan_acting_name.clone(),
+                    self.server.pl.lan_acting,
+                    self.server.pl.lan_acting_uuid,
+                    self.server.pl.lan_acting_name.clone(),
                     from,
                 ) {
                     self.server
@@ -1692,7 +1692,7 @@ impl crate::game::ServerGame<'_> {
             // ExperienceCommand.queryExperience: the target's own level or points.
             let value = self
                 .for_player(target, |g| {
-                    let e = &g.experience;
+                    let e = &g.pl.experience;
                     if levels {
                         e.level
                     } else {
@@ -1754,18 +1754,18 @@ impl crate::game::ServerGame<'_> {
         if levels {
             self.set_experience_levels(amount);
         } else {
-            let needed = sunrise_sim::entities::Experience::needed(self.common.experience.level);
+            let needed = sunrise_sim::entities::Experience::needed(self.common.pl.experience.level);
             if amount > needed - 1 {
                 return false;
             }
-            self.common.experience.progress = amount as f32 / needed as f32;
+            self.common.pl.experience.progress = amount as f32 / needed as f32;
         }
         true
     }
     /// `ServerPlayer.setExperienceLevels` writes an absolute level without granting experience.
     pub(in crate::game::server_side) fn set_experience_levels(&mut self, level: i32) {
-        let old_level = self.common.experience.level;
-        self.common.experience.level = level;
+        let old_level = self.common.pl.experience.level;
+        self.common.pl.experience.level = level;
         self.native_player_level_changed(old_level);
     }
 
@@ -1875,8 +1875,8 @@ impl crate::game::ServerGame<'_> {
         // own; a bed or an anchor that is gone falls back to it) respawns at
         // the new one.
         let floor = |s: Vec3| [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32];
-        if self.common.spawn.map(floor) == old {
-            self.common.spawn = Some(Vec3::new(
+        if self.common.pl.spawn.map(floor) == old {
+            self.common.pl.spawn = Some(Vec3::new(
                 f64::from(pos[0]) + 0.5,
                 f64::from(pos[1]),
                 f64::from(pos[2]) + 0.5,
@@ -2094,11 +2094,11 @@ impl crate::game::ServerGame<'_> {
         let mut removed = 0i32;
         let mut budget = if max < 0 { i32::MAX } else { max };
         let all = |g: &Self| -> Vec<Option<ItemStack>> {
-            let mut v: Vec<Option<ItemStack>> = g.inventory.clone();
-            v.extend(g.armor.iter().rev().cloned());
-            v.push(g.offhand.clone());
-            v.extend(g.craft_grid.iter().cloned());
-            v.push(g.carried.clone());
+            let mut v: Vec<Option<ItemStack>> = g.pl.inventory.clone();
+            v.extend(g.pl.armor.iter().rev().cloned());
+            v.push(g.pl.offhand.clone());
+            v.extend(g.pl.craft_grid.iter().cloned());
+            v.push(g.pl.carried.clone());
             v
         };
         let matching: Vec<bool> = all(self)
@@ -2106,11 +2106,11 @@ impl crate::game::ServerGame<'_> {
             .map(|s| s.as_ref().is_some_and(|s| self.stack_matches(predicate, s)))
             .collect();
         let mut slots: Vec<&mut Option<ItemStack>> = Vec::new();
-        slots.extend(self.common.inventory.iter_mut());
-        slots.extend(self.common.armor.iter_mut().rev());
-        slots.push(&mut self.common.offhand);
-        slots.extend(self.common.craft_grid.iter_mut());
-        slots.push(&mut self.common.carried);
+        slots.extend(self.common.pl.inventory.iter_mut());
+        slots.extend(self.common.pl.armor.iter_mut().rev());
+        slots.push(&mut self.common.pl.offhand);
+        slots.extend(self.common.pl.craft_grid.iter_mut());
+        slots.push(&mut self.common.pl.carried);
         for (slot, matches) in slots.into_iter().zip(matching) {
             if !matches {
                 continue;

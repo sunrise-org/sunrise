@@ -20,7 +20,7 @@ impl ServerGame<'_> {
     fn native_cooldowns_of(&self, player: PlayerRef) -> Option<&Cooldowns> {
         match self.player_handle_read(player)? {
             sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
-                Some(&self.common.cooldowns)
+                Some(&self.common.pl.cooldowns)
             }
             sunrise_gameplay_common::game::native_server::PlayerRead::Guest(g) => Some(
                 self.server
@@ -73,9 +73,9 @@ impl ServerGame<'_> {
     pub fn player_remove_item_cooldown(&mut self, player: PlayerRef, group: &str) -> bool {
         let group: Arc<str> = group.into();
         self.native_as_resident_player(player, |game| {
-            game.cooldowns.remove(&group);
-            if game.server.lan_acting.is_some() {
-                game.server.guest_cooldowns.push((group, 0));
+            game.pl.cooldowns.remove(&group);
+            if game.server.pl.lan_acting.is_some() {
+                game.server.pl.guest_cooldowns.push((group, 0));
             }
         })
     }
@@ -84,7 +84,7 @@ impl ServerGame<'_> {
     pub fn player_exp_cooldown(&self, player: PlayerRef) -> Option<u32> {
         match self.player_handle_read(player)? {
             sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
-                Some(self.server.xp_delay)
+                Some(self.server.pl.xp_delay)
             }
             sunrise_gameplay_common::game::native_server::PlayerRead::Guest(g) => Some(
                 self.server
@@ -99,7 +99,7 @@ impl ServerGame<'_> {
     /// Sets `Player.takeXpDelay`: no orb is taken for `ticks` ticks. The
     /// change is not reported to `player_exp_cooldown_change`.
     pub fn player_set_exp_cooldown(&mut self, player: PlayerRef, ticks: u32) -> bool {
-        self.native_as_player_handle(player, |game| game.server.xp_delay = ticks)
+        self.native_as_player_handle(player, |game| game.server.pl.xp_delay = ticks)
     }
     /// Sets the player's `WardenSpawnTracker.cooldownTicks`: sculk shriekers
     /// they set off don't warn for `ticks` ticks. The level's players share
@@ -118,6 +118,7 @@ impl ServerGame<'_> {
         if owner != Some(player.uuid())
             || self
                 .server
+                .pl
                 .lan_acting_uuid
                 .is_some_and(|acting| Some(acting) != owner)
         {

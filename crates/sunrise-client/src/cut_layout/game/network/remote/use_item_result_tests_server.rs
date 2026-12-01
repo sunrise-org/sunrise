@@ -13,14 +13,14 @@ fn failed_item_part_still_tries_the_off_hand() {
             part_answer: Some(Answer::Fail),
             ..Controls::default()
         };
-        let selected = game.selected;
-        game.inventory[selected] = Some(ItemStack::new("minecraft:shield", 1));
-        game.offhand = Some(ItemStack::new("minecraft:shield", 1));
+        let selected = game.pl.selected;
+        game.pl.inventory[selected] = Some(ItemStack::new("minecraft:shield", 1));
+        game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
         game.set_test_forced_hit(None);
-        game.swing = Default::default();
+        game.pl.swing = Default::default();
         trigger(game);
-        assert!(!game.swing.swinging());
-        assert!(game.using.is_none());
+        assert!(!game.pl.swing.swinging());
+        assert!(game.pl.using.is_none());
         assert_eq!(
             observer
                 .0
@@ -75,15 +75,15 @@ fn item_part_results_control_real_server_and_client_use() {
                 part_answer: Some(answer),
                 ..Controls::default()
             };
-            let selected = game.selected;
-            game.inventory[selected] = Some(ItemStack::new("minecraft:shield", 1));
-            game.offhand = None;
-            game.using = None;
-            game.swing = Default::default();
+            let selected = game.pl.selected;
+            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:shield", 1));
+            game.pl.offhand = None;
+            game.pl.using = None;
+            game.pl.swing = Default::default();
             before_use(game);
             let actual = S::interaction_use_item_as_player(game);
             assert_eq!(
-                (actual, game.using.is_some(), game.swing.swinging()),
+                (actual, game.pl.using.is_some(), game.pl.swing.swinging()),
                 (handled, using, swing),
                 "{label}, answer={answer:?}"
             );

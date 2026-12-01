@@ -17,7 +17,7 @@ impl ServerGame<'_> {
             .unwrap()
             .as_ref()
             .and_then(|t| t.ring_positions("minecraft:strongholds"));
-        let (Some(rings), Some(p)) = (rings, self.common.player.as_ref()) else {
+        let (Some(rings), Some(p)) = (rings, self.common.pl.player.as_ref()) else {
             return;
         };
         let block = [

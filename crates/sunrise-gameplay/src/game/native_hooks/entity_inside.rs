@@ -18,13 +18,14 @@ pub mod sweep_tests {
         for x in [1, 2] {
             game.lv.world.set(x, 100, 0, stone).unwrap();
         }
-        if game.player.is_none() {
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        if game.pl.player.is_none() {
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
             ));
         }
-        game.player
+        game.pl
+            .player
             .as_mut()
             .unwrap()
             .history
@@ -48,7 +49,7 @@ pub mod sweep_tests {
         with_stuck_pass: bool,
     ) -> (f64, f64, bool) {
         use sunrise_sim::motion::MotionWorld;
-        let before = game.player.as_ref().unwrap().velocity.x;
+        let before = game.pl.player.as_ref().unwrap().velocity.x;
         let effects = {
             let sunrise_gameplay_common::game::CommonGame {
                 lv,
@@ -58,7 +59,7 @@ pub mod sweep_tests {
                 damage_hooks,
                 loop_context,
                 collision,
-                player,
+                pl,
                 ..
             } = &mut game.common;
             let entities: [sunrise_core::geometry::Aabb; 0] = [];
@@ -73,7 +74,7 @@ pub mod sweep_tests {
                         loop_context,
                         damage_hooks,
                         entities: &entities,
-                        player: player.as_mut().unwrap(),
+                        player: pl.player.as_mut().unwrap(),
                         scene: &mut lv.world,
                         assets: &pack.assets,
                         collision_binding: collision,
@@ -97,7 +98,7 @@ pub mod sweep_tests {
                 damage_hooks,
                 loop_context,
                 collision,
-                player,
+                pl,
                 ..
             } = &mut game.common;
             let entities: [sunrise_core::geometry::Aabb; 0] = [];
@@ -108,7 +109,7 @@ pub mod sweep_tests {
                 loop_context,
                 damage_hooks,
                 entities: &entities,
-                player: player.as_mut().unwrap(),
+                player: pl.player.as_mut().unwrap(),
                 scene: &mut lv.world,
                 assets: &pack.assets,
                 collision_binding: collision,
@@ -117,7 +118,7 @@ pub mod sweep_tests {
             };
             let _ = w.finish_server_block_damage_freezing();
         }
-        let player = game.player.as_ref().unwrap();
+        let player = game.pl.player.as_ref().unwrap();
         (before, player.velocity.x, player.health.dead_or_dying())
     }
     /// The item's batch sweep tests: the same part, the same assertions as the

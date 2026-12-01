@@ -526,7 +526,7 @@ impl crate::game::ClientGame<'_> {
             game_time: self.common.lv.world.game_time,
             sun_angle: sky.sun_angle,
             moon_phase: (self.common.lv.world.day_time.div_euclid(24_000)).rem_euclid(8) as i32,
-            respawn: self.common.spawn.map(|s| GlobalPos {
+            respawn: self.common.pl.spawn.map(|s| GlobalPos {
                 dimension: self
                     .common
                     .level
@@ -546,10 +546,11 @@ impl crate::game::ClientGame<'_> {
     ) -> OwnerState {
         let position = self
             .common
+            .pl
             .player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
-        let mut owner = owner_at(position, self.common.yaw, "minecraft:player");
+        let mut owner = owner_at(position, self.common.pl.yaw, "minecraft:player");
         owner.main_arm_left = self.client.settings.main_hand_left;
         owner.is_local_player = true;
         owner.is_view_entity = true;
@@ -559,7 +560,7 @@ impl crate::game::ClientGame<'_> {
             .last_death
             .clone()
             .map(|(dimension, pos)| GlobalPos { dimension, pos });
-        if let (Some((slot, ticks)), Some(stack)) = (self.common.using, stack)
+        if let (Some((slot, ticks)), Some(stack)) = (self.common.pl.using, stack)
             && self.common.stack_in(slot) == Some(stack)
         {
             let view = sunrise_sim::item_models::stack_view(stack);
@@ -569,7 +570,7 @@ impl crate::game::ClientGame<'_> {
             owner.use_duration = duration;
             // getUseItemRemainingTicks: the duration the use started with,
             // as LivingEntityUseItemEvent.Start and .Tick left it (`game/items/item_use.rs`).
-            owner.use_item_remaining_ticks = self.common.use_duration - ticks as i32;
+            owner.use_item_remaining_ticks = self.common.pl.use_duration - ticks as i32;
             owner.crossbow_charge_duration =
                 sunrise_gameplay_common::game::CommonGame::charge_ticks(stack).max(1) as i32;
         }
@@ -579,8 +580,9 @@ impl crate::game::ClientGame<'_> {
         owner.is_selected = stack.is_some()
             && self
                 .common
+                .pl
                 .inventory
-                .get(self.common.selected)
+                .get(self.common.pl.selected)
                 .and_then(Option::as_ref)
                 == stack;
         owner.is_carried = owner.is_selected;
@@ -725,6 +727,7 @@ impl crate::game::ClientGame<'_> {
         // is actively in use (where `player_owner` must run to dispatch `native_use_duration`).
         let stack_in_use = self
             .common
+            .pl
             .using
             .is_some_and(|(slot, _)| self.common.stack_in(slot) == Some(stack));
         let checked_cache = if !stack_in_use {
@@ -2411,7 +2414,7 @@ pub(in crate::game) mod tests {
                 let _server =
                     crate::game::client_side::native_client_session::tests::logged_client(game);
                 game.client.settings.extras.dynamic_lights = true;
-                game.common.player = Some(sunrise_sim::motion::PlayerMotion::new(
+                game.common.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                     game.common.motion,
                     Vec3::new(4.5, 64.0, 4.5),
                 ));

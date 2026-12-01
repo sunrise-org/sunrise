@@ -1551,7 +1551,7 @@ impl crate::game::ServerGame<'_> {
     /// Prepare the integrated owner's player separately from setInitialSpawn.
     pub(in crate::game::server_side) fn settle_player_spawn(&mut self) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(600);
-        while self.common.player.is_none() {
+        while self.common.pl.player.is_none() {
             self.server_update_world();
             self.spawn_player()?;
             if Instant::now() > deadline {
@@ -1559,7 +1559,7 @@ impl crate::game::ServerGame<'_> {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        self.common.player = None;
+        self.common.pl.player = None;
         Ok(())
     }
 
@@ -1595,6 +1595,7 @@ impl crate::game::ServerGame<'_> {
         }
         let spawn = self
             .common
+            .pl
             .spawn
             .map(|s| ((s.x.floor() as i32) >> 4, (s.z.floor() as i32) >> 4));
         if let Some(c) = guest.or(spawn) {

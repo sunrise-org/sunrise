@@ -112,7 +112,7 @@ fn projectile_restore_entries_keep_the_bound_arrow() {
                         },
                     );
                 } else {
-                    game.player = Some(PlayerMotion::new(
+                    game.pl.player = Some(PlayerMotion::new(
                         game.motion,
                         Vec3::new(at[0], at[1], at[2]),
                     ));

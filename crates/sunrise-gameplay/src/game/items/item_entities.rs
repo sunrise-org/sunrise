@@ -525,7 +525,7 @@ impl crate::game::ServerGame<'_> {
                 game.native_item_removals_flush(|_| {});
             });
         }
-        let Some(p) = self.common.player.as_ref() else {
+        let Some(p) = self.common.pl.player.as_ref() else {
             self.common.put_back_dropped(items);
             self.spawn_destroyed_contents(destroyed);
             return;
@@ -928,12 +928,13 @@ impl crate::game::ServerGame<'_> {
     /// The orbs' tick, but for the movement: that is `run_ordered_ticks`'s,
     /// in join order with the other kinds.
     pub fn tick_experience(&mut self) {
-        if self.server.xp_delay > 0 {
-            self.server.xp_delay -= 1;
+        if self.server.pl.xp_delay > 0 {
+            self.server.pl.xp_delay -= 1;
         }
         let spectator = self.common.spectator();
         let player = self
             .common
+            .pl
             .player
             .as_ref()
             .filter(|p| !p.health.dead_or_dying() && !spectator);
@@ -977,7 +978,7 @@ impl crate::game::ServerGame<'_> {
                 // ExperienceOrb.playerTouch takes nothing while takeXpDelay runs, and sets it to 2 when
                 // it takes one: at most one orb a tick.
                 bounds
-                    .filter(|_| game.server.xp_delay == 0)
+                    .filter(|_| game.server.pl.xp_delay == 0)
                     .and_then(|(min, max)| {
                         orbs.iter()
                             .find(|o| {
@@ -1036,7 +1037,7 @@ impl crate::game::ServerGame<'_> {
         let Some(index) = self.common.lv.entities.orbs.locate(join) else {
             return false;
         };
-        self.server.xp_delay = 2;
+        self.server.pl.xp_delay = 2;
         let o = self.common.lv.entities.orbs[index].clone();
         // ClientPacketListener.handleTakeItemEntity: every orb taken sounds at the orb, whether
         // Mending took its points or not.
@@ -1080,10 +1081,10 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         // In a guest's turn, `xp_delay` is the guest's own `takeXpDelay`.
-        if self.server.xp_delay > 0 {
+        if self.server.pl.xp_delay > 0 {
             return false;
         }
-        if let Some(conn) = self.server.lan_acting {
+        if let Some(conn) = self.server.pl.lan_acting {
             let Some(host) = self.server.lan.as_ref() else {
                 return false;
             };
@@ -1103,7 +1104,7 @@ impl crate::game::ServerGame<'_> {
             );
             return self.guest_take_orb(conn, collector, position, uuid, &name, index);
         }
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return false;
         }
         self.host_take_orb(index)
@@ -1172,10 +1173,17 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::KEEP_INVENTORY)
         {
-            stacks.extend(self.common.inventory.iter_mut().filter_map(Option::take));
-            stacks.extend(self.common.armor.iter_mut().rev().filter_map(Option::take));
-            stacks.extend(self.common.offhand.take());
-            stacks.extend(self.common.equipment.take_all());
+            stacks.extend(self.common.pl.inventory.iter_mut().filter_map(Option::take));
+            stacks.extend(
+                self.common
+                    .pl
+                    .armor
+                    .iter_mut()
+                    .rev()
+                    .filter_map(Option::take),
+            );
+            stacks.extend(self.common.pl.offhand.take());
+            stacks.extend(self.common.pl.equipment.take_all());
             stacks.retain(|s| s.enchantment_level("minecraft:vanishing_curse") == 0);
             self.apply_equipment();
         }
@@ -1184,8 +1192,8 @@ impl crate::game::ServerGame<'_> {
         self.drop_death_items(dying, stacks, 40, |game| {
             Some(sunrise_sim::entities::drop_motion(
                 &mut random,
-                game.yaw,
-                game.pitch,
+                game.pl.yaw,
+                game.pl.pitch,
                 true,
             ))
         });
@@ -1351,7 +1359,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let Some(thrown) = sunrise_items::items::take_held_drop(
-            &mut self.common.inventory[self.common.selected],
+            &mut self.common.pl.inventory[self.common.pl.selected],
             all,
             spectator,
         ) else {
@@ -1409,17 +1417,17 @@ impl crate::game::ServerGame<'_> {
 
     /// `LivingEntity.createItemStackToDrop` draws the spread from the player's own random.
     pub(in crate::game) fn player_drop_motion(&mut self, randomly: bool) -> [f64; 3] {
-        match self.common.player.as_mut() {
+        match self.common.pl.player.as_mut() {
             Some(player) => sunrise_sim::entities::drop_motion(
                 &mut player.random,
-                self.common.yaw,
-                self.common.pitch,
+                self.common.pl.yaw,
+                self.common.pl.pitch,
                 randomly,
             ),
             None => sunrise_sim::entities::drop_motion(
                 &mut random_source::entity(),
-                self.common.yaw,
-                self.common.pitch,
+                self.common.pl.yaw,
+                self.common.pl.pitch,
                 randomly,
             ),
         }

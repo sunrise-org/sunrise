@@ -17,7 +17,7 @@ impl crate::game::ClientGame<'_> {
         let Target::Player = self.client_living_read_target(living)? else {
             return None;
         };
-        Some(self.common.player.as_ref()?.health.absorption())
+        Some(self.common.pl.player.as_ref()?.health.absorption())
     }
 
     pub(in crate::game) fn client_living_attribute_value(
@@ -28,7 +28,7 @@ impl crate::game::ClientGame<'_> {
         let Target::Player = self.client_living_read_target(living)? else {
             return None;
         };
-        let player = self.common.player.as_ref()?;
+        let player = self.common.pl.player.as_ref()?;
         let key = player.attributes.key(id)?;
         player
             .attributes
@@ -46,13 +46,20 @@ impl crate::game::ClientGame<'_> {
             return None;
         };
         let stack = match slot {
-            EquipmentSlot::MainHand => self.common.inventory.get(self.common.selected)?.as_ref(),
-            EquipmentSlot::OffHand => self.common.offhand.as_ref(),
-            EquipmentSlot::Head => self.common.armor[0].as_ref(),
-            EquipmentSlot::Chest => self.common.armor[1].as_ref(),
-            EquipmentSlot::Legs => self.common.armor[2].as_ref(),
-            EquipmentSlot::Feet => self.common.armor[3].as_ref(),
-            EquipmentSlot::Body | EquipmentSlot::Saddle => self.common.equipment.get(slot as usize),
+            EquipmentSlot::MainHand => self
+                .common
+                .pl
+                .inventory
+                .get(self.common.pl.selected)?
+                .as_ref(),
+            EquipmentSlot::OffHand => self.common.pl.offhand.as_ref(),
+            EquipmentSlot::Head => self.common.pl.armor[0].as_ref(),
+            EquipmentSlot::Chest => self.common.pl.armor[1].as_ref(),
+            EquipmentSlot::Legs => self.common.pl.armor[2].as_ref(),
+            EquipmentSlot::Feet => self.common.pl.armor[3].as_ref(),
+            EquipmentSlot::Body | EquipmentSlot::Saddle => {
+                self.common.pl.equipment.get(slot as usize)
+            }
         }?;
         Some(sunrise_sim::mobs::finalize::EquipmentRead::resident(stack))
     }
@@ -64,7 +71,7 @@ impl crate::game::ClientGame<'_> {
         let Target::Player = self.client_living_read_target(living)? else {
             return None;
         };
-        Some(self.common.using.map(|(_, ticks)| ticks))
+        Some(self.common.pl.using.map(|(_, ticks)| ticks))
     }
 
     pub(in crate::game) fn client_living_used_item_hand(
@@ -84,7 +91,12 @@ impl crate::game::ClientGame<'_> {
         let Target::Player = self.client_living_read_target(actor)? else {
             return None;
         };
-        let p = self.common.player.as_ref()?;
-        Some((true, self.common.creative, p.fall_distance, p.fall_flying))
+        let p = self.common.pl.player.as_ref()?;
+        Some((
+            true,
+            self.common.pl.creative,
+            p.fall_distance,
+            p.fall_flying,
+        ))
     }
 }

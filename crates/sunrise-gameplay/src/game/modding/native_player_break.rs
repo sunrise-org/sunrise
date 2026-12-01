@@ -156,6 +156,7 @@ impl ServerGame<'_> {
     ) -> bool {
         let source = self
             .server
+            .pl
             .lan_acting_uuid
             .map(sunrise_world::level::LevelEventPlayer);
         let state = self.common.lv.world.block(pos[0], pos[1], pos[2]);

@@ -25,8 +25,8 @@ fn blast_boat(
         .boats
         .push(Boat::new(1, "oak".into(), Vec3::new(16.2, 64.0, 8.5), 0.0));
     assert!(game.ui.rules.set("mob_griefing", Value::Bool(mob_griefing)));
-    game.server.combat.0.blast_owner = owner;
-    game.server.combat.0.blast_owner_player = player;
+    game.server.pl.combat.0.blast_owner = owner;
+    game.server.pl.combat.0.blast_owner_player = player;
     game.server_explode([8.5, 64.0, 8.5], 4.0, BlockInteraction::Destroy, false)
         .unwrap();
     assert_eq!(
@@ -146,7 +146,7 @@ fn a_projectiles_owner_primes_tnt_and_a_gone_owner_does_not() {
         .unwrap();
     // `LargeFireball.onHit` and `WitherSkull.onHit` name the projectile's owner
     // as the blast's indirect source (`Explosion.getIndirectSourceEntity`).
-    game.server.combat.0.explosion_owner = Some(ghast);
+    game.server.pl.combat.0.explosion_owner = Some(ghast);
     game.lv.world.set(9, 64, 8, tnt).unwrap();
     game.server_explode([8.5, 64.0, 8.5], 3.0, BlockInteraction::Destroy, false)
         .unwrap();
@@ -180,7 +180,7 @@ fn a_projectiles_owner_primes_tnt_and_a_gone_owner_does_not() {
         game.lv.entities.tnts[0].owner, None,
         "a gone owner primes no one"
     );
-    game.server.combat.0.explosion_owner = None;
+    game.server.pl.combat.0.explosion_owner = None;
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

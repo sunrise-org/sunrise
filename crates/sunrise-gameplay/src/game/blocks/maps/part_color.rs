@@ -65,7 +65,7 @@ mod tests {
     fn pixel(game: &mut ServerGame<'_>, floor: &str) -> u8 {
         let state = game.pack.assets.registry.default_state(floor).unwrap();
         game.lv.world.set(5, 63, 5, state).unwrap();
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(5.5, 64.0, 5.5),
         ));

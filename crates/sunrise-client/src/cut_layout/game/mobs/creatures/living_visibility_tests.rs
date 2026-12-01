@@ -87,7 +87,7 @@ fn a_mod_names_the_guest_whose_visibility_it_is_asked() {
             assert_eq!(*heard.lock().unwrap(), [Some(uuid), None]);
             assert_eq!(uuid, 127, "guest 5's fixture UUID");
             // The host player, first acting, then in place with no turn running.
-            game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+            game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
@@ -98,7 +98,10 @@ fn a_mod_names_the_guest_whose_visibility_it_is_asked() {
             };
             assert_eq!(host(game), Some(123), "the acting host player");
             // In place, the host is found as `host.player` finds it: while the world is served.
-            (game.server.lan_acting_uuid, game.server.lan_acting_entity) = (None, None);
+            (
+                game.server.pl.lan_acting_uuid,
+                game.server.pl.lan_acting_entity,
+            ) = (None, None);
             game.server.serving =
                 Some(sunrise_gameplay::game::server_side::integrated::Serving::fixture(0));
             assert_eq!(host(game), Some(123), "the host player in place");

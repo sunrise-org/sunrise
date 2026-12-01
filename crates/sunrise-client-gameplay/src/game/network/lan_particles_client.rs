@@ -104,7 +104,7 @@ impl ClientGame<'_> {
         );
         // `Entity.pushFromExplosion` calls `Entity.push`, which rejects a
         // non-finite impulse before even marking the entity for sync.
-        if let (Some([x, y, z]), Some(player)) = (p.knockback, self.common.player.as_mut()) {
+        if let (Some([x, y, z]), Some(player)) = (p.knockback, self.common.pl.player.as_mut()) {
             let impulse = Vec3::new(x, y, z);
             if impulse.is_finite() {
                 let velocity = player.velocity.add_vector(impulse);

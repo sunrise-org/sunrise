@@ -953,7 +953,7 @@ impl crate::game::CommonGame<'_> {
     /// (`ClientboundSetTimePacket`), advanced each tick between packets; none
     /// on the title screen.
     pub fn clock(&self) -> Option<mod_api::Clock> {
-        self.player.is_some().then_some(mod_api::Clock {
+        self.pl.player.is_some().then_some(mod_api::Clock {
             game_time: self.lv.world.game_time,
             day_time: self.lv.world.day_time,
         })

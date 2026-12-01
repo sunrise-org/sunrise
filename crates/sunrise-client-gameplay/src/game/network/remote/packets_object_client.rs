@@ -148,7 +148,7 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|r| r.entity_id == p.id)
         {
             // Player.animateHurt: the tilt turns around the yaw.
-            if let Some(pl) = self.common.player.as_mut() {
+            if let Some(pl) = self.common.pl.player.as_mut() {
                 pl.health.animate_hurt_dir(p.yaw);
             }
         } else if let Some(m) = self
@@ -276,7 +276,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.entity_id == p.id)
         {
-            if let Some(pl) = self.common.player.as_mut() {
+            if let Some(pl) = self.common.pl.player.as_mut() {
                 pl.velocity = Vec3::new(p.velocity[0], p.velocity[1], p.velocity[2]);
             }
             return Ok(());

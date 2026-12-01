@@ -34,7 +34,7 @@ fn client_player_reads_answer_from_the_local_players_copy() {
         remote.logged_in = true;
         remote.entity_id = 7;
         remote.profile = 42;
-        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5)));
+        game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5)));
         let player = game.local_player().unwrap();
 
         // Before ADD_PLAYER, the entity's PlayerInfo is unresolved (`AbstractClientPlayer.gameMode()`
@@ -158,9 +158,9 @@ fn client_player_reads_answer_from_the_local_players_copy() {
         // The main inventory retains typed stacks and their damage, in slot order.
         let mut stack = sunrise_items::items::ItemStack::new("minecraft:diamond_pickaxe", 1);
         stack.damage = 7;
-        game.inventory.fill(None);
-        game.inventory[3] = Some(stack);
-        game.inventory[8] = Some(sunrise_items::items::ItemStack::new("minecraft:stone", 12));
+        game.pl.inventory.fill(None);
+        game.pl.inventory[3] = Some(stack);
+        game.pl.inventory[8] = Some(sunrise_items::items::ItemStack::new("minecraft:stone", 12));
         player
             .with_inventory(game, |view| {
                 let mut slots = view.iter();

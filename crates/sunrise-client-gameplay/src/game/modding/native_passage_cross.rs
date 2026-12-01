@@ -80,13 +80,13 @@ impl ClientGame<'_> {
         if self.client.remote.is_none() {
             return Err(Error::Unavailable);
         }
-        if self.common.player.is_none() {
+        if self.common.pl.player.is_none() {
             return Err(Error::NoPlayer);
         }
         if self.common.passages.crossing.is_some() {
             return Err(Error::Pending);
         }
-        if self.common.riding.is_some() {
+        if self.common.pl.riding.is_some() {
             return Err(Error::Riding);
         }
         let p = *self
@@ -95,7 +95,7 @@ impl ClientGame<'_> {
             .held
             .get(&passage)
             .ok_or(Error::UnknownPassage)?;
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return Err(Error::NoPlayer);
         };
         let from = [player.position.x, player.position.y, player.position.z];
@@ -117,7 +117,7 @@ impl ClientGame<'_> {
             PlaySend::Unavailable => return Err(Error::Unavailable),
         }
         // The send hook's listeners only read the host: the player is still there.
-        let player = self.common.player.as_mut().expect("checked above");
+        let player = self.common.pl.player.as_mut().expect("checked above");
         let [x, y, z] = carried(&p, from);
         player.position = Motion::new(x, y, z);
         let v = player.velocity;
@@ -127,7 +127,7 @@ impl ClientGame<'_> {
         let [ox, oy, oz] = carried(&p, [o.x, o.y, o.z]);
         self.common.previous_position = Motion::new(ox, oy, oz);
         let turn = yaw_turn(&p);
-        self.common.yaw += turn;
+        self.common.pl.yaw += turn;
         self.client.rope_rot_old.0 += turn;
         self.common.passages.crossing = Some(passage);
         self.common.passages.refused = None;

@@ -125,7 +125,8 @@ fn abort_restores_player_inventory_and_data_after_the_acting_player_dies() {
             let result: Result<(), ()> = game.storage_transaction(|game, _| {
                 write_player_storage(game, player, 17);
                 // Health itself is not a journaled write in this case.
-                game.player
+                game.pl
+                    .player
                     .as_mut()
                     .unwrap()
                     .set_health(0.0, false)
@@ -136,7 +137,7 @@ fn abort_restores_player_inventory_and_data_after_the_acting_player_dies() {
             assert!(game.native_live_acting_body().is_none());
             assert_player_storage(
                 game.level.player_extra.as_ref(),
-                &game.inventory,
+                &game.pl.inventory,
                 game.test_ender_items(),
                 13,
             );
@@ -161,7 +162,7 @@ fn abort_restores_the_suspended_guest_without_touching_the_inner_guest() {
                 game.close_storage_transaction(false);
                 assert_player_storage(
                     game.level.player_extra.as_ref(),
-                    &game.inventory,
+                    &game.pl.inventory,
                     game.test_ender_items(),
                     23,
                 );
@@ -169,7 +170,7 @@ fn abort_restores_the_suspended_guest_without_touching_the_inner_guest() {
             .unwrap();
             assert_player_storage(
                 game.level.player_extra.as_ref(),
-                &game.inventory,
+                &game.pl.inventory,
                 game.test_ender_items(),
                 19,
             );

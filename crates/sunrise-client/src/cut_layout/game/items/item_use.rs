@@ -346,7 +346,7 @@ pub(crate) mod interact_vibration_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.player = Some(sunrise_sim::motion::PlayerMotion::new(
+        game.pl.player = Some(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(10.5, 64.0, -3.25),
         ));
@@ -460,7 +460,7 @@ pub(crate) mod interact_vibration_tests {
                         )
                     })
                 };
-                game.creative = true;
+                game.pl.creative = true;
                 use_block(game, "minecraft:stone");
                 assert_eq!(calls.load(Ordering::Relaxed), 0);
                 assert_eq!(
@@ -473,8 +473,8 @@ pub(crate) mod interact_vibration_tests {
                     sunrise_world::level::InteractionResult::Pass
                 );
                 assert_eq!(calls.load(Ordering::Relaxed), 2);
-                game.creative = false;
-                game.player.as_mut().unwrap().health.food.food = 20;
+                game.pl.creative = false;
+                game.pl.player.as_mut().unwrap().health.food.food = 20;
                 assert_eq!(
                     use_block(game, "minecraft:cake"),
                     sunrise_world::level::InteractionResult::Success
@@ -486,7 +486,7 @@ pub(crate) mod interact_vibration_tests {
                     "a stack-based food refusal does not refuse a candle-cake bite"
                 );
                 assert_eq!(calls.load(Ordering::Relaxed), 4);
-                game.player.as_mut().unwrap().health.food.food = 10;
+                game.pl.player.as_mut().unwrap().health.food.food = 10;
                 assert_eq!(
                     use_block(game, "minecraft:cake"),
                     sunrise_world::level::InteractionResult::Success,
@@ -510,8 +510,8 @@ pub(crate) mod interact_vibration_tests {
                 );
                 player.entity_id = 41;
                 player.health.food.food = 10;
-                game.player = Some(player);
-                game.creative = false;
+                game.pl.player = Some(player);
+                game.pl.creative = false;
                 *game.held_mut() = Some(ItemStack::new("minecraft:rotten_flesh", 1));
                 game.lv
                     .world
@@ -617,7 +617,7 @@ pub(crate) mod interact_vibration_tests {
                 player.entity_id = 55;
                 player.health.food.food = 20;
                 player.health.food.saturation = 2.5;
-                game.player = Some(player);
+                game.pl.player = Some(player);
                 assert!(
                     game.can_eat(Some(&food), false),
                     "the listener lets a full player eat"
@@ -723,32 +723,32 @@ pub(crate) mod interact_vibration_tests {
             game.load_server_loot();
             let stick = ItemStack::new("ruby:stick", 1);
             assert!(!game.use_fishing_rod(&stick), "a content stick is no rod");
-            assert!(game.hook.is_none());
+            assert!(game.pl.hook.is_none());
             let rod = ItemStack::new("ruby:rod", 1);
             *game.held_mut() = Some(rod.clone());
             assert!(game.main_hand_rod());
-            let used_before = game.stats.get("used", "ruby:rod");
-            let vanilla_before = game.stats.get("used", "minecraft:fishing_rod");
+            let used_before = game.pl.stats.get("used", "ruby:rod");
+            let vanilla_before = game.pl.stats.get("used", "minecraft:fishing_rod");
             assert!(game.use_fishing_rod(&rod), "the mod's rod casts");
-            assert_eq!(game.stats.get("used", "ruby:rod"), used_before + 1);
+            assert_eq!(game.pl.stats.get("used", "ruby:rod"), used_before + 1);
             assert_eq!(
-                game.stats.get("used", "minecraft:fishing_rod"),
+                game.pl.stats.get("used", "minecraft:fishing_rod"),
                 vanilla_before
             );
-            assert!(game.hook.is_some());
+            assert!(game.pl.hook.is_some());
             assert_eq!(game.cast_rod(), Some(&rod), "drawn cast");
             game.tick_fishing();
             assert!(
-                game.hook.is_some(),
+                game.pl.hook.is_some(),
                 "the content rod keeps its hook when ticked"
             );
             assert!(game.use_fishing_rod(&rod), "and reels in");
-            assert_eq!(game.stats.get("used", "ruby:rod"), used_before + 1);
+            assert_eq!(game.pl.stats.get("used", "ruby:rod"), used_before + 1);
             assert_eq!(
-                game.stats.get("used", "minecraft:fishing_rod"),
+                game.pl.stats.get("used", "minecraft:fishing_rod"),
                 vanilla_before
             );
-            assert!(game.hook.is_none());
+            assert!(game.pl.hook.is_none());
             assert_eq!(game.cast_rod(), None);
             std::fs::remove_dir_all(&dir).unwrap();
         }) else {
@@ -799,7 +799,8 @@ pub(crate) mod interact_vibration_tests {
             EVENTS.with(|events| assert!(events.borrow().is_empty()));
             *game.held_mut() = Some(rod.clone());
             assert!(game.use_fishing_rod(&rod));
-            game.hook
+            game.pl
+                .hook
                 .as_mut()
                 .unwrap()
                 .move_to([10.5, 64.0, -3.25], true);
@@ -928,25 +929,28 @@ pub(crate) mod interact_vibration_tests {
             game.options.dedicated = Some(Vec::new());
             // Built-in vanilla items keep their normal path even when use_duration is non-zero.
             let stick = ItemStack::new(BUILTIN_ITEM, 1);
-            let selected = game.selected;
-            game.inventory[selected] = Some(stick.clone());
+            let selected = game.pl.selected;
+            game.pl.inventory[selected] = Some(stick.clone());
             assert_eq!(game.use_duration(&stick), 4);
             assert!(!game.mod_use(&stick));
             assert!(!game.start_mod_use(&stick));
-            assert!(game.using.is_none());
+            assert!(game.pl.using.is_none());
 
             for id in [MC_ITEM, ALT_ITEM] {
                 let stack = ItemStack::new(id, 1);
-                let selected = game.selected;
-                game.inventory[selected] = Some(stack.clone());
+                let selected = game.pl.selected;
+                game.pl.inventory[selected] = Some(stack.clone());
                 assert!(game.mod_use(&stack), "{id}");
                 assert!(game.start_mod_use(&stack), "{id}");
-                assert_eq!(game.using, Some((selected, 0)), "{id}");
-                assert_eq!(game.use_duration, 4, "{id}");
+                assert_eq!(game.pl.using, Some((selected, 0)), "{id}");
+                assert_eq!(game.pl.use_duration, 4, "{id}");
                 for ticks in 0..4 {
                     game.tick_mod_use(selected, ticks, &stack);
                 }
-                assert!(game.using.is_none(), "{id} should complete after 4 ticks");
+                assert!(
+                    game.pl.using.is_none(),
+                    "{id} should complete after 4 ticks"
+                );
             }
             assert_eq!(*finished.lock().unwrap(), [MC_ITEM, ALT_ITEM]);
         });

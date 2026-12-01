@@ -42,7 +42,7 @@ mod tests {
                     sunrise_core::geometry::Vec3::ZERO,
                 );
                 player.position = sunrise_core::geometry::Vec3::new(0.5, 65.0, 0.5);
-                game.player = Some(player);
+                game.pl.player = Some(player);
 
                 let mut lines = Vec::new();
                 let camera = glam::DVec3::new(0.5, 66.0, 0.5);

@@ -25,8 +25,8 @@ fn game<'a>(
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
-    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-    game.selected = 0;
+    game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+    game.pl.selected = 0;
     game.set_mode_id(0);
     fixture
 }
@@ -134,7 +134,7 @@ fn a_sheared_mooshroom_leaves_a_cow_that_keeps_its_state() {
         .expect("the mooshroom was summoned")
         .core
         .id;
-    game.inventory[0] = Some(ItemStack::new("minecraft:shears", 1));
+    game.pl.inventory[0] = Some(ItemStack::new("minecraft:shears", 1));
     assert!(
         game.interact_mob(Some(InteractTarget {
             id: mooshroom as i32,

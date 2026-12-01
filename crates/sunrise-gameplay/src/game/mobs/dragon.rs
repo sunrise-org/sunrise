@@ -1078,7 +1078,7 @@ impl crate::game::ServerGame<'_> {
     /// player's comes from the hub (0 when no such player is available).
     pub(in crate::game::server_side) fn fight_entity(&self, who: FightWho) -> i32 {
         if who == self.acting_player() {
-            return self.common.player.as_ref().map_or(0, |p| p.entity_id);
+            return self.common.pl.player.as_ref().map_or(0, |p| p.entity_id);
         }
         let host = self.server.lan.as_ref();
         match who {
@@ -1091,6 +1091,7 @@ impl crate::game::ServerGame<'_> {
     /// The player acting now: the guest whose turn it is, else the host.
     pub fn acting_player(&self) -> FightWho {
         self.server
+            .pl
             .lan_acting
             .map_or(FightWho::Host, FightWho::Guest)
     }
@@ -1112,13 +1113,13 @@ impl crate::game::ServerGame<'_> {
     /// window's own, then every guest in the level.
     pub(in crate::game) fn fight_players(&self) -> Vec<FightPlayer> {
         let mut out = Vec::new();
-        if let Some(p) = self.common.player.as_ref() {
+        if let Some(p) = self.common.pl.player.as_ref() {
             out.push(FightPlayer {
                 who: FightWho::Host,
                 position: p.position,
                 bounds: p.bounds(),
                 alive: !p.health.dead_or_dying(),
-                creative: self.common.creative,
+                creative: self.common.pl.creative,
                 spectator: self.common.spectator(),
             });
         }
@@ -1159,7 +1160,7 @@ impl crate::game::ServerGame<'_> {
         let near =
             |p: [f64; 3]| p[0].powi(2) + (p[1] - 128.0).powi(2) + p[2].powi(2) <= 192.0 * 192.0;
         let host = (level == self.common.lv.dim)
-            .then_some(self.common.player.as_ref())
+            .then_some(self.common.pl.player.as_ref())
             .flatten()
             .filter(|p| {
                 !p.health.dead_or_dying() && near([p.position.x, p.position.y, p.position.z])
@@ -1436,11 +1437,11 @@ impl crate::game::ServerGame<'_> {
                 .destroy_type(sunrise_game_data::gamerules::vanilla::BLOCK_EXPLOSION_DROP_DECAY);
             // EndCrystal is 2 by 2 blocks: its box decides `isInWater`.
             let (x, y, z) = (c.position.x, c.position.y, c.position.z);
-            self.server.combat.0.explosion_in_water = self.bounds_in_water(Aabb::new(
+            self.server.pl.combat.0.explosion_in_water = self.bounds_in_water(Aabb::new(
                 Vec3::new(x - 1.0, y, z - 1.0),
                 Vec3::new(x + 1.0, y + 2.0, z + 1.0),
             ));
-            self.server.combat.0.explosion_direct = Some((c.id, "minecraft:end_crystal"));
+            self.server.pl.combat.0.explosion_direct = Some((c.id, "minecraft:end_crystal"));
             let _ = self.server_explode_from(
                 at,
                 6.0,
@@ -1452,8 +1453,8 @@ impl crate::game::ServerGame<'_> {
                     sunrise_sim::health::DirectEntity::Other,
                 ),
             );
-            self.server.combat.0.explosion_direct = None;
-            self.server.combat.0.explosion_in_water = false;
+            self.server.pl.combat.0.explosion_direct = None;
+            self.server.pl.combat.0.explosion_in_water = false;
             self.server.fight.blast_by = None;
         }
         self.crystal_destroyed(index, &c, by, respawn_crystal);
@@ -1554,7 +1555,7 @@ impl crate::game::ServerGame<'_> {
         direct: Option<&Projectile>,
     ) -> Hurt {
         let owner = by_player.then_some(Who::Player);
-        let guest = self.server.lan_acting.filter(|_| by_player);
+        let guest = self.server.pl.lan_acting.filter(|_| by_player);
         let hit = |game: &mut Self| {
             game.hit_special_full(
                 id,
@@ -1569,7 +1570,7 @@ impl crate::game::ServerGame<'_> {
         if id >= SPECIAL
             && mod_api::__private::enabled_listened(mod_api::HookId::LivingDeath)
             && let Some(shot) = direct
-            && self.server.combat.0.attack().projectile != Some(shot.core.id as i32)
+            && self.server.pl.combat.0.attack().projectile != Some(shot.core.id as i32)
         {
             let attack = self.projectile_attack(shot);
             self.with_attack(attack, hit)
@@ -1603,9 +1604,11 @@ impl crate::game::ServerGame<'_> {
             let by_player = owner == Some(Who::Player);
             let creative = match owner {
                 Some(Who::Player) => match guest {
-                    Some(conn) if self.server.lan_acting == Some(conn) => self.common.creative,
+                    Some(conn) if self.server.pl.lan_acting == Some(conn) => {
+                        self.common.pl.creative
+                    }
                     Some(conn) => self.command_guest(conn).is_some_and(|g| g.creative()),
-                    None => self.common.creative,
+                    None => self.common.pl.creative,
                 },
                 _ => false,
             };
@@ -1690,7 +1693,7 @@ impl crate::game::ServerGame<'_> {
             });
             let part = (id - SPECIAL) as usize;
             let from = (matches!(kind, DamageKind::PlayerAttack | DamageKind::Thorns))
-                .then(|| self.common.player.as_ref().map(|p| p.position))
+                .then(|| self.common.pl.player.as_ref().map(|p| p.position))
                 .flatten();
             self.hurt_dragon_part_at(
                 part,
@@ -1770,7 +1773,7 @@ impl crate::game::ServerGame<'_> {
         }
         let hooks = DragonHitHooks::capture();
         let (owned_direct_type, hook_source_meta) = if hooks.any {
-            let attack = self.server.combat.0.attack();
+            let attack = self.server.pl.combat.0.attack();
             if let Some(direct_entity) = attack.direct {
                 (
                     attack.direct_type.clone(),
@@ -1811,7 +1814,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let level = super::entity_server::damage_level_of!(
                     self,
-                    self.server.combat.0.attack(),
+                    self.server.pl.combat.0.attack(),
                     no_push,
                     None
                 );
@@ -1841,7 +1844,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let level = super::entity_server::damage_level_of!(
                     self,
-                    self.server.combat.0.attack(),
+                    self.server.pl.combat.0.attack(),
                     no_push,
                     None
                 );
@@ -1922,7 +1925,7 @@ impl crate::game::ServerGame<'_> {
         };
         let creative = cause
             .filter(|t| matches!(t, Target::Player | Target::Guest(_)))
-            .and_then(|t| self.for_player(t, |g| g.creative))
+            .and_then(|t| self.for_player(t, |g| g.pl.creative))
             .unwrap_or(false);
         let bypass = self.damage_in_tag(ty, "minecraft:bypasses_invulnerability") || creative;
         let vanilla =
@@ -1984,7 +1987,7 @@ impl crate::game::ServerGame<'_> {
         // `dealDefaultKnockback` for a player's melee: away from the attacker's
         // feet. The scope names that player to the knockback hook.
         let from = (matches!(kind, DamageKind::PlayerAttack | DamageKind::Thorns))
-            .then(|| self.common.player.as_ref().map(|p| p.position))
+            .then(|| self.common.pl.player.as_ref().map(|p| p.position))
             .flatten();
         let hooks = DragonHitHooks::capture();
         let hit = |game: &mut Self| {
@@ -2007,7 +2010,7 @@ impl crate::game::ServerGame<'_> {
         };
         if hooks.death
             && let Some(shot) = direct
-            && self.server.combat.0.attack().projectile != Some(shot.core.id as i32)
+            && self.server.pl.combat.0.attack().projectile != Some(shot.core.id as i32)
         {
             let attack = self.projectile_attack(shot);
             self.with_attack(attack, hit)
@@ -2060,7 +2063,7 @@ impl crate::game::ServerGame<'_> {
         let hit_attack = if death_listened {
             let base_attack = origin
                 .attack
-                .unwrap_or_else(|| self.server.combat.0.attack());
+                .unwrap_or_else(|| self.server.pl.combat.0.attack());
             let has_attack = origin.attack.is_some()
                 || base_attack.direct.is_some()
                 || (hook_source.direct != 0 && base_attack.projectile == Some(hook_source.direct))
@@ -2096,7 +2099,7 @@ impl crate::game::ServerGame<'_> {
                 let attack = hit_attack
                     .as_ref()
                     .or(origin.attack)
-                    .unwrap_or_else(|| self.server.combat.0.attack());
+                    .unwrap_or_else(|| self.server.pl.combat.0.attack());
                 let level = super::entity_server::damage_level_of!(self, attack, no_push, None);
                 if level.invulnerability_check(
                     sunrise_sim::health::Hurting::Dragon(id as i32, hook_source),
@@ -2113,7 +2116,7 @@ impl crate::game::ServerGame<'_> {
                 hit_attack
                     .as_ref()
                     .or(origin.attack)
-                    .unwrap_or_else(|| self.server.combat.0.attack())
+                    .unwrap_or_else(|| self.server.pl.combat.0.attack())
                     .weapon_of(hook_source.direct)
                     .cloned()
             })
@@ -2122,7 +2125,7 @@ impl crate::game::ServerGame<'_> {
             let attack = hit_attack
                 .as_ref()
                 .or(origin.attack)
-                .unwrap_or_else(|| self.server.combat.0.attack());
+                .unwrap_or_else(|| self.server.pl.combat.0.attack());
             self.prepare_knockback_credit(
                 self.common.lv.entities.dragon.as_ref().map_or(0, |d| d.id) as i32,
                 None,
@@ -2145,7 +2148,7 @@ impl crate::game::ServerGame<'_> {
             let attack = hit_attack
                 .as_ref()
                 .or(origin.attack)
-                .unwrap_or_else(|| self.server.combat.0.attack());
+                .unwrap_or_else(|| self.server.pl.combat.0.attack());
             let level = super::entity_server::damage_level_of!(self, attack, &mut credit, None);
             let outcome = hurt_part_from_outcome(
                 d,
@@ -2301,13 +2304,13 @@ impl crate::game::ServerGame<'_> {
         let blow = self.server.fight.last_blow.take();
         let guest = match who {
             // Another guest than the one acting: their state, as for a mob's kill.
-            FightWho::Guest(conn) if self.server.lan_acting != Some(conn) => Some(conn),
+            FightWho::Guest(conn) if self.server.pl.lan_acting != Some(conn) => Some(conn),
             _ => None,
         };
         if let Some(conn) = guest
             && let Some(uuid) = self.as_guest(conn, |g| {
                 g.award_dragon_kill(id, &view, blow);
-                resolve_uuid.then(|| g.server.lan_acting_uuid.unwrap_or_else(|| g.own_uuid()))
+                resolve_uuid.then(|| g.server.pl.lan_acting_uuid.unwrap_or_else(|| g.own_uuid()))
             })
         {
             return uuid;
@@ -2315,6 +2318,7 @@ impl crate::game::ServerGame<'_> {
         self.award_dragon_kill(id, &view, blow);
         resolve_uuid.then(|| {
             self.server
+                .pl
                 .lan_acting_uuid
                 .unwrap_or_else(|| self.own_uuid())
         })
@@ -3207,7 +3211,7 @@ impl crate::game::ServerGame<'_> {
                     let plan = self.prepare_knockback_credit(
                         id as i32,
                         Some(Who::Mob(frame.dragon_id)),
-                        self.server.combat.0.attack(),
+                        self.server.pl.combat.0.attack(),
                     );
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                     if sunrise_gameplay::dragon_contacts::contact_part(
@@ -3478,11 +3482,11 @@ impl crate::game::ServerGame<'_> {
     pub fn dragon_wing_knock_back(&mut self, push: Vec3, sitting: bool) {
         let now = self.common.lv.world.game_time;
         let hurt_lately = self.player_hurt_by().is_some_and(|(_, at)| at >= now - 2);
-        let hurts = !sitting && !hurt_lately && !self.common.creative;
+        let hurts = !sitting && !hurt_lately && !self.common.pl.creative;
         if hurts {
             self.note_dragon_attacker("minecraft:mob_attack");
         }
-        let before = self.common.player.as_mut().map(|p| {
+        let before = self.common.pl.player.as_mut().map(|p| {
             let before = (p.velocity, std::mem::take(&mut p.health.sync_velocity));
             p.velocity = p.velocity.add_vector(push);
             before
@@ -3512,7 +3516,7 @@ impl crate::game::ServerGame<'_> {
                 && let Ok(outcome) = self
                     .hurt_player_equipment(id, 5.0, blocking, false, causing, false, &attack, None)
             {
-                self.server.combat.0.forget_noted(outcome.canceled);
+                self.server.pl.combat.0.forget_noted(outcome.canceled);
                 self.after_block(
                     outcome,
                     (self.common.lv.entities.dragon.as_ref().map(|d| d.id), false),
@@ -3528,7 +3532,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if let Some((velocity, marked)) = before
-            && let Some(p) = self.common.player.as_mut()
+            && let Some(p) = self.common.pl.player.as_mut()
         {
             if !p.health.sync_velocity {
                 p.velocity = velocity;
@@ -3676,6 +3680,7 @@ impl crate::game::ServerGame<'_> {
                 id as i32,
                 kind.or_else(|| {
                     self.server
+                        .pl
                         .combat
                         .0
                         .explosion_direct
@@ -3683,10 +3688,11 @@ impl crate::game::ServerGame<'_> {
                         .map(|(_, ty)| ty)
                 }),
             ),
-            None => match self.server.combat.0.explosion_direct {
+            None => match self.server.pl.combat.0.explosion_direct {
                 Some((id, ty)) => (id as i32, Some(ty)),
                 None => (
                     self.server
+                        .pl
                         .combat
                         .0
                         .explosion_source
@@ -3701,7 +3707,7 @@ impl crate::game::ServerGame<'_> {
             .entities
             .crystals
             .iter()
-            .filter(|c| in_reach(c.position) && self.server.combat.0.visits(c.id))
+            .filter(|c| in_reach(c.position) && self.server.pl.combat.0.visits(c.id))
             .map(|c| c.position)
             .collect();
         // The blast's source carries the player who set it off, if any.
@@ -3741,7 +3747,7 @@ impl crate::game::ServerGame<'_> {
             .entities
             .dragon
             .as_ref()
-            .filter(|d| self.server.combat.0.visits(d.id))
+            .filter(|d| self.server.pl.combat.0.visits(d.id))
         else {
             return;
         };
@@ -3945,7 +3951,7 @@ impl crate::game::ServerGame<'_> {
         if self.dimension_type().has_ender_dragon_fight {
             self.try_respawn();
         }
-        if !self.common.creative {
+        if !self.common.pl.creative {
             self.consume_held();
         }
         // ItemStack.useOn counts the use.
@@ -4468,7 +4474,7 @@ impl crate::game::ServerGame<'_> {
         });
         if let Some(view) = view {
             self.for_each_player(|g| {
-                let near = g.player.as_ref().is_some_and(|p| {
+                let near = g.pl.player.as_ref().is_some_and(|p| {
                     !p.health.dead_or_dying()
                         && p.position.x.powi(2)
                             + (p.position.y - 128.0).powi(2)

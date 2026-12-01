@@ -29,10 +29,10 @@ pub(crate) mod select_on_a_server_tests {
                 price_multiplier: 0.05,
                 xp: 1,
             };
-            if let Some(m) = game.station.as_mut().and_then(|s| s.merchant.as_mut()) {
+            if let Some(m) = game.pl.station.as_mut().and_then(|s| s.merchant.as_mut()) {
                 m.session.offers = vec![offer];
             }
-            game.inventory[0] = Some(ItemStack::new("minecraft:emerald", 5));
+            game.pl.inventory[0] = Some(ItemStack::new("minecraft:emerald", 5));
             while peer.recv().is_ok() {}
             game.try_move_items(0);
             let mut payment = None;
@@ -49,7 +49,10 @@ pub(crate) mod select_on_a_server_tests {
             }
             assert_eq!(picked, [0]);
             // Shift-clicking result predicts the move while merchant effects stay on the server.
-            let traded = game.stats.get("custom", "minecraft:traded_with_villager");
+            let traded = game
+                .pl
+                .stats
+                .get("custom", "minecraft:traded_with_villager");
             game.remote_menu_ops(&[(
                 Some(sunrise_gameplay_common::game::stations_common::RESULT),
                 0,
@@ -69,7 +72,9 @@ pub(crate) mod select_on_a_server_tests {
             assert_eq!(changed, [(0, false), (2, false), (38, true)]);
             assert!(game.lv.entities.orbs.is_empty());
             assert_eq!(
-                game.stats.get("custom", "minecraft:traded_with_villager"),
+                game.pl
+                    .stats
+                    .get("custom", "minecraft:traded_with_villager"),
                 traded
             );
         });

@@ -171,7 +171,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if !paused {
-            self.server.combat.0.stuck.tick();
+            self.server.pl.combat.0.stuck.tick();
         }
         host.hub.guests.update_all(|g| {
             g.shoulders = crate::game::shoulders::shoulder_variants(g.saved.as_ref());

@@ -11,6 +11,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Result<(), CollisionExclusionsError> {
         let body = self
             .common
+            .pl
             .player
             .as_mut()
             .ok_or(CollisionExclusionsError::Stale)?;

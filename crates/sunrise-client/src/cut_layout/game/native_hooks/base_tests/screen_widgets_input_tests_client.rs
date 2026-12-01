@@ -51,9 +51,9 @@ fn inventory_release_post_distinguishes_quick_craft_from_swallowed_release() {
             .unwrap()
             .menu
             .set(Some((1, "minecraft:generic_9x3".to_owned())));
-        game.container = Some(pos);
+        game.pl.container = Some(pos);
         game.open_player_inventory();
-        game.carried = Some(ItemStack::new("minecraft:stick", 8));
+        game.pl.carried = Some(ItemStack::new("minecraft:stick", 8));
         let batch = game.gui_batch().unwrap();
         let layout = game.built_container(&batch).unwrap();
         let point = |slot| {
@@ -69,11 +69,11 @@ fn inventory_release_post_distinguishes_quick_craft_from_swallowed_release() {
         take(state);
         send_mouse_button(game, id, MouseButton::Left, false);
         assert_eq!(take(state), [Seen::ReleasePost("inventory".into(), false)]);
-        assert!(game.carried.is_none());
+        assert!(game.pl.carried.is_none());
         assert_eq!(game.slot_view(300).unwrap().count, 4);
         assert_eq!(game.slot_view(301).unwrap().count, 4);
 
-        game.carried = Some(ItemStack::new("minecraft:stick", 6));
+        game.pl.carried = Some(ItemStack::new("minecraft:stick", 6));
         // Start on a fresh slot so a click within 250ms does not trigger vanilla PickupAll.
         move_mouse(game, id, third.0, third.1);
         send_mouse_button(game, id, MouseButton::Left, true);
@@ -82,7 +82,7 @@ fn inventory_release_post_distinguishes_quick_craft_from_swallowed_release() {
         send_mouse_button(game, id, MouseButton::Right, false);
         assert_eq!(take(state), [Seen::ReleasePost("inventory".into(), true)]);
         assert!(game.client.inv_drag.is_none());
-        assert_eq!(game.carried.as_ref().unwrap().count, 6);
+        assert_eq!(game.pl.carried.as_ref().unwrap().count, 6);
         send_mouse_button(game, id, MouseButton::Left, false);
         assert_eq!(take(state), [Seen::ReleasePost("inventory".into(), true)]);
     });
@@ -317,12 +317,12 @@ fn release_drag_and_wheel_cancellation_preserve_input_bookkeeping() {
         assert!(take(state).is_empty());
         game.mod_screen_close("input_route");
         assert_eq!(game.client.screen, Screen::Playing);
-        game.selected = 4;
+        game.pl.selected = 4;
         game.client.settings.mouse_wheel_sensitivity = 1.0;
         game.client.settings.discrete_scroll = false;
         move_mouse(game, id, 100.0, 110.0);
         send_scroll(game, id, 0.25, 0.0);
-        assert_eq!(game.selected, 4);
+        assert_eq!(game.pl.selected, 4);
         assert_eq!(
             take(state),
             [Seen::GameWheel(
@@ -334,7 +334,7 @@ fn release_drag_and_wheel_cancellation_preserve_input_bookkeeping() {
             )]
         );
         send_scroll(game, id, 0.75, 0.0);
-        assert_eq!(game.selected, 5);
+        assert_eq!(game.pl.selected, 5);
         assert_eq!(
             take(state),
             [Seen::GameWheel(
@@ -347,7 +347,7 @@ fn release_drag_and_wheel_cancellation_preserve_input_bookkeeping() {
         );
         cancel(Cancel::GameWheel);
         send_scroll(game, id, 0.0, 1.0);
-        assert_eq!(game.selected, 5);
+        assert_eq!(game.pl.selected, 5);
         assert_eq!(
             take(state),
             [Seen::GameWheel(
@@ -360,9 +360,9 @@ fn release_drag_and_wheel_cancellation_preserve_input_bookkeeping() {
         );
         cancel(Cancel::None);
         send_scroll(game, id, 0.0, 0.25);
-        assert_eq!(game.selected, 5);
+        assert_eq!(game.pl.selected, 5);
         send_scroll(game, id, 0.0, 0.75);
-        assert_eq!(game.selected, 4);
+        assert_eq!(game.pl.selected, 4);
         assert_eq!(
             take(state),
             [
@@ -406,14 +406,14 @@ fn release_drag_and_wheel_cancellation_preserve_input_bookkeeping() {
             )]
         );
 
-        let selected = game.selected;
-        let player = game.player.take();
+        let selected = game.pl.selected;
+        let player = game.pl.player.take();
         send_scroll(game, id, 0.0, 1.0);
-        game.player = player;
-        game.sleeping = Some([0, 64, 0]);
+        game.pl.player = player;
+        game.pl.sleeping = Some([0, 64, 0]);
         send_scroll(game, id, 0.0, 1.0);
-        game.sleeping = None;
-        assert_eq!(game.selected, selected);
+        game.pl.sleeping = None;
+        assert_eq!(game.pl.selected, selected);
         // A skipped gameplay wheel can belong to a screen, but never the hotbar hook.
         assert!(
             take(state)

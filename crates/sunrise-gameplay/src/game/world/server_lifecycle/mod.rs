@@ -123,12 +123,12 @@ impl ServerGame<'_> {
     pub fn exclude_interrupted_players(&mut self, crashed: bool, warn: impl Fn(&str)) {
         let mut conns = self.server.interrupted_turns.clone();
         conns.extend(self.server.lan_guest_swaps.iter().copied());
-        conns.extend(self.server.lan_acting);
+        conns.extend(self.server.pl.lan_acting);
         conns.sort_unstable();
         conns.dedup();
         self.server
             .crash_save
-            .note_acting(self.server.lan_acting.is_some());
+            .note_acting(self.server.pl.lan_acting.is_some());
         let Some(host) = self.server.lan.as_mut() else {
             if (crashed || !conns.is_empty()) && self.server.crash_save.lose_hub() {
                 warn(

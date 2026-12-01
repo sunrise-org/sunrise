@@ -64,7 +64,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `SignBlockEntity.getSlotPlayerIsFacing`: whether the player faces the sign's front side.
     pub(in crate::game::server_side) fn facing_sign_front(&self, pos: (i32, i32, i32)) -> bool {
-        let Some(player) = self.common.player.as_ref() else {
+        let Some(player) = self.common.pl.player.as_ref() else {
             return true;
         };
         let id = self.common.lv.world.block(pos.0, pos.1, pos.2);
@@ -117,7 +117,7 @@ impl crate::game::ServerGame<'_> {
     /// `SignBlockEntity.createCommandSourceStack`: silent game-master source at sign centre.
     pub(in crate::game::server_side) fn sign_command_source(&self, pos: [i32; 3]) -> Source {
         Source {
-            entity: self.common.player.is_some().then_some(Target::Player),
+            entity: self.common.pl.player.is_some().then_some(Target::Player),
             pos: pos.map(|v| f64::from(v) + 0.5),
             rot: [0.0, 0.0],
             eyes: false,
@@ -125,7 +125,7 @@ impl crate::game::ServerGame<'_> {
             store: None,
             dimension: self.common.lv.dim,
             origin_dimension: self.common.lv.dim,
-            origin_player: self.common.player.is_some(),
+            origin_player: self.common.pl.player.is_some(),
             native_output: None,
             level: None,
             block: None,
@@ -470,8 +470,8 @@ impl crate::game::ServerGame<'_> {
     #[inline(always)]
     pub(in crate::game) fn open_sign_editor_server(&mut self, pos: (i32, i32, i32), front: bool) {
         if let (Some(player), Some(name)) = (
-            self.server.lan_acting_uuid,
-            self.server.lan_acting_name.clone(),
+            self.server.pl.lan_acting_uuid,
+            self.server.pl.lan_acting_name.clone(),
         ) {
             self.native_player_open_sign(player, &name, [pos.0, pos.1, pos.2], front);
         }
@@ -498,7 +498,7 @@ impl crate::game::ServerGame<'_> {
         let _ = self.execute_line(line, source);
         self.common.ui.registries.permission = permission;
         // InventoryChangeTrigger fires as slots change, not on the next tick.
-        if self.common.player.is_some() {
+        if self.common.pl.player.is_some() {
             self.check_inventory_trigger();
         }
     }
@@ -523,7 +523,7 @@ impl crate::game::ServerGame<'_> {
             .level
             .player_uuid
             .map(sunrise_sim::lan::playerdata::ints_uuid);
-        if me == Some(who) && self.common.player.is_some() {
+        if me == Some(who) && self.common.pl.player.is_some() {
             let within = self.common.eye_position().is_some_and(|eye| {
                 sunrise_sim::lan::guest::within_block_range(eye, self.common.reach() + 4.0, at)
             });

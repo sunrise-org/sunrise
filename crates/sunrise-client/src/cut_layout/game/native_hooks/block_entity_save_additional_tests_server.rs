@@ -54,10 +54,11 @@ pub(crate) mod tests {
                         .block_ticks
                         .add_empty_chunk(ChunkPos::new(0, 0))
                         .unwrap();
-                    game.player = Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
-                    game.server.lan_acting_uuid = Some(123);
-                    game.server.lan_acting_entity = Some(20);
-                    game.server.lan_acting_permission = Some(0);
+                    game.pl.player =
+                        Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
+                    game.server.pl.lan_acting_uuid = Some(123);
+                    game.server.pl.lan_acting_entity = Some(20);
+                    game.server.pl.lan_acting_permission = Some(0);
                     let place = |game: &mut sunrise_gameplay::game::ServerGame<'_>, name| {
                         let pos = (7, 64, 4);
                         let state = game.pack.assets.registry.default_state(name).unwrap();
@@ -84,8 +85,8 @@ pub(crate) mod tests {
                         ),
                     ] {
                         game.set_mode(mode);
-                        let selected = game.selected;
-                        game.inventory[selected] = tool;
+                        let selected = game.pl.selected;
+                        game.pl.inventory[selected] = tool;
                         place(game, name);
                         assert!(game.break_block_as_player([7, 64, 4], None).unwrap());
                         assert_eq!(count.load(Ordering::Relaxed), serials, "{mode:?}, {name}");

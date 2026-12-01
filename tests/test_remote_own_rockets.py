@@ -102,10 +102,14 @@ struct Core { id: u32, position: Vec3, velocity: Vec3 }
 struct Rocket { core: Core, attached_to: Option<u32> }
 struct EntityStore { rockets: Vec<Rocket> }
 struct CommonLevel { entities: EntityStore, world: World }
-struct CommonGame {
-    clock: Clock, player: Option<Player>,
+struct CommonPlayer {
+    player: Option<Player>,
     hotbar: Option<ItemStack>, offhand: Option<ItemStack>, selected: usize,
-    lv: Box<CommonLevel>, yaw: f32, pitch: f32,
+    yaw: f32, pitch: f32,
+}
+struct CommonGame {
+    clock: Clock, pl: Box<CommonPlayer>,
+    lv: Box<CommonLevel>,
 }
 struct ClientGame {
     common: CommonGame,
@@ -120,7 +124,7 @@ impl std::ops::DerefMut for ClientGame {
 }
 impl ClientGame {
 fn side_state(&self) -> &ClientState { &self.client }
-fn stack_in(&self, slot: usize) -> Option<&ItemStack> { self.common.hotbar.as_ref().filter(|_| slot == 3) }
+fn stack_in(&self, slot: usize) -> Option<&ItemStack> { self.common.pl.hotbar.as_ref().filter(|_| slot == 3) }
 // The pick-section index is not the subject of this physics fixture.
 fn pick_section_move(&mut self, _: u32, _: [f64; 3]) {}
 METHODS
@@ -131,18 +135,20 @@ fn game(runs: bool) -> ClientGame {
         common: CommonGame {
             clock: Clock { runs },
             // Where the player's own tick has just moved it, facing west.
+            pl: Box::new(CommonPlayer {
             player: Some(Player {
                 position: Vec3::new(10.0, 70.0, 20.0),
                 velocity: Vec3::new(0.0, -0.2, 1.0),
                 fall_flying: true,
             }),
             hotbar: rocket(), offhand: None, selected: 3,
+            yaw: 90.0, pitch: 0.0,
+            }),
             lv: Box::new(CommonLevel { entities: EntityStore { rockets: vec![
                 Rocket { attached_to: Some(7), ..Rocket::default() },
                 Rocket { attached_to: Some(8), core: Core { position: Vec3::new(1.0, 2.0, 3.0), ..Core::default() } },
                 Rocket { attached_to: None, core: Core { position: Vec3::new(4.0, 5.0, 6.0), ..Core::default() } },
             ] }, world: World { random: sunrise_core::random::LegacyRandom(vec![3.0, -2.0, 3.0, -2.0]) } }),
-            yaw: 90.0, pitch: 0.0,
         },
         client: ClientState {
             remote: Some(Remote { entity_id: 7 }),
@@ -157,8 +163,8 @@ fn at(v: Vec3) -> [f64; 3] { [v.x, v.y, v.z] }
 fn hand(main_hand_left: bool, main: Option<ItemStack>, offhand: Option<ItemStack>) -> [f64; 3] {
     let mut g = game(true);
     g.client.settings.main_hand_left = main_hand_left;
-    g.common.hotbar = main;
-    g.common.offhand = offhand;
+    g.common.pl.hotbar = main;
+    g.common.pl.offhand = offhand;
     g.tick_own_rockets();
     at(g.common.lv.entities.rockets[0].core.position)
 }
@@ -167,8 +173,8 @@ fn main() {
     g.tick_own_rockets();
     // Looking west (-x): movement + look * 0.1 + (look * 1.5 - movement) * 0.5.
     let boosted = [-0.85, -0.1, 0.5];
-    assert!(near(at(g.common.player.as_ref().unwrap().velocity), boosted), "{:?}", g.common.player.as_ref().unwrap().velocity);
-    assert_eq!(g.common.player.as_ref().unwrap().position, Vec3::new(10.0, 70.0, 20.0));
+    assert!(near(at(g.common.pl.player.as_ref().unwrap().velocity), boosted), "{:?}", g.common.pl.player.as_ref().unwrap().velocity);
+    assert_eq!(g.common.pl.player.as_ref().unwrap().position, Vec3::new(10.0, 70.0, 20.0));
     // Facing west the right hand is north: half a block out at yaw + 80.
     let right = [10.0 - 0.0868, 70.0, 20.0 - 0.4924];
     assert!(near(at(g.common.lv.entities.rockets[0].core.position), right), "{:?}", g.common.lv.entities.rockets[0].core.position);
@@ -191,9 +197,9 @@ fn main() {
 
     // Not gliding: it follows the player itself, without boosting it.
     let mut g = game(true);
-    g.common.player.as_mut().unwrap().fall_flying = false;
+    g.common.pl.player.as_mut().unwrap().fall_flying = false;
     g.tick_own_rockets();
-    assert_eq!(g.common.player.as_ref().unwrap().velocity, Vec3::new(0.0, -0.2, 1.0));
+    assert_eq!(g.common.pl.player.as_ref().unwrap().velocity, Vec3::new(0.0, -0.2, 1.0));
     assert_eq!(g.common.lv.entities.rockets[0].core.position, Vec3::new(10.0, 70.0, 20.0));
     assert_eq!(g.client.particles.0.added.len(), 1);
 
@@ -201,7 +207,7 @@ fn main() {
     let mut g = game(false);
     g.tick_own_rockets();
     assert!(g.client.particles.0.added.is_empty());
-    assert_eq!(g.common.player.as_ref().unwrap().velocity, Vec3::new(0.0, -0.2, 1.0));
+    assert_eq!(g.common.pl.player.as_ref().unwrap().velocity, Vec3::new(0.0, -0.2, 1.0));
 }
 '''.replace("METHODS", methods)
         with tempfile.TemporaryDirectory(prefix="remote-own-rockets-") as directory:

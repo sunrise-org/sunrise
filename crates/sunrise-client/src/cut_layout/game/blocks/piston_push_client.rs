@@ -33,7 +33,7 @@ mod client_lid_tests {
                     game.lv.world.set(x, 199, z, stone).unwrap();
                 }
             }
-            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
+            game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
             let kind = game
                 .res
                 .mob_types()
@@ -49,12 +49,12 @@ mod client_lid_tests {
                 0.0,
             ));
             game.lv.entities.mobs.push(shell);
-            game.riding = Some(71);
+            game.pl.riding = Some(71);
 
             let around = Aabb::new(Vec3::new(1.0, 200.0, 1.0), Vec3::new(4.0, 201.0, 8.0));
             let lift = Vec3::new(0.0, 0.25, 0.0);
             let player_y = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                game.player.as_ref().unwrap().position.y
+                game.pl.player.as_ref().unwrap().position.y
             };
             game.lid_push_local(Lid::Shulker(72), around, lift);
             assert_eq!(
