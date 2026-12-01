@@ -4451,13 +4451,14 @@ pub struct RenderSetup {
     /// Model-view Z layering offset (`RenderSetup.layeringTransform`).
     pub layering: LayeringTransform,
     /// Texture-coordinate matrix transform (`RenderSetup.textureTransform`). On item quads,
-    /// `Offset` moves the atlas UVs, and a glint transform draws a glint-only pass whose glint
-    /// texture scrolls over the model's own UVs at the transform's scale.
+    /// `Offset` moves the atlas UVs; glint transforms are refused at submission until render-type
+    /// texture bindings allow transforming the layer's own material.
     pub texture_transform: TextureTransform,
     /// Entity outline pass participation (`RenderSetup.outlineProperty` + `outlineTextureName`).
     /// A glowing dropped item or item display outlines an `IsOutline` layer (drawn only into
     /// the outline, never as colour) and an `AffectsOutline` layer whose named texture binding
-    /// exists (`RenderType.outline()`); a [`OutlineProperty::None`] layer adds nothing.
+    /// names the atlas sprite used by every quad in the layer (`RenderType.outline()`; other
+    /// texture bindings wait on #5992); a [`OutlineProperty::None`] layer adds nothing.
     pub outline: OutlineProperty,
 }
 

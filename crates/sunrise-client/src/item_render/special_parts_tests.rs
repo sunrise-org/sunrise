@@ -1647,3 +1647,167 @@ fn special_model_extract_argument_receives_context_and_optional_holder() {
     assert_eq!(recorded[2].0, ItemDisplayContext::Gui);
     assert_eq!(recorded[2].1, None);
 }
+
+#[test]
+fn special_model_refuses_glint_texture_transforms_at_submission() {
+    use mod_api::{
+        SpecialModelQuad, SpecialModelRenderType, SpecialModelSubmitOptions, TextureTransform as T,
+    };
+    use sunrise_client_render::mod_pipelines::ResolvedRenderType;
+
+    struct CustomTransform {
+        geom: SpecialModelGeometry,
+        outcomes: Arc<std::sync::Mutex<Vec<Result<(), String>>>>,
+    }
+    impl SpecialModelRenderer for CustomTransform {
+        type Argument = u32;
+
+        fn extract_argument(
+            &self,
+            _: &dyn ClientHost,
+            stack: &SpecialModelStack<'_>,
+            _: &SpecialModelContext,
+        ) -> u32 {
+            stack.count()
+        }
+
+        fn submit(
+            &self,
+            &slot: &u32,
+            _: &SpecialModelContext,
+            collector: &mut SpecialModelCollector<'_>,
+        ) -> Result<(), String> {
+            let handle = mod_api::__private::built::render_type_ref(1, slot);
+            let res = collector.submit_model(
+                &self.geom,
+                SpecialModelTints::Untinted,
+                SpecialModelSubmitOptions::default()
+                    .with_render_type(SpecialModelRenderType::Custom(handle)),
+            );
+            self.outcomes.lock().unwrap().push(res.clone());
+            res
+        }
+    }
+
+    struct TransformEnv {
+        host: FakeHost,
+        setups: Vec<&'static mod_api::RenderSetup>,
+    }
+    impl ItemEnv for TransformEnv {}
+    impl ItemDrawEnv for TransformEnv {
+        fn special_model_input(
+            &self,
+            stack: &StackView,
+            context: &Context<'_>,
+        ) -> Option<SpecialModelInput<'_>> {
+            let display = ItemDisplayContext::ALL
+                .into_iter()
+                .find(|value| value.name() == context.display.name())?;
+            Some(SpecialModelInput {
+                host: &self.host,
+                item: item_key(0),
+                count: NonZeroU32::new(stack.count.try_into().ok()?)?,
+                context: SpecialModelContext::new(display, None, 0.0, None),
+            })
+        }
+
+        fn render_type(
+            &self,
+            handle: mod_api::RenderTypeRef,
+        ) -> Result<ResolvedRenderType<'static>, mod_api::RenderTypeError> {
+            use mod_api::__private::game::Fields as _;
+            let slot = handle.fields().slot;
+            let idx = (slot as usize)
+                .checked_sub(1)
+                .ok_or(mod_api::RenderTypeError::Unknown)?;
+            let setup = *self
+                .setups
+                .get(idx)
+                .ok_or(mod_api::RenderTypeError::Unknown)?;
+            Ok(ResolvedRenderType::Custom {
+                slot,
+                setup,
+                mod_pipeline_slot: None,
+            })
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    write(
+        root.path(),
+        "assets/spt/items/xform.json",
+        r#"{"model":{"type":"minecraft:special","base":"spt:item/base","model":{"type":"spt:xform"}}}"#,
+    );
+    write(
+        root.path(),
+        "assets/spt/models/item/base.json",
+        r##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#t"}}}],"textures":{"t":"spt:item/glass"}}"##,
+    );
+    let outcomes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let outcomes_cb = Arc::clone(&outcomes);
+    let factory = owned_factory(
+        |_| Ok(()),
+        move |(), bake| {
+            let quad = SpecialModelQuad::new(
+                [
+                    [0.0, 0.0, 0.5],
+                    [0.0, 1.0, 0.5],
+                    [1.0, 1.0, 0.5],
+                    [1.0, 0.0, 0.5],
+                ],
+                [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+                "spt:item/glass",
+            );
+            Ok(CustomTransform {
+                geom: bake.bake_geometry(&[quad])?,
+                outcomes: Arc::clone(&outcomes_cb),
+            })
+        },
+    );
+    let factories = BTreeMap::from([(mod_api::Identifier::parse("spt:xform").unwrap(), factory)]);
+    let renderer = renderer(root.path(), 2, 2, &factories);
+    let make_setup = |transform: T| -> &'static mod_api::RenderSetup {
+        Box::leak(Box::new(
+            mod_api::RenderSetup::new(
+                mod_api::Identifier::parse("spt:rt").unwrap(),
+                mod_api::Identifier::parse("spt:pipe").unwrap(),
+            )
+            .texture_transform(transform),
+        ))
+    };
+    let env = TransformEnv {
+        host: FakeHost::new(),
+        setups: vec![
+            make_setup(T::Default),
+            make_setup(T::Offset([0.25, -0.5])),
+            make_setup(T::Glint),
+            make_setup(T::EntityGlint),
+            make_setup(T::ArmorEntityGlint),
+        ],
+    };
+
+    let missing = renderer.bake(MISSING_MODEL);
+    for (slot, should_succeed) in [(1, true), (2, true), (3, false), (4, false), (5, false)] {
+        let state = renderer.resolve(
+            &stack("spt:xform", slot),
+            DisplayContext::Ground,
+            None,
+            None,
+            0,
+            &env,
+        );
+        let is_missing = matches!(
+            state.layers.as_slice(),
+            [layer] if matches!(&layer.geometry, LayerGeometry::Quads(baked) if Arc::ptr_eq(baked, &missing))
+        );
+        assert_eq!(is_missing, !should_succeed, "slot {slot}");
+    }
+
+    let recorded = outcomes.lock().unwrap().clone();
+    assert_eq!(recorded.len(), 5);
+    assert!(recorded[0].is_ok());
+    assert!(recorded[1].is_ok());
+    assert!(recorded[2].is_err());
+    assert!(recorded[3].is_err());
+    assert!(recorded[4].is_err());
+}

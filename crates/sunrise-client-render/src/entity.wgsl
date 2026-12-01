@@ -129,18 +129,21 @@ fn entity_vertex(position: vec3<f32>, uv: vec2<f32>,
     out.proj = vec4(out.clip.xy * 0.5 + out.clip.w * 0.5, out.clip.zw);
     out.uv = uv;
     let exact_light = light.z != 0u && overlay != 6u && overlay != 11u && overlay != 12u;
-    let block_light = select(max(f32(light.y), dynamic_block_light(position)), f32(light.y), exact_light);
-    let l = vec2(block_light, f32(light.x));
-    let lm = textureSampleLevel(lightmap, lightmap_sampler,
-        clamp(l / 256.0 + 0.5 / 16.0, vec2(0.5 / 16.0), vec2(15.5 / 16.0)), 0.0);
     // Celestial bodies, clouds, beacon beams, End portals and breaking cracks are unlit, and so
     // is an item quad whose render type binds no lightmap (`RenderSetup.useLightmap` false:
     // `light.z = 2`, item_render::NO_LIGHTMAP).
     let unlit = overlay == 2u || overlay == 4u || overlay == 6u || overlay == 9u || overlay == 10u
         || overlay == 11u || overlay == 12u || (exact_light && light.z == 2u);
-    out.light_color = select(lm, vec4(1.0), unlit);
-    if globals.colored_count.x > 0u && !unlit {
-        out.light_color = vec4(min(out.light_color.rgb + native_colored_light(position), vec3(1.0)), out.light_color.a);
+    if unlit {
+        out.light_color = vec4(1.0);
+    } else {
+        let block_light = select(max(f32(light.y), dynamic_block_light(position)), f32(light.y), exact_light);
+        let l = vec2(block_light, f32(light.x));
+        out.light_color = textureSampleLevel(lightmap, lightmap_sampler,
+            clamp(l / 256.0 + 0.5 / 16.0, vec2(0.5 / 16.0), vec2(15.5 / 16.0)), 0.0);
+        if globals.colored_count.x > 0u {
+            out.light_color = vec4(min(out.light_color.rgb + native_colored_light(position), vec3(1.0)), out.light_color.a);
+        }
     }
     // Overlay 6 (beacon beams): the light bytes carry the sprite's v range; 11 and 12
     // (cracks): the destroy stage sprite's origin.
@@ -197,7 +200,7 @@ struct CloudInfo {
     return entity_vertex(position + cloud.offset.xyz, uv, overlay, cloud.colors[light.x], light, normal);
 }
 // Minimal interpolant set for classic clouds and their HDR unmark pass: avoids
-// entity_vertex's unused dynamic light loop, lightmap vertex fetch, and
+// entity_vertex's full lighting/projection setup and interpolants, and
 // fs_entity's atlas fetch and uber-shader branches.
 struct CloudOut {
     @builtin(position) clip: vec4<f32>,
