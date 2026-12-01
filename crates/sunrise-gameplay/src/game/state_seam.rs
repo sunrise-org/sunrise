@@ -1,45 +1,41 @@
-use super::{ServerGame, commands::execute::Source};
+use super::{
+    ServerGame,
+    commands::execute::Source,
+    server_side::levels::{LevelId, LevelResidence},
+};
 use mod_api::WorldEpoch;
 use sunrise_gameplay_common::game::{Dim, lan_actions::TurnRefused};
 use sunrise_level::{world::World, worldborder::WorldBorder};
 use sunrise_sim::{
     join_seq::JoinSeq,
     lan::{
-        guest::{Guest, GuestKind},
-        guest_list::GuestList,
+        guest::Guest,
+        guest_list::{GuestList, PlayerBodyId},
     },
     ticket_levels::ChunkTickets,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct LevelId {
-    pub(super) dim: Dim,
-    epoch: Option<WorldEpoch>,
-    opened: (u64, u64),
-}
-
 impl LevelId {
     #[inline(always)]
     pub(super) fn loaded(game: &ServerGame<'_>, dim: Dim) -> Option<Self> {
-        let levels = &game.server.levels.0;
-        let loaded = if dim == game.common.dim {
-            !levels.active_closed
-        } else {
-            levels.parked.contains_key(&dim)
-        };
-        if !loaded {
-            return None;
-        }
-        Some(Self {
-            dim,
-            epoch: game.common.native_lifecycle.epoch(),
-            opened: levels.incarnation(dim)?,
-        })
+        game.server
+            .levels
+            .0
+            .locate_open(dim, game.common.native_lifecycle.epoch(), game.common.dim)
+    }
+
+    #[inline(always)]
+    fn residence(self, game: &ServerGame<'_>) -> Option<LevelResidence> {
+        game.server.levels.0.locate_exact(
+            self,
+            game.common.native_lifecycle.epoch(),
+            game.common.dim,
+        )
     }
 
     #[inline(always)]
     fn current(self, game: &ServerGame<'_>) -> bool {
-        Self::loaded(game, self.dim) == Some(self)
+        self.residence(game).is_some()
     }
 
     #[inline(always)]
@@ -49,28 +45,21 @@ impl LevelId {
 
     #[inline(always)]
     pub(super) fn view<'a>(self, game: &'a ServerGame<'_>) -> Option<LevelView<'a>> {
-        (self.dim == game.common.dim && self.current(game)).then(|| LevelView::active(game))
+        matches!(self.residence(game), Some(LevelResidence::Installed))
+            .then(|| LevelView::active(game))
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PlayerId {
     Owner(Option<WorldEpoch>, JoinSeq),
-    Guest {
-        conn: u32,
-        kind: GuestKind,
-        join: JoinSeq,
-    },
+    Guest(PlayerBodyId),
 }
 
 impl PlayerId {
     #[inline(always)]
     pub(super) fn guest(guest: &Guest) -> Self {
-        Self::Guest {
-            conn: guest.conn,
-            kind: guest.kind,
-            join: guest.residency.join(),
-        }
+        Self::Guest(PlayerBodyId::of(guest))
     }
 
     #[inline(always)]
@@ -86,22 +75,18 @@ impl PlayerId {
     }
 
     #[inline(always)]
-    fn live(self, guest: &Guest) -> bool {
-        Self::guest(guest) == self
-            && if guest.is_fake() {
-                !guest.disconnect_pending && guest.left_reason.is_empty()
-            } else {
-                guest.play_connection_open()
-            }
-    }
-
-    #[inline(always)]
     fn live_slot(self, guests: &GuestList) -> Option<usize> {
-        let Self::Guest { conn, .. } = self else {
+        let Self::Guest(body) = self else {
             return None;
         };
-        let index = guests.connection_index(conn)?;
-        self.live(guests.get(index)?).then_some(index)
+        let index = guests.body_index(body)?;
+        let guest = guests.get(index)?;
+        let live = if guest.is_fake() {
+            !guest.disconnect_pending && guest.left_reason.is_empty()
+        } else {
+            guest.play_connection_open()
+        };
+        live.then_some(index)
     }
 
     #[cfg(test)]
@@ -278,20 +263,18 @@ pub(super) struct LevelWrite<'a> {
 impl<'a> LevelWrite<'a> {
     #[inline(always)]
     pub(super) fn resolve(game: &'a mut ServerGame<'_>, level: LevelId) -> Option<Self> {
-        if !level.current(game) {
-            return None;
-        }
-        let tickets = if level.dim == game.common.dim {
-            &mut game.server.chunk_ticking.tickets
-        } else {
-            &mut game
-                .server
-                .levels
-                .0
-                .parked
-                .get_mut(&level.dim)?
-                .chunk_ticking
-                .tickets
+        let tickets = match level.residence(game)? {
+            LevelResidence::Installed => &mut game.server.chunk_ticking.tickets,
+            LevelResidence::Parked(dim) => {
+                &mut game
+                    .server
+                    .levels
+                    .0
+                    .parked
+                    .get_mut(&dim)?
+                    .chunk_ticking
+                    .tickets
+            }
         };
         Some(Self { tickets })
     }

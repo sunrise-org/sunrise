@@ -1,7 +1,24 @@
 //! Ordered guests with indexes for connection and exact player identity.
-use super::guest::Guest;
-use crate::fast_hash::FxHashMap;
+use super::guest::{Guest, GuestKind};
+use crate::{fast_hash::FxHashMap, join_seq::JoinSeq};
 use std::ops::Deref;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerBodyId {
+    conn: u32,
+    kind: GuestKind,
+    join: JoinSeq,
+}
+
+impl PlayerBodyId {
+    pub fn of(body: &Guest) -> Self {
+        Self {
+            conn: body.conn,
+            kind: body.kind,
+            join: body.residency.join(),
+        }
+    }
+}
 
 /// Collection-owned mutation keeps identity and material-body indexes current.
 /// Ordinary state writes compare only the indexed fields; membership or key
@@ -289,6 +306,11 @@ impl GuestList {
     pub fn connection_index(&self, conn: u32) -> Option<usize> {
         self.connections.get(&conn).copied()
     }
+
+    pub fn body_index(&self, id: PlayerBodyId) -> Option<usize> {
+        let slot = self.connection_index(id.conn)?;
+        (PlayerBodyId::of(self.rows.get(slot)?) == id).then_some(slot)
+    }
     pub fn identity_index(&self, uuid: u128, entity: u32) -> Option<usize> {
         self.identities.get(&(uuid, entity)).copied()
     }
@@ -544,6 +566,25 @@ mod tests {
             8,
         )
     }
+    #[test]
+    fn body_index_rejects_a_replacement_at_the_same_connection_and_slot() {
+        let mut list = GuestList::default();
+        list.push(guest(1));
+        list.push(guest(2));
+        let old = PlayerBodyId::of(&list[0]);
+        let other = PlayerBodyId::of(&list[1]);
+        list.reverse();
+        assert_eq!(list.body_index(old), Some(1));
+        assert_eq!(list.body_index(other), Some(0));
+        let replacement = guest(1);
+        let new = PlayerBodyId::of(&replacement);
+        list.replace(1, replacement);
+        assert_eq!(list.body_index(old), None);
+        assert_eq!(list.body_index(new), Some(1));
+        list.remove(1);
+        assert_eq!(list.body_index(new), None);
+    }
+
     fn check(list: &GuestList) {
         for (index, guest) in list.iter().enumerate() {
             assert_eq!(list.connection_index(guest.conn), Some(index));

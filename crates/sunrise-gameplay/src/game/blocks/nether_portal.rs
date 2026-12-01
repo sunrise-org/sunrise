@@ -11,7 +11,7 @@
 //! saved compound until its destination chunks are loaded.
 use super::{Dim, Result};
 use crate::game::entity_server::ServerEntity as _;
-use crate::game::state_seam::{LevelId, LevelWrite};
+use crate::game::{server_side::levels::LevelId, state_seam::LevelWrite};
 use std::collections::HashMap;
 use sunrise_core::{
     geometry::{Aabb, Axis, Vec3},

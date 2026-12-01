@@ -1,7 +1,6 @@
 use super::*;
-use crate::game::state_seam::{
-    ActorInLevel, LevelId, LevelView, PlayerId, PlayerWrite, active_views,
-};
+use crate::game::server_side::levels::LevelId;
+use crate::game::state_seam::{ActorInLevel, LevelView, PlayerId, PlayerWrite, active_views};
 
 fn snap_use_item_rotation(yaw: &mut f32, pitch: &mut f32, target_yaw: f32, target_pitch: f32) {
     let target_yaw = sunrise_gameplay_common::game::remote::wrap_degrees(target_yaw);

@@ -23,11 +23,14 @@ use super::{
     raids::RaidLevelState,
     sculk_server::{SculkLevelState, SculkState},
 };
-use mod_api::DimensionKey;
+use mod_api::{DimensionKey, WorldEpoch};
 use std::{
     borrow::Cow,
     collections::HashMap,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 use sunrise_game_data::Result;
@@ -690,6 +693,7 @@ pub struct Levels {
     order: Vec<Dim>,
     tick_order: Vec<Dim>,
     incarnations: Vec<LevelIncarnation>,
+    scope: LevelRegistryScope,
     reset_generation: u64,
     pub(in crate::game) active_closed: bool,
     /// The levels a mod asked to have saved (`level_request_save`), each once, saved at the start
@@ -702,6 +706,32 @@ pub struct Levels {
     travels: HashMap<u32, (u32, i64)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct LevelId {
+    pub(in crate::game) dim: Dim,
+    epoch: Option<WorldEpoch>,
+    scope: LevelRegistryScope,
+    opened: (u64, u64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LevelRegistryScope(u64);
+
+impl Default for LevelRegistryScope {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(
+            NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                .expect("level registry identities exhausted"),
+        )
+    }
+}
+
+pub(in crate::game) enum LevelResidence {
+    Installed,
+    Parked(Dim),
+}
+
 struct LevelIncarnation {
     dim: Dim,
     generation: u64,
@@ -709,6 +739,43 @@ struct LevelIncarnation {
 }
 
 impl Levels {
+    pub(in crate::game) fn locate_open(
+        &self,
+        dim: Dim,
+        epoch: Option<WorldEpoch>,
+        installed: Dim,
+    ) -> Option<LevelId> {
+        if dim == installed {
+            if self.active_closed {
+                return None;
+            }
+        } else if !self.parked.contains_key(&dim) {
+            return None;
+        }
+        Some(LevelId {
+            dim,
+            epoch,
+            scope: self.scope,
+            opened: self.incarnation(dim)?,
+        })
+    }
+
+    pub(in crate::game) fn locate_exact(
+        &self,
+        id: LevelId,
+        epoch: Option<WorldEpoch>,
+        installed: Dim,
+    ) -> Option<LevelResidence> {
+        if id.scope != self.scope || self.locate_open(id.dim, epoch, installed)? != id {
+            return None;
+        }
+        Some(if id.dim == installed {
+            LevelResidence::Installed
+        } else {
+            LevelResidence::Parked(id.dim)
+        })
+    }
+
     #[inline(always)]
     pub(in crate::game) fn incarnation(&self, dim: Dim) -> Option<(u64, u64)> {
         let generation = self
@@ -722,7 +789,10 @@ impl Levels {
     #[inline(always)]
     pub(in crate::game) fn open_incarnation(&mut self, dim: Dim) {
         if let Some(level) = self.incarnations.iter_mut().find(|level| level.dim == dim) {
-            level.generation += 1;
+            level.generation = level
+                .generation
+                .checked_add(1)
+                .expect("level incarnations exhausted");
             level.open = true;
         } else {
             self.incarnations.push(LevelIncarnation {
@@ -795,7 +865,10 @@ impl Levels {
     pub fn clear(&mut self) {
         self.parked.clear();
         self.order.clear();
-        self.reset_generation += 1;
+        self.reset_generation = self
+            .reset_generation
+            .checked_add(1)
+            .expect("level registry generations exhausted");
         self.incarnations.clear();
         self.tick_order.clear();
         self.active_closed = false;
@@ -2926,6 +2999,27 @@ mod tests {
             assert!(game.common.entities.dropped.is_empty());
             assert!(!game.common.persist.uuids.contains_key(&id));
         });
+    }
+
+    #[test]
+    fn exact_level_addresses_belong_to_one_registry_and_incarnation() {
+        let mut levels = Levels::default();
+        let other = Levels::default();
+        let dim = Dim::Overworld;
+        let old = levels.locate_open(dim, None, dim).unwrap();
+        assert!(matches!(
+            levels.locate_exact(old, None, dim),
+            Some(LevelResidence::Installed)
+        ));
+        assert!(other.locate_exact(old, None, dim).is_none());
+        levels.close_incarnation(dim);
+        assert!(levels.locate_exact(old, None, dim).is_none());
+        levels.open_incarnation(dim);
+        let opened = levels.locate_open(dim, None, dim).unwrap();
+        assert_ne!(old, opened);
+        assert!(levels.locate_exact(old, None, dim).is_none());
+        levels.clear();
+        assert!(levels.locate_exact(opened, None, dim).is_none());
     }
 
     #[test]

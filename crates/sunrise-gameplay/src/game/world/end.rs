@@ -1210,7 +1210,7 @@ impl crate::game::ServerGame<'_> {
                     self.teleport_to_in_level(target, [at.x, at.y, at.z], None, [false; 3], false);
                     self.set_portal_cooldown(id);
                     if let Some(level) =
-                        crate::game::state_seam::LevelId::loaded(self, self.common.dim)
+                        crate::game::server_side::levels::LevelId::loaded(self, self.common.dim)
                     {
                         self.place_portal_ticket(level, key);
                     }
