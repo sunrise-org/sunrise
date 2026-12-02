@@ -954,6 +954,19 @@ pub(in crate::game) struct ActivePlayerBreak {
     pub(in crate::game) removed_by_nested: bool,
 }
 
+/// The server's halves of the turn's boxes.
+pub struct ServerSide;
+impl sunrise_gameplay_common::game::TurnSide for ServerSide {
+    type Lv = Box<levels::ServerLevel>;
+    type Pl = Box<ServerPlayer>;
+}
+impl sunrise_gameplay_common::game::HasTurn for ServerState {
+    type TurnSide = ServerSide;
+}
+
+/// The level and the acting player of a server turn.
+pub type ServerTurn = sunrise_gameplay_common::game::Turn<ServerSide>;
+
 pub struct ServerState {
     /// Wind bursts from a guest's turn, waiting for it to end (game/interface/wind.rs).
     pub(in crate::game::server_side) wind_bursts: Vec<crate::game::wind::Burst>,
@@ -988,8 +1001,8 @@ pub struct ServerState {
     /// This game is that server thread's (game/world/integrated.rs).
     pub serving: Option<integrated::Serving>,
     pub(in crate::game::server_side) dedicated_services: Option<dedicated::Services>,
-    pub lv: Box<levels::ServerLevel>,
-    pub pl: Box<ServerPlayer>,
+    /// The turn between turns; empty while a turn is running (`with_turn`).
+    pub turn: Option<ServerTurn>,
     pub be_anims: sunrise_level::block_entity_ticks::BlockEntityTicks,
     pub settings: sunrise_level::sim_settings::SimSettings,
     pub(in crate::game) profile: crate::game::server_side::profile_capture_server::ServerProfile,
@@ -1434,7 +1447,7 @@ impl ServerState {
         save: ServerShared<Arc<SaveDir>>,
         creative_catalog: ServerOnly<Arc<sunrise_items::creative_catalog::Catalog>>,
         ws: Box<super::WrappedServerInit>,
-    ) -> Box<Self> {
+    ) -> (Box<Self>, Box<levels::ServerLevel>, Box<ServerPlayer>) {
         let wind_bursts = Default::default();
         let wind_source = Default::default();
         let late_wind_pushes = Default::default();
@@ -1507,23 +1520,7 @@ impl ServerState {
         let levels = ws.levels;
         let chunk_ticking = ws.chunk_ticking;
         let others = ServerShared::new(Default::default());
-        Box::new(Self {
-            wind_bursts,
-            wind_source,
-            late_wind_pushes,
-            hook_targets,
-            hook_pulls,
-            smash_pushes,
-            sweeps,
-            trader,
-            cat,
-            portals,
-            hold_server: false,
-            collider_histories,
-            lan: None,
-            serving: None,
-            dedicated_services: None,
-            lv: Box::new(levels::ServerLevel {
+        let lv = Box::new(levels::ServerLevel {
                 streaming,
                 save,
                 tick_chunks,
@@ -1543,8 +1540,8 @@ impl ServerState {
                 sculk: sculk_level,
                 creaking: creaking_level,
                 spawn_scratch,
-            }),
-            pl: Box::new(ServerPlayer {
+            });
+        let pl = Box::new(ServerPlayer {
                 craft_table: None,
                 destroy_delay: 0,
                 attack_ticks: 100,
@@ -1598,7 +1595,23 @@ impl ServerState {
                 score_recorded: Default::default(),
                 sculk_mount: Default::default(),
                 parked_in: None,
-            }),
+            });
+        let server = Box::new(Self {
+            wind_bursts,
+            wind_source,
+            late_wind_pushes,
+            hook_targets,
+            hook_pulls,
+            smash_pushes,
+            sweeps,
+            trader,
+            cat,
+            portals,
+            hold_server: false,
+            collider_histories,
+            lan: None,
+            serving: None,
+            dedicated_services: None,
             be_anims,
             settings,
             profile,
@@ -1732,7 +1745,9 @@ impl ServerState {
             fns: ws.fns,
             exec: ws.exec,
             profile_resolver,
-        })
+            turn: None,
+        });
+        (server, lv, pl)
     }
 }
 
@@ -2077,12 +2092,19 @@ impl<'a> ServerGame<'a> {
         prep: Box<ServerConstructPrep>,
         effects: Box<ServerConstructEffects>,
     ) -> Self {
-        let (wp, server) =
+        let (wp, server, lv, pl) =
             crate::game::ConstructInit::<true>::wrap_server_prep_and_effects(prep, effects);
+        let (common, common_turn) =
+            sunrise_gameplay_common::game::ConstructInit::<true>::assemble_common(res, wp);
         let mut game = crate::game::ServerGame {
-            common: sunrise_gameplay_common::game::ConstructInit::<true>::assemble_common(res, wp),
+            common,
             server: *server,
         };
+        game.server.turn = Some(ServerTurn {
+            common: common_turn,
+            lv,
+            pl,
+        });
         game.reset_entity_residency();
         game
     }

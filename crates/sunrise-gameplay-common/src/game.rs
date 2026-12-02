@@ -1620,14 +1620,12 @@ pub struct CommonGame<'a> {
     pub health_resources: sunrise_sim::health::HealthResources,
     pub damage_tag_generation: u64,
     pub pack: PackResources,
-    pub lv: Box<CommonLevel>,
     /// The biome table the world plays with: the game's own with the world's
     /// packs over it (`Biomes::with_packs`), `None` before a world opens.
     pub world_biomes: Option<Arc<Biomes>>,
     /// `world_biomes` as the biome files made it, before `native_biome_colors`.
     pub world_biomes_base: Option<Arc<Biomes>>,
     pub options: Options,
-    pub pl: Box<CommonPlayer>,
     pub clock: FixedStep,
     pub previous_position: Vec3,
     /// Status effects and thrown potions (game/items/potions.rs).
@@ -1878,6 +1876,30 @@ impl CommonPlayer {
         self.potion_protection_for = Default::default();
         self.potion_enchant_modifiers = Default::default();
     }
+}
+
+/// The two halves a side's turn is made of, one pair per side.
+pub trait TurnSide {
+    type Lv;
+    type Pl;
+}
+
+/// The level and the acting player the common code works on.
+pub struct CommonTurn {
+    pub lv: Box<CommonLevel>,
+    pub pl: Box<CommonPlayer>,
+}
+
+/// What a turn is handed: the common boxes and the side's own.
+pub struct Turn<S: TurnSide> {
+    pub common: CommonTurn,
+    pub lv: S::Lv,
+    pub pl: S::Pl,
+}
+
+/// A side state names the turn its side runs.
+pub trait HasTurn {
+    type TurnSide: TurnSide;
 }
 
 /// The state of one level: what a level exchange moves as a whole.
@@ -3509,7 +3531,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
     pub fn assemble_common<'a>(
         res: &'a Arc<Resources>,
         wp: Box<WrappedPrepInit>,
-    ) -> CommonGame<'a> {
+    ) -> (CommonGame<'a>, CommonTurn) {
         let loop_side = wp.options.execution_role.loop_side();
         let mod_sources = wp.options.mods.clone();
         let creative = wp.options.creative;
@@ -3583,17 +3605,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let score = Default::default();
         let border = Default::default();
         let adv = Default::default();
-        CommonGame {
-            world_biomes: None,
-            world_biomes_base: None,
-            res: res.clone(),
-            rest_loader: None,
-            collision,
-            motion,
-            health_resources,
-            damage_tag_generation: 1,
-            pack,
-            lv: Box::new(CommonLevel {
+        let lv = Box::new(CommonLevel {
                 world,
                 entities,
                 dim,
@@ -3602,9 +3614,8 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
                 level_events: Vec::new(),
                 persist,
                 border,
-            }),
-            options,
-            pl: Box::new(CommonPlayer {
+            });
+        let pl = Box::new(CommonPlayer {
                 player: None,
                 spawn: None,
                 eye: 1.62,
@@ -3654,7 +3665,18 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
                 potion_enchant_modifiers: Default::default(),
                 player_attachments: Default::default(),
                 death_cause: Default::default(),
-            }),
+            });
+        let game = CommonGame {
+            world_biomes: None,
+            world_biomes_base: None,
+            res: res.clone(),
+            rest_loader: None,
+            collision,
+            motion,
+            health_resources,
+            damage_tag_generation: 1,
+            pack,
+            options,
             clock,
             previous_position: Vec3::ZERO,
             potions,
@@ -3708,7 +3730,8 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             ui,
             score,
             adv,
-        }
+        };
+        (game, CommonTurn { lv, pl })
     }
 }
 
@@ -4286,7 +4309,9 @@ pub trait SideGame<'g>:
     + sunrise_sim::menu::SlotRules
     + Sized
 {
+    type TurnSide: TurnSide;
     type State: Side<Nominal<'g> = Self>
+        + HasTurn<TurnSide = Self::TurnSide>
         + crate::game::side_ops::blocks::SideOps<Game<'g> = Self>
         + crate::game::side_ops::events::SideOps<Game<'g> = Self>
         + crate::game::side_ops::items::SideOps<Game<'g> = Self>

@@ -2961,9 +2961,16 @@ impl<'a> ClientGame<'a> {
             session_verifier,
             profile_resolver,
         );
+        let (common, common_turn) =
+            sunrise_gameplay_common::game::ConstructInit::<true>::assemble_common(res, wp);
         crate::game::ClientGame {
-            common: sunrise_gameplay_common::game::ConstructInit::<true>::assemble_common(res, wp),
+            common,
             client: *client,
+            here: Some(sunrise_gameplay_common::game::Turn {
+                common: common_turn,
+                lv: (),
+                pl: (),
+            }),
         }
     }
 }

@@ -812,9 +812,14 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
     fn wrap_server_prep_and_effects(
         prep: Box<server_side::ServerConstructPrep>,
         effects: Box<server_side::ServerConstructEffects>,
-    ) -> (Box<WrappedPrepInit>, Box<ServerState>) {
+    ) -> (
+        Box<WrappedPrepInit>,
+        Box<ServerState>,
+        Box<server_side::levels::ServerLevel>,
+        Box<server_side::ServerPlayer>,
+    ) {
         let ws = Self::build_wrapped_server();
-        let server = ServerState::build(
+        let (server, lv, pl) = ServerState::build(
             (
                 prep.streaming,
                 Self::build_server_be_ticks(prep.pack.assets.registry),
@@ -839,7 +844,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             tick: effects.tick,
             ui: effects.ui,
         });
-        (wp, server)
+        (wp, server, lv, pl)
     }
 }
 
@@ -857,6 +862,7 @@ pub(in crate::game) use server_side::entity_server;
 pub(in crate::game) use server_side::minecarts_server;
 use sunrise_gameplay_common::game::SideGame;
 impl<'g> SideGame<'g> for ServerGame<'g> {
+    type TurnSide = server_side::ServerSide;
     type State = server_side::ServerState;
     fn side_state(&self) -> &Self::State {
         &self.server
@@ -1023,3 +1029,21 @@ impl mod_api::AttachmentHost for ServerGame<'_> {
 pub use server_side::fireworks_server::impact::ROCKET_IMPACT_PREPARES;
 #[cfg(any(test, feature = "test-support"))]
 pub use server_side::native_guest_turn_tests;
+
+impl ServerGame<'_> {
+    /// Runs `f` with the turn the game holds between turns: the one entry into gameplay for the shell and for tests.
+    /// The turn is back in the slot on every exit, also when `f` panics and a caller above goes on to save the world.
+    pub fn with_turn<R>(&mut self, f: impl FnOnce(&mut Self, &mut server_side::ServerTurn) -> R) -> R {
+        let mut turn = self
+            .server
+            .turn
+            .take()
+            .expect("no turn in the slot: this call is already inside a turn");
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut turn)));
+        self.server.turn = Some(turn);
+        match result {
+            Ok(result) => result,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+}

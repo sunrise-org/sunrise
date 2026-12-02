@@ -298,7 +298,24 @@ impl ClientGame<'_> {
 pub struct ClientGame<'a> {
     pub common: sunrise_gameplay_common::game::CommonGame<'a>,
     pub client: client_side::ClientState,
+    /// The turn the client runs in; taken by `with_here` while a turn is running.
+    pub here: Option<ClientTurn>,
 }
+
+/// The client's side of a turn: nothing beyond the common boxes.
+#[cfg(feature = "client")]
+pub struct ClientSide;
+#[cfg(feature = "client")]
+impl sunrise_gameplay_common::game::TurnSide for ClientSide {
+    type Lv = ();
+    type Pl = ();
+}
+#[cfg(feature = "client")]
+impl sunrise_gameplay_common::game::HasTurn for client_side::ClientState {
+    type TurnSide = ClientSide;
+}
+#[cfg(feature = "client")]
+pub type ClientTurn = sunrise_gameplay_common::game::Turn<ClientSide>;
 #[cfg(feature = "client")]
 impl<'a> std::ops::Deref for ClientGame<'a> {
     type Target = sunrise_gameplay_common::game::CommonGame<'a>;
@@ -1344,6 +1361,7 @@ use client_side::screen_info;
 
 use sunrise_gameplay_common::game::SideGame;
 impl<'g> SideGame<'g> for ClientGame<'g> {
+    type TurnSide = ClientSide;
     type State = client_side::ClientState;
     fn side_state(&self) -> &Self::State {
         &self.client
@@ -1511,3 +1529,14 @@ impl mod_api::AttachmentHost for ClientGame<'_> {
 
 #[cfg(all(feature = "client", any(test, feature = "test-support")))]
 pub use client_side::native_entity_refs;
+
+#[cfg(feature = "client")]
+impl ClientGame<'_> {
+    /// Runs `f` with the turn the client holds; the entry from the window and the shell.
+    pub fn with_here<R>(&mut self, f: impl FnOnce(&mut Self, &mut ClientTurn) -> R) -> R {
+        let mut turn = self.here.take().expect("no turn in `here`: this call is already inside a turn");
+        let r = f(self, &mut turn);
+        self.here = Some(turn);
+        r
+    }
+}
